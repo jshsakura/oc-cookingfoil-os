@@ -11,7 +11,7 @@
 #include "weather.h"
 
 /* A new device speaks English; Korean is one press away in the settings. */
-foil_settings_t foil_settings = {.theme = 1, .brightness = 0, .volume = 70, .rest_clock = true, .date = true, .lang = 1,
+foil_settings_t foil_settings = {.theme = 1, .brightness = 0, .volume = 70, .rest_clock = true, .date = true, .sky = true, .lang = 1,
                                 .touch = {1000, 0, 1000, 0}};
 /* The list is read a few times a second at most, so on the device it lives in the far
  * memory and leaves the near memory, which is short, to the radio and the picture. */
@@ -47,6 +47,7 @@ void foil_settings_load(void)
         }
         else if (!strcmp(line, "ampm")) foil_settings.ampm = atoi(eq) != 0;
         else if (!strcmp(line, "date")) foil_settings.date = atoi(eq) != 0;
+        else if (!strcmp(line, "sky")) foil_settings.sky = atoi(eq) != 0;
         else if (!strcmp(line, "palette")) foil_settings.palette = clamp(atoi(eq), 0, FOIL_GB_PALETTES - 1);
         else if (!strcmp(line, "city")) foil_settings.city = clamp(atoi(eq), 0, FOIL_CITIES - 1);
         else if (!strcmp(line, "lang")) foil_settings.lang = clamp(atoi(eq), 0, 1);
@@ -66,9 +67,9 @@ void foil_settings_save(void)
 {
     char path[200], text[400];
     conf_path(path, sizeof path);
-    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\nclock=%d\nlock=%d\nampm=%d\ndate=%d\nlang=%d\npalette=%d\ncity=%d\ntouch=%d,%d,%d,%d\nlast=%s\n",
+    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\nclock=%d\nlock=%d\nampm=%d\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\ntouch=%d,%d,%d,%d\nlast=%s\n",
                            foil_settings.theme, foil_settings.pad, foil_settings.big, foil_settings.brightness,
-                           foil_settings.volume, foil_settings.rest_clock, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.touch[0], foil_settings.touch[1],
+                           foil_settings.volume, foil_settings.rest_clock, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.touch[0], foil_settings.touch[1],
                            foil_settings.touch[2], foil_settings.touch[3], foil_settings.last);
     foil_write_file(path, text, (size_t) n);
 }

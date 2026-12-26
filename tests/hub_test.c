@@ -390,20 +390,21 @@ int main(int argc, char **argv)
     check(!foil_store_get(small), "no fetch starts while the list is being loaded");
     WAIT(foil_store_state() == FOIL_STORE_READY);
 
-    /* a fetch */
+    /* a fetch; the homebrew above has brought one already */
+    const int came = foil_store_arrivals(), had = foil_game_count;
     check(foil_store_get(small), "with just enough room it starts");
-    WAIT(foil_store_arrivals() == 1 && foil_store_getting() == -1);
-    check(foil_store_arrivals() == 1 && foil_store_progress() == 100, "and arrives");
+    WAIT(foil_store_arrivals() == came + 1 && foil_store_getting() == -1);
+    check(foil_store_arrivals() == came + 1 && foil_store_progress() == 100, "and arrives");
     check(file_holds_pattern("games/small.gb"), "with the right bytes");
     check(first_line_is("games/small.gb.name", "작은 게임"), "and the hub's name beside it");
     check(file_size("games/small.gb.part") == -1, "leaving no part file");
     foil_library_scan();
-    check(foil_game_count == 1 && foil_store_item(small)->have, "after a rescan the library has it");
+    check(foil_game_count == had + 1 && foil_store_item(small)->have, "after a rescan the library has it");
 
     /* a name FAT would refuse */
     free_space = 15u << 20;
     foil_store_get(colour);
-    WAIT(foil_store_arrivals() == 2 && foil_store_getting() == -1);
+    WAIT(foil_store_arrivals() == came + 2 && foil_store_getting() == -1);
     check(file_size("games/Colour_ test_.gbc") == SMALL_SIZE, "characters FAT refuses are replaced");
 
     /* cancelled half way */
@@ -412,7 +413,7 @@ int main(int argc, char **argv)
     check(foil_store_getting() == slow && file_size("games/slow.gb.part") >= 0, "a running fetch shows progress");
     foil_store_cancel();
     WAIT(foil_store_getting() == -1);
-    check(foil_store_getting() == -1 && foil_store_arrivals() == 2, "cancel stops it");
+    check(foil_store_getting() == -1 && foil_store_arrivals() == came + 2, "cancel stops it");
     check(file_size("games/slow.gb.part") == -1 && file_size("games/slow.gb") == -1, "and leaves no file behind");
 
     /* a question out loud: 6 reads go by unheard, 50 of voice, and 70 of quiet end it */
@@ -432,7 +433,7 @@ int main(int argc, char **argv)
     usleep(20000);
     foil_voice_end();
     WAIT(foil_voice_state() >= FOIL_VOICE_DONE);
-    check(foil_voice_state() == FOIL_VOICE_FAILED && strstr(foil_voice_words(), "듣지 못했습니다"), "silence is said to be silence");
+    check(foil_voice_state() == FOIL_VOICE_FAILED && strstr(foil_voice_words(), "들리지 않았습니다"), "silence is said to be silence");
     foil_voice_taken();
     foil_voice_begin(true);
     WAIT(foil_voice_state() == FOIL_VOICE_LISTENING);

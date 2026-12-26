@@ -366,10 +366,6 @@ void ui_store_screen(void)
     if (shelf_at >= pages) shelf_at = 0;
     const int here = count - shelf_at * ON_SHELF < ON_SHELF ? count - shelf_at * ON_SHELF : ON_SHELF;
     for (int i = 0; i < here; i++) shelf_game(shelf_at * ON_SHELF + i, BASE / 2 - SHELF_SIDE / 2 - (here - 1) * SHELF_STEP / 2 + i * SHELF_STEP);
-    for (int i = 0; i < pages && pages > 1; i++) {
-        const int size = i == shelf_at ? 10 : 7;
-        ui_box(ui.root, BASE / 2 + (2 * i - pages + 1) * 9 - size / 2, 412 - size / 2, size, size, i == shelf_at ? BUTTER : ui.T->line, R_PILL);
-    }
     /* The right rim looks through every system at once. */
     ui_rim_tab(false, &foil_icon_search, ACT(A_FIND, 2));
 }

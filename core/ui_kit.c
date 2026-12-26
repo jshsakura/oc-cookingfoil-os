@@ -342,31 +342,36 @@ void ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action)
     lv_obj_center(on ? ui_icon(disc, image, INK) : ui_icon_duo(disc, image));
 }
 
-/* The foot of the lens: the same circle again in butter, seen only below the cut. */
+/* The part of a circle between two heights. */
+static void slice(lv_layer_t *layer, const lv_area_t *round, int32_t top, int32_t bottom, uint32_t color)
+{
+    const lv_area_t whole = layer->_clip_area;
+    const lv_area_t seen = {LV_MAX(round->x1, whole.x1), LV_MAX(top, whole.y1), LV_MIN(round->x2, whole.x2), LV_MIN(bottom, whole.y2)};
+    if (seen.x1 > seen.x2 || seen.y1 > seen.y2) return;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.radius = LV_RADIUS_CIRCLE;
+    d.bg_color = C(color);
+    layer->_clip_area = seen;
+    lv_draw_rect(layer, &d, round);
+    layer->_clip_area = whole;
+}
+
+/* The foot of the lens: the same circle again in butter, seen only below the cut. The cut is a
+   gap the page shows through, so the two read as a circle in two pieces, not as one painted over. */
 static void lens_foot(lv_event_t *e)
 {
     lv_obj_t *lens = lv_event_get_target(e);
     lv_layer_t *layer = lv_event_get_layer(e);
-    lv_area_t round, foot;
+    lv_area_t round;
     lv_obj_get_coords(lens, &round);
-    const bool held_now = lv_obj_has_state(lens, LV_STATE_PRESSED);
     /* While held the lens is drawn a little smaller, and its foot with it. */
     lv_area_increase(&round, lv_obj_get_style_transform_width(lens, 0), lv_obj_get_style_transform_height(lens, 0));
-    foot = round;
-    foot.y1 = round.y2 - P(LENS_FOOT);
-    const lv_area_t whole = layer->_clip_area;
-    foot.x1 = LV_MAX(foot.x1, whole.x1);
-    foot.y1 = LV_MAX(foot.y1, whole.y1);
-    foot.x2 = LV_MIN(foot.x2, whole.x2);
-    foot.y2 = LV_MIN(foot.y2, whole.y2);
-    if (foot.x1 > foot.x2 || foot.y1 > foot.y2) return;
-    lv_draw_rect_dsc_t d;
-    lv_draw_rect_dsc_init(&d);
-    d.radius = LV_RADIUS_CIRCLE;
-    d.bg_color = C(held_now ? BUTTER_DOWN : BUTTER);
-    layer->_clip_area = foot;
-    lv_draw_rect(layer, &d, &round);
-    layer->_clip_area = whole;
+    const int32_t cut = round.y2 - P(LENS_FOOT);
+    slice(layer, &round, cut, round.y2, lv_obj_has_state(lens, LV_STATE_PRESSED) ? BUTTER_DOWN : BUTTER);
+    /* A hair wider than the lens, to take its soft edge along. */
+    lv_area_increase(&round, 1, 1);
+    slice(layer, &round, cut - P(LENS_GAP), cut - 1, ui.T->paper);
 }
 
 /* The one thing in the middle. What a press does is written on its foot, cut from the circle itself. */
@@ -412,31 +417,61 @@ void ui_ring_lens(const ui_ring_item_t *it)
             if (side) lv_obj_center(ui_box(key, 0, 0, 4, 20, ui.T->ink, 2));
         }
     }
-    /* With nothing under the name the two stand lower, in the middle of what the foot leaves. */
-    const int up = it->hint ? it->value[0] || it->most ? 18 : 2 : 0;
-    lv_obj_t *badge = ui_box(lens, 92, 32 - up, 56, 56, ui.T->paper, R_PILL);
-    lv_obj_center(ui_icon_duo(badge, it->image));
-    lv_obj_t *name = ui_text(lens, it->name, &foil_bold_25, ui.T->ink);
-    lv_obj_align(name, LV_ALIGN_CENTER, 0, P(6 - up));
-    /* A level is told once, by the arc. */
-    if (!it->most || it->value[0]) {
-        lv_obj_t *value = ui_text(lens, it->value, &foil_text_20, ui.T->quiet);
-        lv_obj_set_style_max_width(value, P(190), 0);
-        lv_label_set_long_mode(value, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
-        lv_obj_set_height(value, lv_font_get_line_height(&foil_text_20));
-        lv_obj_align(value, LV_ALIGN_CENTER, 0, P(46 - up - up / 4));
+    /* The picture and the name, how it stands now, and what it is for. */
+    char percent[8];
+    const char *value = it->value;
+    if (it->most && !value[0]) {
+        snprintf(percent, sizeof percent, "%d%%", it->level * 100 / it->most);
+        value = percent;
     }
+    lv_obj_t *title = lv_obj_create(lens);
+    lv_obj_remove_style_all(title);
+    lv_obj_remove_flag(title, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(title, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(title, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(title, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(title, P(8), 0);
+    ui_icon_duo(title, it->image);
+    ui_text(title, it->name, &foil_bold_25, ui.T->ink);
+    lv_obj_align(title, LV_ALIGN_CENTER, 0, P(it->full ? -76 : it->most ? -64 : value[0] ? -62 : -54));
+    if (it->full) {
+        /* What is taken, seen before it is read. Nearly full is red. */
+        enum { LONG = 168, HIGH = 16 };
+        lv_obj_t *track = ui_box(lens, (240 - LONG) / 2, 106, LONG, HIGH, ui.T->line, R_PILL);
+        ui_box(track, 0, 0, LV_MAX(HIGH, LONG * it->full / 100), HIGH, it->full >= 90 ? ALERT : BUTTER, R_PILL);
+    }
+    const bool large = it->most || it->full;
+    if (value[0]) {
+        lv_obj_t *v = ui_text(lens, value, large ? &foil_bold_25 : &foil_text_20, large ? ui.T->ink : ui.T->good);
+        lv_obj_set_style_max_width(v, P(it->most ? 104 : 176), 0); /* a level stands between its two keys */
+        lv_label_set_long_mode(v, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+        lv_obj_set_height(v, lv_font_get_line_height(large ? &foil_bold_25 : &foil_text_20));
+        lv_obj_align(v, LV_ALIGN_CENTER, 0, P(it->most ? 0 : it->full ? -40 : -28));
+    }
+    lv_obj_t *about = ui_text(lens, it->about, &foil_text_20, ui.T->quiet);
+    lv_obj_set_style_text_align(about, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_line_space(about, P(4), 0);
+    lv_obj_align(about, LV_ALIGN_CENTER, 0, P(it->most ? 66 : it->full ? 36 : it->hint ? value[0] ? 26 : 18 : 30));
 }
 
 bool ui_tile_art(lv_obj_t *tile, const char *key)
 {
-    const lv_image_dsc_t *art = key && key[0] ? foil_art(key) : NULL;
+    if (!key || !key[0]) return false;
+    const int side = lv_obj_get_style_width(tile, 0);
+    const lv_image_dsc_t *cut = foil_art_cut(key, side, lv_obj_get_style_radius(tile, 0)), *art = cut ? cut : foil_art(key);
     if (!art) return false;
     lv_obj_t *picture = lv_image_create(tile);
     lv_image_set_src(picture, art);
-    /* A tile of the size posters are kept in shows the picture as it is, which is what a
-     * long list needs; any other size is stretched. The picture rounds its own corners. */
-    if (lv_obj_get_style_width(tile, 0) != art->header.w) {
+    if (cut) {
+        /* All of the tile and nothing left to work out: the colour under it need not be drawn. */
+        lv_obj_set_style_bg_opa(tile, LV_OPA_TRANSP, 0);
+        lv_obj_add_flag(lv_obj_get_child(tile, 0), LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(picture, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_move_to_index(picture, 1);
+        return true;
+    }
+    /* No memory for one of its own size: stretched as it is drawn. */
+    if (side != (int) art->header.w) {
         lv_obj_set_size(picture, lv_pct(100), lv_pct(100));
         lv_image_set_inner_align(picture, LV_IMAGE_ALIGN_STRETCH);
         lv_obj_set_style_clip_corner(tile, true, 0);
@@ -681,7 +716,7 @@ const char *ui_system_words(const foil_game_t *game)
     return dot && (dot[3] == 'c' || dot[3] == 'C') ? "게임보이 컬러" : "게임보이";
 }
 
-/* A tab on the rim: the way back, the way home, the way to a game's menu. One shape for all.
+/* A tab on the rim: the way back, the way to the menu, in a game or out of one. One shape for all.
    Butter only while held; a rim of the page's own colour cuts it out of what it lies on. */
 lv_obj_t *ui_rim_tab(bool left, const lv_image_dsc_t *icon, void *action)
 {
@@ -693,7 +728,7 @@ lv_obj_t *ui_rim_tab(bool left, const lv_image_dsc_t *icon, void *action)
         lv_obj_set_style_outline_color(tab, C(ui.T->paper), 0);
     }
     lv_obj_set_ext_click_area(tab, P(14));
-    lv_obj_t *sign = icon ? ui_icon(tab, icon, mark) : ui_box(tab, 0, 0, 16, 16, BUTTER, R_PILL);
+    lv_obj_t *sign = ui_icon(tab, icon, mark);
     /* Of the tab only 46 are on the glass; whatever the size of the mark, its middle stands in the same place. */
     lv_obj_align(sign, LV_ALIGN_CENTER, P(left ? 14 : -14), 0);
     return tab;

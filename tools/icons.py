@@ -68,9 +68,13 @@ P.update({
  'moon': '<path d="M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z"/>',
  'plus': '<path d="M12 5v14M5 12h14"/>',
  'open': '<circle cx="12" cy="12" r="8.500"/>',
+ 'warm': '<path d="M14 13.500V5a2.500 2.500 0 0 0-5 0v8.500a4.500 4.500 0 1 0 5 0zM11.500 9v8"/>',
+ 'rain': '<path d="M12 3v1.500M3 13a9 8.500 0 0 1 18 0zM12 13v5.500a2 2 0 0 0 4 0"/>',
+ 'drop': '<path d="M12 3c3.500 4 6 7 6 10.500a6 6 0 0 1-12 0C6 10 8.500 7 12 3z"/>',
+ 'wind': '<path d="M3 9h11a2.750 2.750 0 1 0-2.600-3.700M3 13.500h15.500a2.750 2.750 0 1 1-2.600 3.700M3 18h7.500"/>',
 })
 P['mic'] = P['talk']
-SIZES = {'note': [30], 'wave': [30], 'todo': [30], 'cal': [30], 'alarm': [30], 'world': [30], 'dice': [30], 'plus': [28], 'moon': [28], 'open': [28], 'sky': [30], 'star': [24], 'search': [36], 'chat': [40], 'timer': [30], 'tomato': [30], 'count': [30], 'light': [30], 'term': [30], 'home': [40], 'apps': [40], 'calc': [30], 'watch': [30], 'games': [40], 'grid': [40], 'save': [40], 'slide': [40], 'power': [40], 'signal': [40], 'talk': [40], 'keys': [28], 'mic': [28], 'back': [36],
+SIZES = {'warm': [22], 'rain': [22], 'drop': [22], 'wind': [22], 'note': [30], 'wave': [30], 'todo': [30], 'cal': [30], 'alarm': [30], 'world': [30], 'dice': [30], 'plus': [28], 'moon': [28], 'open': [28], 'sky': [30], 'star': [24], 'search': [36], 'chat': [40], 'timer': [30], 'tomato': [30], 'count': [30], 'light': [30], 'term': [30], 'home': [40], 'apps': [40], 'calc': [30], 'watch': [30], 'games': [40], 'grid': [40], 'save': [40], 'slide': [40], 'power': [40], 'signal': [40], 'talk': [40], 'keys': [28], 'mic': [28], 'back': [36],
          'next': [28], 'down': [28], 'check': [28], 'wifi': [22], 'bolt': [18], 'up': [28], 'low': [28],
          'store': [28], 'net': [30], 'paint': [30], 'sun': [30], 'clock': [30], 'pad': [30], 'sound': [30], 'link': [30], 'box': [30], 'aim': [30], 'info': [30], 'play': [28], 'trash': [28], 'leave': [28], 'phone': [28], 'again': [28], 'stop': [28], 'tap': [28], 'bars': [24], 'pick': [24], 'view': [24], 'begin': [24], 'globe': [30], 'weave': [24]}
 

@@ -16,10 +16,9 @@
 static int item_at, seen, art_seen;
 static foil_about_t about;
 
-static lv_obj_t *band(lv_obj_t *list, int tall) { return ui_box(list, 0, 0, 342, tall, ui.T->paper, 0); }
+lv_obj_t *ui_band(lv_obj_t *list, int tall) { return ui_box(list, 0, 0, 342, tall, ui.T->paper, 0); }
 
-/* A second thing to do: the same cap as the main one, in the colour of a card. */
-static void quiet_button(lv_obj_t *in, int x, int w, const lv_image_dsc_t *image, const char *words, uint32_t ink, void *action)
+void ui_quiet_button(lv_obj_t *in, int x, int w, const lv_image_dsc_t *image, const char *words, uint32_t ink, void *action)
 {
     lv_obj_t *b = ui_box(in, x, 0, w, 60, ui.T->card, R_PILL);
     ui_press(b, ui.T->line, action);
@@ -43,7 +42,7 @@ static void fact(lv_obj_t *card, int row, const char *name, const char *value)
 /* Poster on the left, what is told by a glance on the right. */
 static void top(lv_obj_t *list, const foil_game_t *g, bool saved)
 {
-    lv_obj_t *in = band(list, 144);
+    lv_obj_t *in = ui_band(list, 144);
     lv_obj_t *poster = ui_tile(in, g, 4, 4, 136, 64);
     lv_obj_remove_flag(poster, LV_OBJ_FLAG_CLICKABLE);
     ui_tile_art(poster, g->file);
@@ -109,16 +108,16 @@ static void owned(lv_obj_t *list, int index, bool armed, bool saved)
         lv_obj_t *ask = ui_text(list, saved ? "세이브는 남겨 둘 수 있습니다" : "이 게임을 기기에서 삭제합니다", &foil_text_20, ui.T->ink);
         lv_obj_set_width(ask, P(342));
         lv_obj_set_style_text_align(ask, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_t *in = band(list, 60);
-        quiet_button(in, 0, 167, NULL, saved ? "게임만 삭제" : "삭제", ALERT, ACT(A_ERASE, index * 2));
-        if (saved) quiet_button(in, 175, 167, NULL, "모두 삭제", ALERT, ACT(A_ERASE, index * 2 + 1));
-        else quiet_button(in, 175, 167, NULL, "취소", ui.T->ink, ACT(A_DELETE, index));
+        lv_obj_t *in = ui_band(list, 60);
+        ui_quiet_button(in, 0, 167, NULL, saved ? "게임만 삭제" : "삭제", ALERT, ACT(A_ERASE, index * 2));
+        if (saved) ui_quiet_button(in, 175, 167, NULL, "모두 삭제", ALERT, ACT(A_ERASE, index * 2 + 1));
+        else ui_quiet_button(in, 175, 167, NULL, "취소", ui.T->ink, ACT(A_DELETE, index));
         return;
     }
-    lv_obj_t *in = band(list, 60 + CAP_LIFT);
+    lv_obj_t *in = ui_band(list, 60 + CAP_LIFT);
     ui_lead(&foil_icon_play);
     ui_button_in(in, 0, 0, 268, 60, saved ? "이어하기" : "시작하기", ACT(A_PLAY, index));
-    quiet_button(in, 282, 60, &foil_icon_trash, NULL, ALERT, ACT(A_DELETE, index));
+    ui_quiet_button(in, 282, 60, &foil_icon_trash, NULL, ALERT, ACT(A_DELETE, index));
 }
 
 bool ui_game_stale(void)
@@ -187,7 +186,7 @@ void ui_item_screen(int armed)
     } else if (mine >= 0) {
         owned(l, mine, armed == mine, saved);
     } else {
-        lv_obj_t *in = band(l, 60 + CAP_LIFT);
+        lv_obj_t *in = ui_band(l, 60 + CAP_LIFT);
         if (getting == item_at) {
             ui_lead(&foil_icon_stop);
             ui_button_in(in, 0, 0, 342, 60, "취소", ACT(A_CANCEL, 0));

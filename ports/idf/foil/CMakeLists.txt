@@ -35,8 +35,8 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
   file(GLOB GB ${ROOT}/third_party/gnuboy/*.c)
   file(GLOB W4 ${ROOT}/third_party/wasm4/*.c)
   file(GLOB NES ${ROOT}/third_party/nofrendo/*.c ${ROOT}/third_party/nofrendo/nes/*.c ${ROOT}/third_party/nofrendo/mappers/*.c)
-  file(GLOB ASSETS ${ROOT}/ui/assets/*.c)
-  file(GLOB CORE ${ROOT}/core/*.c)
+  file(GLOB ASSETS CONFIGURE_DEPENDS ${ROOT}/ui/assets/*.c)
+  file(GLOB CORE CONFIGURE_DEPENDS ${ROOT}/core/*.c)
   # The WebP decoder for posters; core/art.c is its only user.
   include(${ROOT}/ports/libwebp.cmake)
   set(wamr_includes ${IWASM_DIR}/include ${UTILS_SHARED_DIR} ${PLATFORM_SHARED_DIR}

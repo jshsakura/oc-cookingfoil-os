@@ -86,10 +86,25 @@ bool ui_apps_choose(int which)
     return true;
 }
 
+/* In the order of the ring. */
+static const char *const ABOUT[RING_PLACES] = {
+    "짧은 글을\n적어 둡니다",
+    "목소리를 녹음하고\n다시 듣습니다",
+    "할 일을 적고\n하나씩 지웁니다",
+    "날짜와 요일을\n한 달씩 봅니다",
+    "알람을 맞추고\n세계 시간을 봅니다",
+    "타이머, 스톱워치,\n뽀모도로, 카운터",
+    "지금 날씨와\n몇 시간 뒤 하늘",
+    "더하고 빼고\n곱하고 나눕니다",
+    "화면 전체를\n환하게 켭니다",
+    "한 번에 세 개까지\n굴릴 수 있습니다",
+    "다른 컴퓨터에\n접속합니다",
+};
+
 void ui_apps_screen(void)
 {
     for (int i = 0; i < RING_PLACES; i++) ui_ring_disc(i, i == at, image_of(i), ACT(A_APP, i));
-    const ui_ring_item_t it = {.image = image_of(at), .name = RING[at].name ? RING[at].name : RING[at].way[0]->name, .value = "", .hint = "열기", .action = ACT(A_APP, at)};
+    const ui_ring_item_t it = {.image = image_of(at), .name = RING[at].name ? RING[at].name : RING[at].way[0]->name, .value = "", .hint = "열기", .about = ABOUT[at], .action = ACT(A_APP, at)};
     ui_ring_lens(&it);
 }
 

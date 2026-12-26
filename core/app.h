@@ -27,6 +27,7 @@ typedef struct {
     bool rest_clock; /* left alone, the device shows its lock screen instead of going dark */
     int lock;        /* which lock screen, 0..FOIL_LOCKS-1; see ui_face.c */
     bool ampm, date; /* on every lock screen: hours to twelve with AM or PM on a label, and the date */
+    bool sky;        /* the weather, on the lock screens that are not about it */
     int palette;     /* the colours of a game made without any: see engine_gb.c */
     int city;        /* whose weather is shown: see weather.c */
     int lang;        /* 0 Korean, 1 English */

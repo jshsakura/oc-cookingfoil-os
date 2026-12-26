@@ -26,6 +26,16 @@ const char *ui_sky_words(int sky)
     return WORDS[sky & 7];
 }
 
+/* A number whose picture says what it is of. */
+static void sign_chip(lv_obj_t *row, const lv_image_dsc_t *icon, uint32_t color, const char *words)
+{
+    lv_obj_t *chip = ui_chip(row, words, ui.T->card, ui.T->quiet);
+    lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(chip, P(5), 0);
+    lv_obj_move_to_index(ui_icon(chip, icon, color), 0);
+}
+
 static void weather_screen(void)
 {
     foil_weather_t w;
@@ -51,10 +61,10 @@ static void weather_screen(void)
     lv_obj_t *row = ui_group(ui.root, 6);
     snprintf(words, sizeof words, "%d° / %d°", w.low, w.high);
     ui_chip(row, words, ui.T->card, ui.T->ink);
-    snprintf(words, sizeof words, ui_word("비 %d%%"), w.rain);
-    ui_chip(row, words, ui.T->card, ui.T->quiet);
-    snprintf(words, sizeof words, ui_word("습도 %d%%"), w.humidity);
-    ui_chip(row, words, ui.T->card, ui.T->quiet);
+    snprintf(words, sizeof words, "%d%%", w.rain);
+    sign_chip(row, &foil_icon_rain, 0x3f9be0, words);
+    snprintf(words, sizeof words, "%d%%", w.humidity);
+    sign_chip(row, &foil_icon_drop, 0x35a877, words);
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, ui.y + P(228));
     lv_obj_t *card = ui_box(ui.root, 73, 278, 320, 110, ui.T->card, R_LARGE);
     for (int i = 0; i < FOIL_HOURS; i++) {

@@ -387,6 +387,56 @@ static int store_one(const char *key, const char *file)
     return foil_art_store(key, webp, size) ? 0 : 1;
 }
 
+/* Posters at the size of a screen's tile, with round corners. */
+static void cutting(void)
+{
+    static uint16_t from[FOIL_ART_SIDE * FOIL_ART_SIDE];
+    static uint8_t out[180 * 180 * 3];
+    static const int SIDES[] = {40, 106, 144, 176};
+    for (int i = 0; i < FOIL_ART_SIDE * FOIL_ART_SIDE; i++) from[i] = 0xabcd;
+    bool flat = true, cut = true, even = true;
+    for (int k = 0; k < 4; k++) {
+        const int side = SIDES[k], radius = side / 6;
+        foil_art_cut_pixels(from, side, radius, out);
+        const uint16_t *colour = (const uint16_t *) out;
+        const uint8_t *alpha = out + side * side * 2;
+        for (int i = 0; i < side * side; i++) flat = flat && colour[i] == 0xabcd;
+        cut = cut && alpha[0] == 0 && alpha[side * side - 1] == 0 && alpha[side / 2] == 255 && alpha[side * side / 2 + side / 2] == 255 && alpha[side * radius] == 255;
+        for (int y = 0; y < side; y++) {
+            for (int x = 0; x < side; x++) even = even && alpha[y * side + x] == alpha[x * side + y] && alpha[y * side + x] == alpha[y * side + side - 1 - x];
+        }
+    }
+    CHECK(flat); /* a flat poster stays flat at every size */
+    CHECK(cut); /* its corners are cut and nothing else */
+    CHECK(even); /* all four corners alike */
+
+    CHECK(foil_art_store("cut", LOSSLESS, sizeof LOSSLESS)); /* a poster to cut */
+    const lv_image_dsc_t *one = foil_art_cut("cut", 40, 6);
+    CHECK(one && one->header.w == 40 && one->header.cf == LV_COLOR_FORMAT_RGB565A8); /* it is cut to size */
+    CHECK(foil_art_cut("CUT", 40, 6) == one); /* once, and kept */
+    const lv_image_dsc_t *other = foil_art_cut("cut", 106, 17);
+    CHECK(other && other != one && other->header.w == 106); /* another size is another picture */
+    const uint16_t before = ((const uint16_t *) one->data)[40 * 4 + 20];
+    foil_art_store("cut", LOSSY, sizeof LOSSY);
+    memset((void *) one->data, 0, 40 * 40 * 2);
+    const lv_image_dsc_t *anew = foil_art_cut("cut", 40, 6);
+    CHECK(anew && before && ((const uint16_t *) anew->data)[40 * 4 + 20]); /* a poster stored again is cut again */
+    foil_art_forget("cut");
+    CHECK(!foil_art_cut("cut", 40, 6)); /* a forgotten one is gone */
+    CHECK(!foil_art_cut("never", 40, 6)); /* and one never stored was never there */
+    bool kept = true;
+    const lv_image_dsc_t *shown[12];
+    const int room = foil_art_cut_room(100);
+    for (int i = 0; i < room; i++) {
+        char key[8];
+        snprintf(key, sizeof key, "r%d", i);
+        foil_art_store(key, LOSSLESS, sizeof LOSSLESS);
+        shown[i] = foil_art_cut(key, 100, 16);
+        for (int j = 0; j < i; j++) kept = kept && shown[i] && shown[i] != shown[j];
+    }
+    CHECK(kept && room >= 4); /* a page of them has a place each */
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 4) {
@@ -401,6 +451,7 @@ int main(int argc, char **argv)
     disk();
     trimming();
     fetching();
+    cutting();
     snprintf(command, sizeof command, "rm -rf '%s'", made);
     if (system(command) != 0) failures++;
     printf(failures ? "art_test: %d FAILED\n" : "art_test: all passed\n", failures);

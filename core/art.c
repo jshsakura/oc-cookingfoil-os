@@ -38,6 +38,9 @@ typedef struct {
 } slot_t;
 
 static slot_t slots[FOIL_ART_CACHE];
+/* Posters cut to the sizes screens show. Memory once taken stays with their size for good. */
+#define CUTS 48
+static FOIL_FAR slot_t cuts[CUTS];
 static uint32_t tick;
 
 /* Internal memory is nearly full on the device; anything of size comes from the PSRAM. */
@@ -205,6 +208,9 @@ static void stale(const char *name)
     for (int i = 0; i < FOIL_ART_CACHE; i++) {
         if (slots[i].used && !strcasecmp(slots[i].name, name)) slots[i].used = 0;
     }
+    for (int i = 0; i < CUTS; i++) {
+        if (cuts[i].used && !strcasecmp(cuts[i].name, name)) cuts[i].used = 0;
+    }
 }
 
 bool foil_art_store(const char *key, const uint8_t *webp, size_t size)
@@ -271,6 +277,18 @@ void foil_art_forget(const char *key)
     if (foil_art_file_name(key, name, sizeof name)) drop(name);
 }
 
+/* Shelf held. */
+static uint32_t next_tick(void)
+{
+    if (++tick == 0) {
+        /* After four thousand million asks the order starts over; the pictures stay. */
+        for (int i = 0; i < FOIL_ART_CACHE; i++) slots[i].used = slots[i].used ? 1 : 0;
+        for (int i = 0; i < CUTS; i++) cuts[i].used = cuts[i].used ? 1 : 0;
+        tick = 2;
+    }
+    return tick;
+}
+
 const lv_image_dsc_t *foil_art(const char *key)
 {
     char name[FOIL_ART_NAME], path[400];
@@ -307,15 +325,139 @@ const lv_image_dsc_t *foil_art(const char *key)
         }
     }
     if (slot) {
-        if (++tick == 0) {
-            /* After four thousand million asks the order starts over; the pictures stay. */
-            for (int i = 0; i < FOIL_ART_CACHE; i++) slots[i].used = slots[i].used ? 1 : 0;
-            tick = 2;
-        }
-        slot->used = tick;
+        slot->used = next_tick();
     }
     pthread_mutex_unlock(&shelf);
     return slot ? &slot->dsc : NULL;
+}
+
+/* ------------------------------------------------------------------ cut to size */
+
+/* How much of the pixel at x, y is inside a square with round corners, 0 to 255. */
+static uint8_t corner(int x, int y, int side, int radius)
+{
+    /* Twice the distance from the middle of the corner's circle, so that half pixels are whole numbers. */
+    const int far = 2 * (side - radius), near = 2 * radius;
+    const int px = 2 * x + 1, py = 2 * y + 1;
+    const int dx = px < near ? near - px : px > far ? px - far : 0, dy = py < near ? near - py : py > far ? py - far : 0;
+    if (!dx || !dy) return 255;
+    /* The same in sixteenths of a pixel, by a whole number root. */
+    const uint32_t square = (uint32_t) (dx * dx + dy * dy) * 64;
+    uint32_t root = 0;
+    for (uint32_t bit = 1u << 14; bit; bit >>= 1) {
+        if ((root + bit) * (root + bit) <= square) root += bit;
+    }
+    const int inside = radius * 16 + 8 - (int) root;
+    return inside <= 0 ? 0 : inside >= 16 ? 255 : (uint8_t) (inside * 255 / 16);
+}
+
+void foil_art_cut_pixels(const uint16_t *from, int side, int radius, uint8_t *out)
+{
+    enum { S = FOIL_ART_SIDE };
+    uint16_t *colour = (uint16_t *) out;
+    uint8_t *alpha = out + (size_t) side * (size_t) side * 2;
+    for (int y = 0; y < side; y++) {
+        for (int x = 0; x < side; x++) {
+            uint32_t r = 0, g = 0, b = 0, all = 0;
+#define TAKE(sx, sy, w) do { \
+        const uint32_t weight = (uint32_t) (w), c = from[(sy) * S + (sx)]; \
+        r += (c >> 11) * weight, g += (c >> 5 & 63) * weight, b += (c & 31) * weight, all += weight; \
+    } while (0)
+            if (side < S) {
+                /* Smaller: all that lies under the new pixel, by the area it covers. */
+                const int x0 = x * S, x1 = x0 + S, y0 = y * S, y1 = y0 + S;
+                for (int sy = y0 / side; sy * side < y1; sy++) {
+                    const int wy = (sy * side + side < y1 ? sy * side + side : y1) - (sy * side > y0 ? sy * side : y0);
+                    for (int sx = x0 / side; sx * side < x1; sx++) {
+                        TAKE(sx, sy, ((sx * side + side < x1 ? sx * side + side : x1) - (sx * side > x0 ? sx * side : x0)) * wy);
+                    }
+                }
+            } else {
+                /* Larger: between the four nearest. */
+                int px = (2 * x + 1) * S * 32 / side - 32, py = (2 * y + 1) * S * 32 / side - 32;
+                if (px < 0) px = 0;
+                if (py < 0) py = 0;
+                const int ix = px >> 6, iy = py >> 6, fx = px & 63, fy = py & 63;
+                const int jx = ix + 1 < S ? ix + 1 : ix, jy = iy + 1 < S ? iy + 1 : iy;
+                TAKE(ix, iy, (64 - fx) * (64 - fy));
+                TAKE(jx, iy, fx * (64 - fy));
+                TAKE(ix, jy, (64 - fx) * fy);
+                TAKE(jx, jy, fx * fy);
+            }
+#undef TAKE
+            const uint32_t half = all / 2;
+            *colour++ = (uint16_t) ((r + half) / all << 11 | (g + half) / all << 5 | (b + half) / all);
+            *alpha++ = corner(x, y, side, radius);
+        }
+    }
+}
+
+/* Two pages of the smaller sizes, and a home screen on its way out beside one coming in. */
+int foil_art_cut_room(int side)
+{
+    const int room = 200 * 1024 / (side * side * 3);
+    return room < 3 ? 3 : room > 12 ? 12 : room;
+}
+
+/* Shelf held. */
+static slot_t *cut_kept(const char *name, int side)
+{
+    for (int i = 0; i < CUTS; i++) {
+        slot_t *c = &cuts[i];
+        if (c->used && c->dsc.header.w == (uint32_t) side && !strcasecmp(c->name, name)) return c;
+    }
+    return NULL;
+}
+
+/* Shelf held. A place for one more of this size: a new one while there is room, then the one asked for longest ago. */
+static slot_t *cut_place(int side)
+{
+    slot_t *oldest = NULL, *empty = NULL;
+    int same = 0;
+    for (int i = 0; i < CUTS; i++) {
+        slot_t *c = &cuts[i];
+        if (!c->dsc.data) {
+            if (!empty) empty = c;
+        } else if (c->dsc.header.w == (uint32_t) side) {
+            same++;
+            if (!oldest || c->used < oldest->used) oldest = c;
+        }
+    }
+    if (!empty || same >= foil_art_cut_room(side)) return oldest;
+    const uint32_t bytes = (uint32_t) side * (uint32_t) side * 3;
+    empty->dsc.data = big_alloc(bytes);
+    if (!empty->dsc.data) return oldest;
+    empty->dsc.data_size = bytes;
+    empty->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    empty->dsc.header.cf = LV_COLOR_FORMAT_RGB565A8;
+    empty->dsc.header.w = empty->dsc.header.h = (uint32_t) side;
+    empty->dsc.header.stride = (uint32_t) side * 2;
+    return empty;
+}
+
+const lv_image_dsc_t *foil_art_cut(const char *key, int side, int radius)
+{
+    char name[FOIL_ART_NAME];
+    if (side < 1 || !key || !foil_art_file_name(key, name, sizeof name)) return NULL;
+    pthread_mutex_lock(&shelf);
+    slot_t *c = cut_kept(name, side);
+    if (c) c->used = next_tick();
+    pthread_mutex_unlock(&shelf);
+    if (c) return &c->dsc;
+
+    /* Only this thread changes the pixels of either cache, so the cutting itself needs no lock. */
+    const lv_image_dsc_t *whole = foil_art(key);
+    if (!whole) return NULL;
+    pthread_mutex_lock(&shelf);
+    c = cut_place(side);
+    if (c) {
+        memcpy(c->name, name, sizeof name);
+        c->used = next_tick();
+    }
+    pthread_mutex_unlock(&shelf);
+    if (!c) return NULL;
+    foil_art_cut_pixels((const uint16_t *) whole->data, side, radius, (uint8_t *) c->dsc.data);
+    return &c->dsc;
 }
 
 /* ------------------------------------------------------------------ keeping the folder small */

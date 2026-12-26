@@ -38,13 +38,14 @@ enum { THEME_RADAR = 6, THEME_CAT };
 
 typedef enum {
     S_NONE, S_HOME, S_MENU, S_STORE, S_DETAIL, S_PLAY, S_PAUSE, S_SAVES, S_SET, S_MESSAGE, S_CLOCK, S_STORAGE,
-    S_WIFI, S_HUB, S_TOUCH, S_APPS, S_APP, S_SHOP, S_KEYS, S_ITEM,
+    S_WIFI, S_HUB, S_TOUCH, S_APPS, S_APP, S_SHOP, S_KEYS, S_ITEM, S_PICKS, S_CLEAN,
 } screen_t;
 
 /* What a press asks for, packed with a number into the pointer LVGL hands back. */
 enum {
     A_GO, A_PICK, A_DETAIL, A_PLAY, A_DELETE, A_THEME, A_PAD, A_BRIGHT, A_VOLUME, A_QUIT, A_REST, A_LANG, A_RING, A_WIFI_SETUP,
     A_WIFI_FORGET, A_PAIR, A_HUB_FORGET, A_GET, A_CANCEL, A_REFRESH, A_TRIM, A_BACK, A_APP, A_TOOL, A_SHOP, A_FIND, A_KEY, A_PAGE, A_SHOW, A_ITEM, A_ERASE, A_SHELF, A_PALETTE, A_LOCK, A_FACE, A_MARK,
+    A_TICK, A_CLEAN, A_SWEEP,
 };
 #define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
 
@@ -175,6 +176,10 @@ LV_IMAGE_DECLARE(foil_spot_dice);
 LV_IMAGE_DECLARE(foil_icon_plus);
 LV_IMAGE_DECLARE(foil_icon_moon);
 LV_IMAGE_DECLARE(foil_icon_open);
+LV_IMAGE_DECLARE(foil_icon_warm);
+LV_IMAGE_DECLARE(foil_icon_rain);
+LV_IMAGE_DECLARE(foil_icon_drop);
+LV_IMAGE_DECLARE(foil_icon_wind);
 LV_IMAGE_DECLARE(foil_spot_paint);
 LV_IMAGE_DECLARE(foil_spot_sun);
 LV_IMAGE_DECLARE(foil_spot_globe);
@@ -229,12 +234,15 @@ enum { RING_PLACES = 11 };
 typedef struct {
     const lv_image_dsc_t *image;
     const char *name, *value, *hint;
+    const char *about; /* what it is for, in two short lines */
     int level, most; /* most == 0: there is no level, only words */
     void *action, *less, *more;
+    int full; /* how much of it is taken, 1 to 100: a bar in the lens. 0 when there is nothing to fill */
 } ui_ring_item_t;
 void ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action);
 void ui_ring_lens(const ui_ring_item_t *it);
-#define LENS_FOOT 50 /* a fifth of the lens */
+#define LENS_FOOT 48 /* a fifth of the lens */
+#define LENS_GAP 6   /* between the lens and its foot */
 lv_obj_t *ui_lens(const char *hint, void *action);
 /* A picture that keeps its own colours. */
 lv_obj_t *ui_picture(lv_obj_t *parent, const lv_image_dsc_t *image);
@@ -293,6 +301,21 @@ uint32_t ui_frame_mark(void);
 void ui_net_rim(void);
 void ui_store_shelf(int by);
 void ui_store_kind(int newest);
+/* A band across a list, and a second thing to do in it: the same cap as the main one, in the colour of a card. */
+lv_obj_t *ui_band(lv_obj_t *list, int tall);
+void ui_quiet_button(lv_obj_t *in, int x, int w, const lv_image_dsc_t *image, const char *words, uint32_t ink, void *action);
+
+/* Making room (ui_storage.c): games picked by hand, and the page that says what goes before it does. */
+void ui_picks_screen(void);
+void ui_picks_tick(int index);
+void ui_picks_none(void);
+void ui_clean_screen(void);
+void ui_clean_ask(int what);
+/* Does what the page asked. False when it has to be asked once more. */
+bool ui_clean_do(bool saves);
+/* One game goes, with whatever waits on it. */
+bool ui_game_drop(int index, bool saves);
+
 /* The page of one game (ui_game.c): of the library, or of the store. `armed` is the one about to be deleted. */
 void ui_detail_screen(int index, int armed);
 void ui_item_pick(int index);

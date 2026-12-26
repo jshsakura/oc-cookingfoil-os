@@ -53,7 +53,7 @@ list(APPEND UI ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/zones.
 # Posters. The page has no hub of its own, so core/hub_art.c stays out like core/hub.c.
 include(${ROOT}/ports/libwebp.cmake)
 # The shell is the recorded one (shell.c); the terminal and the session are the real code.
-add_executable(foil main.c ${UI} ${ROOT}/core/play.c ${ROOT}/core/library.c ${ROOT}/core/weather.c ${ROOT}/core/hub_json.c ${ROOT}/core/art.c ${ROOT}/core/cat_picture.c ${LIBWEBP_SRC}
+add_executable(foil main.c ${UI} ${ROOT}/core/play.c ${ROOT}/core/library.c ${ROOT}/core/clean.c ${ROOT}/core/weather.c ${ROOT}/core/hub_json.c ${ROOT}/core/art.c ${ROOT}/core/cat_picture.c ${LIBWEBP_SRC}
   ${ROOT}/core/term.c ${ROOT}/core/shell.c ${ROOT}/ports/shell_canned.c shell.c
   ${ASSETS} ${FOIL_EXTRA})
 target_link_libraries(foil engines lvgl)

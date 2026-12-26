@@ -42,6 +42,9 @@
 
 /* Long enough for a network name and its password. */
 #define LINE 160
+/* Above the network's thread (3) and below the one that reads the touch chip (6). The loop
+   sleeps every round, so whatever is below still gets its turn. */
+#define UI_PRIORITY 4
 
 static QueueHandle_t lines;
 
@@ -159,6 +162,7 @@ static uint32_t tick(void) { return (uint32_t) (esp_timer_get_time() / 1000); }
 
 void app_main(void)
 {
+    vTaskPrioritySet(NULL, UI_PRIORITY);
     board_start();
     lv_init();
     lv_tick_set_cb(tick);

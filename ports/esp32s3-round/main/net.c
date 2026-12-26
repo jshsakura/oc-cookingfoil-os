@@ -67,7 +67,9 @@ bool port_net_spawn(void *(*run)(void *))
     mine.stack_size = 12288;
     mine.stack_alloc_caps = STACK_CAPS;
     mine.prio = 3;
-    mine.pin_to_core = 0;
+    /* Either core: the second is free unless a game runs. Unpacking a poster takes most of a
+     * second, and the interface on the first must not wait for it (see UI_PRIORITY in main.c). */
+    mine.pin_to_core = tskNO_AFFINITY;
     mine.thread_name = "net";
     esp_pthread_set_cfg(&mine);
     pthread_t thread;

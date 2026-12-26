@@ -44,6 +44,16 @@ bool foil_art_store(const char *key, const uint8_t *webp, size_t size);
  */
 const lv_image_dsc_t *foil_art(const char *key);
 
+/*
+ * The same poster at another size, with its corners already rounded and see-through, so that
+ * drawing it is a plain copy: stretching and clipping it anew cost most of a slide's time.
+ * Made once and kept; the pointer lasts as foil_art()'s does, counted among posters of the
+ * same `side`, of which foil_art_cut_room(side) are kept. NULL when there is no poster or
+ * no memory. Only the thread that runs LVGL may call this.
+ */
+const lv_image_dsc_t *foil_art_cut(const char *key, int side, int radius);
+int foil_art_cut_room(int side);
+
 /* Is there a poster on disk? Looks at the folder and reads nothing. Safe from any thread. */
 bool foil_art_has(const char *key);
 void foil_art_forget(const char *key);
@@ -69,5 +79,7 @@ bool foil_art_file_key(const char *name, char *out, size_t size);
 /* Fits w x h pixels of R, G, B, A bytes to the square: the middle is kept when it is not
    square, see-through parts are laid on FOIL_ART_MATTE. `out` holds FOIL_ART_SIDE squared. */
 void foil_art_scale(const uint8_t *rgba, int w, int h, uint16_t *out);
+/* A stored poster to `side` squared: colours first, then a plane of alpha with the corners cut. */
+void foil_art_cut_pixels(const uint16_t *from, int side, int radius, uint8_t *out);
 /* What shows through a picture with holes, as 0xRRGGBB: a white the screen has exactly. */
 #define FOIL_ART_MATTE 0xf7f7f7

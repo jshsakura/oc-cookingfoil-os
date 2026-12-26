@@ -15,6 +15,8 @@
 #define QUIET 0xa9a8a3
 #define PALE 0xf2f1ee
 #define TRACK 0x1c1c22
+#define KEY 0x303037 /* a key that is off, and the same one held */
+#define KEY_DOWN 0x4a4a54
 
 /* Kept by number in the settings. */
 enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR };
@@ -52,7 +54,7 @@ static lv_obj_t *weather_row(uint32_t ink, uint32_t quiet)
 {
     foil_weather_t w;
     char words[24];
-    if (!foil_weather(&w)) return NULL;
+    if (!foil_settings.sky || !foil_weather(&w)) return NULL;
     lv_obj_t *row = ui_group(f.all, 8);
     ui_picture(row, ui_sky(w.sky, true));
     snprintf(words, sizeof words, "%d°", w.temp);
@@ -202,7 +204,7 @@ static void face_tower(void)
         f.side[1] = at(ui_text(f.all, "", &foil_text_20, QUIET), -184, 14);
     }
     if (foil_settings.ampm) f.half = lv_obj_get_child(at(ui_chip(f.all, "AM", BUTTER, INK), -184, foil_settings.date ? -54 : 0), 0);
-    if (foil_weather(&w)) {
+    if (foil_settings.sky && foil_weather(&w)) {
         at(ui_picture(f.all, ui_sky(w.sky, true)), 184, -18);
         snprintf(words, sizeof words, "%d°", w.temp);
         at(ui_text(f.all, words, &foil_bold_25, PALE), 186, 16);
@@ -237,7 +239,7 @@ static void face_hands(void)
     foil_weather_t w;
     for (int i = 0; i < 12; i++) spoke(line(i % 3 ? 5 : 9, i % 3 ? 0x55555c : PALE), marks[i], i * 30, i % 3 ? 210 : 192, 224);
     day_row(92, &foil_text_20, BUTTER, INK, QUIET);
-    if (foil_weather(&w)) {
+    if (foil_settings.sky && foil_weather(&w)) {
         char words[8];
         lv_obj_t *sky = ui_group(f.all, 8);
         ui_picture(sky, ui_sky(w.sky, true));
@@ -305,8 +307,8 @@ static void face_hours(void)
         snprintf(words, sizeof words, "%d°", w.next[i].temp);
         lv_obj_align(ui_text(band, words, &foil_bold_25, PALE), LV_ALIGN_CENTER, P(x), P(38));
     }
-    at(time_row(62, PALE, BUTTER), 0, 118);
-    day_row(168, &foil_text_20, BUTTER, INK, QUIET);
+    at(time_row(62, PALE, BUTTER), 0, 112);
+    day_row(160, &foil_text_20, BUTTER, INK, QUIET);
 }
 
 /* The glass in four, a thing about the air in each, and the time where they meet. */
@@ -314,16 +316,20 @@ static void face_air(void)
 {
     foil_weather_t w;
     if (!sky_known(&w)) return;
-    const struct { const char *name, *form; int value; uint32_t color; } four[4] = {
-        {"체감", "%d°", w.feels, BUTTER}, {"비", "%d%%", w.rain, 0x7cc4f4}, {"습도", "%d%%", w.humidity, 0x7fd6a8}, {"바람", "%dkm/h", w.wind, PALE}};
+    const struct { const char *name, *form; int value; uint32_t color; const lv_image_dsc_t *icon; } four[4] = {
+        {"체감", "%d°", w.feels, BUTTER, &foil_icon_warm}, {"비", "%d%%", w.rain, 0x7cc4f4, &foil_icon_rain},
+        {"습도", "%d%%", w.humidity, 0x7fd6a8, &foil_icon_drop}, {"바람", "%dkm/h", w.wind, PALE, &foil_icon_wind}};
     at(ui_box(f.all, 0, 0, 4, BASE, TRACK, 0), 0, 0);
     at(ui_box(f.all, 0, 0, BASE, 4, TRACK, 0), 0, 0);
     for (int i = 0; i < 4; i++) {
         char words[16];
-        const int x = i % 2 ? 98 : -98, y = i / 2 ? 118 : -118;
+        const int x = i % 2 ? 98 : -98, y = i / 2 ? 106 : -106;
         snprintf(words, sizeof words, four[i].form, four[i].value);
         at(ui_text(f.all, words, ui_font(i == 3 ? 34 : 50), four[i].color), x, y + (i / 2 ? 0 : 4));
-        at(ui_text(f.all, four[i].name, &foil_text_20, QUIET), x, y + (i / 2 ? 42 : -38));
+        lv_obj_t *name = ui_group(f.all, 5);
+        ui_icon(name, four[i].icon, four[i].color);
+        ui_text(name, four[i].name, &foil_text_20, QUIET);
+        at(name, x, y + (i / 2 ? 42 : -38));
     }
     const bool day = foil_settings.ampm || foil_settings.date;
     at(ui_box(f.all, 0, 0, day ? 244 : 196, day ? 120 : 104, NIGHT, R_PILL), 0, 0);
@@ -404,43 +410,42 @@ void ui_face_nudge(void)
     lv_anim_start(&a);
 }
 
-/* What every lock screen may carry, each a press away and seen at once on the clock behind. */
-static void marks(void)
+/* The faces the weather is an extra on. The rest are made of it, or leave no room. */
+static bool sky_is_extra(int kind) { return kind == F_DIGITS || kind == F_HANDS || kind == F_TOWER; }
+
+/* What a lock screen may carry, each a press away and seen at once on the clock behind. Butter is on, dark is off. */
+static void marks(int kind)
 {
-    static const char *const WHAT[2] = {"AM/PM", "날짜"};
-    lv_obj_t *row = ui_group(ui.root, 8);
-    for (int i = 0; i < 2; i++) {
-        const bool on = i ? foil_settings.date : foil_settings.ampm;
-        lv_obj_t *key = ui_box(row, 0, 0, 102, 46, on ? BUTTER : 0x303037, R_PILL);
-        ui_press(key, on ? BUTTER_DOWN : 0x4a4a54, ACT(A_MARK, i));
-        lv_obj_center(ui_text(key, WHAT[i], &foil_text_20, on ? INK : PALE));
+    lv_obj_t *row = ui_group(ui.root, 6);
+    for (int i = 0; i < (sky_is_extra(kind) ? 3 : 2); i++) {
+        const bool on = i == 2 ? foil_settings.sky : i ? foil_settings.date : foil_settings.ampm;
+        const uint32_t ink = on ? INK : QUIET;
+        lv_obj_t *key = ui_box(row, 0, 0, 52, 46, on ? BUTTER : KEY, R_PILL);
+        ui_press(key, on ? BUTTER_DOWN : KEY_DOWN, ACT(A_MARK, i));
+        lv_obj_center(i ? ui_icon(key, i == 2 ? &foil_icon_sky : &foil_icon_cal, ink) : ui_text(key, "AM", &foil_text_20, ink));
     }
-    lv_obj_align(row, LV_ALIGN_CENTER, 0, P(180));
+    lv_obj_align(row, LV_ALIGN_CENTER, 0, P(150));
 }
 
-/* While choosing: the name of what is shown, between the one before and the one after. */
+/* While choosing: one before and one after on either side, what the clock carries between them, and its name to take it. */
 static void chooser(int kind)
 {
     /* The keys lie on a ground of their own, and the clock moves up so that its date stays in sight. */
-    static const uint8_t UP[FOIL_LOCKS] = {[F_HANDS] = 36, [F_WEATHER] = 94, [F_TOWER] = 34, [F_ORBIT] = 76, [F_HOURS] = 110, [F_AIR] = 30};
-    if (kind >= 0) {
-        lv_obj_set_y(f.all, -P(UP[kind]));
-        ui_box(ui.root, 0, 318, BASE, BASE - 318, TRACK, 0);
-    }
-    lv_obj_t *row = ui_group(ui.root, 6);
+    static const uint8_t UP[FOIL_LOCKS] = {[F_DIGITS] = 22, [F_HANDS] = 24, [F_WEATHER] = 50, [F_TOWER] = 52, [F_ORBIT] = 62, [F_HOURS] = 59, [F_AIR] = 44};
+    if (kind >= 0) lv_obj_set_y(f.all, -P(UP[kind]));
+    ui_box(ui.root, 0, 352, BASE, BASE - 352, TRACK, 0);
     for (int side = 0; side < 2; side++) {
-        if (side) {
-            lv_obj_t *name = ui_box(row, 0, 0, 142, 52, BUTTER, R_PILL);
-            ui_press(name, BUTTER_DOWN, ACT(A_GO, S_SET));
-            lv_obj_center(ui_text(name, ui_face_name(kind), &foil_text_20, INK));
-        }
-        lv_obj_t *turn = ui_box(row, 0, 0, 52, 52, 0x303037, R_PILL);
-        ui_press(turn, 0x4a4a54, ACT(A_FACE, side ? 1 : -1));
+        lv_obj_t *turn = ui_box(ui.root, 0, 0, 46, 46, KEY, R_PILL);
+        ui_press(turn, KEY_DOWN, ACT(A_FACE, side ? 1 : -1));
         lv_obj_set_ext_click_area(turn, P(8));
         lv_obj_center(ui_icon(turn, side ? &foil_icon_next : &foil_icon_back, PALE));
+        lv_obj_align(turn, LV_ALIGN_CENTER, P(side ? 118 : -118), P(150));
     }
-    lv_obj_align(row, LV_ALIGN_CENTER, 0, P(kind < 0 ? 166 : 122));
-    if (kind >= 0) marks();
+    if (kind >= 0) marks(kind);
+    lv_obj_t *name = ui_box(ui.root, 0, 0, 180, 36, PALE, R_PILL);
+    ui_press(name, QUIET, ACT(A_GO, S_SET));
+    lv_obj_center(ui_text(name, ui_face_name(kind), &foil_text_20, INK));
+    lv_obj_align(name, LV_ALIGN_CENTER, 0, P(195));
 }
 
 void ui_face_screen(bool resting, bool choosing, void *action)
