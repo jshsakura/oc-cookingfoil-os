@@ -1,0 +1,471 @@
+/*
+ * The lock screens. Each is drawn once and then touched once a minute; only the one
+ * with a cat does anything in between, and that is a blink or a yawn. Left to rest, the picture drifts a few
+ * dots so the glass wears evenly.
+ */
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#include "cat_picture.h"
+#include "hub.h"
+#include "ui_kit.h"
+#include "weather.h"
+
+#define QUIET 0xa9a8a3
+#define PALE 0xf2f1ee
+#define TRACK 0x1c1c22
+
+/* Kept by number in the settings. */
+enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR };
+static const char *const NAMES[FOIL_LOCKS] = {"디지털 시계", "hiphop", "아날로그 시계", "날씨 시계", "큰 숫자", "테두리 시계", "시간별 날씨", "상세 날씨"};
+static const char *const DAYS[7] = {"일", "월", "화", "수", "목", "금", "토"};
+
+/* What changes with the minute. Whatever a face does not have stays NULL. */
+static struct {
+    lv_obj_t *all, *hour, *minute, *date, *half, *side[2], *hands[2], *ring;
+    int kind, shown, sky;
+    bool resting;
+} f;
+
+const char *ui_face_name(int which) { return which >= 0 && which < FOIL_LOCKS ? NAMES[which] : "끔"; }
+
+static lv_obj_t *at(lv_obj_t *o, int x, int y)
+{
+    lv_obj_align(o, LV_ALIGN_CENTER, P(x), P(y));
+    return o;
+}
+
+/* Battery and network, the same two marks on every face. */
+static lv_obj_t *state_row(uint32_t ink)
+{
+    bool charging = false;
+    const int battery = ui_battery_now(&charging);
+    lv_obj_t *row = ui_group(f.all, 10);
+    if (battery >= 0) ui_battery(row, battery, charging, ink);
+    if (foil_wifi_state() == FOIL_WIFI_UP) ui_icon(row, &foil_icon_wifi, ink);
+    return row;
+}
+
+/* The sky, how warm it is, and the day's reach. NULL while nothing is known. */
+static lv_obj_t *weather_row(uint32_t ink, uint32_t quiet)
+{
+    foil_weather_t w;
+    char words[24];
+    if (!foil_weather(&w)) return NULL;
+    lv_obj_t *row = ui_group(f.all, 8);
+    ui_picture(row, ui_sky(w.sky, true));
+    snprintf(words, sizeof words, "%d°", w.temp);
+    ui_text(row, words, &foil_bold_25, ink);
+    snprintf(words, sizeof words, "%d° / %d°", w.low, w.high);
+    ui_text(row, words, &foil_text_20, quiet);
+    return row;
+}
+
+/* The time on one line: pale hours, butter minutes. */
+static lv_obj_t *time_row(int size, uint32_t ink, uint32_t second)
+{
+    lv_obj_t *row = ui_group(f.all, 2);
+    f.hour = ui_text(row, "", ui_font(size), ink);
+    lv_obj_t *colon = ui_text(row, ":", ui_font(size), ink);
+    lv_obj_set_style_text_opa(colon, 110, 0);
+    lv_obj_set_style_translate_y(colon, -P(size / 14), 0);
+    f.minute = ui_text(row, "", ui_font(size), second);
+    return row;
+}
+
+/* Which half of the day it is on a small label, and the date: either, both or none, as the settings say. */
+static void day_row(int y, const lv_font_t *font, uint32_t ground, uint32_t on_it, uint32_t ink)
+{
+    if (!foil_settings.ampm && !foil_settings.date) return;
+    lv_obj_t *row = at(ui_group(f.all, 8), 0, y);
+    if (foil_settings.ampm) f.half = lv_obj_get_child(ui_chip(row, "AM", ground, on_it), 0);
+    if (foil_settings.date) f.date = ui_text(row, "", font, ink);
+}
+
+/* ------------------------------------------------------------------ hiphop: Moni, on the whole glass */
+
+static struct {
+    lv_obj_t *image;
+    lv_timer_t *alive;
+    int step;
+    const struct move *move;
+} cat;
+
+/* His eyes are thick bars and are shut only for the moment of a blink, whatever else he does.
+ * What he does, a part at a time, and how long each is held. The first is the wait before. */
+struct move {
+    int count;
+    struct { uint8_t part; int16_t ms; } steps[8];
+};
+static const struct move BLINK = {3, {{MONI_EYES_HALF, 50}, {MONI_EYES_SHUT, 90}, {MONI_EYES_OPEN, 0}}};
+static const struct move YAWN = {4, {{MONI_MOUTH_HALF, 90}, {MONI_MOUTH_OPEN, 900}, {MONI_MOUTH_HALF, 90}, {MONI_MOUTH_SHUT, 0}}};
+
+/* Only the part that changes is drawn again. */
+static void cat_wear(int part)
+{
+    const foil_part_t *p = &foil_moni[part];
+    if (!foil_cat_picture(p)) return;
+    lv_area_t image;
+    lv_obj_get_coords(cat.image, &image);
+    lv_area_t box = {image.x1 + P(p->x) - 1, image.y1 + P(p->y) - 1, image.x1 + P(p->x + p->w) + 1, image.y1 + P(p->y + p->h) + 1};
+    lv_obj_invalidate_area(cat.image, &box);
+}
+
+static void cat_lives(lv_timer_t *t)
+{
+    if (!cat.move) {
+        cat.move = lv_rand(0, 7) ? &BLINK : &YAWN;
+        cat.step = 0;
+    }
+    cat_wear(cat.move->steps[cat.step].part);
+    const int hold = cat.move->steps[cat.step].ms;
+    if (++cat.step == cat.move->count) cat.move = NULL;
+    lv_timer_set_period(t, cat.move ? (uint32_t) hold : lv_rand(2400, 6000));
+}
+
+static void cat_gone(lv_event_t *e)
+{
+    /* The next screen may already hold a cat of its own. */
+    if (lv_event_get_target(e) != cat.image) return;
+    if (cat.alive) lv_timer_delete(cat.alive);
+    memset(&cat, 0, sizeof cat);
+    foil_cat_picture_free();
+}
+
+static void face_hiphop(void)
+{
+    if (cat.alive) lv_timer_delete(cat.alive);
+    memset(&cat, 0, sizeof cat);
+    const lv_image_dsc_t *picture = foil_cat_picture_dsc();
+    if (!picture) return;
+    cat.image = lv_image_create(f.all);
+    lv_obj_add_event_cb(cat.image, cat_gone, LV_EVENT_DELETE, NULL);
+    cat_wear(MONI_FACE);
+    lv_image_set_src(cat.image, picture);
+    lv_image_set_pivot(cat.image, 0, 0);
+    if (ui.stage != BASE) lv_image_set_scale(cat.image, (uint32_t) (ui.stage * 256 / BASE));
+    /* On his cap, which is butter from the top of the glass to his brow. */
+    at(time_row(80, INK, INK), 0, -134);
+    day_row(-190, &foil_text_20, INK, BUTTER, INK);
+    at(state_row(0xe6e4df), 0, 196);
+    if (!ui_frozen()) cat.alive = lv_timer_create(cat_lives, 1500, NULL);
+}
+
+/* ------------------------------------------------------------------------- the plainer ones */
+
+static void face_digits(void)
+{
+    day_row(-118, ui_font(27), BUTTER, INK, QUIET);
+    at(time_row(118, PALE, BUTTER), 0, -24);
+    lv_obj_t *sky = weather_row(PALE, QUIET);
+    if (sky) at(sky, 0, 78);
+    at(state_row(QUIET), 0, sky ? 126 : 96);
+    const char *game = ui_waiting_game();
+    if (!game) return;
+    /* A game that waits to be gone back to. */
+    lv_obj_t *chip = ui_chip(f.all, game, TRACK, QUIET), *words = lv_obj_get_child(chip, 0);
+    lv_obj_set_style_max_width(words, P(190), 0);
+    lv_label_set_long_mode(words, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(words, lv_font_get_line_height(&foil_text_20));
+    at(chip, 0, 168);
+}
+
+static void face_weather(void)
+{
+    foil_weather_t w;
+    char words[48];
+    at(time_row(62, PALE, BUTTER), 0, 102);
+    day_row(152, &foil_text_20, BUTTER, INK, QUIET);
+    at(state_row(QUIET), 0, 188);
+    if (!foil_weather(&w)) {
+        at(ui_picture(f.all, ui_sky(SKY_PARTLY, false)), 0, -100);
+        at(ui_text(f.all, "아직 날씨 정보가 없습니다", &foil_text_20, QUIET), 0, -20);
+        return;
+    }
+    at(ui_picture(f.all, ui_sky(w.sky, false)), 0, -152);
+    snprintf(words, sizeof words, "%d°", w.temp);
+    at(ui_text(f.all, words, ui_font(84), PALE), 8, -58);
+    snprintf(words, sizeof words, "%s  %d° / %d°", ui_word(ui_sky_words(w.sky)), w.low, w.high);
+    at(ui_text(f.all, words, &foil_bold_25, QUIET), 0, 18);
+}
+
+static void face_tower(void)
+{
+    foil_weather_t w;
+    char words[16];
+    f.hour = at(ui_text(f.all, "", ui_font(196), PALE), 0, -88);
+    f.minute = at(ui_text(f.all, "", ui_font(196), BUTTER), 0, 88);
+    /* What is left of the glass, either side. */
+    if (foil_settings.date) {
+        f.side[0] = at(ui_text(f.all, "", &foil_bold_25, PALE), -184, -16);
+        f.side[1] = at(ui_text(f.all, "", &foil_text_20, QUIET), -184, 14);
+    }
+    if (foil_settings.ampm) f.half = lv_obj_get_child(at(ui_chip(f.all, "AM", BUTTER, INK), -184, foil_settings.date ? -54 : 0), 0);
+    if (foil_weather(&w)) {
+        at(ui_picture(f.all, ui_sky(w.sky, true)), 184, -18);
+        snprintf(words, sizeof words, "%d°", w.temp);
+        at(ui_text(f.all, words, &foil_bold_25, PALE), 186, 16);
+    }
+}
+
+/* A line from one distance off the middle to another, at so many degrees past twelve. */
+static void spoke(lv_obj_t *line, lv_point_precise_t *ends, int degrees, int from, int to)
+{
+    for (int i = 0; i < 2; i++) {
+        const int far = P(i ? to : from);
+        ends[i].x = ui.stage / 2 + far * lv_trigo_sin((int16_t) degrees) / 32767;
+        ends[i].y = ui.stage / 2 - far * lv_trigo_cos((int16_t) degrees) / 32767;
+    }
+    lv_line_set_points(line, ends, 2);
+}
+
+static lv_obj_t *line(int thick, uint32_t color)
+{
+    lv_obj_t *l = lv_line_create(f.all);
+    lv_obj_set_size(l, ui.stage, ui.stage);
+    lv_obj_set_style_line_width(l, P(thick), 0);
+    lv_obj_set_style_line_color(l, C(color), 0);
+    lv_obj_set_style_line_rounded(l, true, 0);
+    return l;
+}
+
+/* Two hands on the whole glass, with the hours out at its rim. */
+static void face_hands(void)
+{
+    static lv_point_precise_t marks[12][2];
+    foil_weather_t w;
+    for (int i = 0; i < 12; i++) spoke(line(i % 3 ? 5 : 9, i % 3 ? 0x55555c : PALE), marks[i], i * 30, i % 3 ? 210 : 192, 224);
+    day_row(92, &foil_text_20, BUTTER, INK, QUIET);
+    if (foil_weather(&w)) {
+        char words[8];
+        lv_obj_t *sky = ui_group(f.all, 8);
+        ui_picture(sky, ui_sky(w.sky, true));
+        snprintf(words, sizeof words, "%d°", w.temp);
+        ui_text(sky, words, &foil_bold_25, PALE);
+        at(sky, 0, -98);
+    }
+    at(state_row(QUIET), 0, 128);
+    f.hands[0] = line(18, PALE);
+    f.hands[1] = line(10, BUTTER);
+    at(ui_box(f.all, 0, 0, 30, 30, BUTTER, R_PILL), 0, 0);
+    at(ui_box(f.all, 0, 0, 10, 10, NIGHT, R_PILL), 0, 0);
+}
+
+/* The hour fills the rim, minute by minute. */
+static void face_orbit(void)
+{
+    f.ring = lv_arc_create(f.all);
+    lv_obj_remove_style(f.ring, NULL, LV_PART_KNOB);
+    lv_obj_remove_flag(f.ring, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(f.ring, ui.stage, ui.stage);
+    lv_obj_center(f.ring);
+    lv_arc_set_rotation(f.ring, 270);
+    lv_arc_set_bg_angles(f.ring, 0, 360);
+    lv_arc_set_range(f.ring, 0, 60);
+    lv_obj_set_style_arc_width(f.ring, P(26), 0);
+    lv_obj_set_style_arc_color(f.ring, C(TRACK), 0);
+    lv_obj_set_style_arc_width(f.ring, P(26), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(f.ring, C(BUTTER), LV_PART_INDICATOR);
+    f.hour = at(ui_text(f.all, "", ui_font(196), PALE), 0, -34);
+    f.minute = at(ui_text(f.all, "", ui_font(62), BUTTER), 0, 84);
+    day_row(134, &foil_text_20, BUTTER, INK, QUIET);
+    at(state_row(QUIET), 0, 168);
+}
+
+/* False, and a word about it, when there is no weather to show. */
+static bool sky_known(foil_weather_t *w)
+{
+    if (foil_weather(w)) return true;
+    at(ui_picture(f.all, ui_sky(SKY_PARTLY, false)), 0, -100);
+    at(ui_text(f.all, "아직 날씨 정보가 없습니다", &foil_text_20, QUIET), 0, -20);
+    at(time_row(62, PALE, BUTTER), 0, 102);
+    day_row(152, &foil_text_20, BUTTER, INK, QUIET);
+    return false;
+}
+
+/* Now on top, the next hours in a row across the widest of the glass. */
+static void face_hours(void)
+{
+    foil_weather_t w;
+    char words[24];
+    if (!sky_known(&w)) return;
+    at(state_row(QUIET), 0, -204);
+    lv_obj_t *now = ui_group(f.all, 10);
+    ui_picture(now, ui_sky(w.sky, false));
+    snprintf(words, sizeof words, "%d°", w.temp);
+    ui_text(now, words, ui_font(84), PALE);
+    at(now, 0, -126);
+    lv_obj_t *band = at(ui_box(f.all, 0, 0, BASE, 128, TRACK, 0), 0, 8);
+    for (int i = 0; i < FOIL_HOURS; i++) {
+        const int x = (i * 2 - FOIL_HOURS + 1) * 50;
+        snprintf(words, sizeof words, ui_word("%d시"), w.next[i].hour);
+        lv_obj_align(ui_text(band, words, &foil_text_20, QUIET), LV_ALIGN_CENTER, P(x), P(-40));
+        lv_obj_align(ui_picture(band, ui_sky(w.next[i].sky, true)), LV_ALIGN_CENTER, P(x), P(-4));
+        snprintf(words, sizeof words, "%d°", w.next[i].temp);
+        lv_obj_align(ui_text(band, words, &foil_bold_25, PALE), LV_ALIGN_CENTER, P(x), P(38));
+    }
+    at(time_row(62, PALE, BUTTER), 0, 118);
+    day_row(168, &foil_text_20, BUTTER, INK, QUIET);
+}
+
+/* The glass in four, a thing about the air in each, and the time where they meet. */
+static void face_air(void)
+{
+    foil_weather_t w;
+    if (!sky_known(&w)) return;
+    const struct { const char *name, *form; int value; uint32_t color; } four[4] = {
+        {"체감", "%d°", w.feels, BUTTER}, {"비", "%d%%", w.rain, 0x7cc4f4}, {"습도", "%d%%", w.humidity, 0x7fd6a8}, {"바람", "%dkm/h", w.wind, PALE}};
+    at(ui_box(f.all, 0, 0, 4, BASE, TRACK, 0), 0, 0);
+    at(ui_box(f.all, 0, 0, BASE, 4, TRACK, 0), 0, 0);
+    for (int i = 0; i < 4; i++) {
+        char words[16];
+        const int x = i % 2 ? 98 : -98, y = i / 2 ? 118 : -118;
+        snprintf(words, sizeof words, four[i].form, four[i].value);
+        at(ui_text(f.all, words, ui_font(i == 3 ? 34 : 50), four[i].color), x, y + (i / 2 ? 0 : 4));
+        at(ui_text(f.all, four[i].name, &foil_text_20, QUIET), x, y + (i / 2 ? 42 : -38));
+    }
+    const bool day = foil_settings.ampm || foil_settings.date;
+    at(ui_box(f.all, 0, 0, day ? 244 : 196, day ? 120 : 104, NIGHT, R_PILL), 0, 0);
+    at(time_row(62, PALE, BUTTER), 0, day ? 16 : 0);
+    day_row(-34, &foil_text_20, BUTTER, INK, QUIET);
+}
+
+/* -------------------------------------------------------------------------------- the minute */
+
+static void say(lv_obj_t *label, const char *words)
+{
+    if (label && strcmp(lv_label_get_text(label), words)) lv_label_set_text(label, words);
+}
+
+static void date_words(const struct tm *tm, char *out, size_t size)
+{
+    static const char *const MONTHS[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    if (tm->tm_year <= 124) snprintf(out, size, "%s", ui_word("시간을 동기화하고 있습니다"));
+    else if (foil_settings.lang) snprintf(out, size, "%s, %s %d", ui_word(DAYS[tm->tm_wday]), MONTHS[tm->tm_mon], tm->tm_mday);
+    else snprintf(out, size, "%d월 %d일 %s요일", tm->tm_mon + 1, tm->tm_mday, DAYS[tm->tm_wday]);
+}
+
+void ui_face_tick(void)
+{
+    /* New weather is a new picture. */
+    if (f.sky != foil_weather_seen()) {
+        f.sky = foil_weather_seen();
+        return ui_again();
+    }
+    const struct tm tm = ui_time();
+    if (tm.tm_min == f.shown) return;
+    f.shown = tm.tm_min;
+    char words[48];
+    const bool set = tm.tm_year > 124;
+    snprintf(words, sizeof words, set ? (f.kind == F_TOWER ? "%02d" : "%d") : "--", foil_settings.ampm ? (tm.tm_hour + 11) % 12 + 1 : tm.tm_hour);
+    say(f.hour, words);
+    snprintf(words, sizeof words, set ? "%02d" : "--", tm.tm_min);
+    say(f.minute, words);
+    date_words(&tm, words, sizeof words);
+    say(f.date, words);
+    say(f.half, tm.tm_hour < 12 ? "AM" : "PM");
+    if (f.side[0] && set) {
+        say(f.side[0], ui_word(DAYS[tm.tm_wday]));
+        snprintf(words, sizeof words, "%d.%d", tm.tm_mon + 1, tm.tm_mday);
+        say(f.side[1], words);
+    }
+    if (f.hands[0]) {
+        static lv_point_precise_t ends[2][2];
+        spoke(f.hands[0], ends[0], tm.tm_hour % 12 * 30 + tm.tm_min / 2, 0, 112);
+        spoke(f.hands[1], ends[1], tm.tm_min * 6, 0, 176);
+    }
+    if (f.ring) lv_arc_set_value(f.ring, set ? tm.tm_min : 0);
+    /* A picture that never moves wears an AMOLED unevenly, so the resting face drifts. */
+    lv_obj_set_style_translate_x(f.all, f.resting ? (tm.tm_min % 5 - 2) * P(3) : 0, 0);
+    lv_obj_set_style_translate_y(f.all, f.resting ? (tm.tm_min % 3 - 1) * P(3) : 0, 0);
+}
+
+/* A lock screen opens upwards: a short bar at its foot says so, and a touch makes it start to go. */
+static void handle(void)
+{
+    const int y = f.kind == F_HANDS ? 164 : f.kind == F_ORBIT ? 194 : 220;
+    at(ui_box(f.all, 0, 0, 52, 5, 0x8a8a90, R_PILL), 0, y);
+}
+
+static void lift(void *all, int32_t y) { lv_obj_set_y(all, y); }
+
+void ui_face_nudge(void)
+{
+    if (!f.all || ui_frozen()) return;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, f.all);
+    lv_anim_set_exec_cb(&a, lift);
+    lv_anim_set_values(&a, 0, -P(26));
+    lv_anim_set_duration(&a, 130);
+    lv_anim_set_reverse_duration(&a, 220);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
+}
+
+/* What every lock screen may carry, each a press away and seen at once on the clock behind. */
+static void marks(void)
+{
+    static const char *const WHAT[2] = {"AM/PM", "날짜"};
+    lv_obj_t *row = ui_group(ui.root, 8);
+    for (int i = 0; i < 2; i++) {
+        const bool on = i ? foil_settings.date : foil_settings.ampm;
+        lv_obj_t *key = ui_box(row, 0, 0, 102, 46, on ? BUTTER : 0x303037, R_PILL);
+        ui_press(key, on ? BUTTER_DOWN : 0x4a4a54, ACT(A_MARK, i));
+        lv_obj_center(ui_text(key, WHAT[i], &foil_text_20, on ? INK : PALE));
+    }
+    lv_obj_align(row, LV_ALIGN_CENTER, 0, P(180));
+}
+
+/* While choosing: the name of what is shown, between the one before and the one after. */
+static void chooser(int kind)
+{
+    /* The keys lie on a ground of their own, and the clock moves up so that its date stays in sight. */
+    static const uint8_t UP[FOIL_LOCKS] = {[F_HANDS] = 36, [F_WEATHER] = 94, [F_TOWER] = 34, [F_ORBIT] = 76, [F_HOURS] = 110, [F_AIR] = 30};
+    if (kind >= 0) {
+        lv_obj_set_y(f.all, -P(UP[kind]));
+        ui_box(ui.root, 0, 318, BASE, BASE - 318, TRACK, 0);
+    }
+    lv_obj_t *row = ui_group(ui.root, 6);
+    for (int side = 0; side < 2; side++) {
+        if (side) {
+            lv_obj_t *name = ui_box(row, 0, 0, 142, 52, BUTTER, R_PILL);
+            ui_press(name, BUTTER_DOWN, ACT(A_GO, S_SET));
+            lv_obj_center(ui_text(name, ui_face_name(kind), &foil_text_20, INK));
+        }
+        lv_obj_t *turn = ui_box(row, 0, 0, 52, 52, 0x303037, R_PILL);
+        ui_press(turn, 0x4a4a54, ACT(A_FACE, side ? 1 : -1));
+        lv_obj_set_ext_click_area(turn, P(8));
+        lv_obj_center(ui_icon(turn, side ? &foil_icon_next : &foil_icon_back, PALE));
+    }
+    lv_obj_align(row, LV_ALIGN_CENTER, 0, P(kind < 0 ? 166 : 122));
+    if (kind >= 0) marks();
+}
+
+void ui_face_screen(bool resting, bool choosing, void *action)
+{
+    memset(&f, 0, sizeof f);
+    f.kind = choosing && !foil_settings.rest_clock ? -1 : foil_settings.lock;
+    f.shown = -1;
+    f.sky = foil_weather_seen();
+    f.resting = resting;
+    f.all = ui_box(ui.root, 0, 0, BASE, BASE, NIGHT, 0);
+    lv_obj_set_style_bg_opa(f.all, LV_OPA_TRANSP, 0);
+    switch (f.kind) {
+    case -1: at(ui_text(f.all, "화면만 꺼집니다", &foil_bold_25, QUIET), 0, 0); break;
+    case F_HIPHOP: face_hiphop(); break;
+    case F_HANDS: face_hands(); break;
+    case F_ORBIT: face_orbit(); break;
+    case F_HOURS: face_hours(); break;
+    case F_AIR: face_air(); break;
+    case F_WEATHER: face_weather(); break;
+    case F_TOWER: face_tower(); break;
+    default: face_digits(); break;
+    }
+    lv_obj_add_flag(ui.root, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(ui.root, ui_on_action, LV_EVENT_CLICKED, action);
+    if (choosing) chooser(f.kind);
+    else handle();
+    ui_face_tick();
+}

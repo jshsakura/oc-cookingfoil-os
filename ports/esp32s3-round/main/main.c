@@ -1,0 +1,206 @@
+/*
+ * CookingFoil on the round board.
+ *
+ * This thread runs the interface on the first core. A running game has the second core
+ * to itself. The serial line takes a few commands so the device can be driven and
+ * measured without a hand on it:
+ *
+ *   home | power | hold        the side keys
+ *   tap X Y                    a finger at X,Y for a moment
+ *   down X Y | up              a finger that stays
+ *   stat                       screen, speed, memory, battery
+ *   time SECONDS               sets the clock, in seconds since 1970
+ *   freeze H M B C             holds the clock at H:M, the battery at B percent, charging C
+ *   shot                       starts copying what goes to the panel and redraws
+ *   dump                       prints that copy, each row with its number and a checksum
+ *   row N                      prints one row of it again
+ *   wake                       touches the screen for a moment, also while it sleeps
+ *   net and the rest           the network commands of core/net_console.h
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "app.h"
+#include "board.h"
+#include "hub.h"
+#include "hub_chat.h"
+#include "hub_voice.h"
+#include "weather.h"
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#include "esp_heap_caps.h"
+#include "esp_pthread.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "lvgl.h"
+#include "mtp_hook.h"
+#include "net_console.h"
+#include "port.h"
+
+/* Long enough for a network name and its password. */
+#define LINE 160
+
+static QueueHandle_t lines;
+
+static void serial_task(void *unused)
+{
+    (void) unused;
+    char line[LINE];
+    while (fgets(line, sizeof line, stdin)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strcmp(line, "wake")) {
+            /* The interface is not listening while the screen sleeps, so this one acts here. */
+            board_fake_touch(233, 233, true);
+            vTaskDelay(pdMS_TO_TICKS(400));
+            board_fake_touch(0, 0, false);
+            puts("OK wake");
+        } else if (line[0]) {
+            xQueueSend(lines, line, 0);
+        }
+    }
+    vTaskDelete(NULL);
+}
+
+static void print_stat(void)
+{
+    int fps = 0, drawn = 0, work = 0;
+    bool charging = false;
+    foil_play_stats(&fps, &drawn, &work);
+    const int battery = port_battery(&charging);
+    printf("STAT screen=%s picked=%d game=%s fps=%d drawn=%d work_us=%d engine_us=%d push_us=%d ui_ms=%d ui_worst_ms=%d ram=%u psram=%u battery=%d charging=%d games=%d store=%d rtc=%d\n",
+           foil_ui_screen(), foil_ui_picked(), foil_settings.last, fps, drawn, work, foil_play_engine_us(), board_present_us(), board_render_ms(false), board_render_ms(true),
+           (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+           battery, charging, foil_game_count, (int) foil_store_state(), board_clock_chip());
+}
+
+/* How fast the chip itself runs, apart from any game: a plain loop, then memory far away. */
+static void bench(void)
+{
+    volatile uint32_t sum = 0;
+    int64_t began = esp_timer_get_time();
+    for (uint32_t i = 0; i < 10000000; i++) sum += i ^ (sum >> 3);
+    const int loop_ms = (int) ((esp_timer_get_time() - began) / 1000);
+    const size_t size = 1024 * 1024;
+    uint8_t *far = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+    int far_ms = -1;
+    if (far) {
+        began = esp_timer_get_time();
+        for (int pass = 0; pass < 4; pass++) {
+            for (size_t i = 0; i < size; i += 4) far[i] = (uint8_t) (far[(i * 7919) % size] + 1);
+        }
+        far_ms = (int) ((esp_timer_get_time() - began) / 1000);
+        free(far);
+    }
+    printf("BENCH loop_ms=%d far_ms=%d\n", loop_ms, far_ms);
+}
+
+static int64_t fake_up_at;
+
+static void command(const char *line)
+{
+    int x = 0, y = 0, battery = 0, charging = 0;
+    char reply[256];
+    if (foil_net_command(line, reply, sizeof reply)) {
+        puts(reply);
+        return;
+    }
+    if (mtp_hook_command(line)) return;
+    if (!strcmp(line, "home")) foil_ui_key(FOIL_KEY_HOME, false);
+    else if (!strcmp(line, "hold")) foil_ui_key(FOIL_KEY_HOME, true);
+    else if (!strcmp(line, "power")) foil_ui_key(FOIL_KEY_POWER, false);
+    else if (!strncmp(line, "time ", 5)) port_clock_set(atoll(line + 5));
+    else if (!strcmp(line, "stat")) print_stat();
+    else if (!strcmp(line, "bench")) bench();
+    else if (!strcmp(line, "i2c")) board_i2c_scan();
+    else if (sscanf(line, "edge %d %d", &x, &y) == 2) board_edge_test(x, y);
+    else if (!strncmp(line, "ask ", 4)) printf("ASK taken=%d\n", foil_chat_ask(line + 4, (unsigned char) line[4] >= 0x80, NULL, 0));
+    else if (!strcmp(line, "hear")) printf("HEAR taken=%d\n", foil_voice_begin(foil_settings.lang == 0));
+    else if (!strcmp(line, "heard")) {
+        int low, high;
+        foil_voice_range(&low, &high);
+        printf("HEARD state=%d used=%d low=%d high=%d\n", (int) foil_voice_state(), foil_voice_used(), low, high);
+    }
+    else if (!strcmp(line, "answer")) printf("ANSWER state=%d bytes=%d weather=%d\n", (int) foil_chat_state(), (int) strlen(foil_chat_reply()), foil_weather_seen());
+    else if (!strcmp(line, "clock")) board_clock_print();
+    else if (!strncmp(line, "nap ", 4)) board_nap_test(atoi(line + 4));
+    else if (!strncmp(line, "unplug ", 7)) board_as_if_out(atoi(line + 7));
+    else if (!strcmp(line, "slept")) board_slept_print();
+    else if (!strcmp(line, "powerlog")) board_power_log(false);
+    else if (!strcmp(line, "powerlog clear")) board_power_log(true);
+    else if (!strcmp(line, "shot")) {
+        board_shot_start();
+        lv_obj_invalidate(lv_screen_active());
+    } else if (!strcmp(line, "dump")) {
+        board_shot_print(-1);
+        return;
+    } else if (sscanf(line, "row %d", &x) == 1) {
+        board_shot_print(x);
+        return;
+    } else if (sscanf(line, "freeze %d %d %d %d", &x, &y, &battery, &charging) == 4) {
+        foil_ui_freeze(x, y, battery, charging != 0);
+    }
+    else if (!strcmp(line, "up")) board_fake_touch(0, 0, false);
+    else if (sscanf(line, "tap %d %d", &x, &y) == 2) {
+        board_fake_touch(x, y, true);
+        fake_up_at = esp_timer_get_time() + 90000;
+    } else if (sscanf(line, "down %d %d", &x, &y) == 2) {
+        board_fake_touch(x, y, true);
+    } else {
+        printf("unknown: %s\n", line);
+        return;
+    }
+    if (strcmp(line, "stat") != 0) printf("OK %s\n", line);
+}
+
+static uint32_t tick(void) { return (uint32_t) (esp_timer_get_time() / 1000); }
+
+void app_main(void)
+{
+    board_start();
+    lv_init();
+    lv_tick_set_cb(tick);
+    board_display();
+
+    /* The game thread: second core, above the interface. */
+    esp_pthread_cfg_t game = esp_pthread_get_default_config();
+    game.stack_size = 32768;
+    /* Its stack lives in the big memory: 32 KB of the small one is more than is left once the network is up. */
+    game.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    game.prio = 18;
+    game.pin_to_core = 1;
+    game.thread_name = "game";
+    esp_pthread_set_cfg(&game);
+
+    foil_ui_start();
+
+    usb_serial_jtag_driver_config_t usb = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    usb_serial_jtag_driver_install(&usb);
+    usb_serial_jtag_vfs_use_driver();
+    lines = xQueueCreate(8, LINE);
+    xTaskCreatePinnedToCore(serial_task, "serial", 4096, NULL, 2, NULL, 0);
+    printf("READY cookingfoil %s\n", FOIL_VERSION);
+
+    char line[LINE];
+    for (;;) {
+        const uint32_t wait = lv_timer_handler();
+        foil_ui_tick();
+        mtp_hook_tick();
+        board_power_note(foil_ui_screen());
+        switch (board_key()) {
+        case BOARD_KEY_HOME: foil_ui_key(FOIL_KEY_HOME, false); break;
+        case BOARD_KEY_HOME_LONG: foil_ui_key(FOIL_KEY_HOME, true); break;
+        case BOARD_KEY_POWER: foil_ui_key(FOIL_KEY_POWER, false); break;
+        case BOARD_KEY_POWER_LONG: foil_ui_key(FOIL_KEY_POWER, true); break;
+        default: break;
+        }
+        if (fake_up_at && esp_timer_get_time() >= fake_up_at) {
+            board_fake_touch(0, 0, false);
+            fake_up_at = 0;
+        }
+        while (xQueueReceive(lines, line, 0) == pdTRUE) command(line);
+        vTaskDelay(pdMS_TO_TICKS(wait < 5 ? 5 : wait > 10 ? 10 : wait));
+    }
+}

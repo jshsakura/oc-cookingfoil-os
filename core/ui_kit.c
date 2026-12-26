@@ -1,0 +1,700 @@
+#include "art.h"
+#include "ui_kit.h"
+#include "src/draw/lv_draw_private.h"
+
+#include <stdio.h>
+#include <string.h>
+
+ui_t ui;
+
+static const uint32_t TILES[4] = {0xe5d8d1, 0xd5dfd7, 0xe3dccd, 0xd8dce6};
+static lv_style_transition_dsc_t sink, spring;
+static lv_style_t held, sunk;
+
+#define SINK_MS 90
+#define SPRING_MS 260
+
+/* The syllables the typeface lacks, at the sizes that are drawn ahead of time. Those fonts name
+   these as their fallback, so they are filled in before anything is written. */
+lv_font_t foil_more_20, foil_more_25;
+
+static lv_font_t *more_font(int size)
+{
+    size_t n = 0;
+    const uint8_t *data = port_asset("foil_more.ttf", &n);
+    return data ? lv_tiny_ttf_create_data_ex(data, n, size, LV_FONT_KERNING_NONE, 24) : NULL;
+}
+
+void ui_kit_start(void)
+{
+    const lv_font_t *small = more_font(20), *bold = more_font(25);
+    if (small) foil_more_20 = *small;
+    if (bold) foil_more_25 = *bold;
+    static const lv_style_prop_t moved[] = {LV_STYLE_TRANSFORM_WIDTH, LV_STYLE_TRANSFORM_HEIGHT, LV_STYLE_TRANSLATE_Y,
+                                            LV_STYLE_BG_COLOR, 0};
+    lv_style_transition_dsc_init(&sink, moved, lv_anim_path_ease_out, SINK_MS, 0, NULL);
+    lv_style_transition_dsc_init(&spring, moved, lv_anim_path_overshoot, SPRING_MS, 0, NULL);
+    lv_style_init(&held);
+    lv_style_set_transform_width(&held, -P(5));
+    lv_style_set_transform_height(&held, -P(3));
+    lv_style_set_translate_y(&held, P(2));
+    lv_style_set_transition(&held, &sink);
+    lv_style_init(&sunk);
+    lv_style_set_translate_y(&sunk, P(CAP_LIFT - 1));
+    lv_style_set_transition(&sunk, &sink);
+}
+
+lv_font_t *ui_font(int size)
+{
+    static struct {
+        int size;
+        lv_font_t *font;
+    } made[24];
+    size = P(size);
+    for (int i = 0; i < 24; i++) {
+        if (made[i].font && made[i].size == size) return made[i].font;
+        if (!made[i].font) {
+            size_t n = 0;
+            const uint8_t *data = port_asset("foil_bold.otf", &n);
+            made[i].font = data ? lv_tiny_ttf_create_data_ex(data, n, size, LV_FONT_KERNING_NONE, 48) : NULL;
+            if (!made[i].font) break;
+            lv_font_t *more = more_font(size);
+            if (more) more->fallback = &foil_bold_25;
+            made[i].font->fallback = more ? more : &foil_bold_25;
+            made[i].size = size;
+            return made[i].font;
+        }
+    }
+    return (lv_font_t *) &foil_bold_25;
+}
+
+lv_obj_t *ui_box(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color, int radius)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(o, parent == ui.root ? ui.x + P(x) : P(x), parent == ui.root ? ui.y + P(y) : P(y));
+    lv_obj_set_size(o, P(w), P(h));
+    lv_obj_set_style_bg_color(o, C(color), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(o, radius >= R_PILL ? LV_RADIUS_CIRCLE : P(radius), 0);
+    return o;
+}
+
+lv_obj_t *ui_group(lv_obj_t *parent, int gap)
+{
+    lv_obj_t *g = lv_obj_create(parent);
+    lv_obj_remove_style_all(g);
+    lv_obj_remove_flag(g, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(g, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(g, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(g, P(gap), 0);
+    return g;
+}
+
+lv_obj_t *ui_text(lv_obj_t *parent, const char *words, const lv_font_t *font, uint32_t color)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, ui_word(words));
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_style_text_color(l, C(color), 0);
+    return l;
+}
+
+/* Keeps a label on one line inside `width`; a longer one slides past, round and round. */
+static void one_line(lv_obj_t *l, int width, const lv_font_t *font)
+{
+    lv_obj_set_style_max_width(l, width, 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    lv_obj_set_style_anim_duration(l, 6000, 0);
+    lv_obj_set_height(l, lv_font_get_line_height(font));
+}
+
+lv_obj_t *ui_line(int y, int width, const char *words, const lv_font_t *font, uint32_t color)
+{
+    lv_obj_t *l = ui_text(ui.root, words, font, color);
+    if (!ui.wide) {
+        /* On the round glass a long line runs from rim to rim, not inside a box in the
+           middle: as wide as the circle is at the line's narrower edge. */
+        const int tall = lv_font_get_line_height(font) * BASE / ui.stage, r = BASE / 2;
+        const int top = y - r, bottom = y + tall - r, far = (top < 0 ? -top : top) > (bottom < 0 ? -bottom : bottom) ? top : bottom;
+        int half = 0;
+        while ((half + 1) * (half + 1) + far * far <= r * r) half++;
+        width = half * 2 - 8;
+    }
+    one_line(l, P(width), font);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, ui.y + P(y));
+    return l;
+}
+
+lv_obj_t *ui_words(int y, int width, const char *words, uint32_t color)
+{
+    lv_obj_t *l = ui_text(ui.root, words, &foil_text_20, color);
+    lv_obj_set_width(l, P(width));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_line_space(l, P(4), 0);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, ui.y + P(y));
+    return l;
+}
+
+lv_obj_t *ui_icon(lv_obj_t *parent, const lv_image_dsc_t *image, uint32_t color)
+{
+    lv_obj_t *i = lv_image_create(parent);
+    lv_image_set_src(i, image);
+    lv_obj_set_style_image_recolor(i, C(color), 0);
+    lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
+    return i;
+}
+
+/* The five of the hub change clothes with the theme. */
+static const lv_image_dsc_t *worn(const lv_image_dsc_t *image)
+{
+    static const lv_image_dsc_t *const PLAIN[5] = {&foil_icon_chat, &foil_icon_grid, &foil_icon_games, &foil_icon_slide, &foil_icon_apps};
+    static const lv_image_dsc_t *const CLOTHES[2][5] = {
+        {&foil_icon_radar_chat, &foil_icon_radar_grid, &foil_icon_radar_games, &foil_icon_radar_slide, &foil_icon_radar_apps},
+        {&foil_icon_cat_chat, &foil_icon_cat_grid, &foil_icon_cat_games, &foil_icon_cat_slide, &foil_icon_cat_apps}};
+    const int wear = foil_settings.theme == THEME_RADAR ? 0 : foil_settings.theme == THEME_CAT ? 1 : -1;
+    for (int i = 0; i < 5 && wear >= 0; i++) {
+        if (PLAIN[i] == image) return CLOTHES[wear][i];
+    }
+    return image;
+}
+
+lv_obj_t *ui_icon_duo(lv_obj_t *parent, const lv_image_dsc_t *image)
+{
+#define DUO(n) {&foil_icon_##n, &foil_spot_##n}
+    static const lv_image_dsc_t *const SPOTS[][2] = {
+        DUO(chat), DUO(grid), DUO(games), DUO(slide), DUO(apps), DUO(timer), DUO(tomato), DUO(count), DUO(watch), DUO(light), DUO(term), DUO(calc),
+        DUO(note), DUO(wave), DUO(todo), DUO(cal), DUO(alarm), DUO(world), DUO(dice),
+        DUO(paint), DUO(sun), DUO(globe), DUO(clock), DUO(pad), DUO(sound), DUO(net), DUO(link), DUO(box), DUO(aim), DUO(info),
+        DUO(sky), DUO(cat_chat), DUO(cat_grid), DUO(cat_games), DUO(cat_slide), DUO(cat_apps),
+        DUO(radar_chat), DUO(radar_grid), DUO(radar_games), DUO(radar_slide), DUO(radar_apps),
+    };
+#undef DUO
+    image = worn(image);
+    lv_obj_t *i = ui_icon(parent, image, ui.T->ink);
+    for (unsigned n = 0; n < sizeof SPOTS / sizeof *SPOTS; n++) {
+        if (SPOTS[n][0] == image) lv_obj_center(ui_icon(i, SPOTS[n][1], BUTTER));
+    }
+    return i;
+}
+
+lv_obj_t *ui_picture(lv_obj_t *parent, const lv_image_dsc_t *image)
+{
+    lv_obj_t *i = lv_image_create(parent);
+    lv_image_set_src(i, image);
+    lv_obj_add_flag(i, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_remove_flag(i, LV_OBJ_FLAG_CLICKABLE);
+    return i;
+}
+
+void ui_key_look(lv_obj_t *o, uint32_t pressed_color)
+{
+    lv_obj_add_style(o, &held, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(o, C(pressed_color), LV_STATE_PRESSED);
+    lv_obj_set_style_transition(o, &spring, 0);
+}
+
+void ui_press(lv_obj_t *o, uint32_t pressed_color, void *action)
+{
+    lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(o, P(4));
+    ui_key_look(o, pressed_color);
+    lv_obj_add_event_cb(o, ui_on_action, LV_EVENT_CLICKED, action);
+}
+
+static const lv_image_dsc_t *lead;
+static const foil_game_t *lead_game;
+
+void ui_lead(const lv_image_dsc_t *image) { lead = image; }
+void ui_lead_game(const foil_game_t *game) { lead_game = game; }
+
+/* Words with the waiting picture in front of them, as one centred piece. */
+static void lead_words(lv_obj_t *parent, const char *words, const lv_font_t *font, uint32_t color)
+{
+    if (!lead) {
+        lv_obj_center(ui_text(parent, words, font, color));
+        return;
+    }
+    lv_obj_t *g = ui_group(parent, 8);
+    ui_icon(g, lead, color);
+    ui_text(g, words, font, color);
+    lv_obj_center(g);
+    lead = NULL;
+}
+
+uint32_t ui_shade(uint32_t color, int keep)
+{
+    return ((color >> 16 & 255) * keep / 100) << 16 | ((color >> 8 & 255) * keep / 100) << 8 | ((color & 255) * keep / 100);
+}
+
+void ui_cap_look(lv_obj_t *o, uint32_t pressed_color)
+{
+    lv_obj_add_style(o, &sunk, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(o, C(pressed_color), LV_STATE_PRESSED);
+    lv_obj_set_style_transition(o, &spring, 0);
+}
+
+/* The one main action of a screen. Everything yellow that can be pressed is this cap. */
+lv_obj_t *ui_button_in(lv_obj_t *parent, int x, int y, int w, int h, const char *words, void *action)
+{
+    ui_box(parent, x, y + CAP_LIFT, w, h, ui_shade(BUTTER, 72), R_PILL);
+    lv_obj_t *b = ui_box(parent, x, y, w, h, BUTTER, R_PILL);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(b, P(12));
+    ui_cap_look(b, BUTTER_DOWN);
+    lv_obj_add_event_cb(b, ui_on_action, LV_EVENT_CLICKED, action);
+    lead_words(b, words, &foil_bold_25, INK);
+    return b;
+}
+
+lv_obj_t *ui_button(int x, int y, int w, int h, const char *words, void *action)
+{
+    return ui_button_in(ui.root, x, y, w, h, words, action);
+}
+
+lv_obj_t *ui_link(int y, const char *words, void *action)
+{
+    /* The lesser thing to do on a screen: a label on a card, so it reads as something to press. */
+    lv_obj_t *b = ui_box(ui.root, 0, 0, 10, 42, ui.T->card, R_PILL);
+    lv_obj_set_width(b, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(b, P(18), 0);
+    ui_press(b, ui.T->line, action);
+    lv_obj_set_ext_click_area(b, P(12));
+    lead_words(b, words, &foil_text_20, ui.T->ink);
+    lv_obj_align(b, LV_ALIGN_TOP_MID, 0, ui.y + P(y));
+    return b;
+}
+
+lv_obj_t *ui_chip(lv_obj_t *parent, const char *words, uint32_t ground, uint32_t color)
+{
+    lv_obj_t *p = lv_obj_create(parent);
+    lv_obj_remove_style_all(p);
+    lv_obj_remove_flag(p, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(p, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(p, C(ground), 0);
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(p, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_hor(p, P(13), 0);
+    lv_obj_set_style_pad_ver(p, P(4), 0);
+    ui_text(p, words, &foil_text_20, color);
+    return p;
+}
+
+/* The colour of the band behind a game: its cover colour on light paper, and on dark
+   paper the same hue sunk most of the way into the paper so it does not glare. */
+uint32_t ui_band_color(const char *name)
+{
+    const uint32_t tint = ui_tile_color(name), paper = ui.T->paper;
+    if ((paper >> 8 & 255) > 128) return tint;
+    uint32_t out = 0;
+    for (int shift = 0; shift <= 16; shift += 8) {
+        out |= (((tint >> shift & 255) * 22 + (paper >> shift & 255) * 78) / 100) << shift;
+    }
+    return out;
+}
+
+/* A quiet weave over a box filled with a cover colour. */
+void ui_weave(lv_obj_t *box, uint32_t tint)
+{
+    lv_obj_t *weave = lv_image_create(box);
+    lv_image_set_src(weave, &foil_icon_weave);
+    lv_obj_set_size(weave, lv_pct(100), lv_pct(100));
+    lv_image_set_inner_align(weave, LV_IMAGE_ALIGN_TILE);
+    const bool dark = (tint >> 8 & 255) < 128;
+    lv_obj_set_style_image_recolor(weave, C(dark ? ui_shade(tint, 130) : ui_shade(tint, 90)), 0);
+    lv_obj_set_style_image_recolor_opa(weave, LV_OPA_COVER, 0);
+}
+
+uint32_t ui_tile_color(const char *name)
+{
+    uint32_t h = 0;
+    for (const char *p = name; *p; p++) h = h * 31 + (uint8_t) *p;
+    return TILES[h % 4];
+}
+
+/* The cover of a game without art: its first letter on a pastel tile. */
+lv_obj_t *ui_tile(lv_obj_t *parent, const foil_game_t *game, int x, int y, int size, int letter)
+{
+    char first[5] = {0};
+    const uint8_t lead = (uint8_t) game->name[0];
+    const int bytes = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+    memcpy(first, game->name, (size_t) bytes);
+    lv_obj_t *t = ui_box(parent, x, y, size, size, ui_tile_color(game->name), size / 6);
+    lv_obj_center(ui_text(t, first, letter <= 25 ? &foil_bold_25 : ui_font(letter), 0x55555e));
+    return t;
+}
+
+/*
+ * A clock face of choices: one on each hour with nine o'clock left to the way back, so
+ * there is room for eleven, and a lens in the middle on the one that is picked.
+ */
+void ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action)
+{
+    static const int16_t ACROSS[12] = {0, 500, 866, 1000, 866, 500, 0, -500, -866, -1000, -866, -500};
+    static const int16_t DOWN[12] = {-1000, -866, -500, 0, 500, 866, 1000, 866, 500, 0, -500, -866};
+    const int hour = i < 9 ? i : i + 1, size = on ? 74 : 66, reach = 186; /* nine o'clock is the way back; the rest keep 14 off the rim */
+    lv_obj_t *disc = ui_box(ui.root, BASE / 2 + reach * ACROSS[hour] / 1000 - size / 2, BASE / 2 + reach * DOWN[hour] / 1000 - size / 2,
+                            size, size, on ? BUTTER : ui.T->card, R_PILL);
+    ui_press(disc, on ? BUTTER_DOWN : ui.T->line, action);
+    lv_obj_set_ext_click_area(disc, P(6));
+    lv_obj_center(on ? ui_icon(disc, image, INK) : ui_icon_duo(disc, image));
+}
+
+/* The foot of the lens: the same circle again in butter, seen only below the cut. */
+static void lens_foot(lv_event_t *e)
+{
+    lv_obj_t *lens = lv_event_get_target(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t round, foot;
+    lv_obj_get_coords(lens, &round);
+    const bool held_now = lv_obj_has_state(lens, LV_STATE_PRESSED);
+    /* While held the lens is drawn a little smaller, and its foot with it. */
+    lv_area_increase(&round, lv_obj_get_style_transform_width(lens, 0), lv_obj_get_style_transform_height(lens, 0));
+    foot = round;
+    foot.y1 = round.y2 - P(LENS_FOOT);
+    const lv_area_t whole = layer->_clip_area;
+    foot.x1 = LV_MAX(foot.x1, whole.x1);
+    foot.y1 = LV_MAX(foot.y1, whole.y1);
+    foot.x2 = LV_MIN(foot.x2, whole.x2);
+    foot.y2 = LV_MIN(foot.y2, whole.y2);
+    if (foot.x1 > foot.x2 || foot.y1 > foot.y2) return;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.radius = LV_RADIUS_CIRCLE;
+    d.bg_color = C(held_now ? BUTTER_DOWN : BUTTER);
+    layer->_clip_area = foot;
+    lv_draw_rect(layer, &d, &round);
+    layer->_clip_area = whole;
+}
+
+/* The one thing in the middle. What a press does is written on its foot, cut from the circle itself. */
+lv_obj_t *ui_lens(const char *hint, void *action)
+{
+    lv_obj_t *lens = ui_box(ui.root, 113, 113, 240, 240, ui.T->card, R_PILL);
+    if (!action) return lens;
+    ui_press(lens, ui.T->line, action);
+    lv_obj_add_event_cb(lens, lens_foot, LV_EVENT_DRAW_MAIN_END, NULL);
+    lv_obj_align(ui_text(lens, hint, &foil_bold_25, INK), LV_ALIGN_BOTTOM_MID, 0, -P(12));
+    return lens;
+}
+
+void ui_ring_lens(const ui_ring_item_t *it)
+{
+    if (it->most) {
+        /* A level is an arc round the lens, the way the battery is an arc round the clock. */
+        lv_obj_t *arc = lv_arc_create(ui.root);
+        lv_obj_remove_style_all(arc);
+        lv_obj_remove_flag(arc, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(arc, P(282), P(282));
+        lv_obj_set_pos(arc, ui.x + P(92), ui.y + P(92));
+        lv_arc_set_bg_angles(arc, 135, 45);
+        lv_arc_set_range(arc, 0, it->most);
+        lv_arc_set_value(arc, it->level);
+        lv_obj_set_style_arc_width(arc, P(10), LV_PART_MAIN);
+        lv_obj_set_style_arc_width(arc, P(10), LV_PART_INDICATOR);
+        lv_obj_set_style_arc_rounded(arc, true, LV_PART_MAIN);
+        lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(arc, C(ui.T->line), LV_PART_MAIN);
+        lv_obj_set_style_arc_color(arc, C(BUTTER), LV_PART_INDICATOR);
+    }
+    /* What a level does is on its two keys; the rest is pressed, and says so on its foot. */
+    lv_obj_t *lens = ui_lens(it->hint, it->hint ? it->action : NULL);
+    if (it->action && !it->hint) ui_press(lens, ui.T->line, it->action);
+    if (it->less) {
+        /* Less on the left of the lens and more on the right, drawn from bars. */
+        for (int side = 0; side < 2; side++) {
+            lv_obj_t *key = ui_box(lens, side ? 176 : 12, 94, 52, 52, ui.T->paper, R_PILL);
+            ui_press(key, ui.T->line, side ? it->more : it->less);
+            lv_obj_set_ext_click_area(key, P(10));
+            lv_obj_center(ui_box(key, 0, 0, 20, 4, ui.T->ink, 2));
+            if (side) lv_obj_center(ui_box(key, 0, 0, 4, 20, ui.T->ink, 2));
+        }
+    }
+    /* With nothing under the name the two stand lower, in the middle of what the foot leaves. */
+    const int up = it->hint ? it->value[0] || it->most ? 18 : 2 : 0;
+    lv_obj_t *badge = ui_box(lens, 92, 32 - up, 56, 56, ui.T->paper, R_PILL);
+    lv_obj_center(ui_icon_duo(badge, it->image));
+    lv_obj_t *name = ui_text(lens, it->name, &foil_bold_25, ui.T->ink);
+    lv_obj_align(name, LV_ALIGN_CENTER, 0, P(6 - up));
+    /* A level is told once, by the arc. */
+    if (!it->most || it->value[0]) {
+        lv_obj_t *value = ui_text(lens, it->value, &foil_text_20, ui.T->quiet);
+        lv_obj_set_style_max_width(value, P(190), 0);
+        lv_label_set_long_mode(value, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+        lv_obj_set_height(value, lv_font_get_line_height(&foil_text_20));
+        lv_obj_align(value, LV_ALIGN_CENTER, 0, P(46 - up - up / 4));
+    }
+}
+
+bool ui_tile_art(lv_obj_t *tile, const char *key)
+{
+    const lv_image_dsc_t *art = key && key[0] ? foil_art(key) : NULL;
+    if (!art) return false;
+    lv_obj_t *picture = lv_image_create(tile);
+    lv_image_set_src(picture, art);
+    /* A tile of the size posters are kept in shows the picture as it is, which is what a
+     * long list needs; any other size is stretched. The picture rounds its own corners. */
+    if (lv_obj_get_style_width(tile, 0) != art->header.w) {
+        lv_obj_set_size(picture, lv_pct(100), lv_pct(100));
+        lv_image_set_inner_align(picture, LV_IMAGE_ALIGN_STRETCH);
+        lv_obj_set_style_clip_corner(tile, true, 0);
+    }
+    lv_obj_set_style_radius(picture, lv_obj_get_style_radius(tile, 0), 0);
+    lv_obj_remove_flag(picture, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_move_to_index(picture, 1);
+    return true;
+}
+
+lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t color)
+{
+    lv_obj_t *g = ui_group(parent, 2);
+    lv_obj_t *body = ui_box(g, 0, 0, 34, 18, 0, 6);
+    lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(body, 2, 0);
+    lv_obj_set_style_border_color(body, C(color), 0);
+    const int room = P(34) - 8, wide = percent <= 0 ? 0 : room * (percent > 100 ? 100 : percent) / 100;
+    lv_obj_t *fill = ui_box(body, 0, 0, 1, 1, charging ? BUTTER : percent <= 15 ? ALERT : color, 3);
+    lv_obj_set_pos(fill, 2, 2);
+    lv_obj_set_size(fill, wide < 4 ? 4 : wide, P(18) - 8);
+    ui_box(g, 0, 0, 3, 8, color, 2);
+    if (charging) lv_obj_center(ui_icon(body, &foil_icon_bolt, percent > 55 ? INK : color));
+    return g;
+}
+
+static void turn(void *arc, int32_t angle) { lv_arc_set_rotation(arc, angle); }
+
+static lv_obj_t *ring_arc(int x, int y, int size, int width)
+{
+    lv_obj_t *a = lv_arc_create(ui.root);
+    lv_obj_remove_style(a, NULL, LV_PART_KNOB);
+    lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(a, size, size);
+    lv_obj_set_pos(a, x, y);
+    lv_arc_set_bg_angles(a, 0, 360);
+    lv_arc_set_rotation(a, 270);
+    lv_arc_set_range(a, 0, 100);
+    lv_obj_set_style_arc_width(a, width, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(a, width, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(a, C(ui.T->line), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(a, C(BUTTER), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(a, true, LV_PART_INDICATOR);
+    return a;
+}
+
+/* How far along something is, drawn round the rim of the glass. */
+#define RIM_THICK 12
+static lv_obj_t *rim_now;
+
+/* Flush with the glass: nothing shows outside it, and the tabs begin where it ends. */
+lv_obj_t *ui_rim(int percent)
+{
+    lv_obj_t *a = ring_arc(ui.x, ui.y, ui.stage, P(RIM_THICK));
+    lv_arc_set_value(a, percent < 0 ? 0 : percent);
+    rim_now = a;
+    return a;
+}
+
+/* A heading, a tab or a card made after the ring must not hide part of it. */
+void ui_rim_front(bool begin)
+{
+    if (begin) rim_now = NULL;
+    else if (rim_now) lv_obj_move_foreground(rim_now);
+}
+
+/* Something is being waited for: a short arc going round a small ring, well inside the
+ * glass, where no tab or heading can cut across it. Coordinates as everywhere, of 466. */
+lv_obj_t *ui_spinner(int x, int y, int size)
+{
+    lv_obj_t *a = ring_arc(ui.x + P(x), ui.y + P(y), P(size), P(5));
+    lv_arc_set_value(a, 24);
+    if (ui_frozen()) return a;
+    lv_anim_t spin;
+    lv_anim_init(&spin);
+    lv_anim_set_var(&spin, a);
+    lv_anim_set_exec_cb(&spin, turn);
+    lv_anim_set_values(&spin, 270, 630);
+    lv_anim_set_duration(&spin, 1100);
+    lv_anim_set_repeat_count(&spin, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&spin);
+    return a;
+}
+
+void ui_rim_set(lv_obj_t *rim, int percent)
+{
+    if (rim && lv_arc_get_value(rim) != percent) lv_arc_set_value(rim, percent);
+}
+
+/* As low as a title can be and still fit across the glass. */
+enum { HEAD = 54 };
+
+lv_obj_t *ui_list(const char *heading)
+{
+    lv_obj_t *l = lv_obj_create(ui.root);
+    lv_obj_remove_style_all(l);
+    lv_obj_set_pos(l, ui.x + P(62), ui.y);
+    lv_obj_set_size(l, P(342), ui.stage);
+    lv_obj_set_flex_flow(l, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_top(l, P(HEAD + 14), 0);
+    lv_obj_set_style_pad_bottom(l, P(120), 0);
+    lv_obj_set_style_pad_row(l, P(8), 0);
+    lv_obj_set_scroll_dir(l, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(l, LV_SCROLLBAR_MODE_OFF);
+    ui_head(heading);
+    return l;
+}
+
+/* The two tones of what frames a screen, its heading and the tabs on its rim. */
+static bool dark_paper(void) { return (ui.T->paper >> 8 & 255) < 128; }
+/* Never the tone of a card, so a card next to a heading does not run into it. */
+uint32_t ui_frame_tone(void) { return dark_paper() ? ui.T->line : ui.T->pill; }
+uint32_t ui_frame_mark(void) { return dark_paper() ? ui.T->ink : ui.T->pill_text; }
+
+/* The title of a screen: the same size in the same place everywhere, on a ground of its own
+   that ends where the page begins. Whatever scrolls passes under it. */
+void ui_head(const char *heading)
+{
+    lv_obj_t *head = ui_box(ui.root, 0, 0, BASE, HEAD, ui_frame_tone(), 0);
+    lv_obj_t *h = ui_text(head, heading, &foil_bold_25, ui_frame_mark());
+    lv_obj_set_height(h, lv_font_get_line_height(&foil_bold_25));
+    lv_obj_align(h, LV_ALIGN_BOTTOM_MID, 0, -P(5));
+    lv_point_t size;
+    lv_text_get_size(&size, ui_word(heading), &foil_bold_25, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    if (size.x <= P(176)) return;
+    /* A longer one slides through the whole band and leaves where the glass ends, not at the sides of a box.
+       The spaces let it set off where the round glass already shows its first letter. */
+    if (ui.wide) {
+        lv_obj_set_width(h, P(176));
+    } else {
+        const int space = lv_font_get_glyph_width(&foil_bold_25, ' ', ' ');
+        lv_label_set_text_fmt(h, "%*s%s", space > 0 ? P(BASE / 2 - 88) / space : 0, "", ui_word(heading));
+        lv_obj_set_width(h, P(BASE));
+    }
+    lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+}
+
+/* The ground under what is pressed at the bottom of a page, from `top` down: the heading's twin. */
+void ui_foot(int top) { ui_box(ui.root, 0, top, BASE, BASE - top, ui_frame_tone(), 0); }
+
+void ui_section(lv_obj_t *list, const char *words)
+{
+    lv_obj_t *s = ui_text(list, words, &foil_text_20, ui.T->quiet);
+    lv_obj_set_style_pad_left(s, P(14), 0);
+    lv_obj_set_style_pad_top(s, P(10), 0);
+}
+
+/* The card of a row and its title; whatever follows is added on the right. */
+static lv_obj_t *row_card(lv_obj_t *list, const char *title, void *action, int room)
+{
+    lv_obj_t *r = lv_obj_create(list);
+    lv_obj_remove_style_all(r);
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(r, lv_pct(100), P(64));
+    lv_obj_set_style_bg_color(r, C(ui.T->card), 0);
+    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(r, P(R_LARGE), 0);
+    lv_obj_set_style_pad_hor(r, P(18), 0);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(r, P(10), 0);
+    if (action) ui_press(r, ui.T->line, action);
+    else lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *front = r;
+    int taken = 0;
+    if (lead || lead_game) {
+        front = ui_group(r, 12);
+        lv_obj_add_flag(front, LV_OBJ_FLAG_EVENT_BUBBLE);
+        if (lead_game) {
+            ui_tile(front, lead_game, 0, 0, 40, 25);
+        } else {
+            lv_obj_t *badge = ui_box(front, 0, 0, 40, 40, ui.T->paper, R_PILL);
+            lv_obj_center(ui_icon(badge, lead, ui.T->ink));
+        }
+        lv_obj_set_style_pad_left(r, P(12), 0);
+        taken = 40 + 12 - 6;
+        lead = NULL;
+        lead_game = NULL;
+    }
+    lv_obj_t *t = ui_text(front, title, &foil_bold_25, ui.T->ink);
+    one_line(t, P(342 - 36 - 10 - room - taken), &foil_bold_25);
+    return r;
+}
+
+lv_obj_t *ui_row(lv_obj_t *list, const char *title, const char *value, void *action)
+{
+    value = ui_word(value);
+    const bool has = value && value[0];
+    int room = 0;
+    if (has) {
+        lv_point_t size;
+        lv_text_get_size(&size, value, &foil_text_20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        room = size.x * BASE / ui.stage;
+        if (room > 150) room = 150;
+    }
+    lv_obj_t *r = row_card(list, title, action, room);
+    if (has) {
+        lv_obj_t *v = ui_text(r, value, &foil_text_20, ui.T->quiet);
+        one_line(v, P(room) + 2, &foil_text_20);
+    }
+    return r;
+}
+
+lv_obj_t *ui_row_mark(lv_obj_t *list, const char *title, const lv_image_dsc_t *image, uint32_t color)
+{
+    lv_obj_t *r = row_card(list, title, NULL, 34);
+    lv_obj_t *mark = ui_box(r, 0, 0, 34, 34, ui.T->line, R_PILL);
+    lv_obj_center(ui_icon(mark, image, color));
+    return r;
+}
+
+lv_obj_t *ui_row_switch(lv_obj_t *list, const char *title, bool on, void *action)
+{
+    lv_obj_t *r = row_card(list, title, action, 52);
+    lv_obj_t *track = ui_box(r, 0, 0, 52, 30, on ? BUTTER : ui.T->line, R_PILL);
+    lv_obj_t *knob = ui_box(track, on ? 25 : 3, 3, 24, 24, on ? INK : ui.T->card, R_PILL);
+    (void) knob;
+    return r;
+}
+
+lv_obj_t *ui_row_level(lv_obj_t *list, const char *title, int level, int steps, void *action)
+{
+    lv_obj_t *r = row_card(list, title, action, steps * 20);
+    lv_obj_t *g = ui_group(r, 6);
+    for (int i = 0; i < steps; i++) ui_box(g, 0, 0, 10, 14 + i * 5, i < level ? BUTTER : ui.T->line, 4);
+    lv_obj_set_flex_align(g, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    return r;
+}
+
+void ui_size_words(uint64_t bytes, char *out, int size)
+{
+    if (bytes >= 1024 * 1024) snprintf(out, (size_t) size, "%.1fMB", (double) bytes / 1048576.0);
+    else snprintf(out, (size_t) size, "%uKB", (unsigned) ((bytes + 1023) / 1024));
+}
+
+const char *ui_system_words(const foil_game_t *game)
+{
+    if (strcmp(game->system, "nes") == 0) return "패미컴";
+    const char *dot = strrchr(game->file, '.');
+    if (dot && !strcasecmp(dot, ".bin")) return "펌웨어";
+    if (strcmp(game->system, "gb") != 0) return "홈브류";
+    return dot && (dot[3] == 'c' || dot[3] == 'C') ? "게임보이 컬러" : "게임보이";
+}
+
+/* A tab on the rim: the way back, the way home, the way to a game's menu. One shape for all.
+   Butter only while held; a rim of the page's own colour cuts it out of what it lies on. */
+lv_obj_t *ui_rim_tab(bool left, const lv_image_dsc_t *icon, void *action)
+{
+    const uint32_t ground = ui_frame_tone(), mark = ui_frame_mark();
+    lv_obj_t *tab = ui_box(ui.root, left ? -34 : BASE - 46, 195, 80, 76, ground, R_PILL);
+    ui_press(tab, BUTTER, action);
+    if (ui_now() != S_PLAY) {
+        lv_obj_set_style_outline_width(tab, P(6), 0);
+        lv_obj_set_style_outline_color(tab, C(ui.T->paper), 0);
+    }
+    lv_obj_set_ext_click_area(tab, P(14));
+    lv_obj_t *sign = icon ? ui_icon(tab, icon, mark) : ui_box(tab, 0, 0, 16, 16, BUTTER, R_PILL);
+    /* Of the tab only 46 are on the glass; whatever the size of the mark, its middle stands in the same place. */
+    lv_obj_align(sign, LV_ALIGN_CENTER, P(left ? 14 : -14), 0);
+    return tab;
+}

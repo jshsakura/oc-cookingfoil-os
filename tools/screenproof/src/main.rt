@@ -1,0 +1,124 @@
+//! Judges one picture that the device sent to its screen against the picture that was expected.
+//! `specs/Lib.antt` says what each number means. The build fails unless each one is proved.
+
+#![targets("x86_64-linux")]
+
+use std::io::{self, Read, Write};
+
+/// How many places that can be seen never got a colour.
+#[total]
+fn count_blank(pixels: &[u32]) -> usize
+    ensures { result ≡ specs.blank pixels.now }
+    ensures small { result ≤ length pixels.now }
+{
+    let mut found = 0;
+    let mut rest = pixels;
+    while rest.len() >= 8 {
+        if rest[0] != 0 && rest[1] == 0 {
+            found += 1;
+        }
+        rest = rest.split_at(8).1;
+    }
+    found
+}
+
+/// How many places can be seen at all.
+#[total]
+fn count_seen(pixels: &[u32]) -> usize
+    ensures { result ≡ specs.seen pixels.now }
+    ensures small { result ≤ length pixels.now }
+{
+    let mut found = 0;
+    let mut rest = pixels;
+    while rest.len() >= 8 {
+        if rest[0] != 0 {
+            found += 1;
+        }
+        rest = rest.split_at(8).1;
+    }
+    found
+}
+
+/// Whether two strengths of one colour lie further apart than `slack`.
+#[total]
+fn is_off(slack: u32, a: u32, b: u32) -> bool
+    ensures { result ≡ specs.is_off slack a b }
+{
+    (a as u64 + slack as u64) < b as u64 || (b as u64 + slack as u64) < a as u64
+}
+
+/// How many places that can be seen got a colour other than the expected one.
+#[total]
+fn count_wrong(pixels: &[u32], slack: u32) -> usize
+    ensures { result ≡ specs.wrong slack pixels.now }
+    ensures small { result ≤ length pixels.now }
+{
+    let mut found = 0;
+    let mut rest = pixels;
+    while rest.len() >= 8 {
+        if rest[0] != 0 && rest[1] != 0 && (is_off(slack, rest[2], rest[5]) || is_off(slack, rest[3], rest[6]) || is_off(slack, rest[4], rest[7])) {
+            found += 1;
+        }
+        rest = rest.split_at(8).1;
+    }
+    found
+}
+
+/// Four bytes, the smallest first, are one number. Up to three bytes at the end are left over.
+#[total]
+fn words_of(bytes: &[u8]) -> Vec<u32>
+    ensures { result ≡ specs.words bytes.now }
+{
+    let mut out = Vec::new();
+    let mut rest = bytes;
+    while rest.len() >= 4 {
+        out.push(rest[0] as u32 + rest[1] as u32 * 256 + rest[2] as u32 * 65536 + rest[3] as u32 * 16777216);
+        rest = rest.split_at(4).1;
+    }
+    out
+}
+
+#[derive(Drop)]
+struct Report {
+    seen: usize,
+    blank: usize,
+    wrong: usize,
+}
+
+#[total]
+fn check(pixels: &[u32], slack: u32) -> Report
+    ensures seen { result.seen ≡ specs.seen pixels.now }
+    ensures blank { result.blank ≡ specs.blank pixels.now }
+    ensures wrong { result.wrong ≡ specs.wrong slack pixels.now }
+{
+    Report { seen: count_seen(pixels), blank: count_blank(pixels), wrong: count_wrong(pixels, slack) }
+}
+
+/// The input is u32 numbers: how many places, the slack, then eight numbers for each place: whether it can
+/// be seen, whether the device sent it a colour, the red, green and blue it sent, and the three expected.
+fn read(words: &[u32]) -> Option<Report> {
+    if words.len() < 2 {
+        return None;
+    }
+    let (head, rest) = words.split_at(2);
+    let (places, slack) = (head[0], head[1]);
+    if places > 4000000 || rest.len() != places as usize * 8 {
+        return None;
+    }
+    Some(check(rest, slack))
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() || bytes.len() % 4 != 0 {
+        return 2;
+    }
+    match read(&words_of(&bytes)) {
+        Some(Report { seen, blank, wrong }) => {
+            println!("{{\"seen\":{seen},\"blank\":{blank},\"wrong\":{wrong}}}");
+            0
+        }
+        None => 2,
+    }
+}

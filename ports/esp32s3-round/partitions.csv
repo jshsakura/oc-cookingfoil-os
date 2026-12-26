@@ -1,0 +1,10 @@
+# Name,     Type, SubType, Offset,   Size
+# 32 MB flash. Two equal app slots so the system can update itself over Wi-Fi and fall
+# back to the old one when a new one does not start. Everything else is the person's:
+# games, saves and settings, almost 22 MB of it.
+nvs,        data, nvs,     0x9000,   0x6000,
+otadata,    data, ota,     0xf000,   0x2000,
+phy_init,   data, phy,     0x11000,  0x1000,
+ota_0,      app,  ota_0,   0x20000,  5M,
+ota_1,      app,  ota_1,   0x520000, 5M,
+storage,    data, fat,     0xa20000, 0x15e0000,

@@ -1,0 +1,386 @@
+/*
+ * What every screen is built from. The look is CookingFoil's: warm paper, white cards,
+ * ink text, and one butter ring that marks what is in focus and fills the rim while
+ * something is on its way. Sizes follow one short scale so screens agree with each other.
+ *
+ * Positions are written for the 466-pixel round screen and scaled to a square stage in
+ * the middle of whatever display the board has, so a wide tablet reuses every screen.
+ */
+#pragma once
+
+#include <stdint.h>
+
+#include "app.h"
+#include "hub.h"
+#include "lvgl.h"
+#include "port.h"
+
+#define BASE 466
+#define BUTTER 0xffc23d
+#define BUTTER_DOWN 0xe0a21f
+#define INK 0x16161a
+#define NIGHT 0x000000
+#define ALERT 0xd9534f
+/* Corners come from this scale only. */
+#define R_TILE 10
+#define R_SMALL 12
+#define R_MID 16
+#define R_LARGE 24
+#define R_CARD 28
+#define R_PILL 1000
+
+typedef struct {
+    uint32_t paper, card, ink, quiet, line, pill, pill_text, good;
+} theme_t;
+
+/* Two themes that change more than colours. */
+enum { THEME_RADAR = 6, THEME_CAT };
+
+typedef enum {
+    S_NONE, S_HOME, S_MENU, S_STORE, S_DETAIL, S_PLAY, S_PAUSE, S_SAVES, S_SET, S_MESSAGE, S_CLOCK, S_STORAGE,
+    S_WIFI, S_HUB, S_TOUCH, S_APPS, S_APP, S_SHOP, S_KEYS, S_ITEM,
+} screen_t;
+
+/* What a press asks for, packed with a number into the pointer LVGL hands back. */
+enum {
+    A_GO, A_PICK, A_DETAIL, A_PLAY, A_DELETE, A_THEME, A_PAD, A_BRIGHT, A_VOLUME, A_QUIT, A_REST, A_LANG, A_RING, A_WIFI_SETUP,
+    A_WIFI_FORGET, A_PAIR, A_HUB_FORGET, A_GET, A_CANCEL, A_REFRESH, A_TRIM, A_BACK, A_APP, A_TOOL, A_SHOP, A_FIND, A_KEY, A_PAGE, A_SHOW, A_ITEM, A_ERASE, A_SHELF, A_PALETTE, A_LOCK, A_FACE, A_MARK,
+};
+#define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
+
+typedef struct {
+    const theme_t *T;
+    int stage, x, y; /* the square all screens are drawn in */
+    bool wide;
+    lv_obj_t *root;
+} ui_t;
+extern ui_t ui;
+
+static inline int P(int v) { return (v * ui.stage + BASE / 2) / BASE; }
+static inline lv_color_t C(uint32_t rgb) { return lv_color_hex(rgb); }
+
+LV_FONT_DECLARE(foil_text_20);
+LV_FONT_DECLARE(foil_bold_25);
+LV_FONT_DECLARE(foil_digits_46);
+LV_FONT_DECLARE(foil_word_28);
+LV_FONT_DECLARE(foil_word_20);
+LV_IMAGE_DECLARE(foil_mark);
+LV_IMAGE_DECLARE(foil_icon_home);
+LV_IMAGE_DECLARE(foil_icon_games);
+LV_IMAGE_DECLARE(foil_icon_apps);
+LV_IMAGE_DECLARE(foil_icon_search);
+LV_IMAGE_DECLARE(foil_icon_calc);
+LV_IMAGE_DECLARE(foil_icon_watch);
+LV_IMAGE_DECLARE(foil_icon_timer);
+LV_IMAGE_DECLARE(foil_icon_tomato);
+LV_IMAGE_DECLARE(foil_icon_count);
+LV_IMAGE_DECLARE(foil_icon_light);
+LV_IMAGE_DECLARE(foil_icon_term);
+LV_IMAGE_DECLARE(foil_icon_talk);
+LV_IMAGE_DECLARE(foil_icon_chat);
+LV_IMAGE_DECLARE(foil_icon_mic);
+LV_IMAGE_DECLARE(foil_icon_keys);
+lv_obj_t *ui_rim_tab(bool left, const lv_image_dsc_t *icon, void *action);
+LV_IMAGE_DECLARE(foil_icon_grid);
+LV_IMAGE_DECLARE(foil_icon_save);
+LV_IMAGE_DECLARE(foil_icon_slide);
+LV_IMAGE_DECLARE(foil_icon_back);
+LV_IMAGE_DECLARE(foil_icon_next);
+LV_IMAGE_DECLARE(foil_icon_check);
+LV_IMAGE_DECLARE(foil_icon_down);
+LV_IMAGE_DECLARE(foil_icon_wifi);
+LV_IMAGE_DECLARE(foil_icon_signal);
+LV_IMAGE_DECLARE(foil_icon_bolt);
+LV_IMAGE_DECLARE(foil_icon_up);
+LV_IMAGE_DECLARE(foil_icon_low);
+LV_IMAGE_DECLARE(foil_icon_store);
+LV_IMAGE_DECLARE(foil_icon_net);
+LV_IMAGE_DECLARE(foil_icon_paint);
+LV_IMAGE_DECLARE(foil_icon_sun);
+LV_IMAGE_DECLARE(foil_icon_clock);
+LV_IMAGE_DECLARE(foil_icon_pad);
+LV_IMAGE_DECLARE(foil_icon_sound);
+LV_IMAGE_DECLARE(foil_icon_link);
+LV_IMAGE_DECLARE(foil_icon_box);
+LV_IMAGE_DECLARE(foil_icon_aim);
+LV_IMAGE_DECLARE(foil_icon_info);
+LV_IMAGE_DECLARE(foil_icon_play);
+LV_IMAGE_DECLARE(foil_icon_trash);
+LV_IMAGE_DECLARE(foil_icon_leave);
+LV_IMAGE_DECLARE(foil_icon_phone);
+LV_IMAGE_DECLARE(foil_icon_again);
+LV_IMAGE_DECLARE(foil_icon_stop);
+LV_IMAGE_DECLARE(foil_icon_tap);
+LV_IMAGE_DECLARE(foil_icon_bars);
+LV_IMAGE_DECLARE(foil_icon_begin);
+LV_IMAGE_DECLARE(foil_icon_pick);
+LV_IMAGE_DECLARE(foil_icon_view);
+LV_IMAGE_DECLARE(foil_icon_globe);
+LV_IMAGE_DECLARE(foil_icon_weave);
+LV_IMAGE_DECLARE(foil_spot_chat);
+LV_IMAGE_DECLARE(foil_tail_left);
+LV_IMAGE_DECLARE(foil_tail_right);
+LV_IMAGE_DECLARE(foil_spot_grid);
+LV_IMAGE_DECLARE(foil_spot_games);
+LV_IMAGE_DECLARE(foil_spot_slide);
+LV_IMAGE_DECLARE(foil_spot_apps);
+LV_IMAGE_DECLARE(foil_spot_timer);
+LV_IMAGE_DECLARE(foil_spot_tomato);
+LV_IMAGE_DECLARE(foil_spot_count);
+LV_IMAGE_DECLARE(foil_spot_watch);
+LV_IMAGE_DECLARE(foil_spot_light);
+LV_IMAGE_DECLARE(foil_spot_term);
+LV_IMAGE_DECLARE(foil_spot_calc);
+LV_IMAGE_DECLARE(foil_icon_cat_chat);
+LV_IMAGE_DECLARE(foil_spot_cat_chat);
+LV_IMAGE_DECLARE(foil_icon_cat_grid);
+LV_IMAGE_DECLARE(foil_spot_cat_grid);
+LV_IMAGE_DECLARE(foil_icon_cat_games);
+LV_IMAGE_DECLARE(foil_spot_cat_games);
+LV_IMAGE_DECLARE(foil_icon_cat_slide);
+LV_IMAGE_DECLARE(foil_spot_cat_slide);
+LV_IMAGE_DECLARE(foil_icon_cat_apps);
+LV_IMAGE_DECLARE(foil_spot_cat_apps);
+LV_IMAGE_DECLARE(foil_icon_radar_chat);
+LV_IMAGE_DECLARE(foil_spot_radar_chat);
+LV_IMAGE_DECLARE(foil_icon_radar_grid);
+LV_IMAGE_DECLARE(foil_spot_radar_grid);
+LV_IMAGE_DECLARE(foil_icon_radar_games);
+LV_IMAGE_DECLARE(foil_spot_radar_games);
+LV_IMAGE_DECLARE(foil_icon_radar_slide);
+LV_IMAGE_DECLARE(foil_spot_radar_slide);
+LV_IMAGE_DECLARE(foil_icon_radar_apps);
+LV_IMAGE_DECLARE(foil_spot_radar_apps);
+LV_IMAGE_DECLARE(foil_sys_gb);
+LV_IMAGE_DECLARE(foil_sys_gbc);
+LV_IMAGE_DECLARE(foil_sys_nes);
+LV_IMAGE_DECLARE(foil_sys_w4);
+LV_IMAGE_DECLARE(foil_icon_sky);
+LV_IMAGE_DECLARE(foil_spot_sky);
+LV_IMAGE_DECLARE(foil_icon_star);
+LV_IMAGE_DECLARE(foil_icon_note);
+LV_IMAGE_DECLARE(foil_spot_note);
+LV_IMAGE_DECLARE(foil_icon_wave);
+LV_IMAGE_DECLARE(foil_spot_wave);
+LV_IMAGE_DECLARE(foil_icon_todo);
+LV_IMAGE_DECLARE(foil_spot_todo);
+LV_IMAGE_DECLARE(foil_icon_cal);
+LV_IMAGE_DECLARE(foil_spot_cal);
+LV_IMAGE_DECLARE(foil_icon_alarm);
+LV_IMAGE_DECLARE(foil_spot_alarm);
+LV_IMAGE_DECLARE(foil_icon_world);
+LV_IMAGE_DECLARE(foil_spot_world);
+LV_IMAGE_DECLARE(foil_icon_dice);
+LV_IMAGE_DECLARE(foil_spot_dice);
+LV_IMAGE_DECLARE(foil_icon_plus);
+LV_IMAGE_DECLARE(foil_icon_moon);
+LV_IMAGE_DECLARE(foil_icon_open);
+LV_IMAGE_DECLARE(foil_spot_paint);
+LV_IMAGE_DECLARE(foil_spot_sun);
+LV_IMAGE_DECLARE(foil_spot_globe);
+LV_IMAGE_DECLARE(foil_spot_clock);
+LV_IMAGE_DECLARE(foil_spot_pad);
+LV_IMAGE_DECLARE(foil_spot_sound);
+LV_IMAGE_DECLARE(foil_spot_net);
+LV_IMAGE_DECLARE(foil_spot_link);
+LV_IMAGE_DECLARE(foil_spot_box);
+LV_IMAGE_DECLARE(foil_spot_aim);
+LV_IMAGE_DECLARE(foil_spot_info);
+LV_IMAGE_DECLARE(foil_ear_left);
+LV_IMAGE_DECLARE(foil_ear_right);
+
+void ui_kit_start(void);
+lv_font_t *ui_font(int size);
+lv_obj_t *ui_box(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color, int radius);
+/* A box that sizes itself around what is put in it, laid out in a row. */
+lv_obj_t *ui_group(lv_obj_t *parent, int gap);
+lv_obj_t *ui_text(lv_obj_t *parent, const char *words, const lv_font_t *font, uint32_t color);
+/* One centred line. A name too long for its place slides past instead of being cut. */
+lv_obj_t *ui_line(int y, int width, const char *words, const lv_font_t *font, uint32_t color);
+/* A centred paragraph that wraps. */
+lv_obj_t *ui_words(int y, int width, const char *words, uint32_t color);
+lv_obj_t *ui_icon(lv_obj_t *parent, const lv_image_dsc_t *image, uint32_t color);
+/* The same picture in two tones, ink with its butter part, for a badge on a card. */
+lv_obj_t *ui_icon_duo(lv_obj_t *parent, const lv_image_dsc_t *image);
+/* Makes anything answer a finger: it sinks a little while held and springs back. */
+void ui_press(lv_obj_t *o, uint32_t pressed_color, void *action);
+/* The same sinking look, for keys that are read apart from LVGL. */
+void ui_key_look(lv_obj_t *o, uint32_t pressed_color);
+/* A key with thickness: the cap sinks onto a darker base drawn CAP_LIFT below it. */
+#define CAP_LIFT 5
+void ui_cap_look(lv_obj_t *o, uint32_t pressed_color);
+uint32_t ui_shade(uint32_t color, int keep);
+/* The picture the next button, link or row starts with. */
+void ui_lead(const lv_image_dsc_t *image);
+/* The next row starts with this game's tile. */
+void ui_lead_game(const foil_game_t *game);
+lv_obj_t *ui_button(int x, int y, int w, int h, const char *words, void *action);
+/* A small quiet button under the main one. */
+lv_obj_t *ui_link(int y, const char *words, void *action);
+/* A short label on a tinted pill. */
+/* The same words in the language the device is set to. */
+const char *ui_word(const char *ko);
+lv_obj_t *ui_chip(lv_obj_t *parent, const char *words, uint32_t ground, uint32_t color);
+lv_obj_t *ui_tile(lv_obj_t *parent, const foil_game_t *game, int x, int y, int size, int letter);
+/* The page of choices, the same for the settings and the apps: a disc on every hour but nine,
+ * and in the middle a lens on the one that is picked. More than RING_PLACES do not go on a
+ * second page; what belongs together becomes one of them. */
+enum { RING_PLACES = 11 };
+typedef struct {
+    const lv_image_dsc_t *image;
+    const char *name, *value, *hint;
+    int level, most; /* most == 0: there is no level, only words */
+    void *action, *less, *more;
+} ui_ring_item_t;
+void ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action);
+void ui_ring_lens(const ui_ring_item_t *it);
+#define LENS_FOOT 50 /* a fifth of the lens */
+lv_obj_t *ui_lens(const char *hint, void *action);
+/* A picture that keeps its own colours. */
+lv_obj_t *ui_picture(lv_obj_t *parent, const lv_image_dsc_t *image);
+/* Lays the poster kept under `key` over a tile's letter. False when the device has none. */
+bool ui_tile_art(lv_obj_t *tile, const char *key);
+uint32_t ui_tile_color(const char *name);
+lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t color);
+/* The ring on the rim. `percent` from 0 to 100, or -1 for one that keeps turning. */
+lv_obj_t *ui_rim(int percent);
+lv_obj_t *ui_spinner(int x, int y, int size);
+void ui_rim_set(lv_obj_t *rim, int percent);
+/* A scrolling column of cards under a fixed heading. */
+lv_obj_t *ui_list(const char *heading);
+void ui_head(const char *heading);
+void ui_foot(int top);
+void ui_weave(lv_obj_t *box, uint32_t tint);
+uint32_t ui_band_color(const char *name);
+lv_obj_t *ui_button_in(lv_obj_t *parent, int x, int y, int w, int h, const char *words, void *action);
+/* A small grey heading between groups of rows. */
+void ui_section(lv_obj_t *list, const char *words);
+/* A card with a title, and on its right a value, a switch (`on` 0 or 1) or a level in steps. */
+lv_obj_t *ui_row(lv_obj_t *list, const char *title, const char *value, void *action);
+lv_obj_t *ui_row_mark(lv_obj_t *list, const char *title, const lv_image_dsc_t *image, uint32_t color);
+lv_obj_t *ui_row_switch(lv_obj_t *list, const char *title, bool on, void *action);
+lv_obj_t *ui_row_level(lv_obj_t *list, const char *title, int level, int steps, void *action);
+void ui_size_words(uint64_t bytes, char *out, int size);
+const char *ui_system_words(const foil_game_t *game);
+
+/* ---- moving around (ui.c) */
+void ui_go(screen_t s);
+/* Draws the screen that is showing again, keeping a list where it was. */
+void ui_again(void);
+void ui_fail(const char *why);
+void ui_on_action(lv_event_t *e);
+screen_t ui_now(void);
+struct tm ui_time(void);
+int ui_battery_now(bool *charging);
+bool ui_frozen(void);
+
+/* ---- screens kept in their own files */
+void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out);
+void ui_play_screen(void);
+void ui_play_tick(void);
+void ui_pause_screen(void);
+void ui_store_screen(void);
+void ui_glide(lv_obj_t *o);
+void ui_shelf(int count, int at, const foil_game_t *(*game)(int), const lv_image_dsc_t *mark, uint32_t mark_color, void *press);
+/* The store: S_STORE picks a system, S_SHOP is that system's games. */
+void ui_shop_screen(void);
+void ui_shop_pick(int system);
+void ui_store_step(int by);
+bool ui_store_choose(int system);
+/* The ground and the ink of what frames a screen, told apart from its page. */
+uint32_t ui_frame_tone(void);
+uint32_t ui_frame_mark(void);
+void ui_net_rim(void);
+void ui_store_shelf(int by);
+void ui_store_kind(int newest);
+/* The page of one game (ui_game.c): of the library, or of the store. `armed` is the one about to be deleted. */
+void ui_detail_screen(int index, int armed);
+void ui_item_pick(int index);
+void ui_item_screen(int armed);
+/* True when something the page shows has changed. */
+bool ui_game_stale(void);
+/* What fills the device (ui_storage.c). */
+void ui_storage_screen(void);
+void ui_storage_now(uint64_t *all, uint64_t *left);
+/* The lock screens (ui_face.c). Resting, one keeps still as much as it can and drifts a little. */
+void ui_face_screen(bool resting, bool choosing, void *action);
+void ui_face_tick(void);
+void ui_face_nudge(void);
+const char *ui_face_name(int which);
+/* The name of a paused game, or NULL. */
+const char *ui_waiting_game(void);
+/* The pictures and words of the weather, for a face or a page. */
+const lv_image_dsc_t *ui_sky(int sky, bool small);
+const char *ui_sky_words(int sky);
+void ui_shop_find(int clear);
+void ui_shop_page(int by);
+void ui_store_find(void);
+/* The next of the three ways a game is shown, while it runs. */
+void ui_play_next_view(void);
+/* Brings the rim ring of the screen just built in front of everything else on it. */
+void ui_rim_front(bool begin);
+void ui_back(void);
+/* The keyboard (ui_keys.c). Call begin, then go to S_KEYS; done gets the text. */
+void ui_keys_begin(const char *title, const char *initial, void (*done)(const char *text));
+/* The same with room for a note instead of a line. */
+void ui_keys_begin_long(const char *title, const char *initial, void (*done)(const char *text));
+void ui_keys_screen(void);
+void ui_keys_key(int n);
+/* The heading says which page asked: the store shows this when it has no network to use. */
+void ui_wifi_screen(const char *head);
+void ui_hub_screen(void);
+void ui_touch_screen(void);
+/* The apps that come with the system (ui_apps.c). */
+void ui_apps_screen(void);
+void ui_app_screen(void);
+void ui_apps_pick(int which);
+void ui_apps_step(int by);
+bool ui_apps_choose(int which);
+/* One of them. Its keys come back through A_TOOL with a number of its own choosing. */
+typedef struct ui_app {
+    const lv_image_dsc_t *image;
+    const char *name;
+    void (*screen)(void);
+    void (*key)(int n);
+    /* Called all the time, whatever is on the glass. `showing` is true while this app is. */
+    void (*tick)(bool showing);
+    /* When it next needs the device awake, on port_us's clock, or 0 for never. */
+    int64_t (*due)(void);
+    /* A step back inside the app. False when it is at its own beginning. */
+    bool (*back)(void);
+    /* The rim was turned a notch. Without it the rim rolls the list on the screen. */
+    void (*turn)(int by);
+} ui_app_t;
+/* On every app's screen the left tab is the way back and the right one the thing to do there:
+ * add on a list, delete on one item, start over on a tool. This one deletes, on the second press. */
+void ui_app_trash(int key);
+/* True on the second press; the first asks. */
+bool ui_app_sure(void);
+/* On the foot, the ways an app of several can be used, this one lit. An app that is one of several
+ * calls it on the pages where changing over makes sense. */
+void ui_app_modes(void);
+/* What an empty list says. */
+void ui_app_empty(const lv_image_dsc_t *image, const char *words);
+/* Three short notes. */
+void ui_app_call(void);
+bool ui_app_back(void);
+bool ui_app_turn(int by);
+extern const ui_app_t ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice;
+void ui_apps_tick(bool showing);
+void ui_app_key(int n);
+/* The earliest moment any app needs the device awake, or 0. */
+int64_t ui_apps_due(void);
+/* Time is up: wakes the glass, brings the app forward and sounds a short call. */
+void ui_app_ring(const ui_app_t *app);
+/* Opens an app from somewhere other than the list of apps. */
+void ui_app_show(const ui_app_t *app);
+/* Minutes and seconds of a span given in microseconds, rounded up to the second. */
+void ui_span_words(int64_t us, char *out, int size);
+/* How bright the glass should be now. */
+int ui_lit(void);
+void ui_touch_begin(void);
+void ui_touch_leave(void);
+void ui_touch_press(void);
+void ui_net_tick(void);
+/* True while something on a network screen must not be put to sleep. */
+bool ui_net_busy(void);

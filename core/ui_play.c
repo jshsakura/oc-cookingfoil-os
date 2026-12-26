@@ -1,0 +1,415 @@
+/*
+ * The screen a game is played on. With fingers it is a small handheld of CookingFoil's
+ * own: a dark window for the picture set into a shell in the theme's colours, a cross,
+ * two butter keys and, for systems that have them, two small keys underneath. With a
+ * controller the shell goes away and the picture takes the room.
+ */
+#include <string.h>
+
+#include "ui_kit.h"
+
+#define WINDOW 0x24242b
+#define DPAD_REACH 14
+#define KEY_REACH 10
+#define SMALL_REACH 4 /* they stand close together */
+
+static struct {
+    foil_play_layout_t at;
+    lv_obj_t *a, *b, *start, *select, *arm[4]; /* arms: left, right, up, down */
+} keys;
+
+static foil_rect_t rect(int x, int y, int w, int h)
+{
+    return (foil_rect_t){(int16_t) (ui.x + P(x)), (int16_t) (ui.y + P(y)), (int16_t) P(w), (int16_t) P(h)};
+}
+
+/* Where the picture and the controls go for this engine and this way of playing. */
+void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out)
+{
+    memset(out, 0, sizeof *out);
+    const lv_display_t *d = lv_display_get_default();
+    const int dw = lv_display_get_horizontal_resolution(d), dh = lv_display_get_vertical_resolution(d);
+    const bool small_keys = strcmp(e->id, "gb") == 0 || strcmp(e->id, "nes") == 0;
+    int zoom;
+    if (ui.wide) {
+        zoom = (dh - 24) * FOIL_ZOOM / e->height;
+        out->picture = (foil_rect_t){0, 0, (int16_t) (e->width * zoom / FOIL_ZOOM), (int16_t) (e->height * zoom / FOIL_ZOOM)};
+        out->picture.x = (int16_t) ((dw - out->picture.w) / 2);
+        out->picture.y = (int16_t) ((dh - out->picture.h) / 2);
+        if (!foil_settings.pad) {
+            const int side = (dw - out->picture.w) / 2, pad = side * 3 / 4, key = side / 3;
+            out->dpad = (foil_rect_t){(int16_t) ((side - pad) / 2), (int16_t) (dh - pad - 40), (int16_t) pad, (int16_t) pad};
+            out->a = (foil_rect_t){(int16_t) (dw - key - 24), (int16_t) (dh - key * 2 - 60), (int16_t) key, (int16_t) key};
+            out->b = (foil_rect_t){(int16_t) (dw - side + 24), (int16_t) (dh - key - 40), (int16_t) key, (int16_t) key};
+            if (small_keys) {
+                out->select = (foil_rect_t){(int16_t) (dw - side + 24), 40, (int16_t) (side / 3), 44};
+                out->start = (foil_rect_t){(int16_t) (dw - side / 2), 40, (int16_t) (side / 3), 44};
+            }
+        }
+    } else if (foil_settings.pad) {
+        /* No keys on the glass. The picture is 360 high whatever the system, so the round
+         * glass trims a little off each corner and leaves a strip above and below: the menu
+         * key above, the two small keys below. */
+        zoom = 360 * FOIL_ZOOM / e->height;
+        out->picture = rect((BASE - e->width * zoom / FOIL_ZOOM) / 2, 53, 0, 0);
+        if (small_keys) {
+            out->select = rect(181, 418, 48, 40);
+            out->start = rect(237, 418, 48, 40);
+        }
+        out->view = rect(237, 6, 48, 40);
+    } else {
+        /* Every system is held the same way: the picture is as high and as low whatever its shape,
+         * and the deck under it never moves. The round glass trims the top corners a little.
+         * Large takes the picture further, to the top of the glass, and trims more. */
+        const int high = foil_settings.big ? 324 : 288, bottom = 332;
+        zoom = high * FOIL_ZOOM / e->height;
+        out->picture = rect((BASE - e->width * zoom / FOIL_ZOOM) / 2, bottom - e->height * zoom / FOIL_ZOOM, 0, 0);
+        out->dpad = rect(112, 343, 100, 100);
+        out->a = rect(320, 346, 66, 66);
+        out->b = rect(246, 376, 66, 66);
+        /* East on the rim, three in a column whose middle is level with the menu tab on the west.
+         * Beside the larger picture they are marks, narrow enough to leave it alone. */
+        const int east = foil_settings.big ? 426 : 404;
+        out->view = rect(east, small_keys ? 173 : 216, 466 - east, 34);
+        if (small_keys) {
+            out->start = rect(east, 216, 466 - east, 34);
+            out->select = rect(east, 259, 466 - east, 34);
+        }
+    }
+    /* Whole device pixels: the picture is copied, never resampled by the interface. */
+    if (!ui.wide) zoom = zoom * ui.stage / BASE;
+    if (zoom < FOIL_ZOOM) zoom = FOIL_ZOOM;
+    out->zoom = zoom;
+    out->picture.w = (int16_t) (e->width * zoom / FOIL_ZOOM);
+    out->picture.h = (int16_t) (e->height * zoom / FOIL_ZOOM);
+}
+
+static lv_obj_t *raw(const foil_rect_t *r, uint32_t color, int radius)
+{
+    lv_obj_t *o = ui_box(ui.root, 0, 0, 0, 0, color, 0);
+    lv_obj_set_pos(o, r->x, r->y);
+    lv_obj_set_size(o, r->w, r->h);
+    lv_obj_set_style_radius(o, radius, 0);
+    return o;
+}
+
+static void rise(void *o, int32_t v) { lv_obj_set_style_translate_y(o, v, 0); }
+
+/* A group of keys: it comes up from under the glass when the game opens, each a beat after the last. */
+static lv_obj_t *deck(foil_rect_t box, int order)
+{
+    lv_obj_t *d = raw(&box, 0, 0);
+    lv_obj_set_height(d, box.h + P(CAP_LIFT));
+    lv_obj_set_style_bg_opa(d, LV_OPA_TRANSP, 0);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, d);
+    lv_anim_set_exec_cb(&a, rise);
+    lv_anim_set_values(&a, P(170), 0);
+    lv_anim_set_delay(&a, 80 + order * 70);
+    lv_anim_set_duration(&a, 380);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
+    return d;
+}
+
+static lv_obj_t *part(lv_obj_t *d, int x, int y, int w, int h, uint32_t color, int radius)
+{
+    lv_obj_t *o = ui_box(d, 0, 0, 0, 0, color, 0);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_style_radius(o, radius, 0);
+    return o;
+}
+
+static foil_rect_t around(const foil_rect_t *a, const foil_rect_t *b)
+{
+    const int x = a->x < b->x ? a->x : b->x, y = a->y < b->y ? a->y : b->y;
+    const int r = a->x + a->w > b->x + b->w ? a->x + a->w : b->x + b->w, t = a->y + a->h > b->y + b->h ? a->y + a->h : b->y + b->h;
+    return (foil_rect_t){(int16_t) x, (int16_t) y, (int16_t) (r - x), (int16_t) (t - y)};
+}
+
+/* A cap on a darker base, so it has an edge to sink onto. */
+static lv_obj_t *key(lv_obj_t *d, const foil_rect_t *box, const foil_rect_t *r, uint32_t color, const char *words,
+                     const lv_font_t *font, uint32_t ink)
+{
+    const int x = r->x - box->x, y = r->y - box->y;
+    part(d, x, y + P(CAP_LIFT), r->w, r->h, ui_shade(color, 68), LV_RADIUS_CIRCLE);
+    lv_obj_t *k = part(d, x, y, r->w, r->h, color, LV_RADIUS_CIRCLE);
+    ui_cap_look(k, ui_shade(color, 88));
+    lv_obj_center(ui_text(k, words, font, ink));
+    return k;
+}
+
+/* The cross. Where it is wider than it is tall the arms keep one thickness. */
+static void cross(const foil_rect_t *r)
+{
+    lv_obj_t *d = deck(*r, 0);
+    const int t = r->w == r->h ? r->w / 3 : P(30), round = t / 4, lift = P(CAP_LIFT), groove = t / 3, thin = P(4);
+    const int sx = (r->w - t) / 2, sy = (r->h - t) / 2;
+    const uint32_t color = ui.T->pill, under = ui_shade(color, 60), mark = ui.T->pill_text;
+    part(d, 0, sy + lift, r->w, t, under, round);
+    part(d, sx, lift, t, r->h, under, round);
+    part(d, 0, sy, r->w, t, color, round);
+    part(d, sx, 0, t, r->h, color, round);
+    const int at[4][4] = {{0, sy, sx, t}, {sx + t, sy, r->w - sx - t, t}, {sx, 0, t, sy}, {sx, sy + t, t, r->h - sy - t}};
+    for (int i = 0; i < 4; i++) {
+        keys.arm[i] = part(d, at[i][0], at[i][1], at[i][2], at[i][3], color, round);
+        ui_cap_look(keys.arm[i], ui_shade(color, 80) + 0x202024);
+        lv_obj_t *g = part(keys.arm[i], 0, 0, i < 2 ? thin : groove, i < 2 ? groove : thin, mark, thin / 2);
+        lv_obj_set_style_bg_opa(g, LV_OPA_40, 0);
+        lv_obj_center(g);
+    }
+    lv_obj_t *dimple = part(d, sx + t / 3, sy + t / 3, t / 3, t / 3, under, LV_RADIUS_CIRCLE);
+    lv_obj_remove_flag(dimple, LV_OBJ_FLAG_CLICKABLE);
+}
+
+/* A small key on the east rim: flush with the edge of the glass, as the menu tab is on the west. */
+static lv_obj_t *east_key(const foil_rect_t *r, const char *words, const lv_image_dsc_t *icon)
+{
+    const bool dark = (ui.T->paper >> 8 & 255) < 128;
+    const uint32_t ground = dark ? ui.T->card : ui.T->pill, ink = dark ? ui.T->ink : ui.T->pill_text;
+    foil_rect_t box = *r;
+    box.w = (int16_t) (box.w + P(20));
+    lv_obj_t *o = raw(&box, ground, P(14));
+    lv_obj_set_style_bg_color(o, C(dark ? ui.T->line : ui_shade(ground, 80) + 0x141418), LV_STATE_PRESSED);
+    lv_obj_t *mark = icon ? ui_icon(o, icon, ink) : ui_text(o, words, ui_font(11), ink);
+    lv_obj_update_layout(mark);
+    lv_obj_align(mark, LV_ALIGN_LEFT_MID, (r->w - lv_obj_get_width(mark)) / 2, 0);
+    return o;
+}
+
+/* The menu tab and the small keys: they stand beside the picture however the game is played. */
+static void side_keys(const foil_play_layout_t *l)
+{
+    if (!ui.wide && foil_settings.pad) {
+        /* The picture covers both rims here, so the menu key sits over it and the small keys under it, as marks. */
+        const foil_rect_t top = rect(181, 6, 48, 40);
+        lv_obj_t *menu = raw(&top, ui.T->card, P(14));
+        ui_press(menu, ui.T->line, ACT(A_GO, S_PAUSE));
+        lv_obj_set_ext_click_area(menu, P(8));
+        lv_obj_center(ui_icon(menu, &foil_icon_bars, ui.T->ink));
+        lv_obj_t *view = raw(&l->view, ui.T->card, P(14));
+        ui_press(view, ui.T->line, ACT(A_PAD, 0));
+        lv_obj_center(ui_icon(view, &foil_icon_view, ui.T->ink));
+        if (l->start.w) {
+            keys.start = raw(&l->start, ui.T->card, P(14));
+            lv_obj_center(ui_icon(keys.start, &foil_icon_begin, ui.T->ink));
+            keys.select = raw(&l->select, ui.T->card, P(14));
+            lv_obj_center(ui_icon(keys.select, &foil_icon_pick, ui.T->ink));
+            lv_obj_set_style_bg_color(keys.start, C(ui.T->line), LV_STATE_PRESSED);
+            lv_obj_set_style_bg_color(keys.select, C(ui.T->line), LV_STATE_PRESSED);
+        }
+        return;
+    }
+    if (!ui.wide) {
+        /* The way out to the menu is a tab on the left rim, where the way back is on every other screen. */
+        ui_rim_tab(true, &foil_icon_bars, ACT(A_GO, S_PAUSE));
+        if (l->view.w) {
+            lv_obj_t *view = east_key(&l->view, NULL, &foil_icon_view);
+            lv_obj_add_flag(view, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(view, ui_on_action, LV_EVENT_CLICKED, ACT(A_PAD, 0));
+        } else {
+            ui_rim_tab(false, &foil_icon_view, ACT(A_PAD, 0));
+        }
+    }
+    if (l->start.w && !ui.wide) {
+        /* Their names while there is room; from the larger picture on, a mark each. */
+        keys.start = east_key(&l->start, "START", foil_settings.big ? &foil_icon_begin : NULL);
+        keys.select = east_key(&l->select, "SELECT", foil_settings.big ? &foil_icon_pick : NULL);
+    } else if (l->start.w) {
+        keys.start = key(deck(l->start, 2), &l->start, &l->start, ui.T->pill, "START", ui_font(12), ui.T->pill_text);
+        keys.select = key(deck(l->select, 2), &l->select, &l->select, ui.T->pill, "SELECT", ui_font(12), ui.T->pill_text);
+    }
+}
+
+/* The recess a key sits in: its own shape, a little larger. */
+static void recess(int x, int y, int w, int h, int radius, uint32_t color)
+{
+    const int more = P(4);
+    const foil_rect_t r = {(int16_t) (x - more), (int16_t) (y - more), (int16_t) (w + more * 2), (int16_t) (h + P(CAP_LIFT) + more * 2)};
+    raw(&r, color, radius + more);
+}
+
+/* The lower half of the body. The theme colours it, and it is the same for every system. */
+static void plate(const foil_play_layout_t *l, bool dark)
+{
+    const uint32_t face = dark ? ui.T->card : ui.T->paper, hole = ui_shade(face, dark ? 50 : 84);
+    const int top = l->picture.y + l->picture.h + P(5);
+    const foil_rect_t at = {(int16_t) ui.x, (int16_t) top, (int16_t) ui.stage, (int16_t) (ui.y + ui.stage - top)};
+    part(raw(&at, face, 0), 0, 0, at.w, P(2), dark ? ui.T->line : ui_shade(face, 80), 0);
+
+    const foil_rect_t *c = &l->dpad;
+    const int arm = c->w / 3, in = (c->w - arm) / 2;
+    recess(c->x, c->y + in, c->w, arm, arm / 4, hole);
+    recess(c->x + in, c->y, arm, c->h, arm / 4, hole);
+    recess(l->a.x, l->a.y, l->a.w, l->a.h, l->a.w, hole);
+    recess(l->b.x, l->b.y, l->b.w, l->b.h, l->b.w, hole);
+}
+
+/* The shell: one colour from rim to rim, the game's own, and a dark bezel round the glass. */
+static void shell(const foil_play_layout_t *l)
+{
+    const bool dark = (ui.T->paper >> 8 & 255) < 128;
+    /* One shell for every system: the colour of the device's own theme, not of the game. */
+    /* On dark paper it stays near the paper, so the tabs and the bezel, which are cards, still show. */
+    const uint32_t tint = dark ? ui_shade(ui.T->card, 62) : ui_shade(ui.T->paper, 93);
+    const int rim = P(5);
+    if (l->dpad.w) {
+        /* Above the deck the shell wears the game's colour and the weave its page wears. */
+        const foil_rect_t band = {(int16_t) ui.x, (int16_t) ui.y, (int16_t) ui.stage, (int16_t) (l->picture.y + l->picture.h + rim - ui.y)};
+        ui_weave(raw(&band, tint, 0), tint);
+        plate(l, dark);
+    } else {
+        lv_obj_t *all = ui_box(ui.root, 0, 0, BASE, BASE, tint, 0);
+        ui_weave(all, tint);
+    }
+    const foil_rect_t bezel = {(int16_t) (l->picture.x - rim), (int16_t) (l->picture.y - rim), (int16_t) (l->picture.w + rim * 2),
+                               (int16_t) (l->picture.h + rim * 2)};
+    raw(&bezel, dark ? ui.T->card : NIGHT, P(9));
+    if (l->picture.y - ui.y >= P(56)) {
+        lv_obj_t *name = ui_text(ui.root, foil_games[foil_ui_picked()].name, ui_font(16), dark ? ui.T->quiet : ui_shade(tint, 45));
+        lv_obj_set_width(name, P(170));
+        lv_obj_set_height(name, lv_font_get_line_height(ui_font(16)));
+        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(name, LV_ALIGN_TOP_MID, 0, ui.y + P(24));
+    }
+}
+
+void ui_play_screen(void)
+{
+    const foil_engine_t *e = foil_play_engine();
+    foil_play_layout_t *l = &keys.at;
+    memset(&keys, 0, sizeof keys);
+    if (!e) return;
+    ui_play_layout(e, l);
+    if (!ui.wide) shell(l);
+    if (!l->dpad.w) {
+        if (ui.wide) lv_obj_set_style_bg_color(ui.root, C(NIGHT), 0);
+        side_keys(l);
+        return;
+    }
+    if (ui.wide) {
+        const int edge = P(14);
+        const foil_rect_t window = {(int16_t) (l->picture.x - edge), (int16_t) (l->picture.y - edge),
+                                    (int16_t) (l->picture.w + edge * 2), (int16_t) (l->picture.h + edge + P(6))};
+        raw(&window, WINDOW, P(R_LARGE));
+    }
+    if (ui.wide && l->picture.y - ui.y > P(26)) {
+        const foil_rect_t stripe = {(int16_t) (l->picture.x + l->picture.w / 2 - P(50)), (int16_t) (l->picture.y - P(16)),
+                                    (int16_t) P(100), (int16_t) P(3)};
+        raw(&stripe, BUTTER, 2);
+    }
+    const foil_rect_t glass = l->picture;
+    raw(&glass, NIGHT, 0);
+
+    cross(&l->dpad);
+    const foil_rect_t pair = around(&l->a, &l->b);
+    lv_obj_t *d = deck(pair, 1);
+    keys.b = key(d, &pair, &l->b, BUTTER, "B", ui_font(28), INK);
+    keys.a = key(d, &pair, &l->a, BUTTER, "A", ui_font(28), INK);
+    side_keys(l);
+}
+
+static bool within(const foil_rect_t *r, const port_point_t *p, int reach)
+{
+    return r->w && p->x >= r->x - reach && p->x < r->x + r->w + reach && p->y >= r->y - reach && p->y < r->y + r->h + reach;
+}
+
+static void hold(lv_obj_t *o, bool on)
+{
+    if (!o || lv_obj_has_state(o, LV_STATE_PRESSED) == on) return;
+    if (on) lv_obj_add_state(o, LV_STATE_PRESSED);
+    else lv_obj_remove_state(o, LV_STATE_PRESSED);
+}
+
+/*
+ * Two quick taps on the picture change how it is shown: keys and a picture that fits,
+ * keys and a larger picture, no keys and the picture over the whole glass. A game that
+ * reads the glass itself keeps its taps; the key beside the picture and the menu do the same.
+ */
+static void twice(const foil_play_layout_t *l, const port_point_t *points, int n)
+{
+    static bool was_down;
+    static uint32_t down_at, tap_at;
+    const foil_engine_t *e = foil_play_engine();
+    const bool down = n == 1 && within(&l->picture, &points[0], 0);
+    const uint32_t t = lv_tick_get();
+    if (!e || e->uses_touch || n > 1) {
+        was_down = false;
+        tap_at = 0;
+        return;
+    }
+    if (down && !was_down) down_at = t;
+    if (!down && was_down && n == 0 && t - down_at < 260) {
+        if (tap_at && t - tap_at < 420) {
+            tap_at = 0;
+            ui_play_next_view();
+        } else {
+            tap_at = t;
+        }
+    }
+    was_down = down;
+}
+
+/* The game reads fingers by itself, several at once; this only makes the keys under them sink. */
+void ui_play_tick(void)
+{
+    const foil_play_layout_t *l = &keys.at;
+    port_point_t points[5];
+    bool a = false, b = false, start = false, select = false, arm[4] = {false};
+    const int n = port_touch(points, 5);
+    twice(l, points, n);
+    if (!keys.a) {
+        for (int i = 0; i < n; i++) {
+            start |= within(&l->start, &points[i], SMALL_REACH);
+            select |= within(&l->select, &points[i], SMALL_REACH);
+        }
+        hold(keys.start, start);
+        hold(keys.select, select);
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        const port_point_t *p = &points[i];
+        a |= within(&l->a, p, KEY_REACH);
+        b |= within(&l->b, p, KEY_REACH);
+        start |= within(&l->start, p, SMALL_REACH);
+        select |= within(&l->select, p, SMALL_REACH);
+        if (!within(&l->dpad, p, DPAD_REACH)) continue;
+        const int dx = p->x - (l->dpad.x + l->dpad.w / 2), dy = p->y - (l->dpad.y + l->dpad.h / 2);
+        const int dead = l->dpad.w / 9;
+        arm[0] |= dx < -dead;
+        arm[1] |= dx > dead;
+        arm[2] |= dy < -dead;
+        arm[3] |= dy > dead;
+    }
+    hold(keys.a, a);
+    hold(keys.b, b);
+    hold(keys.start, start);
+    hold(keys.select, select);
+    for (int i = 0; i < 4; i++) hold(keys.arm[i], arm[i]);
+}
+
+void ui_pause_screen(void)
+{
+    lv_obj_t *l = ui_list(foil_games[foil_ui_picked()].name);
+    lv_obj_t *slot = ui_box(l, 0, 0, 342, 64 + CAP_LIFT, ui.T->paper, 0);
+    ui_lead(&foil_icon_play);
+    ui_button_in(slot, 41, 0, 260, 64, "계속하기", ACT(A_GO, S_PLAY));
+    ui_lead(&foil_icon_pad);
+    ui_row(l, "화면", foil_settings.pad ? "전체 화면" : foil_settings.big ? "크게" : "기본", ACT(A_PAD, 0));
+    ui_lead(&foil_icon_sound);
+    ui_row_level(l, "소리", foil_settings.volume >= 100 ? 3 : foil_settings.volume >= 70 ? 2 : foil_settings.volume ? 1 : 0, 3,
+                 ACT(A_VOLUME, 0));
+    if (foil_gb_tinted()) {
+        /* A game made for one colour can be worn in several. */
+        static const char *const TINTS[FOIL_GB_PALETTES] = {"자동", "초록", "회색", "주황", "파랑", "분홍", "바다", "올리브"};
+        ui_lead(&foil_icon_paint);
+        ui_row(l, "색상", TINTS[foil_settings.palette], ACT(A_PALETTE, (foil_settings.palette + 1) % FOIL_GB_PALETTES));
+    }
+    ui_lead(&foil_icon_leave);
+    ui_row(l, "저장하고 나가기", "", ACT(A_QUIT, 0));
+    ui_lead(&foil_icon_stop);
+    ui_row(l, "저장하지 않고 나가기", "", ACT(A_QUIT, 1));
+}

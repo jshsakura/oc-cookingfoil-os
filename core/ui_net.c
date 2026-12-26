@@ -1,0 +1,519 @@
+/*
+ * Getting online and into the store, without a keyboard. The store is the one way in:
+ * it shows whichever step is still missing (Wi-Fi from a phone, then the hub by QR code)
+ * and turns into the list of games once both are done. Without a network the rest of
+ * the device works from what it already holds.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "art.h"
+#include "hub_art.h"
+#include "ui_kit.h"
+
+static lv_obj_t *rim;
+static int stamp_shown;
+
+/* The page of a game shows its download on the same ring. */
+void ui_net_rim(void) { rim = foil_store_getting() >= 0 ? ui_rim(foil_store_progress()) : NULL; }
+
+/* Everything a network screen is drawn from, folded into one number. */
+static int stamp(void)
+{
+    return (int) foil_wifi_state() | (int) foil_hub_state() << 4 | (int) foil_store_state() << 8 |
+           (foil_store_getting() + 1) << 12 | foil_store_count() << 20;
+}
+
+bool ui_net_busy(void)
+{
+    const screen_t s = ui_now();
+    if (foil_store_getting() >= 0) return true;
+    if (s != S_STORE && s != S_WIFI && s != S_HUB) return false;
+    return foil_wifi_state() == FOIL_WIFI_SETUP || foil_wifi_state() == FOIL_WIFI_JOINING ||
+           foil_hub_state() == FOIL_HUB_WAITING || foil_hub_state() == FOIL_HUB_ASKING;
+}
+
+static void qr(const char *data, int y, int size)
+{
+    lv_obj_t *card = ui_box(ui.root, (BASE - size - 28) / 2, y, size + 28, size + 28, 0xffffff, R_LARGE);
+    lv_obj_t *code = lv_qrcode_create(card);
+    lv_qrcode_set_size(code, P(size));
+    lv_qrcode_set_dark_color(code, C(INK));
+    lv_qrcode_set_light_color(code, C(0xffffff));
+    lv_qrcode_update(code, data, (uint32_t) strlen(data));
+    lv_obj_center(code);
+}
+
+static void title(const char *words) { ui_head(words); }
+
+/* A list kept on the device can be looked through while the network is away or still on its way. */
+static bool can_browse(void)
+{
+    const foil_wifi_state_t wifi = foil_wifi_state();
+    const foil_hub_state_t hub = foil_hub_state();
+    return foil_store_state() == FOIL_STORE_READY && foil_store_count() > 0 &&
+           (wifi == FOIL_WIFI_UP || wifi == FOIL_WIFI_JOINING || wifi == FOIL_WIFI_FAILED) &&
+           (hub == FOIL_HUB_READY || hub == FOIL_HUB_UNREACHABLE);
+}
+
+/* A picture that stands for the whole screen sits in a ring. */
+static void ringed(const lv_image_dsc_t *image, int y, uint32_t color)
+{
+    lv_obj_t *ring = ui_box(ui.root, BASE / 2 - 32, y, 64, 64, ui.T->paper, R_PILL);
+    lv_obj_set_style_border_width(ring, 2, 0);
+    lv_obj_set_style_border_color(ring, lv_color_hex(ui.T->line), 0);
+    lv_obj_center(ui_icon(ring, image, color));
+}
+
+static void waiting(const char *heading, const char *words)
+{
+    title(heading);
+    ringed(&foil_icon_signal, 148, ui.T->ink);
+    ui_spinner(BASE / 2 - 46, 134, 92);
+    ui_words(244, 300, words, ui.T->quiet);
+}
+
+static void done(const char *heading, const char *name, const char *words)
+{
+    title(heading);
+    lv_obj_t *mark = ui_box(ui.root, 193, 112, 80, 80, BUTTER, R_PILL);
+    lv_obj_center(ui_icon(mark, &foil_icon_check, INK));
+    ui_line(206, 300, name, ui_font(29), ui.T->ink);
+    ui_words(248, 300, words, ui.T->quiet);
+}
+
+void ui_wifi_screen(const char *head)
+{
+    rim = NULL;
+    switch (foil_wifi_state()) {
+    case FOIL_WIFI_SETUP:
+        title("와이파이 설정");
+        qr(foil_wifi_setup_qr(), 86, 164);
+        ui_words(290, 300, "휴대폰 카메라로 찍으면\n설정 화면이 열립니다", ui.T->quiet);
+        lv_obj_t *names = ui_group(ui.root, 6);
+        ui_chip(names, foil_wifi_setup_name(), ui.T->card, ui.T->ink);
+        ui_chip(names, foil_wifi_setup_key(), ui.T->card, ui.T->quiet);
+        lv_obj_set_flex_flow(names, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(names, P(4), 0);
+        lv_obj_align(names, LV_ALIGN_TOP_MID, 0, ui.y + P(366));
+        break;
+    case FOIL_WIFI_JOINING: waiting(head, "와이파이에 연결하고 있습니다"); break;
+    case FOIL_WIFI_UP:
+        done("와이파이", foil_wifi_name(), "연결되었습니다");
+        ui_lead(&foil_icon_store);
+        ui_button(118, 300, 230, 60, "스토어 열기", ACT(A_GO, S_STORE));
+        ui_lead(&foil_icon_net);
+        ui_link(372, "다른 와이파이", ACT(A_WIFI_FORGET, 0));
+        break;
+    default:
+        title(head);
+        ringed(&foil_icon_signal, 88, ui.T->quiet);
+        ui_line(166, 320, foil_wifi_state() == FOIL_WIFI_FAILED ? "와이파이를 연결하지 못했습니다" : "와이파이 연결이 필요합니다",
+                &foil_bold_25, ui.T->ink);
+        ui_words(208, 300, "휴대폰으로 이 기기를\n집 와이파이에 연결합니다", ui.T->quiet);
+        ui_lead(&foil_icon_phone);
+        ui_button(108, 300, 250, 60, "휴대폰으로 설정", ACT(A_WIFI_SETUP, 0));
+        ui_words(376, 260, "저장된 게임은\n와이파이 없이도 할 수 있습니다", ui.T->quiet);
+        break;
+    }
+}
+
+void ui_hub_screen(void)
+{
+    rim = NULL;
+    if (foil_wifi_state() != FOIL_WIFI_UP) return ui_wifi_screen("허브");
+    switch (foil_hub_state()) {
+    case FOIL_HUB_ASKING: waiting("허브", "허브에 연결하고 있습니다"); break;
+    case FOIL_HUB_WAITING:
+        title("기기 연결");
+        qr(foil_hub_pair_qr(), 90, 168);
+        ui_words(296, 300, "휴대폰으로 찍어 승인해 주세요", ui.T->quiet);
+        lv_obj_align(ui_text(ui.root, foil_hub_pair_code(), ui_font(42), ui.T->ink), LV_ALIGN_TOP_MID, 0, ui.y + P(332));
+        ui_lead(&foil_icon_stop);
+        ui_link(394, "취소", ACT(A_HUB_FORGET, 0));
+        break;
+    case FOIL_HUB_READY:
+        done("허브", foil_hub_address(), "이 기기가 연결되었습니다");
+        ui_lead(&foil_icon_store);
+        ui_button(118, 300, 230, 60, "스토어 열기", ACT(A_GO, S_STORE));
+        ui_lead(&foil_icon_stop);
+        ui_link(372, "연결 끊기", ACT(A_HUB_FORGET, 0));
+        break;
+    case FOIL_HUB_NONE:
+        title("허브");
+        if (!foil_hub_address()[0]) {
+            ui_line(160, 320, "허브 주소가 없습니다", &foil_bold_25, ui.T->ink);
+            ui_words(202, 300, "휴대폰 설정 화면에서\n허브 주소를 입력합니다", ui.T->quiet);
+            ui_button(108, 300, 250, 60, "휴대폰으로 설정", ACT(A_WIFI_SETUP, 0));
+            break;
+        }
+        ui_line(160, 320, "이 기기를 허브에 연결합니다", &foil_bold_25, ui.T->ink);
+        lv_obj_align(ui_chip(ui.root, foil_hub_address(), ui.T->card, ui.T->quiet), LV_ALIGN_TOP_MID, 0, ui.y + P(208));
+        ui_lead(&foil_icon_link);
+        ui_button(128, 300, 210, 60, "기기 연결", ACT(A_PAIR, 0));
+        break;
+    default:
+        title("허브");
+        ui_line(160, 320, foil_hub_state() == FOIL_HUB_DENIED ? "승인되지 않았습니다" : "허브에 연결할 수 없습니다", &foil_bold_25,
+                ui.T->ink);
+        ui_words(202, 300, foil_hub_error(), ui.T->quiet);
+        ui_lead(&foil_icon_again);
+        ui_button(128, 300, 210, 60, "다시 시도", ACT(A_PAIR, 0));
+        ui_words(376, 260, "저장된 게임은 계속할 수 있습니다", ui.T->quiet);
+        break;
+    }
+}
+
+/* What the hub can hold that this device can run. */
+static const struct {
+    const char *id, *name;
+    const lv_image_dsc_t *image;
+} SYSTEMS[] = {{"gb", "게임보이", &foil_sys_gb}, {"gbc", "게임보이 컬러", &foil_sys_gbc}, {"nes", "패미컴", &foil_sys_nes}, {"w4", "홈브류", &foil_sys_w4}};
+enum { SYSTEM_COUNT = sizeof SYSTEMS / sizeof *SYSTEMS };
+static int shop; /* which of them is open */
+static int page, art_seen;
+
+void ui_shop_pick(int system)
+{
+    shop = system >= 0 && system < SYSTEM_COUNT ? system : 0;
+    page = 0;
+    foil_store_open(SYSTEMS[shop].id, "");
+}
+
+/* -1 is every system at once, which is what a search from the store's first screen asks. */
+static const char *shop_id(void) { return shop < 0 ? "*" : SYSTEMS[shop].id; }
+
+static void found(const char *text)
+{
+    page = 0;
+    /* Searching everything for nothing would be the whole hub: that goes back to the systems. */
+    if (shop < 0 && !text[0]) return ui_go(S_STORE);
+    foil_store_open(shop_id(), text);
+    ui_go(S_SHOP);
+}
+
+void ui_store_find(void)
+{
+    shop = -1;
+    ui_keys_begin("검색", "", found);
+    ui_go(S_KEYS);
+}
+
+void ui_shop_find(int clear)
+{
+    if (clear) {
+        page = 0;
+        if (shop < 0) return ui_go(S_STORE);
+        foil_store_open(shop_id(), "");
+        ui_again();
+        return;
+    }
+    ui_keys_begin("검색", foil_store_query(), found);
+    ui_go(S_KEYS);
+}
+
+/*
+ * The store's first page. The upper half of the rim holds the systems, the middle says which
+ * one is picked and leads to all of its games, and under it lies a shelf of a few of them:
+ * the best rated or the newest, three at a time. The dial turns the systems, a swipe the shelf.
+ */
+enum { ON_SHELF = 3, SHELF_SIDE = 106, SHELF_STEP = 116 };
+static int store_at, shelf_at;
+static foil_order_t shelf_order = FOIL_BY_RATING;
+
+void ui_store_step(int by)
+{
+    store_at = (store_at + by + SYSTEM_COUNT) % SYSTEM_COUNT;
+    shelf_at = 0;
+    ui_again();
+}
+
+/* True when the press picked a system and there is nothing to open yet. */
+bool ui_store_choose(int system)
+{
+    if (system == store_at || system < 0 || system >= SYSTEM_COUNT) return false;
+    store_at = system;
+    shelf_at = 0;
+    ui_again();
+    return true;
+}
+
+void ui_store_kind(int newest)
+{
+    shelf_order = newest ? FOIL_BY_AGE : FOIL_BY_RATING;
+    shelf_at = 0;
+    ui_again();
+}
+
+/* What the shelf holds: the hub's games, or when it has none, those already on this device. */
+static int own_games(int nth)
+{
+    int found = 0;
+    for (int i = 0; i < foil_game_count; i++) {
+        const char *system = foil_games[i].system, *id = SYSTEMS[store_at].id;
+        const bool color = strstr(foil_games[i].file, ".gbc") != NULL;
+        if (strcmp(system, !strcmp(id, "gbc") ? "gb" : id) || (!strcmp(system, "gb") && color != !strcmp(id, "gbc"))) continue;
+        if (found++ == nth) return i;
+    }
+    return nth < 0 ? found : -1;
+}
+
+static bool shelf_ready(void) { return !strcmp(foil_store_system(), SYSTEMS[store_at].id) && foil_store_order() == shelf_order && !foil_store_query()[0]; }
+
+static int shelf_count(void) { return foil_store_count() ? foil_store_count() : own_games(-1); }
+
+void ui_store_shelf(int by)
+{
+    const int pages = (shelf_count() + ON_SHELF - 1) / ON_SHELF;
+    if (pages < 2) return;
+    shelf_at = (shelf_at + by + pages) % pages;
+    ui_again();
+}
+
+static void shelf_game(int slot, int x)
+{
+    foil_game_t g = {0};
+    const foil_store_item_t *item = foil_store_count() ? foil_store_item(slot) : NULL;
+    const int own = item ? -1 : own_games(slot);
+    if (item) {
+        snprintf(g.name, sizeof g.name, "%s", item->name);
+        snprintf(g.file, sizeof g.file, "%s", item->file);
+    } else {
+        g = foil_games[own];
+    }
+    lv_obj_t *poster = ui_tile(ui.root, &g, x, 252, SHELF_SIDE, 46);
+    ui_press(poster, ui.T->line, item ? ACT(A_ITEM, slot) : ACT(A_DETAIL, own));
+    if (!ui_tile_art(poster, g.file) && item) {
+        foil_art_want(item->file, item->id);
+        if (foil_art_waiting(item->file)) ui_spinner(x + SHELF_SIDE / 2 - 20, 252 + SHELF_SIDE / 2 - 20, 40);
+    }
+    if (!item || item->have) {
+        lv_obj_t *here = ui_box(poster, SHELF_SIDE - 36, SHELF_SIDE - 36, 30, 30, ui.T->card, R_PILL);
+        lv_obj_add_flag(here, LV_OBJ_FLAG_EVENT_BUBBLE);
+        lv_obj_center(ui_icon(here, &foil_icon_check, ui.T->good));
+    }
+    lv_obj_t *name = ui_text(ui.root, g.name, &foil_text_20, ui.T->ink);
+    lv_obj_set_pos(name, ui.x + P(x), ui.y + P(252 + SHELF_SIDE + 6));
+    lv_obj_set_size(name, P(SHELF_SIDE), lv_font_get_line_height(&foil_text_20));
+    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+}
+
+static bool repair(int system) { return system >= 0 && !strcmp(SYSTEMS[system].id, "w4") && foil_store_repair(); }
+
+static void small_button(lv_obj_t *in, bool on, const char *words, void *action)
+{
+    lv_obj_t *b = ui_box(in, 0, 0, 96, 40, on ? ui.T->pill : ui.T->card, R_PILL);
+    lv_obj_set_width(b, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(b, P(16), 0);
+    ui_press(b, BUTTER, action);
+    lv_obj_center(ui_text(b, words, &foil_text_20, on ? ui.T->pill_text : ui.T->ink));
+}
+
+void ui_store_screen(void)
+{
+    static const int16_t PLACE[SYSTEM_COUNT][2] = {{74, 141}, {168, 66}, {298, 66}, {392, 141}};
+    rim = NULL;
+    if (!shelf_ready()) foil_store_shelf(SYSTEMS[store_at].id, shelf_order);
+    if (!shelf_ready() || !can_browse()) {
+        if (foil_wifi_state() != FOIL_WIFI_UP) return ui_wifi_screen("스토어");
+        if (foil_hub_state() != FOIL_HUB_READY) return ui_hub_screen();
+    }
+    art_seen = foil_art_arrivals();
+    /* A change of shelf waits for a game on its way; until then there is nothing of it to show. */
+    const bool ready = shelf_ready() && foil_store_state() == FOIL_STORE_READY, failed = shelf_ready() && foil_store_state() == FOIL_STORE_FAILED;
+    for (int i = 0; i < SYSTEM_COUNT; i++) {
+        const bool on = i == store_at;
+        const int side = on ? 84 : 72;
+        lv_obj_t *disc = ui_box(ui.root, PLACE[i][0] - side / 2, PLACE[i][1] - side / 2, side, side, on ? BUTTER : ui.T->card, R_PILL);
+        ui_press(disc, BUTTER_DOWN, ACT(A_SHOP, i));
+        lv_obj_center(ui_picture(disc, SYSTEMS[i].image));
+    }
+    ui_line(114, 220, SYSTEMS[store_at].name, &foil_bold_25, ui.T->ink);
+    lv_obj_t *all = ui_box(ui.root, 163, 150, 140, 40, ui.T->card, R_PILL);
+    ui_press(all, BUTTER, ACT(A_SHOP, store_at));
+    lv_obj_set_ext_click_area(all, P(6));
+    char words[48];
+    if (ready && foil_store_total()) snprintf(words, sizeof words, ui_word("목록 %d"), foil_store_total());
+    else snprintf(words, sizeof words, "%s", ui_word("목록"));
+    lv_obj_t *in = ui_group(all, 6);
+    lv_obj_add_flag(in, LV_OBJ_FLAG_EVENT_BUBBLE);
+    ui_icon(in, &foil_icon_bars, ui.T->ink);
+    ui_text(in, words, &foil_text_20, ui.T->ink);
+    lv_obj_center(in);
+
+    const bool again = repair(store_at);
+    const int count = again ? own_games(-1) : ready ? shelf_count() : 0;
+    if (again) {
+        lv_obj_t *line = ui_group(ui.root, 8);
+        small_button(line, true, "허브에 다시 연결", ACT(A_PAIR, 1));
+        lv_obj_align(line, LV_ALIGN_TOP_MID, 0, ui.y + P(count ? 204 : 330));
+        if (!count) ui_words(232, 300, "허브에 한 번 더 연결하면\n홈브류를 받을 수 있습니다", ui.T->quiet);
+    } else if (ready && foil_store_count()) {
+        lv_obj_t *kinds = ui_group(ui.root, 8);
+        small_button(kinds, shelf_order == FOIL_BY_RATING, "추천", ACT(A_SHELF, 0));
+        small_button(kinds, shelf_order == FOIL_BY_AGE, "새 게임", ACT(A_SHELF, 1));
+        lv_obj_align(kinds, LV_ALIGN_TOP_MID, 0, ui.y + P(204));
+    } else if (count) {
+        ui_line(212, 300, "이 기기에 있는 게임", &foil_text_20, ui.T->quiet);
+    }
+    if (foil_store_getting() >= 0) rim = ui_rim(foil_store_progress());
+    if (!count && !again) {
+        if (!ready && !failed) ui_spinner(BASE / 2 - 28, 262, 56);
+        ui_words(ready || failed ? 268 : 336, 300, failed ? "목록을 불러오지 못했습니다" : ready ? "허브에 게임을 넣으면\n여기에 나타납니다" : foil_store_getting() >= 0 ? "다운로드가 끝나면\n목록을 불러옵니다" : "목록을 불러오고 있습니다", ui.T->quiet);
+    }
+    const int pages = (count + ON_SHELF - 1) / ON_SHELF;
+    if (shelf_at >= pages) shelf_at = 0;
+    const int here = count - shelf_at * ON_SHELF < ON_SHELF ? count - shelf_at * ON_SHELF : ON_SHELF;
+    for (int i = 0; i < here; i++) shelf_game(shelf_at * ON_SHELF + i, BASE / 2 - SHELF_SIDE / 2 - (here - 1) * SHELF_STEP / 2 + i * SHELF_STEP);
+    for (int i = 0; i < pages && pages > 1; i++) {
+        const int size = i == shelf_at ? 10 : 7;
+        ui_box(ui.root, BASE / 2 + (2 * i - pages + 1) * 9 - size / 2, 412 - size / 2, size, size, i == shelf_at ? BUTTER : ui.T->line, R_PILL);
+    }
+    /* The right rim looks through every system at once. */
+    ui_rim_tab(false, &foil_icon_search, ACT(A_FIND, 2));
+}
+
+/*
+ * The games of a system come four to a page, two by two, not as one long scroll: a page
+ * turns at once and only the four posters in sight are held.
+ */
+enum { PER_PAGE = 4, CELL_W = 150, CELL_H = 150, CELL_GAP = 8, CELL_TOP = 79, POSTER = 100 };
+
+static int pages(void) { return (foil_store_count() + PER_PAGE - 1) / PER_PAGE; }
+
+void ui_shop_page(int by)
+{
+    const int to = page + by;
+    if (ui_now() != S_SHOP || to < 0 || to >= pages()) return;
+    page = to;
+    ui_again();
+}
+
+/* One game: its poster with what a press does marked in its corner, and its name on two lines. */
+static void card(int slot, int i, int getting)
+{
+    const foil_store_item_t *item = foil_store_item(i);
+    foil_game_t g = {0};
+    snprintf(g.name, sizeof g.name, "%s", item->name);
+    const int x = BASE / 2 + (slot % 2 ? CELL_GAP / 2 : -CELL_GAP / 2 - CELL_W), y = CELL_TOP + slot / 2 * (CELL_H + CELL_GAP);
+    /* No card round it: the page is the screen cut in four through its middle. */
+    lv_obj_t *r = ui_box(ui.root, x, y, CELL_W, CELL_H, ui.T->paper, R_CARD);
+    const bool mine = i == getting, shown = item->kind == FOIL_KIND_FIRMWARE, free_now = getting < 0 && !item->have && !shown;
+    /* A press opens the game's own page; getting it is asked for there. */
+    ui_press(r, ui.T->line, ACT(A_ITEM, i));
+    lv_obj_t *poster = ui_tile(r, &g, (CELL_W - POSTER) / 2, 8, POSTER, 46);
+    lv_obj_add_flag(poster, LV_OBJ_FLAG_EVENT_BUBBLE);
+    if (!ui_tile_art(poster, item->file)) {
+        foil_art_want(item->file, item->id);
+        /* A poster on its way turns a small ring over the letter; one the hub does not have leaves the letter alone. */
+        if (foil_art_waiting(item->file)) ui_spinner(x + CELL_W / 2 - 20, y + 8 + POSTER / 2 - 20, 40);
+    }
+    lv_obj_t *mark = ui_box(r, (CELL_W + POSTER) / 2 - 22, 8 + POSTER - 36, 38, 38, mine || free_now ? BUTTER : ui.T->card, R_PILL);
+    lv_obj_add_flag(mark, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_center(ui_icon(mark, mine ? &foil_icon_stop : shown ? &foil_icon_info : item->have ? &foil_icon_check : &foil_icon_down,
+                          mine || free_now ? INK : shown ? ui.T->ink : item->have ? ui.T->good : ui.T->quiet));
+    /* One line under the poster; a name too long for it travels. */
+    lv_obj_t *name = ui_text(r, item->name, &foil_text_20, ui.T->ink);
+    lv_obj_set_pos(name, P(10), P(8 + POSTER + 6));
+    lv_obj_set_size(name, P(CELL_W - 20), lv_font_get_line_height(&foil_text_20));
+    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    lv_obj_set_style_anim_duration(name, lv_anim_speed_clamped(P(36), 1500, 12000), 0);
+}
+
+void ui_shop_screen(void)
+{
+    rim = NULL;
+    /* Read first: a poster that lands while the cards are built must still bring a redraw. */
+    art_seen = foil_art_arrivals();
+
+    const char *head = foil_store_query()[0] ? foil_store_query() : shop < 0 ? "스토어" : SYSTEMS[shop].name;
+    if (!can_browse()) {
+        if (foil_wifi_state() != FOIL_WIFI_UP) return ui_wifi_screen("스토어");
+        if (foil_hub_state() != FOIL_HUB_READY) return ui_hub_screen();
+    }
+    if (repair(shop)) {
+        title(head);
+        ui_line(160, 320, "홈브류", &foil_bold_25, ui.T->ink);
+        ui_words(202, 300, "허브에 한 번 더 연결하면\n홈브류를 받을 수 있습니다", ui.T->quiet);
+        ui_lead(&foil_icon_link);
+        ui_button(128, 300, 210, 60, "다시 연결", ACT(A_PAIR, 1));
+        return;
+    }
+    switch (foil_store_state()) {
+    case FOIL_STORE_IDLE:
+        foil_store_refresh();
+        /* fall through */
+    case FOIL_STORE_LOADING: waiting(head, "목록을 불러오고 있습니다"); return;
+    case FOIL_STORE_FAILED:
+        title(head);
+        ui_line(160, 320, "목록을 불러오지 못했습니다", &foil_bold_25, ui.T->ink);
+        ui_words(202, 300, foil_hub_error(), ui.T->quiet);
+        ui_lead(&foil_icon_again);
+        ui_button(128, 300, 210, 60, "다시 시도", ACT(A_REFRESH, 0));
+        return;
+    default: break;
+    }
+    const int getting = foil_store_getting(), count = foil_store_count();
+    title(head);
+    if (count > 0) {
+        if (page >= pages()) page = pages() - 1;
+        for (int slot = 0; slot < PER_PAGE && page * PER_PAGE + slot < count; slot++) card(slot, page * PER_PAGE + slot, getting);
+        ui_box(ui.root, BASE / 2 - 1, CELL_TOP + 6, 2, 2 * CELL_H + CELL_GAP - 12, ui.T->line, 1);
+        ui_box(ui.root, BASE / 2 - CELL_W, BASE / 2 - 1, 2 * CELL_W, 2, ui.T->line, 1);
+        if (getting >= 0) rim = ui_rim(foil_store_progress());
+        /* Under the cards: the page before, where one is, and the page after. */
+        char where[32];
+        snprintf(where, sizeof where, "%d / %d", page + 1, pages());
+        ui_foot(392);
+        lv_obj_t *row = ui_group(ui.root, 10);
+        for (int side = 0; side < 2; side++) {
+            const bool can = side ? page + 1 < pages() : page > 0;
+            /* Before the first page there is none: that key asks the hub for the newest list. */
+            const bool again = !side && !page && getting < 0 && foil_wifi_state() == FOIL_WIFI_UP;
+            if (side) ui_chip(row, where, ui_frame_tone(), ui_frame_mark());
+            lv_obj_t *turn = ui_box(row, 0, 0, 62, 46, can || again ? ui.T->paper : ui_frame_tone(), R_PILL);
+            if (can || again) {
+                ui_press(turn, BUTTER, again ? ACT(A_REFRESH, 0) : ACT(A_PAGE, side ? 1 : -1));
+                lv_obj_set_ext_click_area(turn, P(10));
+            }
+            if (again) lv_obj_center(ui_icon(turn, &foil_icon_again, ui.T->ink));
+            else if (can) lv_obj_center(ui_icon(turn, side ? &foil_icon_low : &foil_icon_up, ui.T->ink));
+        }
+        lv_obj_align(row, LV_ALIGN_TOP_MID, 0, ui.y + P(400));
+    } else if (foil_store_query()[0]) {
+        ui_line(190, 320, "검색 결과가 없습니다", &foil_bold_25, ui.T->ink);
+    } else {
+        ui_line(180, 320, "받을 수 있는 게임이 없습니다", &foil_bold_25, ui.T->ink);
+        ui_words(222, 300, "허브에 게임을 넣으면\n여기에 나타납니다", ui.T->quiet);
+        ui_lead(&foil_icon_again);
+        ui_button(128, 306, 210, 60, "새로 고침", ACT(A_REFRESH, 0));
+    }
+    /* The right rim looks for a game by name; with words in, the same tab takes them out again. */
+    const bool found = foil_store_query()[0] != 0;
+    ui_rim_tab(false, found ? &foil_icon_stop : &foil_icon_search, ACT(A_FIND, found));
+}
+
+void ui_net_tick(void)
+{
+    static int arrivals;
+    if (foil_store_arrivals() != arrivals) {
+        arrivals = foil_store_arrivals();
+        foil_library_scan();
+    }
+    const screen_t s = ui_now();
+    if (s != S_STORE && s != S_SHOP && s != S_ITEM && s != S_WIFI && s != S_HUB) {
+        stamp_shown = stamp();
+        return;
+    }
+    /* The page of one game holds its place in the list, so there the list stays as it is. */
+    const bool newer = (s == S_STORE || s == S_SHOP) && foil_store_settle();
+    if (newer || stamp() != stamp_shown) {
+        stamp_shown = stamp();
+        ui_again();
+        return;
+    }
+    if (rim && foil_store_getting() >= 0) ui_rim_set(rim, foil_store_progress());
+    if ((s == S_SHOP || s == S_STORE) && foil_art_arrivals() != art_seen) ui_again();
+}

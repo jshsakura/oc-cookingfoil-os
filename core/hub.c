@@ -1,0 +1,683 @@
+/*
+ * The network, the hub and the store: one thread that does the slow work, and a state the
+ * interface reads under a lock. The interface asks by setting what it wants; the thread
+ * brings the world to it. The lock is never held across the network or a file write.
+ */
+#include <dirent.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "hub_art.h"
+#include "hub_chat.h"
+#include "hub_voice.h"
+#include "hub_about.h"
+#include "hub_internal.h"
+#include "net_console.h"
+
+#ifndef FOIL_PAIR_POLL_MS
+#define FOIL_PAIR_POLL_MS 3000
+#endif
+#define TICK_US 50000
+#define RETRY_US (30 * 1000000LL)
+#define PAIR_LIMIT_S (10 * 60)
+#define PAIR_MISSES 5
+#define ANSWER_MAX (1 << 20)
+
+/* ------------------------------------------------------------------ what is saved */
+
+static void conf_path(char *out, size_t size) { snprintf(out, size, "%s/config/net.conf", port_data_dir()); }
+
+/* One line per value, so a value can hold anything but a line break. */
+void keep(char *out, size_t size, const char *value)
+{
+    snprintf(out, size, "%s", value ? value : "");
+    out[strcspn(out, "\r\n")] = 0;
+}
+
+static void load(saved_t *s)
+{
+    char path[200], line[200];
+    conf_path(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq++ = 0;
+        if (!strcmp(line, "wifi")) keep(s->wifi, sizeof s->wifi, eq);
+        else if (!strcmp(line, "password")) keep(s->password, sizeof s->password, eq);
+        else if (!strcmp(line, "hub")) keep(s->hub, sizeof s->hub, eq);
+        else if (!strcmp(line, "device")) keep(s->device, sizeof s->device, eq);
+        else if (!strcmp(line, "secret")) keep(s->secret, sizeof s->secret, eq);
+        else if (!strcmp(line, "token")) keep(s->token, sizeof s->token, eq);
+        else if (!strcmp(line, "platform")) keep(s->platform, sizeof s->platform, eq);
+    }
+    fclose(f);
+}
+
+static void save(const saved_t *s)
+{
+    char path[200], text[600];
+    conf_path(path, sizeof path);
+    const int n = snprintf(text, sizeof text, "wifi=%s\npassword=%s\nhub=%s\ndevice=%s\nsecret=%s\ntoken=%s\nplatform=%s\n",
+                           s->wifi, s->password, s->hub, s->device, s->secret, s->token, s->platform);
+    foil_write_file(path, text, (size_t) n);
+}
+
+static void save_if_changed(void)
+{
+    saved_t copy;
+    lock();
+    const bool changed = net.unsaved;
+    net.unsaved = false;
+    copy = net.saved;
+    unlock();
+    if (changed) save(&copy);
+}
+
+static void make_key(char *out)
+{
+    uint8_t raw[32];
+    port_random(raw, sizeof raw);
+    for (int i = 0; i < 32; i++) snprintf(out + i * 2, 3, "%02X", raw[i]);
+}
+
+/* A fetch cut off by a restart leaves its half behind; it is never resumed. */
+static void drop_parts(void)
+{
+    char dir[200], path[500];
+    snprintf(dir, sizeof dir, "%s/games", port_data_dir());
+    DIR *d = opendir(dir);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        const char *dot = strrchr(e->d_name, '.');
+        if (!dot || strcasecmp(dot, ".part")) continue;
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        remove(path);
+    }
+    closedir(d);
+}
+
+hub_net_t net = {.lock = PTHREAD_MUTEX_INITIALIZER, .getting = -1};
+
+/* ------------------------------------------------------------------ talking to the hub */
+
+/* Seconds since 1970 from "Sat, 26 Dec 2026 04:52:14 GMT", or 0. */
+static int64_t http_date(const char *text)
+{
+    static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    int day, year, hour, minute, second;
+    char name[4] = "";
+    if (sscanf(text, "%*3s, %d %3s %d %d:%d:%d", &day, name, &year, &hour, &minute, &second) != 6) return 0;
+    const char *at = strstr(months, name);
+    if (!at || strlen(name) != 3 || year < 1970) return 0;
+    const int month = (int) (at - months) / 3 + 1;
+    const int y = year - (month <= 2);
+    const int yoe = y % 400, doy = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1;
+    const int64_t days = (int64_t) (y / 400) * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+    return days * 86400 + hour * 3600 + minute * 60 + second;
+}
+
+/* A bare address gets a scheme: a box at home speaks plain HTTP, a domain name HTTPS. */
+static void base_url(const char *address, char *out, size_t size)
+{
+    const char *scheme = "";
+    if (!strstr(address, "://")) {
+        const size_t n = strlen(address);
+        const bool local = isdigit((unsigned char) address[0]) || strchr(address, ':') || !strchr(address, '.') ||
+                           (n > 6 && !strcasecmp(address + n - 6, ".local"));
+        scheme = local ? "http://" : "https://";
+    }
+    snprintf(out, size, "%s%s", scheme, address);
+    for (size_t n = strlen(out); n && out[n - 1] == '/'; n--) out[n - 1] = 0;
+}
+
+bool collect(void *ctx, const uint8_t *data, size_t size)
+{
+    answer_t *a = ctx;
+    if (a->length + size + 1 > a->room) {
+        size_t room = a->room ? a->room * 2 : 16 * 1024;
+        while (room < a->length + size + 1) room *= 2;
+        if (room > ANSWER_MAX) return false;
+        char *grown = realloc(a->text, room);
+        if (!grown) return false;
+        a->text = grown;
+        a->room = room;
+    }
+    memcpy(a->text + a->length, data, size);
+    a->length += size;
+    a->text[a->length] = 0;
+    return true;
+}
+
+call_t call_now(void)
+{
+    call_t c;
+    lock();
+    c.epoch = net.epoch;
+    base_url(net.saved.hub, c.base, sizeof c.base);
+    keep(c.device, sizeof c.device, net.saved.device);
+    keep(c.secret, sizeof c.secret, net.saved.secret);
+    keep(c.token, sizeof c.token, net.saved.token);
+    unlock();
+    return c;
+}
+
+bool stop_stale(void *ctx)
+{
+    const answer_t *a = ctx;
+    lock();
+    const bool old = a->epoch != net.epoch;
+    unlock();
+    return old;
+}
+
+/* One request with this device's headers. The HTTP status, or 0 when there was no answer. */
+static int exchange(const call_t *c, const char *method, const char *path, const hub_body_t *body, char *etag,
+                    bool (*sink)(void *, const uint8_t *, size_t), bool (*stop)(void *), void *ctx)
+{
+    char url[400], device[90], token[120], secret[90], type[60], known[ETAG_MAX + 20];
+    snprintf(url, sizeof url, "%s%s", c->base, path);
+    const char *headers[7];
+    int n = 0;
+    headers[n++] = foil_settings.lang ? "Accept-Language: en" : "Accept-Language: ko";
+    if (body) {
+        snprintf(type, sizeof type, "Content-Type: %s", body->type);
+        headers[n++] = type;
+    }
+    snprintf(device, sizeof device, "X-Device-Key: %s", c->device);
+    headers[n++] = device;
+    if (c->token[0]) {
+        snprintf(token, sizeof token, "X-Access-Key: %s", c->token);
+        headers[n++] = token;
+    } else {
+        snprintf(secret, sizeof secret, "X-Pair-Secret: %s", c->secret);
+        headers[n++] = secret;
+    }
+    if (etag && etag[0]) {
+        snprintf(known, sizeof known, "If-None-Match: %s", etag);
+        headers[n++] = known;
+    }
+    headers[n] = NULL;
+    const port_http_request_t request = {.method = method, .url = url, .headers = headers, .body = body ? body->data : NULL,
+                                         .size = body ? body->size : 0, .wait_ms = body ? body->wait_ms : 0,
+                                         .sink = sink, .stop = stop, .ctx = ctx};
+    port_http_response_t response = {0};
+    const bool whole = port_http(&request, &response);
+    const int64_t when = http_date(response.date);
+    if (when) port_clock_set(when);
+    if (etag && whole && response.status == 200) snprintf(etag, ETAG_MAX, "%s", response.etag);
+    return whole ? response.status : 0;
+}
+
+int hub_send(const call_t *c, const char *method, const char *path, const hub_body_t *body,
+             bool (*sink)(void *, const uint8_t *, size_t), bool (*stop)(void *), void *ctx)
+{
+    return exchange(c, method, path, body, NULL, sink, stop, ctx);
+}
+
+int hub_get_newer(const call_t *c, const char *path, char etag[ETAG_MAX], bool (*sink)(void *, const uint8_t *, size_t),
+                  bool (*stop)(void *), void *ctx)
+{
+    return exchange(c, "GET", path, NULL, etag, sink, stop, ctx);
+}
+
+int hub_call(const call_t *c, const char *method, const char *path, const char *body,
+             bool (*sink)(void *, const uint8_t *, size_t), bool (*stop)(void *), void *ctx)
+{
+    const hub_body_t json = {.data = body, .size = body ? strlen(body) : 0, .type = "application/json"};
+    return hub_send(c, method, path, body ? &json : NULL, sink, stop, ctx);
+}
+
+void say(const char *message) { keep(net.error, sizeof net.error, message); }
+
+/* Only ever called with the lock held. */
+void hub_fails(foil_hub_state_t state, const char *message)
+{
+    net.hub = state;
+    if (state == FOIL_HUB_UNREACHABLE) net.check_at = port_us() + RETRY_US;
+    say(message);
+}
+
+void refused(int status)
+{
+    if (status == 401 || status == 403 || status == 409) hub_fails(FOIL_HUB_DENIED, SAY_DENIED);
+    else if (status == 429) hub_fails(FOIL_HUB_UNREACHABLE, SAY_BUSY);
+    else if (status == 404) hub_fails(FOIL_HUB_UNREACHABLE, "허브에서 기기 연결이 꺼져 있습니다.");
+    else hub_fails(FOIL_HUB_UNREACHABLE, status ? SAY_BROKEN : SAY_UNREACHABLE);
+}
+
+/* The answer to a pairing request or to a poll. Lock held. */
+static void pairing_answer(const char *json, int64_t now)
+{
+    char status[16], link[256], code[16], token[96];
+    foil_json_string(foil_json_member(json, "status"), status, sizeof status);
+    foil_json_string(foil_json_member(json, "accessKey"), token, sizeof token);
+    foil_json_string(foil_json_member(json, "pairUrl"), link, sizeof link);
+    foil_json_string(foil_json_member(json, "pairCode"), code, sizeof code);
+    if (!strcmp(status, "approved")) {
+        if (token[0]) {
+            keep(net.saved.token, sizeof net.saved.token, token);
+            keep(net.saved.platform, sizeof net.saved.platform, PLATFORM);
+            net.unsaved = true;
+            net.hub = FOIL_HUB_READY;
+            net.pair_qr[0] = net.pair_code[0] = 0;
+            net.list_wanted = true;
+            net.store = FOIL_STORE_LOADING;
+        } else {
+            /* Approved before and the key is gone: the next poll is answered with a new QR. */
+            net.hub = FOIL_HUB_ASKING;
+        }
+    } else if (!strcmp(status, "pending")) {
+        if (!link[0]) {
+            hub_fails(FOIL_HUB_UNREACHABLE, SAY_BROKEN);
+            return;
+        }
+        if (net.hub != FOIL_HUB_WAITING) net.pair_until = now + PAIR_LIMIT_S * 1000000LL;
+        keep(net.pair_qr, sizeof net.pair_qr, link);
+        keep(net.pair_code, sizeof net.pair_code, code);
+        net.hub = FOIL_HUB_WAITING;
+    } else {
+        hub_fails(FOIL_HUB_UNREACHABLE, SAY_BROKEN);
+    }
+}
+
+static void pair_request(void)
+{
+    const call_t c = call_now();
+    char body[320];
+    snprintf(body, sizeof body, "{\"deviceKey\":\"%s\",\"pairSecret\":\"%s\",\"platform\":\"" PLATFORM "\",\"label\":\"%s\"}", c.device, c.secret,
+             port_setup_name());
+    answer_t a = {.epoch = c.epoch};
+    const int status = hub_call(&c, "POST", "/api/pair/request", body, collect, stop_stale, &a);
+    lock();
+    if (c.epoch == net.epoch) {
+        const int64_t now = port_us();
+        if (status == 200 && a.text) pairing_answer(a.text, now);
+        else refused(status);
+        net.poll_at = now + FOIL_PAIR_POLL_MS * 1000LL;
+        net.misses = 0;
+    }
+    unlock();
+    free(a.text);
+}
+
+static void pair_poll(void)
+{
+    const call_t c = call_now();
+    char path[120];
+    snprintf(path, sizeof path, "/api/pair/status?deviceKey=%s", c.device);
+    answer_t a = {.epoch = c.epoch};
+    const int status = hub_call(&c, "GET", path, NULL, collect, stop_stale, &a);
+    lock();
+    if (c.epoch == net.epoch) {
+        const int64_t now = port_us();
+        net.poll_at = now + FOIL_PAIR_POLL_MS * 1000LL;
+        if (status == 200 && a.text) {
+            net.misses = 0;
+            pairing_answer(a.text, now);
+        } else if (status == 403 || status == 409) {
+            refused(status);
+        } else if (status != 429 && ++net.misses >= PAIR_MISSES) {
+            refused(status);
+        }
+    }
+    unlock();
+    free(a.text);
+}
+
+/* Is the saved token still good? Also the first answer after joining, which sets the clock. */
+static void check(void)
+{
+    const call_t c = call_now();
+    answer_t a = {.epoch = c.epoch};
+    const int status = hub_call(&c, "GET", "/api/session", NULL, collect, stop_stale, &a);
+    lock();
+    if (c.epoch == net.epoch) {
+        if (status == 200) {
+            if (net.hub != FOIL_HUB_READY) net.error[0] = 0;
+            net.hub = FOIL_HUB_READY;
+        } else {
+            refused(status);
+        }
+        net.check_at = port_us() + RETRY_US;
+    }
+    unlock();
+    free(a.text);
+}
+
+/* ------------------------------------------------------------------ the thread */
+
+static void step_wifi(int64_t now)
+{
+    port_setup_form_t form;
+    char wifi[33], password[65], hub[128];
+    lock();
+    const bool wanted = net.setup_wanted, open = net.setup_open;
+    keep(hub, sizeof hub, net.saved.hub);
+    unlock();
+
+    if (wanted && !open) {
+        const bool up = port_setup_begin(hub);
+        lock();
+        net.setup_open = up;
+        if (!up) net.setup_wanted = false, net.setup_failed = true;
+        unlock();
+        return;
+    }
+    if (wanted && port_setup_submitted(&form)) {
+        if (form.hub[0]) foil_hub_set_address(form.hub);
+        foil_net_join(form.wifi, form.password);
+        /* The phone is still reading the answer. */
+        usleep(1500000);
+        return;
+    }
+    if (!wanted && open) {
+        port_setup_end();
+        lock();
+        net.setup_open = false;
+        net.rejoin = true;
+        unlock();
+        return;
+    }
+    if (wanted || port_wifi_fixed_name()) return;
+
+    lock();
+    const bool rest = net.rest_wanted, resting = net.resting;
+    net.resting = rest;
+    if (resting && !rest) net.rejoin = true;
+    unlock();
+    if (rest) {
+        if (!resting) port_wifi_leave();
+        return;
+    }
+
+    lock();
+    const bool rejoin = net.rejoin;
+    net.rejoin = false;
+    keep(wifi, sizeof wifi, net.saved.wifi);
+    keep(password, sizeof password, net.saved.password);
+    const port_wifi_state_t state = port_wifi_state();
+    if (state == PORT_WIFI_UP) net.join_failed = false;
+    if (state == PORT_WIFI_FAILED) net.join_failed = true;
+    const bool retry = state == PORT_WIFI_FAILED && now >= net.join_at;
+    if (rejoin || retry) net.join_at = now + RETRY_US;
+    unlock();
+
+    if (rejoin) port_wifi_leave();
+    if ((rejoin || retry) && wifi[0]) port_wifi_join(wifi, password);
+}
+
+#define COMING_US 15000000LL
+
+bool hub_coming(int64_t since, const char **why)
+{
+    const foil_wifi_state_t wifi = foil_wifi_state();
+    lock();
+    const bool paired = net.saved.token[0] != 0, ready = wifi == FOIL_WIFI_UP && paired && net.hub == FOIL_HUB_READY;
+    /* A network that failed is tried again on its own. */
+    const bool comes = wifi == FOIL_WIFI_JOINING || wifi == FOIL_WIFI_FAILED || (wifi == FOIL_WIFI_UP && paired && net.hub == FOIL_HUB_UNREACHABLE);
+    const bool wait = !ready && comes && port_us() - since < COMING_US;
+    if (wait && wifi == FOIL_WIFI_UP && net.check_at > port_us() + 2000000) net.check_at = port_us() + 2000000;
+    unlock();
+    *why = ready ? NULL : wifi == FOIL_WIFI_UP ? SAY_UNREACHABLE : SAY_OFFLINE;
+    return wait;
+}
+
+static void step_hub(int64_t now)
+{
+    const foil_wifi_state_t wifi = foil_wifi_state();
+    const bool online = wifi == FOIL_WIFI_UP;
+    lock();
+    const bool paired = net.saved.token[0] != 0;
+    const bool pair = online && net.pair_wanted;
+    if (pair) net.pair_wanted = false;
+    /* Offline while the network is still coming up is a wait, not a failure. */
+    if (net.pair_wanted && wifi != FOIL_WIFI_JOINING) {
+        net.pair_wanted = false;
+        hub_fails(FOIL_HUB_UNREACHABLE, SAY_OFFLINE);
+    }
+    bool poll = online && !paired && (net.hub == FOIL_HUB_WAITING || net.hub == FOIL_HUB_ASKING) &&
+                !net.pair_wanted && !pair && now >= net.poll_at;
+    /* Asking is bounded too: a hub that says "approved" but hands no token must not loop. */
+    if ((net.hub == FOIL_HUB_WAITING || net.hub == FOIL_HUB_ASKING) && now >= net.pair_until) {
+        net.pair_qr[0] = net.pair_code[0] = 0;
+        hub_fails(FOIL_HUB_NONE, "연결 시간이 초과되었습니다. 다시 시도해 주세요.");
+        poll = false;
+    }
+    /* Once after joining, and again from time to time while the hub does not answer. */
+    if (!online) net.check_wanted = true;
+    const bool verify = online && paired && (net.check_wanted || (net.hub == FOIL_HUB_UNREACHABLE && now >= net.check_at));
+    if (verify) net.check_wanted = false;
+    unlock();
+
+    if (pair && paired) check();
+    else if (pair) pair_request();
+    else if (poll) pair_poll();
+    else if (verify) check();
+}
+
+static void *work(void *unused)
+{
+    (void) unused;
+    for (;;) {
+        step_wifi(port_us());
+        save_if_changed();
+        step_hub(port_us());
+        save_if_changed();
+        step_store();
+        step_about();
+        step_voice();
+        step_chat();
+        if (foil_store_getting() < 0) step_weather();
+        /* Posters come last and one at a time, so they never hold up anything asked for. */
+        if (foil_store_getting() < 0) step_art();
+        usleep(TICK_US);
+    }
+    return NULL;
+}
+
+/* ------------------------------------------------------------------ what the interface calls */
+
+void foil_net_start(void)
+{
+    lock();
+    if (net.started) {
+        unlock();
+        return;
+    }
+    net.started = true;
+    load(&net.saved);
+    /* A key the hub may know as something else is of no use for pairing again. */
+    if (strlen(net.saved.device) != 64 || (!net.saved.token[0] && !net.saved.platform[0])) make_key(net.saved.device), net.unsaved = true;
+    if (strlen(net.saved.secret) != 64) make_key(net.saved.secret), net.unsaved = true;
+    net.rejoin = true;
+    if (net.saved.token[0] && net.saved.hub[0]) net.hub = FOIL_HUB_READY;
+    net.check_wanted = true;
+    unlock();
+    drop_parts();
+    if (!port_net_spawn(work)) {
+        lock();
+        say("네트워크를 시작하지 못했습니다. 기기를 다시 켜 주세요.");
+        unlock();
+    }
+}
+
+foil_wifi_state_t foil_wifi_state(void)
+{
+    const char *fixed = port_wifi_fixed_name();
+    lock();
+    const bool setup = net.setup_wanted, saved = net.saved.wifi[0] != 0, failed = net.join_failed, rejoin = net.rejoin, setup_failed = net.setup_failed;
+    unlock();
+    if (setup) return FOIL_WIFI_SETUP;
+    if (setup_failed) return FOIL_WIFI_FAILED;
+    if (fixed) return FOIL_WIFI_UP;
+    if (!saved) return FOIL_WIFI_NONE;
+    if (rejoin) return FOIL_WIFI_JOINING;
+    const port_wifi_state_t state = port_wifi_state();
+    if (state == PORT_WIFI_UP) return FOIL_WIFI_UP;
+    return failed || state == PORT_WIFI_FAILED ? FOIL_WIFI_FAILED : FOIL_WIFI_JOINING;
+}
+
+/* Gives the interface its own copy, so the thread may change the original at any time. */
+static const char *lend(char *out, size_t size, const char *value)
+{
+    lock();
+    keep(out, size, value);
+    unlock();
+    return out;
+}
+
+const char *foil_wifi_name(void)
+{
+    static char out[33];
+    const char *fixed = port_wifi_fixed_name();
+    return fixed ? fixed : lend(out, sizeof out, net.saved.wifi);
+}
+
+void foil_wifi_setup_begin(void)
+{
+    lock();
+    net.setup_wanted = true;
+    net.setup_failed = false;
+    interrupt();
+    unlock();
+}
+
+void foil_wifi_setup_end(void)
+{
+    lock();
+    net.setup_wanted = false;
+    unlock();
+}
+
+const char *foil_wifi_setup_qr(void)
+{
+    static char out[80];
+    snprintf(out, sizeof out, "WIFI:T:WPA;S:%s;P:%s;;", port_setup_name(), port_setup_key());
+    return out;
+}
+
+const char *foil_wifi_setup_name(void) { return port_setup_name(); }
+
+const char *foil_wifi_setup_key(void) { return port_setup_key(); }
+
+const char *foil_wifi_setup_page(void) { return port_setup_page(); }
+
+void foil_wifi_forget(void) { foil_net_join("", ""); }
+
+bool foil_net_rest(bool rest)
+{
+    lock();
+    const bool before = net.rest_wanted;
+    net.rest_wanted = rest;
+    unlock();
+    return before;
+}
+
+void foil_net_join(const char *name, const char *password)
+{
+    lock();
+    keep(net.saved.wifi, sizeof net.saved.wifi, name);
+    keep(net.saved.password, sizeof net.saved.password, password);
+    net.unsaved = true;
+    net.setup_wanted = false;
+    net.rejoin = true;
+    net.join_failed = false;
+    net.check_wanted = true;
+    interrupt();
+    unlock();
+}
+
+foil_hub_state_t foil_hub_state(void)
+{
+    lock();
+    const foil_hub_state_t state = net.hub;
+    unlock();
+    return state;
+}
+
+const char *foil_hub_address(void)
+{
+    static char out[128];
+    return lend(out, sizeof out, net.saved.hub);
+}
+
+/* Lock held. A token is only ever sent to the hub that issued it. */
+static void drop_pairing(void)
+{
+    net.epoch++;
+    net.saved.token[0] = 0;
+    if (!net.saved.platform[0]) make_key(net.saved.device);
+    make_key(net.saved.secret);
+    net.unsaved = true;
+    net.hub = FOIL_HUB_NONE;
+    net.pair_wanted = net.list_wanted = false;
+    net.pair_qr[0] = net.pair_code[0] = net.error[0] = 0;
+    net.store = FOIL_STORE_IDLE;
+    net.count = 0;
+    forget_lists();
+    interrupt();
+}
+
+void foil_hub_set_address(const char *address)
+{
+    char clean[128];
+    while (*address == ' ') address++;
+    keep(clean, sizeof clean, address);
+    for (size_t n = strlen(clean); n && (clean[n - 1] == ' ' || clean[n - 1] == '/'); n--) clean[n - 1] = 0;
+    /* It goes into a URL: a space or a quote cannot be part of one. */
+    if (strpbrk(clean, " \"\\")) clean[0] = 0;
+    lock();
+    if (strcmp(clean, net.saved.hub)) {
+        keep(net.saved.hub, sizeof net.saved.hub, clean);
+        drop_pairing();
+    }
+    unlock();
+}
+
+void foil_hub_pair_begin(void)
+{
+    lock();
+    const bool busy = net.hub == FOIL_HUB_ASKING || net.hub == FOIL_HUB_WAITING || net.hub == FOIL_HUB_READY;
+    if (!net.saved.hub[0]) {
+        say("허브 주소가 없습니다.");
+    } else if (!busy) {
+        /* "Try again" after a hub that did not answer keeps the pairing; only a refused one is redone. */
+        if (net.saved.token[0] && net.hub == FOIL_HUB_DENIED) drop_pairing();
+        net.error[0] = 0;
+        net.hub = FOIL_HUB_ASKING;
+        net.pair_wanted = true;
+        net.pair_until = port_us() + PAIR_LIMIT_S * 1000000LL;
+    }
+    unlock();
+}
+
+const char *foil_hub_pair_qr(void)
+{
+    static char out[256];
+    return lend(out, sizeof out, net.pair_qr);
+}
+
+const char *foil_hub_pair_code(void)
+{
+    static char out[16];
+    return lend(out, sizeof out, net.pair_code);
+}
+
+/* The pairing goes, the address stays: the screen offers to connect again right away, and
+   the setup page is where another address is typed. */
+void foil_hub_forget(void)
+{
+    lock();
+    drop_pairing();
+    unlock();
+}
+
+const char *foil_hub_error(void)
+{
+    static char out[160];
+    return lend(out, sizeof out, net.error);
+}

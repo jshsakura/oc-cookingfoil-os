@@ -1,0 +1,66 @@
+/*
+ * The part of the network that differs per board. core/hub.c holds every decision; a
+ * port only carries it out. Nothing here may be called before foil_net_start().
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* Starts the one network thread, placed where it cannot disturb a game. */
+bool port_net_spawn(void *(*run)(void *));
+
+/* A name when the network is the machine's own and nothing has to be joined; else NULL. */
+const char *port_wifi_fixed_name(void);
+
+typedef enum { PORT_WIFI_OFF, PORT_WIFI_JOINING, PORT_WIFI_UP, PORT_WIFI_FAILED } port_wifi_state_t;
+
+void port_wifi_join(const char *name, const char *password);
+void port_wifi_leave(void);
+/* Safe from any thread. */
+port_wifi_state_t port_wifi_state(void);
+
+/* ---- setup: an access point and one page a phone fills in */
+typedef struct {
+    char wifi[33];
+    char password[65];
+    char hub[128];
+} port_setup_form_t;
+
+/* `hub` is shown in the page as the address already known. */
+/* False when the radio or the page could not be started: there is then nothing for a phone to join. */
+bool port_setup_begin(const char *hub);
+void port_setup_end(void);
+/* True once for every form a phone has sent. */
+bool port_setup_submitted(port_setup_form_t *form);
+/* Both are safe from any thread, also before the access point is up. */
+const char *port_setup_name(void);
+/* The password of the access point, new each time setup begins. */
+const char *port_setup_key(void);
+const char *port_setup_page(void);
+
+/* ---- one HTTP exchange; redirects are not followed */
+typedef struct {
+    const char *method;         /* "GET" or "POST" */
+    const char *url;
+    const char *const *headers; /* "Name: value" lines, NULL at the end */
+    const char *body;           /* NULL for none */
+    size_t size;                /* of a body that is not text; 0 for one that ends in a NUL */
+    int wait_ms;                /* how long an answer may take to begin; 0 for the usual */
+    /* Gets the body of a 200 answer piece by piece; false gives up. */
+    bool (*sink)(void *ctx, const uint8_t *data, size_t size);
+    /* Asked while waiting; true gives up. */
+    bool (*stop)(void *ctx);
+    void *ctx;
+} port_http_request_t;
+
+typedef struct {
+    int status;
+    char date[40]; /* the Date header, "" when there was none */
+    char etag[80]; /* the ETag header, "" when there was none or it is longer than this */
+    bool lines;    /* the answer is written line by line, and each piece goes to the sink the moment it comes */
+} port_http_response_t;
+
+/* False when there was no whole answer: unreachable, broken off or given up. */
+bool port_http(const port_http_request_t *request, port_http_response_t *response);

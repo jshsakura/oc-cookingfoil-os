@@ -1,0 +1,161 @@
+/* The parts of the apps that can be wrong without looking wrong: the sound code and the calendar. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "../core/app.h"
+#include "../core/chats.h"
+#include "../core/hangul.h"
+#include "../core/port.h"
+#include "../core/recorder.h"
+#include "../core/zones.h"
+
+foil_settings_t foil_settings = {.volume = 100};
+static int bad, voice_at, played;
+static uint64_t room = 1 << 30;
+static double played_power;
+#define check(ok, what) do { if (!(ok)) bad++, printf("FAIL %s\n", what); } while (0)
+
+/* A microphone that hears 440 Hz. */
+static bool has_mic = true;
+bool port_mic_open(void) { voice_at = 0; return has_mic; }
+void port_mic_close(void) {}
+int port_mic_read(int16_t *mono, int frames)
+{
+    for (int i = 0; i < frames; i++) mono[i] = (int16_t) (8000 * sin(2 * M_PI * 440 * voice_at++ / 16000));
+    return frames;
+}
+bool port_audio_open(void) { played = 0; played_power = 0; return true; }
+void port_audio_close(void) {}
+void port_audio_write(const int16_t *stereo, int frames)
+{
+    for (int i = 0; i < frames; i++) played_power += (double) stereo[i * 2] * stereo[i * 2];
+    played += frames;
+}
+void port_storage_usage(uint64_t *total, uint64_t *left) { *total = *left = room; }
+
+static void wait_for(foil_rec_state_t state)
+{
+    for (int i = 0; i < 4000 && foil_rec_state() != state; i++) {
+        const struct timespec ms = {.tv_nsec = 1000000};
+        nanosleep(&ms, NULL);
+    }
+}
+
+static void sound(void)
+{
+    int16_t in[FOIL_REC_SAMPLES], out[FOIL_REC_SAMPLES];
+    uint8_t block[FOIL_REC_BLOCK];
+    int index = 0;
+    double noise = 0, power = 0;
+    for (int b = 0; b < 8; b++) {
+        for (int i = 0; i < FOIL_REC_SAMPLES; i++) in[i] = (int16_t) (9000 * sin((b * FOIL_REC_SAMPLES + i) * 0.21));
+        foil_rec_pack(in, block, &index);
+        foil_rec_unpack(block, out);
+        for (int i = 0; b && i < FOIL_REC_SAMPLES; i++) noise += pow(in[i] - out[i], 2), power += pow(in[i], 2);
+    }
+    check(10 * log10(power / noise) > 25, "the code keeps a voice 25 dB above its own noise");
+}
+
+static void files(const char *path)
+{
+    room = 1024 * 1024 + 256 * 100;
+    remove(path);
+    check(foil_rec_begin(path), "a note begins");
+    wait_for(FOIL_REC_DONE);
+    check(foil_rec_state() == FOIL_REC_DONE, "it ends by itself when the room runs out");
+    foil_rec_stop(false);
+    check(foil_rec_length(path) == 100 * 505 * 1000 / 16000, "it is as long as what was heard");
+    check(foil_rec_play(path), "it plays");
+    wait_for(FOIL_REC_DONE);
+    foil_rec_stop(false);
+    check(played == 100 * 505 * 2, "all of it, at the speaker's rate");
+    check(fabs(sqrt(played_power / played) - 8000 / sqrt(2)) < 200, "as loud as it was");
+
+    char other[200];
+    snprintf(other, sizeof other, "%s.other", path);
+    room = 1 << 30;
+    foil_rec_begin(other);
+    wait_for(FOIL_REC_HEARING);
+    foil_rec_stop(true);
+    check(foil_rec_length(other) == 0, "one thrown away leaves nothing");
+    room = 1000;
+    foil_rec_begin(other);
+    wait_for(FOIL_REC_FAILED);
+    check(foil_rec_state() == FOIL_REC_FAILED, "a full device says so");
+    room = 1 << 30;
+    has_mic = false;
+    foil_rec_begin(other);
+    wait_for(FOIL_REC_FAILED);
+    check(foil_rec_state() == FOIL_REC_FAILED && foil_rec_length(other) == 0, "so does one without a microphone");
+    foil_rec_stop(false);
+}
+
+/* Every hour of six years, against the system's own tables. */
+static void zones(void)
+{
+    static const char *const NAMES[FOIL_ZONES] = {"Asia/Seoul", "Asia/Tokyo", "Asia/Shanghai", "Asia/Singapore", "Asia/Bangkok", "Asia/Dubai",
+        "Europe/Paris", "Europe/London", "America/New_York", "America/Chicago", "America/Los_Angeles", "Pacific/Honolulu"};
+    int wrong = 0;
+    for (int z = 0; z < FOIL_ZONES; z++) {
+        setenv("TZ", NAMES[z], 1);
+        tzset();
+        for (int h = 0; h < 24 * 365 * 6; h++) {
+            const time_t t = 1767225600 + h * 3600L;
+            struct tm real;
+            localtime_r(&t, &real);
+            const struct tm ours = foil_zone_time(z, t);
+            wrong += real.tm_hour != ours.tm_hour || real.tm_mday != ours.tm_mday || real.tm_mon != ours.tm_mon;
+            wrong += foil_weekday(real.tm_year + 1900, real.tm_mon, real.tm_mday) != real.tm_wday;
+        }
+    }
+    if (wrong) printf("%d hours differ\n", wrong);
+    check(wrong == 0, "the time elsewhere agrees with the system's tables");
+}
+
+static char data[100] = "/tmp/foil-chats-XXXXXX";
+const char *port_data_dir(void) { return data; }
+static int turns, persons;
+static char last[2100];
+static void turn(bool mine, const char *text) { turns++, persons += mine, snprintf(last, sizeof last, "%s", text); }
+static int read_back(int id) { return turns = persons = 0, foil_chats_read(id, turn) ? turns : -1; }
+
+static void chats(void)
+{
+    char room[160];
+    check(mkdtemp(data) != NULL, "a folder to try in");
+    check(foil_chats_count() == 0, "no conversations at first");
+    const int a = foil_chats_ask(0, "첫 질문"), b = foil_chats_ask(0, "둘째");
+    check(a > 0 && b > a, "newer ones have higher numbers");
+    check(foil_chats_answer(a, "한 줄\n> 두 줄\n\n끝"), "an answer is kept");
+    check(read_back(a) == 2 && persons == 1 && !strcmp(last, "한 줄\n> 두 줄\n\n끝"), "an answer of several lines comes back whole");
+    const int again = foil_chats_ask(a, "이어서");
+    check(again > b && foil_chats_count() == 2 && foil_chats_id(0) == again && !strcmp(foil_chats_title(0), "첫 질문"), "talking on moves it to the front under its first question");
+    check(read_back(again) == 3 && read_back(a) == -1, "all its turns went along");
+    foil_chats_forget();
+    check(foil_chats_count() == 2 && foil_chats_id(0) == again && !strcmp(foil_chats_title(1), "둘째"), "the folder says the same");
+    foil_chats_drop(b);
+    check(!foil_chats_answer(b, "늦은 답") && read_back(b) == -1 && foil_chats_count() == 1, "a late answer does not bring a deleted one back");
+    char wide[1801];
+    for (int i = 0; i < 1800; i += 3) memcpy(wide + i, "가", 4);
+    foil_chats_answer(again, wide);
+    check(read_back(again) == 4 && !strcmp(last, wide), "the longest answer comes back whole");
+    for (int i = 0; i < FOIL_CHATS + 5; i++) foil_chats_ask(0, wide);
+    check(foil_chats_count() == FOIL_CHATS && read_back(again) == -1, "the oldest make room");
+    check(strlen(foil_chats_title(0)) % 3 == 0, "a title is cut between letters");
+    while (foil_chats_count()) foil_chats_drop(foil_chats_id(0));
+    snprintf(room, sizeof room, "%s/chats", data);
+    check(rmdir(room) == 0 && rmdir(data) == 0, "nothing is left behind");
+}
+
+int main(int argc, char **argv)
+{
+    chats();
+    sound();
+    files(argc > 1 ? argv[1] : "note.wav");
+    zones();
+    printf(bad ? "%d failed\n" : "tools: all good\n", bad);
+    return bad != 0;
+}

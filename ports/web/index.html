@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>CookingFoil OS</title>
+<meta name="description" content="A small round game console, running right in the browser.">
+<meta name="theme-color" content="#16161a">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="favicon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CookingFoil OS">
+<meta property="og:title" content="CookingFoil OS">
+<meta property="og:description" content="A small round game console, running right in the browser.">
+<meta property="og:image" content="__SITE__/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  :root { color-scheme: dark; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+    background: #16161a; color: #a9a8a3; font: 14px/1.5 system-ui, sans-serif;
+    -webkit-user-select: none; user-select: none; touch-action: none; overflow: hidden;
+  }
+  .device { position: relative; width: min(86vmin, 560px); aspect-ratio: 1; }
+  .case { position: absolute; inset: 0; border-radius: 50%; background: #0c0c10; box-shadow: 0 0 0 2px #303037, 0 8px 16px rgba(0, 0, 0, 0.4); }
+  canvas { position: absolute; inset: 5.5%; width: 89%; height: 89%; border-radius: 50%; background: #000; }
+  .key {
+    position: absolute; right: -3.4%; width: 4.2%; height: 13%; padding: 0; border: 0; border-radius: 10px;
+    background: #41414a; cursor: pointer; transition: transform 0.16s ease, background 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .key:active, .key.held { transform: translateX(-28%); background: #ffc23d; }
+  #power { top: 27%; transform-origin: left; rotate: -18deg; right: -1%; }
+  #home { top: 60%; transform-origin: left; rotate: 18deg; right: -1%; }
+  p { margin: 0; max-width: 34em; padding: 0 16px; text-align: center; }
+  kbd { padding: 1px 6px; border-radius: 6px; background: #26262c; color: #f2f1ee; font: inherit; }
+  #wait { position: absolute; inset: 0; display: grid; place-items: center; color: #f2f1ee; }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="case"></div>
+  <canvas id="screen" width="466" height="466"></canvas>
+  <div id="wait">Loading</div>
+  <button class="key" id="power" aria-label="Top key"></button>
+  <button class="key" id="home" aria-label="Bottom key"></button>
+</div>
+<p id="help">Press the screen with a mouse or a finger. The top key on the right locks the screen; the bottom key opens the menu, and once more goes back to where you were.<br>
+In a game: <kbd>arrows</kbd> <kbd>X</kbd> A <kbd>Z</kbd> B <kbd>Enter</kbd> Start <kbd>Shift</kbd> Select.</p>
+<script>
+/* Korean for a browser set to Korean; English for everyone else. */
+if ((navigator.language || '').startsWith('ko')) {
+  document.documentElement.lang = 'ko';
+  document.getElementById('wait').textContent = '불러오고 있습니다';
+  document.getElementById('power').setAttribute('aria-label', '위 버튼');
+  document.getElementById('home').setAttribute('aria-label', '아래 버튼');
+  document.getElementById('help').innerHTML = '화면은 마우스나 손가락으로 누릅니다. 오른쪽 위 버튼은 화면을 잠그고, 아래 버튼은 메뉴를 열고, 한 번 더 누르면 보던 화면으로 돌아갑니다.<br>' +
+    '게임 중에는 <kbd>방향키</kbd> <kbd>X</kbd> A <kbd>Z</kbd> B <kbd>Enter</kbd> START <kbd>Shift</kbd> SELECT도 됩니다.';
+}
+</script>
+<script>
+const SIDE = 466, LONG_MS = 600;
+const screen = document.getElementById('screen');
+const context = screen.getContext('2d');
+let picture = null, speaker = null, soundAt = 0, fingerAt = 0;
+const fingers = new Map();
+
+var Module = {
+  show(at, side) {
+    if (!picture) {
+      picture = context.createImageData(side, side);
+      document.getElementById('wait').remove();
+    }
+    picture.data.set(Module.HEAPU8.subarray(at, at + side * side * 4));
+    context.putImageData(picture, 0, 0);
+  },
+  onRuntimeInitialized() { fingerAt = Module._malloc(20); soundAt = Module._malloc(4096 * 4); },
+};
+
+function place(event) {
+  const box = screen.getBoundingClientRect();
+  return [Math.round((event.clientX - box.left) * SIDE / box.width), Math.round((event.clientY - box.top) * SIDE / box.height)];
+}
+function sendFingers() {
+  if (!fingerAt) return;
+  const all = [...fingers.values()].slice(0, 5);
+  all.forEach((xy, i) => { Module.HEAP16[(fingerAt >> 1) + i * 2] = xy[0]; Module.HEAP16[(fingerAt >> 1) + i * 2 + 1] = xy[1]; });
+  Module._web_fingers(all.length, fingerAt);
+}
+screen.addEventListener('pointerdown', (e) => { screen.setPointerCapture(e.pointerId); fingers.set(e.pointerId, place(e)); sendFingers(); startSound(); });
+screen.addEventListener('pointermove', (e) => { if (fingers.has(e.pointerId)) { fingers.set(e.pointerId, place(e)); sendFingers(); } });
+for (const name of ['pointerup', 'pointercancel']) screen.addEventListener(name, (e) => { fingers.delete(e.pointerId); sendFingers(); });
+
+/* A side key held past LONG_MS is a long press; it acts when it is let go or when the time is up. */
+function sideKey(element, key) {
+  let timer = 0, done = false;
+  const down = () => { done = false; element.classList.add('held'); timer = setTimeout(() => { done = true; Module._web_key(key, 1); }, LONG_MS); startSound(); };
+  const up = () => { if (!element.classList.contains('held')) return; element.classList.remove('held'); clearTimeout(timer); if (!done) Module._web_key(key, 0); };
+  element.addEventListener('pointerdown', down);
+  element.addEventListener('pointerup', up);
+  element.addEventListener('pointerleave', up);
+  return { down, up };
+}
+const home = sideKey(document.getElementById('home'), 0);
+const power = sideKey(document.getElementById('power'), 1);
+
+const PAD = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 4, ArrowRight: 8, x: 16, X: 16, z: 32, Z: 32, Enter: 64, Shift: 128 };
+let pad = 0;
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  if (e.key === 'Escape') home.down();
+  else if (e.key === 'p' || e.key === 'P') power.down();
+  else if (PAD[e.key]) { pad |= PAD[e.key]; Module._web_pad(pad); e.preventDefault(); }
+  startSound();
+});
+addEventListener('keyup', (e) => {
+  if (e.key === 'Escape') home.up();
+  else if (e.key === 'p' || e.key === 'P') power.up();
+  else if (PAD[e.key]) { pad &= ~PAD[e.key]; Module._web_pad(pad); }
+});
+
+/* A browser lets a page make sound only after the person has touched it. */
+function startSound() {
+  if (speaker || !soundAt) return;
+  speaker = new AudioContext({ sampleRate: 32000 });
+  const node = speaker.createScriptProcessor(1024, 0, 2);
+  node.onaudioprocess = (e) => {
+    const left = e.outputBuffer.getChannelData(0), right = e.outputBuffer.getChannelData(1);
+    const got = Module._web_sound(soundAt, left.length);
+    for (let i = 0; i < left.length; i++) {
+      left[i] = i < got ? Module.HEAP16[(soundAt >> 1) + i * 2] / 32768 : 0;
+      right[i] = i < got ? Module.HEAP16[(soundAt >> 1) + i * 2 + 1] / 32768 : 0;
+    }
+  };
+  node.connect(speaker.destination);
+}
+</script>
+<script src="foil.js"></script>
+</body>
+</html>

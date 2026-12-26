@@ -1,0 +1,119 @@
+#include "engine.h"
+
+#include <ctype.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+#endif
+
+static const foil_engine_t *const engines[] = {&foil_engine_gb, &foil_engine_w4, &foil_engine_nes};
+static char error_text[160];
+
+const char *foil_engine_error(void) { return error_text; }
+
+void foil_engine_fail(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vsnprintf(error_text, sizeof error_text, format, args);
+    va_end(args);
+}
+
+static bool has_word(const char *list, const char *word)
+{
+    const size_t n = strlen(word);
+    for (const char *p = list; (p = strstr(p, word)) != NULL; p += n) {
+        if ((p == list || p[-1] == ' ') && (p[n] == ' ' || p[n] == 0)) return true;
+    }
+    return false;
+}
+
+const foil_engine_t *foil_engine_for(const char *path)
+{
+    const char *dot = path ? strrchr(path, '.') : NULL;
+    char ext[8] = {0};
+    if (!dot || !dot[1] || strlen(dot + 1) >= sizeof ext) return NULL;
+    for (int i = 0; dot[1 + i]; i++) ext[i] = (char) tolower((unsigned char) dot[1 + i]);
+    for (size_t i = 0; i < sizeof engines / sizeof *engines; i++) {
+        if (has_word(engines[i]->extensions, ext)) return engines[i];
+    }
+    return NULL;
+}
+
+void *foil_big_alloc(size_t size)
+{
+#ifdef ESP_PLATFORM
+    return heap_caps_calloc(1, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    return calloc(1, size);
+#endif
+}
+
+void foil_big_free(void *p) { free(p); }
+
+/* The interpreter runs no faster from the chip's own memory (measured on the round
+ * board: 32.0 ms against 32.1 ms a frame), and that memory is what Wi-Fi needs. */
+void *foil_wasm_malloc(unsigned size)
+{
+#ifdef ESP_PLATFORM
+    return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    return malloc(size);
+#endif
+}
+
+void *foil_wasm_realloc(void *p, unsigned size)
+{
+#ifdef ESP_PLATFORM
+    return heap_caps_realloc_prefer(p, size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
+#else
+    return realloc(p, size);
+#endif
+}
+
+void foil_wasm_free(void *p) { free(p); }
+
+uint8_t *foil_read_file(const char *path, size_t max, size_t *size)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    uint8_t *data = NULL;
+    long n = -1;
+    if (fseek(f, 0, SEEK_END) == 0) n = ftell(f);
+    if (n > 0 && (size_t) n <= max && fseek(f, 0, SEEK_SET) == 0) {
+        data = foil_big_alloc((size_t) n);
+        if (data && fread(data, 1, (size_t) n, f) != (size_t) n) {
+            foil_big_free(data);
+            data = NULL;
+        }
+    }
+    fclose(f);
+    if (data && size) *size = (size_t) n;
+    return data;
+}
+
+bool foil_replace_file(const char *temp, const char *path)
+{
+    if (rename(temp, path) == 0) return true;
+    /* FAT refuses to rename over an existing file. */
+    remove(path);
+    return rename(temp, path) == 0;
+}
+
+bool foil_write_file(const char *path, const void *data, size_t size)
+{
+    char temp[300];
+    if (snprintf(temp, sizeof temp, "%s.new", path) >= (int) sizeof temp) return false;
+    FILE *f = fopen(temp, "wb");
+    if (!f) return false;
+    const bool wrote = fwrite(data, 1, size, f) == size;
+    if (fclose(f) != 0 || !wrote) {
+        remove(temp);
+        return false;
+    }
+    return foil_replace_file(temp, path);
+}

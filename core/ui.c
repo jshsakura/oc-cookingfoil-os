@@ -1,0 +1,1116 @@
+/* Which screen shows, how a person gets from one to the next, and the everyday screens. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <string.h>
+#include <time.h>
+
+#include "art.h"
+#include "ui_kit.h"
+
+#define REST_AFTER_MS 60000
+#define REST_STAY_MS 20000
+#define REST_BRIGHTNESS 12
+
+static const theme_t THEMES[FOIL_THEMES] = {
+    {0xf2f1ee, 0xffffff, 0x16161a, 0x55555e, 0xe2e0da, 0x16161a, 0xffffff, 0x14633f},
+    /* Dark is black: on this glass a black dot is a dot that is switched off. */
+    {0x000000, 0x303037, 0xf2f1ee, 0xb4b3ae, 0x4a4a54, 0xf2f1ee, 0x16161a, 0x5ccc94},
+    {0x2e3440, 0x3e4658, 0xeceff4, 0xc4ccda, 0x4c566a, 0xeceff4, 0x16161a, 0xa3be8c},
+    {0x1e1e2e, 0x313244, 0xcdd6f4, 0xa6adc8, 0x45475a, 0xcdd6f4, 0x16161a, 0xa6e3a1},
+    {0x2d353b, 0x3c484f, 0xd3c6aa, 0xa5afa0, 0x4c585e, 0xd3c6aa, 0x16161a, 0xa7c080},
+    {0xf9e7ec, 0xfff7f9, 0x4a3442, 0x745a68, 0xeed2dc, 0x4a3442, 0xffffff, 0x14633f},
+    /* A radar: a dark green glass with a lit net on it. */
+    {0x03170b, 0x0f3a20, 0xb8ffca, 0x7fcf98, 0x1f6b3c, 0xb8ffca, 0x03170b, 0xffc23d},
+    /* A cat: warm fur, dark ears. */
+    {0xfbf1de, 0xffffff, 0x2b2420, 0x6f6156, 0xeaddc4, 0x2b2420, 0xffffff, 0x14633f},
+};
+static const char *const THEME_NAMES[FOIL_THEMES] = {"기본", "다크", "네이비", "퍼플", "그린", "핑크", "레이더", "고양이"};
+static const char *const SCREEN_NAMES[] = {"none", "home", "menu", "store", "detail", "play", "pause", "saves",
+                                           "set", "message", "clock", "storage", "wifi", "hub", "touch", "apps", "app", "shop", "keys", "item"};
+
+static screen_t now, wanted;
+#define ARRIVE_MS 160
+static int picked, shown, slide, armed = -1;
+static char message[160];
+static lv_obj_t *clock_label;
+static int clock_minute = -1;
+
+/* What a check holds still so that two devices draw the same picture. */
+static struct {
+    bool on;
+    int hour, minute, battery;
+    bool charging;
+} frozen;
+
+screen_t ui_now(void) { return now; }
+bool ui_frozen(void) { return frozen.on; }
+void ui_go(screen_t s) { wanted = s; }
+
+void ui_again(void)
+{
+    wanted = now;
+    now = S_NONE;
+}
+
+void ui_fail(const char *why)
+{
+    snprintf(message, sizeof message, "%s", why && why[0] ? why : "문제가 생겼습니다");
+    wanted = S_MESSAGE;
+}
+
+void foil_ui_freeze(int hour, int minute, int battery, bool charging)
+{
+    frozen.on = true;
+    frozen.hour = hour;
+    frozen.minute = minute;
+    frozen.battery = battery;
+    frozen.charging = charging;
+    ui_again();
+}
+
+/* The time of day; `tm_year` stays under 125 while the clock has never been set. */
+struct tm ui_time(void)
+{
+    struct tm tm = {0};
+    if (frozen.on) {
+        tm.tm_year = 126, tm.tm_mon = 11, tm.tm_mday = 26, tm.tm_wday = 6;
+        tm.tm_hour = frozen.hour;
+        tm.tm_min = frozen.minute;
+        return tm;
+    }
+    const time_t t = time(NULL);
+    localtime_r(&t, &tm);
+    return tm;
+}
+
+int ui_battery_now(bool *charging)
+{
+    if (!frozen.on) return port_battery(charging);
+    *charging = frozen.charging;
+    return frozen.battery;
+}
+
+/* How bright the glass is now. Left on automatic it follows the hour: full by day, softer in the evening, low at night. */
+static int lit(void)
+{
+    if (foil_settings.brightness) return foil_settings.brightness;
+    const struct tm tm = ui_time();
+    /* On the careful side: the glass is bright, and anyone who wants more has a plus key. */
+    if (tm.tm_year <= 124) return 50;
+    return tm.tm_hour >= 7 && tm.tm_hour < 18 ? 70 : tm.tm_hour >= 18 && tm.tm_hour < 22 ? 40 : 20;
+}
+
+int ui_lit(void) { return lit(); }
+
+static void time_words(char *out, int size)
+{
+    const struct tm tm = ui_time();
+    out[0] = 0;
+    if (tm.tm_year > 124) snprintf(out, (size_t) size, "%d:%02d", tm.tm_hour, tm.tm_min);
+}
+
+/* The screen the lock screen was laid over: a touch on the lock screen goes back to it. */
+static screen_t lock_back = S_NONE;
+static bool rest_lit; /* the lock screen was touched, or just woke: bright for a moment */
+static bool resting, choosing;
+static uint32_t rest_since;
+
+const char *ui_waiting_game(void) { return foil_play_state() == FOIL_PLAY_PAUSED && picked < foil_game_count ? foil_games[picked].name : NULL; }
+
+/* One lock screen on or back. After the last comes none at all: the glass just goes out. */
+static void next_face(int by)
+{
+    const int at = ((foil_settings.rest_clock ? foil_settings.lock : FOIL_LOCKS) + by + FOIL_LOCKS + 1) % (FOIL_LOCKS + 1);
+    foil_settings.rest_clock = at < FOIL_LOCKS;
+    if (at < FOIL_LOCKS) foil_settings.lock = at;
+    foil_settings_save();
+    ui_again();
+}
+
+/* ---------------------------------------------------------------------- everyday screens */
+
+static void wordmark(int y)
+{
+    /* Small: the name signs the screen, under the time, and leaves the room to the games. */
+    lv_obj_t *row = ui_group(ui.root, 5);
+    lv_obj_t *mark = lv_image_create(row);
+    lv_image_set_src(mark, &foil_mark);
+    lv_obj_set_size(mark, 26, 17);
+    lv_image_set_inner_align(mark, LV_IMAGE_ALIGN_STRETCH);
+    lv_obj_t *word = ui_text(row, "cookingfoil", &foil_word_20, ui.T->ink);
+    lv_obj_set_style_pad_right(word, -4, 0);
+    ui_text(row, ".", &foil_word_20, BUTTER);
+    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, ui.y + P(y));
+}
+
+static void status(int y)
+{
+    lv_obj_t *row = ui_group(ui.root, 10);
+    char words[16];
+    time_words(words, sizeof words);
+    clock_label = ui_text(row, words, &foil_text_20, ui.T->quiet);
+    clock_minute = ui_time().tm_min;
+    bool charging = false;
+    const int battery = ui_battery_now(&charging);
+    if (battery >= 0) ui_battery(row, battery, charging, ui.T->quiet);
+    if (foil_wifi_state() == FOIL_WIFI_UP) ui_icon(row, &foil_icon_wifi, ui.T->quiet);
+    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, ui.y + P(y));
+}
+
+static void slide_x(void *o, int32_t x) { lv_obj_set_style_translate_x(o, x, 0); }
+
+/* Lets what just changed on the home screen glide in from the side it came from. */
+void ui_glide(lv_obj_t *o)
+{
+    if (!slide || frozen.on) return;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_exec_cb(&a, slide_x);
+    lv_anim_set_values(&a, slide * P(96), 0);
+    lv_anim_set_duration(&a, 280);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
+}
+
+/* The keyboard goes back to whoever opened it. */
+static screen_t keys_from = S_MENU;
+
+static screen_t behind(screen_t s);
+static screen_t trail[8];
+static int depth;
+static bool backing;
+
+/* Which way the next screen comes in; a swipe or a step back sets it, anything else leaves none. */
+static lv_screen_load_anim_t arrive = LV_SCREEN_LOAD_ANIM_NONE;
+
+static void step_game(int by)
+{
+    const int next = picked + by;
+    if (now != S_HOME || next < 0 || next >= foil_game_count) return;
+    slide = by > 0 ? 1 : -1;
+    picked = next;
+    ui_again();
+}
+
+static void go(screen_t to, lv_screen_load_anim_t how);
+
+/* The menu key lays the menu over whatever is showing, and the same key lifts it again.
+   `under` is the screen it was laid over. */
+static screen_t under = S_NONE;
+static bool peeking;
+
+/* One step back along the way in. The side key, a drag to the right and the arrow all end here. */
+static void back(void)
+{
+    if (now == S_APP && ui_app_back()) return;
+    if (now == S_WIFI && foil_wifi_state() == FOIL_WIFI_SETUP) foil_wifi_setup_end();
+    const screen_t to = behind(now);
+    backing = now != S_HOME;
+    /* A step back fades: nothing travels, the screen before is simply there again. */
+    go(to, LV_SCREEN_LOAD_ANIM_FADE_IN);
+}
+
+void ui_back(void) { back(); }
+
+static void go(screen_t to, lv_screen_load_anim_t how)
+{
+    if (to == now) return;
+    if (to == S_CLOCK) lock_back = S_NONE; /* asked for by hand: it is the clock, and leads home */
+    arrive = how;
+    wanted = to;
+}
+
+/*
+ * A finger dragged across the glass. Home turns the games sideways, opens the menu from
+ * below and the clock from above. The menu throws you toward the thing you swipe at. On
+ * every other screen a drag to the right is the way back.
+ */
+static void on_swipe(lv_event_t *e)
+{
+    (void) e;
+    const lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_active());
+    const lv_screen_load_anim_t how = dir == LV_DIR_LEFT ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT
+                                      : dir == LV_DIR_RIGHT ? LV_SCREEN_LOAD_ANIM_MOVE_RIGHT
+                                      : dir == LV_DIR_TOP ? LV_SCREEN_LOAD_ANIM_MOVE_TOP : LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM;
+    switch (now) {
+    case S_HOME:
+        if (dir == LV_DIR_LEFT) step_game(1);
+        else if (dir == LV_DIR_RIGHT) step_game(-1);
+        else go(dir == LV_DIR_TOP ? S_MENU : S_CLOCK, how);
+        break;
+    case S_MENU:
+        go(dir == LV_DIR_TOP ? S_HOME : dir == LV_DIR_RIGHT ? S_STORE : dir == LV_DIR_BOTTOM ? S_SET : S_APPS, how);
+        break;
+    case S_CLOCK:
+        if (choosing) next_face(dir == LV_DIR_LEFT || dir == LV_DIR_TOP ? 1 : -1);
+        else if (dir == LV_DIR_TOP) go(lock_back != S_NONE ? lock_back : S_MENU, how);
+        break;
+    case S_PLAY: case S_PAUSE: case S_TOUCH: case S_NONE: break;
+    case S_SHOP:
+        if (dir == LV_DIR_RIGHT) back();
+        else if (dir == LV_DIR_TOP) ui_shop_page(1);
+        else if (dir == LV_DIR_BOTTOM) ui_shop_page(-1);
+        break;
+    case S_STORE:
+        if (foil_hub_state() == FOIL_HUB_READY && dir != LV_DIR_TOP && dir != LV_DIR_BOTTOM) ui_store_shelf(dir == LV_DIR_LEFT ? 1 : -1);
+        else if (dir == LV_DIR_RIGHT) back();
+        break;
+    default:
+        if (dir == LV_DIR_RIGHT) back();
+        break;
+    }
+}
+
+/*
+ * The rim is a dial. A finger that lands on the edge of the glass and goes round it turns
+ * the games on the home screen and rolls any list, the way a crown would. While it is
+ * held, LVGL is told to let go of the finger so nothing under it gets pressed.
+ */
+#define DIAL_FROM 80       /* the rim starts at this share of the radius, in percent */
+#define DIAL_WAKE 10       /* degrees before a touch on the rim counts as a turn */
+#define DIAL_GAME 38       /* degrees per game */
+#define DIAL_ROLL 5        /* list pixels per degree */
+
+static void ring_step(int by);
+static int clamp(int v, int low, int high) { return v < low ? low : v > high ? high : v; }
+
+static struct {
+    bool down, on, turning;
+    float x, y, turned;
+} dial;
+
+static void dial_tick(void)
+{
+    port_point_t p;
+    const bool down = port_touch(&p, 1) > 0;
+    const float half = (float) ui.stage / 2, x = (float) p.x - ((float) ui.x + half), y = (float) p.y - ((float) ui.y + half);
+    if (!down || now == S_PLAY || now == S_TOUCH || ui.wide) {
+        dial.down = dial.on = dial.turning = false;
+        return;
+    }
+    const float far = sqrtf(x * x + y * y);
+    if (!dial.down) {
+        dial.down = true;
+        dial.on = far * 100 >= half * DIAL_FROM;
+        dial.x = x, dial.y = y, dial.turned = 0;
+        return;
+    }
+    if (!dial.on || far < half / 3) return;
+    const float by = atan2f(dial.x * y - dial.y * x, dial.x * x + dial.y * y) * 57.2958f;
+    dial.x = x, dial.y = y;
+    dial.turned += by;
+    if (!dial.turning) {
+        if (fabsf(dial.turned) < DIAL_WAKE) return;
+        for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) lv_indev_wait_release(in);
+        dial.turning = true;
+        dial.turned = 0;
+    }
+    lv_display_trigger_activity(NULL);
+    if (now == S_HOME) {
+        if (fabsf(dial.turned) >= DIAL_GAME) {
+            step_game(dial.turned > 0 ? 1 : -1);
+            dial.turned = 0;
+        }
+    } else if (now == S_CLOCK && choosing) {
+        if (fabsf(dial.turned) >= 30) {
+            next_face(dial.turned > 0 ? 1 : -1);
+            dial.turned = 0;
+        }
+    } else if (now == S_SET && !ui.wide) {
+        if (fabsf(dial.turned) >= 30) {
+            const int by = dial.turned > 0 ? 1 : -1;
+            dial.turned = 0;
+            ring_step(by);
+        }
+    } else if (now == S_STORE && foil_hub_state() == FOIL_HUB_READY) {
+        if (fabsf(dial.turned) >= 30) {
+            const int by = dial.turned > 0 ? 1 : -1;
+            dial.turned = 0;
+            ui_store_step(by);
+        }
+    } else if (now == S_SHOP) {
+        if (fabsf(dial.turned) >= 30) {
+            const int by = dial.turned > 0 ? 1 : -1;
+            dial.turned = 0;
+            ui_shop_page(by);
+        }
+    } else if (now == S_APPS) {
+        if (fabsf(dial.turned) >= 30) {
+            const int by = dial.turned > 0 ? 1 : -1;
+            dial.turned = 0;
+            ui_apps_step(by);
+        }
+    } else if (now == S_APP && ui_app_turn(0)) {
+        if (fabsf(dial.turned) >= 30) {
+            const int by = dial.turned > 0 ? 1 : -1;
+            dial.turned = 0;
+            ui_app_turn(by);
+        }
+    } else if (now != S_MENU && now != S_CLOCK && ui.root && lv_obj_get_child_count(ui.root) > 0) {
+        const int roll = (int) (dial.turned * DIAL_ROLL);
+        if (roll) {
+            lv_obj_t *list = lv_obj_get_child(ui.root, 0);
+            const int room = roll > 0 ? lv_obj_get_scroll_bottom(list) : lv_obj_get_scroll_top(list);
+            if (room > 0) lv_obj_scroll_by(list, 0, roll > 0 ? -(roll < room ? roll : room) : (-roll < room ? -roll : room), LV_ANIM_OFF);
+            dial.turned -= (float) roll / DIAL_ROLL;
+        }
+    }
+}
+
+/* Where the home screen is among the games: dots that follow the bottom of the rim. */
+static void rim_dots(int all, int picked)
+{
+    enum { MOST = 9, STEP = 6 };
+    const int count = all < MOST ? all : MOST;
+    if (count < 2) return;
+    int first = picked - MOST / 2;
+    if (first > all - count) first = all - count;
+    if (first < 0) first = 0;
+    const int r = ui.stage / 2 - P(13);
+    for (int i = 0; i < count; i++) {
+        const bool on = first + i == picked;
+        const int a = 90 + (count - 1 - 2 * i) * STEP / 2, size = on ? 10 : 6;
+        lv_obj_t *d = ui_box(ui.root, 0, 0, size, size, on ? BUTTER : ui.T->line, R_PILL);
+        lv_obj_set_pos(d, ui.x + ui.stage / 2 + r * lv_trigo_cos(a) / 32767 - P(size) / 2,
+                       ui.y + ui.stage / 2 + r * lv_trigo_sin(a) / 32767 - P(size) / 2);
+    }
+}
+
+static lv_obj_t *game_chips(const foil_game_t *g, int y, bool size)
+{
+    lv_obj_t *chips = ui_group(ui.root, 6);
+    ui_chip(chips, ui_system_words(g), ui.T->card, ui.T->ink);
+    if (size) {
+        char words[24];
+        ui_size_words(g->size, words, sizeof words);
+        ui_chip(chips, words, ui.T->card, ui.T->quiet);
+    }
+    if (foil_game_has_save(g)) ui_chip(chips, "세이브", ui.T->card, ui.T->good);
+    lv_obj_align(chips, LV_ALIGN_TOP_MID, 0, ui.y + P(y));
+    return chips;
+}
+
+static const foil_game_t *library_game(int i) { return &foil_games[i]; }
+
+/*
+ * One thing in the middle with its neighbours either side, an arrow toward each, and the
+ * dots on the rim. The cover takes the press, and the mark in its corner says what the
+ * press does. The games and the store both stand on it.
+ */
+void ui_shelf(int count, int at, const foil_game_t *(*game)(int), const lv_image_dsc_t *mark, uint32_t mark_color, void *press)
+{
+    const int reach = ui.wide ? 3 : 1;
+    for (int d = -reach; d <= reach; d++) {
+        const int i = at + d;
+        if (d == 0 || i < 0 || i >= count) continue;
+        const foil_game_t *n = game(i);
+        lv_obj_t *side = ui_tile(ui.root, n, 170 + d * 204, 130, 126, 52);
+        ui_tile_art(side, n->file);
+        ui_press(side, ui_tile_color(n->name), ACT(A_PICK, i));
+        ui_glide(side);
+    }
+    const foil_game_t *g = game(at);
+    lv_obj_t *ring = ui_box(ui.root, 135, 94, 196, 196, BUTTER, 38);
+    ui_box(ring, 7, 7, 182, 182, ui.T->paper, 32);
+    lv_obj_t *cover = ui_tile(ui.root, g, 145, 104, 176, 80);
+    ui_tile_art(cover, g->file);
+    if (press) ui_press(cover, ui_shade(ui_tile_color(g->name), 85), press);
+    lv_obj_t *go = ui_box(cover, 0, 0, 54, 54, mark_color, R_PILL);
+    lv_obj_align(go, LV_ALIGN_BOTTOM_RIGHT, -P(10), -P(10));
+    lv_obj_center(ui_icon(go, mark, INK));
+    ui_glide(cover);
+    ui_glide(ui_line(300, 300, g->name, ui_font(31), ui.T->ink));
+    rim_dots(count, at);
+    if (!ui.wide) {
+        for (int d = -1; d <= 1; d += 2) {
+            if (at + d < 0 || at + d >= count) continue;
+            lv_obj_t *turn = ui_box(ui.root, d < 0 ? 93 : 331, 172, 42, 42, ui.T->card, R_PILL);
+            ui_press(turn, ui_shade(ui.T->card, 88), ACT(A_PICK, at + d));
+            lv_obj_set_ext_click_area(turn, P(10));
+            lv_obj_center(ui_icon(turn, d < 0 ? &foil_icon_back : &foil_icon_next, ui.T->ink));
+        }
+    }
+}
+
+static void home(void)
+{
+    status(24);
+    wordmark(56);
+    if (foil_game_count == 0) {
+        lv_obj_align(ui_icon(ui.root, &foil_icon_down, ui.T->quiet), LV_ALIGN_TOP_MID, 0, ui.y + P(132));
+        ui_line(172, 340, "게임이 없습니다", &foil_bold_25, ui.T->ink);
+        ui_words(214, 300, "스토어에서 받거나\nUSB로 넣을 수 있습니다", ui.T->quiet);
+        ui_lead(&foil_icon_store);
+        ui_button(128, 300, 210, 60, "스토어 열기", ACT(A_GO, S_STORE));
+        return;
+    }
+    if (picked >= foil_game_count) picked = foil_game_count - 1;
+    const foil_game_t *g = &foil_games[picked];
+    /* The cover is the way in, as it is on the game's own page; what else there is to know sits behind the link. */
+    ui_shelf(foil_game_count, picked, library_game, &foil_icon_play, BUTTER, ACT(A_PLAY, picked));
+    ui_glide(game_chips(g, 346, false));
+    ui_lead(&foil_icon_info);
+    ui_link(392, "정보", ACT(A_DETAIL, picked));
+    slide = 0;
+}
+
+/* The middle of the hub, told apart so that the time and the network change in place the moment they do. */
+static struct {
+    lv_obj_t *time, *state;
+    int minute, wifi;
+} hub;
+
+static void hub_update(void)
+{
+    const struct tm tm = ui_time();
+    const bool set = tm.tm_year > 124;
+    const int minute = set ? tm.tm_hour * 60 + tm.tm_min : 1440, wifi = (int) foil_wifi_state();
+    if (minute == hub.minute && wifi == hub.wifi) return;
+    hub.minute = minute;
+    hub.wifi = wifi;
+    char words[16];
+    time_words(words, sizeof words);
+    lv_label_set_text(hub.time, words[0] ? words : "--:--");
+    /* Joined, but the time has not come yet: say that, not that all is well. */
+    const bool up = wifi == FOIL_WIFI_UP, wait = wifi == FOIL_WIFI_JOINING || (up && !set);
+    lv_label_set_text(hub.state, ui_word(wait ? (up ? "시간 동기화 중" : "연결하는 중") : up ? "연결됨" : "오프라인"));
+    lv_obj_set_style_text_color(hub.state, C(up && !wait ? ui.T->good : ui.T->quiet), 0);
+}
+
+static void menu(void)
+{
+    static const struct {
+        const lv_image_dsc_t *image;
+        const char *name;
+        int to, x, y;
+    } items[5] = {{&foil_icon_chat, "대화", -1, 172, 22}, /* five round the clock, a fifth of a turn apart; the talk is an app */
+                  {&foil_icon_grid, "스토어", S_STORE, 315, 126},
+                  {&foil_icon_games, "게임", S_HOME, 260, 293},
+                  {&foil_icon_slide, "설정", S_SET, 84, 293},
+                  {&foil_icon_apps, "앱", S_APPS, 29, 126}};
+    for (int i = 0; i < 5; i++) {
+        /* All five are the same button in the same two tones; solid butter is what a press looks like. */
+        lv_obj_t *b = ui_box(ui.root, items[i].x, items[i].y, 122, 122, ui.T->card, R_PILL);
+        ui_press(b, BUTTER, items[i].to < 0 ? ACT(A_SHOW, 0) : ACT(A_GO, items[i].to));
+        lv_obj_align(ui_icon_duo(b, items[i].image), LV_ALIGN_CENTER, 0, -P(16));
+        lv_obj_align(ui_text(b, items[i].name, &foil_text_20, ui.T->ink), LV_ALIGN_CENTER, 0, P(26));
+    }
+    /* The middle is the clock, and a press there puts the clock on the whole screen. */
+    lv_obj_t *mid = ui_box(ui.root, 158, 158, 150, 150, ui.T->paper, R_PILL);
+    ui_press(mid, ui.T->line, ACT(A_GO, S_CLOCK));
+    hub.time = ui_text(mid, "", &foil_digits_46, ui.T->ink);
+    lv_obj_align(hub.time, LV_ALIGN_CENTER, 0, -P(14));
+    hub.state = ui_text(mid, "", &foil_text_20, ui.T->quiet);
+    lv_obj_align(hub.state, LV_ALIGN_CENTER, 0, P(32));
+    hub.minute = hub.wifi = -1;
+    hub_update();
+}
+
+/* The way back is always in the same place: a dark tab on the left rim, where the thumb already is. */
+/* A tab on the rim: the one way back that sits in the same place on every screen. On
+   light paper it is dark; on dark paper it is a card, so it does not glare. A NULL
+   picture is the way home: the butter dot of the name on the first screen. */
+static void back_tab(screen_t s)
+{
+    ui_rim_tab(true, &foil_icon_back, ACT(A_BACK, 0));
+    /* And its twin on the right rim goes all the way home, when home is more than one step away. */
+    if (behind(s) != S_MENU) ui_rim_tab(false, NULL, ACT(A_GO, S_MENU));
+}
+
+static void empty(const lv_image_dsc_t *image, const char *title, const char *words)
+{
+    lv_obj_align(ui_icon(ui.root, image, ui.T->quiet), LV_ALIGN_TOP_MID, 0, ui.y + P(160));
+    ui_line(212, 320, title, &foil_bold_25, ui.T->ink);
+    ui_words(252, 300, words, ui.T->quiet);
+}
+
+static void saves(void)
+{
+    lv_obj_t *l = ui_list("세이브");
+    int any = 0;
+    for (int i = 0; i < foil_game_count; i++) {
+        if (!foil_game_has_save(&foil_games[i])) continue;
+        ui_lead_game(&foil_games[i]);
+        ui_row(l, foil_games[i].name, "이 기기", ACT(A_DETAIL, i));
+        any++;
+    }
+    if (!any) empty(&foil_icon_save, "아직 세이브가 없습니다", "게임에서 나가면\n진행 상황이 여기에 저장됩니다");
+}
+
+static int volume_level(void) { return foil_settings.volume >= 100 ? 3 : foil_settings.volume >= 70 ? 2 : foil_settings.volume ? 1 : 0; }
+
+/*
+ * Settings on the round glass are a clock face, not a list. Eleven settings sit on the
+ * hours, nine o'clock is the way back, and the middle is a lens on the one that is picked:
+ * press the lens to change it. Turning the rim walks round the hours.
+ */
+#define RING_ITEMS RING_PLACES
+
+
+static int ring_at;
+
+static void ring_step(int by)
+{
+    ring_at = (ring_at + by + RING_ITEMS) % RING_ITEMS;
+    ui_again();
+}
+
+static void settings_ring(void)
+{
+    static char left[24], room[64];
+    uint64_t all = 0, free_bytes = 0;
+    ui_storage_now(&all, &free_bytes);
+    ui_size_words(free_bytes, left, sizeof left);
+    snprintf(room, sizeof room, ui_word("%s 남음"), left);
+    const foil_wifi_state_t wifi = foil_wifi_state();
+    const bool level = foil_settings.brightness != 0;
+    const ui_ring_item_t items[RING_ITEMS] = {
+        {&foil_icon_paint, "테마", THEME_NAMES[foil_settings.theme], "변경", 0, 0, ACT(A_THEME, 0), NULL, NULL},
+        {&foil_icon_sun, "밝기", level ? "" : "자동", NULL, lit() / 10, 10, ACT(A_BRIGHT, 2), ACT(A_BRIGHT, -1), ACT(A_BRIGHT, 1)},
+        {&foil_icon_globe, "언어", foil_settings.lang ? "English" : "한국어", "변경", 0, 0, ACT(A_LANG, 0), NULL, NULL},
+        {&foil_icon_clock, "잠금 화면", ui_face_name(foil_settings.rest_clock ? foil_settings.lock : -1), "변경", 0, 0, ACT(A_REST, 0), NULL, NULL},
+        {&foil_icon_pad, "게임 화면", foil_settings.pad ? "전체 화면" : foil_settings.big ? "크게" : "기본", "변경", 0, 0, ACT(A_PAD, 0), NULL, NULL},
+        {&foil_icon_sound, "소리", "", NULL, foil_settings.volume / 10, 10, NULL, ACT(A_VOLUME, -1), ACT(A_VOLUME, 1)},
+        {&foil_icon_net, "와이파이", wifi == FOIL_WIFI_UP ? foil_wifi_name() : wifi == FOIL_WIFI_JOINING ? "연결 중" : "꺼짐", "열기", 0, 0,
+         ACT(A_GO, S_WIFI), NULL, NULL},
+        {&foil_icon_link, "허브", foil_hub_state() == FOIL_HUB_READY ? "연결됨" : "연결 안 됨", "열기", 0, 0, ACT(A_GO, S_HUB), NULL, NULL},
+        {&foil_icon_box, "저장 공간", room, "열기", 0, 0, ACT(A_GO, S_STORAGE), NULL, NULL},
+        {&foil_icon_aim, "터치 보정", "", "열기", 0, 0, ACT(A_GO, S_TOUCH), NULL, NULL},
+        {&foil_icon_info, "버전", FOIL_VERSION, NULL, 0, 0, NULL, NULL, NULL},
+    };
+    for (int i = 0; i < RING_ITEMS; i++) {
+        const bool on = i == ring_at;
+        ui_ring_disc(i, on, items[i].image, on && items[i].action ? items[i].action : ACT(A_RING, i));
+    }
+    ui_ring_lens(&items[ring_at]);
+}
+
+static void settings(void)
+{
+    if (!ui.wide) {
+        settings_ring();
+        return;
+    }
+    char words[64], left[24];
+    uint64_t all = 0, free_bytes = 0;
+    lv_obj_t *l = ui_list("설정");
+    ui_lead(&foil_icon_paint);
+    ui_row(l, "테마", THEME_NAMES[foil_settings.theme], ACT(A_THEME, 0));
+    ui_lead(&foil_icon_sun);
+    if (foil_settings.brightness) ui_row_level(l, "밝기", foil_settings.brightness / 25, 4, ACT(A_BRIGHT, 0));
+    else ui_row(l, "밝기", "자동", ACT(A_BRIGHT, 0));
+    ui_lead(&foil_icon_globe);
+    ui_row(l, "언어", foil_settings.lang ? "English" : "한국어", ACT(A_LANG, 0));
+    ui_lead(&foil_icon_clock);
+    ui_row(l, "잠금 화면", ui_face_name(foil_settings.rest_clock ? foil_settings.lock : -1), ACT(A_REST, 0));
+    ui_section(l, "게임");
+    ui_lead(&foil_icon_pad);
+    ui_row(l, "게임 화면", foil_settings.pad ? "전체 화면" : foil_settings.big ? "크게" : "기본", ACT(A_PAD, 0));
+    ui_lead(&foil_icon_sound);
+    ui_row_level(l, "소리", volume_level(), 3, ACT(A_VOLUME, 0));
+    ui_section(l, "연결");
+    const foil_wifi_state_t wifi = foil_wifi_state();
+    ui_lead(&foil_icon_net);
+    ui_row(l, "와이파이", wifi == FOIL_WIFI_UP ? foil_wifi_name() : wifi == FOIL_WIFI_JOINING ? "연결 중" : "꺼짐",
+           ACT(A_GO, S_WIFI));
+    ui_lead(&foil_icon_link);
+    ui_row(l, "허브", foil_hub_state() == FOIL_HUB_READY ? "연결됨" : "연결 안 됨", ACT(A_GO, S_HUB));
+    ui_section(l, "기기");
+    ui_storage_now(&all, &free_bytes);
+    ui_size_words(free_bytes, left, sizeof left);
+    snprintf(words, sizeof words, ui_word("%s 남음"), left);
+    ui_lead(&foil_icon_box);
+    ui_row(l, "저장 공간", words, ACT(A_GO, S_STORAGE));
+    ui_lead(&foil_icon_aim);
+    ui_row(l, "터치 보정", "", ACT(A_GO, S_TOUCH));
+    ui_lead(&foil_icon_info);
+    ui_row(l, "버전", FOIL_VERSION, NULL);
+}
+
+static void message_screen(void)
+{
+    ui_words(150, 310, message, ui.T->ink);
+    ui_lead(&foil_icon_check);
+    ui_button(138, 300, 190, 60, "확인", ACT(A_GO, S_HOME));
+}
+
+/* -------------------------------------------------------------------- moving around */
+
+static void build(screen_t s)
+{
+    ui.T = &THEMES[foil_settings.theme];
+    if (s != S_CLOCK && s != S_NONE) choosing = false;
+    if (now == S_CLOCK && s != S_CLOCK && resting) {
+        resting = false;
+        port_brightness(lit());
+    }
+    else if (!resting && !foil_settings.brightness) port_brightness(lit());
+    if (s != S_DETAIL && s != S_ITEM) armed = -1;
+    if (now == S_TOUCH && s != S_TOUCH) ui_touch_leave();
+    lv_obj_t *old = ui.root;
+    ui.root = lv_obj_create(NULL);
+    lv_obj_remove_style_all(ui.root);
+    lv_obj_remove_flag(ui.root, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(ui.root, C(s == S_CLOCK || s == S_NONE ? NIGHT : ui.T->paper), 0);
+    lv_obj_set_style_bg_opa(ui.root, LV_OPA_COVER, 0);
+    clock_label = NULL;
+    ui_rim_front(true);
+    switch (s) {
+    case S_NONE: break;
+    case S_HOME: home(); break;
+    case S_MENU: menu(); break;
+    case S_STORE: ui_store_screen(); break;
+    case S_SHOP: ui_shop_screen(); ui_rim_tab(true, &foil_icon_back, ACT(A_BACK, 0)); break;
+    case S_KEYS: ui_keys_screen(); ui_rim_tab(true, &foil_icon_back, ACT(A_BACK, 0)); break;
+    case S_ITEM: ui_item_screen(armed); ui_rim_tab(true, &foil_icon_back, ACT(A_BACK, 0)); break;
+    case S_APPS: ui_apps_screen(); break;
+    case S_APP:
+        ui_app_screen();
+        ui_rim_tab(true, &foil_icon_back, ACT(A_BACK, 0));
+        break;
+    case S_DETAIL: ui_detail_screen(shown, armed); back_tab(s); break;
+    case S_PLAY: ui_play_screen(); break;
+    case S_PAUSE:
+        ui_pause_screen();
+        /* Back from here is back into the game. */
+        ui_rim_tab(true, &foil_icon_back, ACT(A_GO, S_PLAY));
+        break;
+    case S_SAVES: saves(); break;
+    case S_SET: settings(); break;
+    case S_CLOCK: ui_face_screen(resting, choosing, choosing ? ACT(A_GO, S_SET) : ACT(A_LOCK, 0)); break;
+    case S_STORAGE: ui_storage_screen(); break;
+    case S_WIFI: ui_wifi_screen("와이파이"); break;
+    case S_HUB: ui_hub_screen(); break;
+    case S_TOUCH: ui_touch_screen(); break;
+    default: message_screen(); break;
+    }
+    switch (s) {
+    case S_HOME: case S_STORE: case S_SAVES: case S_SET: case S_STORAGE: case S_WIFI: case S_HUB: case S_MESSAGE: case S_APPS: {
+        back_tab(s);
+        break;
+    }
+    default: break;
+    }
+    ui_rim_front(false);
+    lv_obj_add_event_cb(ui.root, on_swipe, LV_EVENT_GESTURE, NULL);
+    /* A game draws straight onto the panel, so nothing may still be sliding when it starts. */
+    const bool moving = arrive != LV_SCREEN_LOAD_ANIM_NONE && old && now != S_NONE && now != S_PLAY && s != S_PLAY && !frozen.on;
+    lv_screen_load_anim(ui.root, moving ? arrive : LV_SCREEN_LOAD_ANIM_NONE, moving ? ARRIVE_MS : 0, 0, true);
+    arrive = LV_SCREEN_LOAD_ANIM_NONE;
+    now = s;
+}
+
+static void start_game(int index)
+{
+    const foil_game_t *g = &foil_games[index];
+    const foil_engine_t *e = foil_engine_for(g->file);
+    foil_play_layout_t l;
+    if (!e) return ui_fail("실행할 수 없는 파일입니다");
+    ui_play_layout(e, &l);
+    shown = picked = index;
+    if (!foil_play_start(g, &l, true)) return ui_fail(foil_engine_error());
+    foil_net_rest(foil_store_getting() < 0);
+    snprintf(foil_settings.last, sizeof foil_settings.last, "%s", g->file);
+    foil_settings_save();
+    wanted = S_PLAY;
+}
+
+/* Fit with keys, large with keys, the whole glass with none. */
+static void next_view(void)
+{
+    if (foil_settings.pad) foil_settings.pad = foil_settings.big = false;
+    else if (foil_settings.big) foil_settings.pad = true, foil_settings.big = false;
+    else foil_settings.big = true;
+}
+
+void ui_play_next_view(void)
+{
+    foil_play_layout_t l;
+    if (now != S_PLAY || !foil_play_engine()) return;
+    next_view();
+    foil_settings_save();
+    ui_play_layout(foil_play_engine(), &l);
+    foil_play_move(&l);
+    ui_again();
+}
+
+void ui_on_action(lv_event_t *e)
+{
+    const intptr_t code = (intptr_t) lv_event_get_user_data(e);
+    const int n = (int) (code >> 8);
+    switch (code & 0xff) {
+    case A_GO:
+        if (n == S_PLAY) {
+            foil_play_layout_t l;
+            ui_play_layout(foil_play_engine(), &l);
+            foil_play_continue(&l);
+        }
+        /* The menu key on the game screen: the game has to stop drawing before the menu does. */
+        if (n == S_PAUSE && now == S_PLAY) foil_play_pause();
+        if (now == S_WIFI && foil_wifi_state() == FOIL_WIFI_SETUP) foil_wifi_setup_end();
+        if (n == S_TOUCH) {
+            ui_touch_begin();
+            ui_again();
+        }
+        wanted = (screen_t) n;
+        break;
+    case A_BACK: back(); break;
+    case A_APP:
+        if (ui_apps_choose(n)) break;
+        ui_apps_pick(n);
+        go(S_APP, LV_SCREEN_LOAD_ANIM_FADE_IN);
+        break;
+    case A_TOOL: ui_app_key(n); break;
+    case A_SHOW: ui_app_show(&ui_app_chat); break;
+    case A_TRIM: ui_touch_press(); ui_again(); break;
+    case A_PICK:
+        slide = n > picked ? 1 : -1;
+        picked = n;
+        wanted = S_HOME;
+        now = S_NONE;
+        break;
+    case A_DETAIL: shown = n; wanted = S_DETAIL; break;
+    case A_PLAY: start_game(n); break;
+    case A_DELETE:
+        armed = armed == n ? -1 : n;
+        ui_again();
+        break;
+    case A_ERASE: {
+        /* The low bit says whether the saves go with it. */
+        char file[sizeof foil_games[0].file];
+        if (n / 2 >= foil_game_count) break;
+        snprintf(file, sizeof file, "%s", foil_games[n / 2].file);
+        /* A game that waits, paused, is let go before its file is. */
+        if (foil_play_state() == FOIL_PLAY_PAUSED && picked == n / 2) foil_play_drop();
+        if (!foil_library_remove(n / 2, n & 1)) {
+            ui_fail("삭제하지 못했습니다");
+            break;
+        }
+        foil_store_gone(file);
+        armed = -1;
+        picked = 0;
+        if (now == S_ITEM) ui_again();
+        else back();
+        break;
+    }
+    case A_SHELF: ui_store_kind(n); break;
+    case A_QUIT:
+        if (n) foil_play_drop();
+        else foil_play_stop();
+        foil_net_rest(false);
+        wanted = S_HOME;
+        break;
+    case A_WIFI_SETUP: foil_wifi_setup_begin(); ui_again(); break;
+    case A_WIFI_FORGET: foil_wifi_forget(); foil_wifi_setup_begin(); ui_again(); break;
+    case A_PAIR:
+        if (n) foil_hub_forget(); /* what the hub knows this device as is told only when it is paired anew */
+        foil_hub_pair_begin();
+        if (n) go(S_HUB, LV_SCREEN_LOAD_ANIM_FADE_IN);
+        else ui_again();
+        break;
+    case A_HUB_FORGET: foil_hub_forget(); ui_again(); break;
+    case A_REFRESH: foil_store_refresh(); ui_again(); break;
+    case A_SHOP:
+        /* A press on another hour picks it; the lens, or the hour already picked, goes in. */
+        if (ui_store_choose(n)) break;
+        ui_shop_pick(n);
+        go(S_SHOP, LV_SCREEN_LOAD_ANIM_NONE);
+        break;
+    case A_FIND:
+        if (n == 2) ui_store_find();
+        else ui_shop_find(n);
+        break;
+    case A_PAGE: ui_shop_page(n); break;
+    case A_ITEM: ui_item_pick(n); go(S_ITEM, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
+    case A_KEY: ui_keys_key(n); break;
+    case A_CANCEL: foil_store_cancel(); ui_again(); break;
+    case A_GET:
+        if (!foil_store_get(n)) ui_fail(foil_hub_error()[0] ? foil_hub_error() : "지금은 다운로드할 수 없습니다");
+        else ui_again();
+        break;
+    case A_RING:
+        ring_at = n;
+        ui_again();
+        break;
+    case A_THEME: foil_settings.theme = (foil_settings.theme + 1) % FOIL_THEMES; goto changed;
+    case A_PAD:
+        if (now == S_PLAY) {
+            ui_play_next_view();
+            break;
+        }
+        next_view();
+        goto changed;
+    case A_LANG: foil_settings.lang = !foil_settings.lang; goto changed;
+    case A_REST:
+        /* Chosen by looking: the lock screens themselves, one after another. */
+        choosing = true;
+        lock_back = S_SET;
+        arrive = LV_SCREEN_LOAD_ANIM_FADE_IN;
+        wanted = S_CLOCK;
+        break;
+    case A_FACE: next_face(n); break;
+    case A_MARK:
+        if (n) foil_settings.date = !foil_settings.date;
+        else foil_settings.ampm = !foil_settings.ampm;
+        foil_settings_save();
+        ui_again();
+        break;
+    case A_LOCK:
+        /* A touch only lights it up and shows which way it opens. */
+        if (resting) {
+            port_brightness(lit());
+            rest_lit = true;
+            rest_since = lv_tick_get();
+        }
+        ui_face_nudge();
+        break;
+    case A_PALETTE: foil_settings.palette = n; foil_gb_palette(n); goto changed;
+    case A_BRIGHT:
+        /* The lens: a step down, a step up, or (2) hand it back to the hour of day. The row
+           on the tablet still walks through the levels. */
+        if (n == 2) foil_settings.brightness = foil_settings.brightness ? 0 : lit();
+        else if (n) foil_settings.brightness = clamp(lit() / 10 * 10 + n * 10, 10, 100);
+        else foil_settings.brightness = foil_settings.brightness >= 100 ? 0 : foil_settings.brightness + 25;
+        port_brightness(lit());
+        goto changed;
+    case A_VOLUME:
+        if (n) foil_settings.volume = clamp(foil_settings.volume / 10 * 10 + n * 10, 0, 100);
+        else foil_settings.volume = foil_settings.volume >= 100 ? 0 : foil_settings.volume < 40 ? 40 : foil_settings.volume + 30;
+        goto changed;
+    changed:
+        foil_settings_save();
+        ui_again();
+        break;
+    }
+}
+
+/* The screen goes dark over an empty picture, so nothing old shows for a moment when it
+ * comes back, and the touch that woke it does not press whatever is under the finger. */
+static void nap(void)
+{
+    screen_t back = now;
+    if (foil_play_state() == FOIL_PLAY_RUNNING) {
+        foil_play_pause();
+        back = S_PAUSE;
+    }
+    /* Waking comes up on the lock screen, and a touch there goes on to where one was. */
+    if (foil_settings.rest_clock) {
+        if (back != S_CLOCK) lock_back = back;
+        back = S_CLOCK;
+    } else if (now == S_CLOCK && resting) {
+        back = S_MENU;
+    }
+    build(S_NONE);
+    ui_apps_tick(false); /* whatever only runs under the eye stops before the chip does */
+    lv_refr_now(NULL);
+    port_wake_at(ui_apps_due());
+    /* The radio goes off with the glass: port_sleep lets it finish what it is at first. */
+    if (foil_wifi_state() == FOIL_WIFI_SETUP) foil_wifi_setup_end();
+    const bool rested = foil_net_rest(true);
+    port_sleep();
+    foil_net_rest(rested);
+    rest_lit = true;
+    rest_since = lv_tick_get();
+    port_brightness(lit());
+    build(back);
+    lv_refr_now(NULL);
+    for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) lv_indev_wait_release(in);
+    lv_display_trigger_activity(NULL);
+    wanted = now;
+}
+
+/* Where each screen was come from, so that going back retraces the way in. */
+
+static void remember(screen_t from, screen_t to)
+{
+    /* A look at the menu and back again leaves the way in as it was. */
+    if (peeking) {
+        peeking = false;
+        return;
+    }
+    if (from == S_MENU) {
+        depth = 0;
+        under = S_NONE;
+    }
+    if (backing) {
+        if (depth) depth--;
+    } else if (to == S_HOME) {
+        depth = 0;
+    } else if (from != S_NONE && from != S_CLOCK && from != S_PLAY && from != S_PAUSE && from != S_MESSAGE && from != to) {
+        if (depth == 8) memmove(trail, trail + 1, sizeof trail[0] * (size_t) --depth);
+        trail[depth++] = from;
+    }
+    backing = false;
+}
+
+static screen_t behind(screen_t s)
+{
+    if (depth && s != S_HOME && s != S_PLAY && s != S_PAUSE && s != S_CLOCK) return trail[depth - 1];
+    switch (s) {
+    case S_HOME: return S_MENU;
+    case S_STORE: case S_SAVES: case S_SET: return S_MENU;
+    case S_STORAGE: case S_WIFI: case S_HUB: case S_TOUCH: return S_SET;
+    case S_DETAIL: return S_HOME;
+    case S_APP: return S_APPS;
+    case S_SHOP: return S_STORE;
+    case S_KEYS: return keys_from;
+    case S_ITEM: return S_SHOP;
+    /* The hub, with the clock in its middle, is where everything starts and ends. */
+    default: return S_MENU;
+    }
+}
+
+static void rest(void);
+
+void foil_ui_key(foil_key_t key, bool long_press)
+{
+    /* A long press of the home key is kept for talking to the assistant. */
+    if (key == FOIL_KEY_HOME && long_press) return;
+    if (key == FOIL_KEY_POWER && long_press) {
+        foil_play_stop();
+        foil_settings_save();
+        port_power_off();
+        return;
+    }
+    if (key == FOIL_KEY_POWER) {
+        /* The first press locks: the lock screen comes up. A press on the lock screen puts the glass out. */
+        if (!foil_settings.rest_clock || (now == S_CLOCK && resting)) return nap();
+        if (foil_play_state() == FOIL_PLAY_RUNNING) {
+            foil_play_pause();
+            build(S_PAUSE);
+        }
+        return rest();
+    }
+    lv_display_trigger_activity(NULL);
+    if (now == S_PLAY) {
+        foil_play_pause();
+        wanted = S_PAUSE;
+    } else if (now == S_PAUSE) {
+        /* In a game the key's menu is the pause screen, and the same key goes back in. */
+        foil_play_layout_t l;
+        ui_play_layout(foil_play_engine(), &l);
+        foil_play_continue(&l);
+        wanted = S_PLAY;
+    } else if (now == S_MENU) {
+        if (under != S_NONE) {
+            peeking = true;
+            go(under, LV_SCREEN_LOAD_ANIM_FADE_IN);
+            under = S_NONE;
+        } else {
+            go(S_CLOCK, LV_SCREEN_LOAD_ANIM_FADE_IN);
+        }
+    } else {
+        if (now == S_WIFI && foil_wifi_state() == FOIL_WIFI_SETUP) foil_wifi_setup_end();
+        peeking = now != S_CLOCK && now != S_MESSAGE && now != S_TOUCH;
+        under = peeking ? now : S_NONE;
+        go(S_MENU, LV_SCREEN_LOAD_ANIM_FADE_IN);
+    }
+}
+
+static void rest(void)
+{
+    if (now != S_CLOCK) lock_back = now;
+    choosing = false;
+    resting = true;
+    build(S_CLOCK);
+    wanted = now;
+    rest_since = lv_tick_get();
+    rest_lit = false;
+    port_brightness(REST_BRIGHTNESS);
+}
+
+void foil_ui_tick(void)
+{
+    if (now == S_PLAY && foil_play_state() == FOIL_PLAY_FAILED) {
+        foil_net_rest(false);
+        ui_fail(foil_engine_error());
+    }
+    /* A game draws straight onto the glass, so it may only run under its own screen. */
+    if (now != S_PLAY && wanted != S_PLAY && foil_play_state() == FOIL_PLAY_RUNNING) {
+        foil_play_pause();
+        if (ui.root) lv_obj_invalidate(ui.root);
+    }
+    if (wanted != now) {
+        int scroll = 0;
+        /* A setting that redraws its own list keeps the list where it was. */
+        if (now == S_NONE && ui.root && lv_obj_get_child_count(ui.root) > 0) scroll = lv_obj_get_scroll_y(lv_obj_get_child(ui.root, 0));
+        if (now != S_NONE) remember(now, wanted);
+        if (wanted == S_KEYS && now != S_KEYS && now != S_NONE) keys_from = now;
+        build(wanted);
+        wanted = now;
+        if (scroll && lv_obj_get_child_count(ui.root) > 0) lv_obj_scroll_to_y(lv_obj_get_child(ui.root, 0), scroll, LV_ANIM_OFF);
+    }
+    if (clock_label && ui_time().tm_min != clock_minute) ui_again();
+    if (now == S_CLOCK) ui_face_tick();
+    if (ui_game_stale()) ui_again();
+    if (now == S_MENU) hub_update();
+    if (now == S_PLAY) ui_play_tick();
+    ui_apps_tick(now == S_APP);
+    dial_tick();
+    ui_net_tick();
+    if (now == S_PLAY || frozen.on) return;
+    if (ui_net_busy()) lv_display_trigger_activity(NULL);
+    const bool idle = lv_display_get_inactive_time(NULL) > REST_AFTER_MS;
+    if (now == S_CLOCK && resting) {
+        if (lv_tick_elaps(rest_since) > REST_STAY_MS) {
+            if (!port_external_power()) return nap();
+            if (rest_lit) port_brightness(REST_BRIGHTNESS);
+            rest_lit = false;
+        }
+    } else if (idle) {
+        if (foil_settings.rest_clock) rest();
+        else nap();
+    }
+}
+
+const char *foil_ui_screen(void) { return SCREEN_NAMES[now]; }
+int foil_ui_picked(void) { return picked; }
+
+/* How far a finger travels, on the 466 stage, before it counts as a swipe. */
+#define SWIPE_DISTANCE 56
+#define TAP_SLACK 22
+
+/* Posters of games on the device are kept; of the rest, the newest that fit in this much. */
+#define ART_KEEP (1536 * 1024)
+
+static bool art_owned(const char *key)
+{
+    for (int i = 0; i < foil_game_count; i++) {
+        if (strcmp(foil_games[i].file, key) == 0) return true;
+    }
+    return false;
+}
+
+void foil_ui_start(void)
+{
+    const lv_display_t *d = lv_display_get_default();
+    const int w = lv_display_get_horizontal_resolution(d), h = lv_display_get_vertical_resolution(d);
+    ui.stage = w < h ? w : h;
+    ui.x = (w - ui.stage) / 2;
+    ui.y = (h - ui.stage) / 2;
+    ui.wide = w * 10 >= h * 13;
+    foil_gb_palette(foil_settings.palette);
+    setenv("TZ", "KST-9", 1);
+    tzset();
+    /* A touch chip reports less often than the screen asks, and a reading that repeats
+     * the last one must not cancel a swipe halfway. Distance alone decides. */
+    for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) {
+        /* The glass is small and dense: a finger that only rolls a little is still a press, not a drag. */
+        lv_indev_set_scroll_limit(in, (uint8_t) P(TAP_SLACK));
+        lv_indev_set_gesture_min_velocity(in, 0);
+        lv_indev_set_gesture_min_distance(in, (uint8_t) P(SWIPE_DISTANCE));
+    }
+    ui_kit_start();
+    foil_settings_load();
+    foil_library_scan();
+    foil_art_trim(ART_KEEP, art_owned);
+    foil_net_start();
+    port_brightness(lit());
+    for (int i = 0; i < foil_game_count; i++) {
+        if (strcmp(foil_games[i].file, foil_settings.last) == 0) picked = i;
+    }
+    wanted = S_MENU;
+    build(S_MENU);
+}

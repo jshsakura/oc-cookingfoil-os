@@ -1,0 +1,189 @@
+#include "app.h"
+
+#include <ctype.h>
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "port.h"
+#include "weather.h"
+
+/* A new device speaks English; Korean is one press away in the settings. */
+foil_settings_t foil_settings = {.theme = 1, .brightness = 0, .volume = 70, .rest_clock = true, .date = true, .lang = 1,
+                                .touch = {1000, 0, 1000, 0}};
+/* The list is read a few times a second at most, so on the device it lives in the far
+ * memory and leaves the near memory, which is short, to the radio and the picture. */
+FOIL_FAR foil_game_t foil_games[FOIL_MAX_GAMES];
+int foil_game_count;
+
+static void conf_path(char *out, int size) { snprintf(out, (size_t) size, "%s/config/foil.conf", port_data_dir()); }
+
+static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+void foil_settings_load(void)
+{
+    char path[200], line[200];
+    conf_path(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq++ = 0;
+        eq[strcspn(eq, "\r\n")] = 0;
+        if (!strcmp(line, "theme")) foil_settings.theme = clamp(atoi(eq), 0, FOIL_THEMES - 1);
+        else if (!strcmp(line, "pad")) foil_settings.pad = atoi(eq) != 0;
+        else if (!strcmp(line, "big")) foil_settings.big = atoi(eq) != 0;
+        else if (!strcmp(line, "brightness")) foil_settings.brightness = atoi(eq) ? clamp(atoi(eq), 10, 100) : 0;
+        else if (!strcmp(line, "volume")) foil_settings.volume = clamp(atoi(eq), 0, 100);
+        else if (!strcmp(line, "clock")) foil_settings.rest_clock = atoi(eq) != 0;
+        else if (!strcmp(line, "lock")) {
+            /* For a while two clocks came a second time, as 8 and 9, with AM or PM on them. */
+            const int lock = atoi(eq);
+            if (lock == 8 || lock == 9) foil_settings.ampm = true;
+            foil_settings.lock = lock == 8 ? 1 : lock == 9 ? 0 : clamp(lock, 0, FOIL_LOCKS - 1);
+        }
+        else if (!strcmp(line, "ampm")) foil_settings.ampm = atoi(eq) != 0;
+        else if (!strcmp(line, "date")) foil_settings.date = atoi(eq) != 0;
+        else if (!strcmp(line, "palette")) foil_settings.palette = clamp(atoi(eq), 0, FOIL_GB_PALETTES - 1);
+        else if (!strcmp(line, "city")) foil_settings.city = clamp(atoi(eq), 0, FOIL_CITIES - 1);
+        else if (!strcmp(line, "lang")) foil_settings.lang = clamp(atoi(eq), 0, 1);
+        else if (!strcmp(line, "touch")) {
+            int t[4];
+            if (sscanf(eq, "%d,%d,%d,%d", &t[0], &t[1], &t[2], &t[3]) == 4 && t[0] >= 800 && t[0] <= 1250 && t[2] >= 800 &&
+                t[2] <= 1250 && t[1] > -100 && t[1] < 100 && t[3] > -100 && t[3] < 100)
+                memcpy(foil_settings.touch, t, sizeof t);
+        }
+        else if (!strcmp(line, "last")) snprintf(foil_settings.last, sizeof foil_settings.last, "%s", eq);
+    }
+    fclose(f);
+    port_touch_trim(foil_settings.touch);
+}
+
+void foil_settings_save(void)
+{
+    char path[200], text[400];
+    conf_path(path, sizeof path);
+    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\nclock=%d\nlock=%d\nampm=%d\ndate=%d\nlang=%d\npalette=%d\ncity=%d\ntouch=%d,%d,%d,%d\nlast=%s\n",
+                           foil_settings.theme, foil_settings.pad, foil_settings.big, foil_settings.brightness,
+                           foil_settings.volume, foil_settings.rest_clock, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.touch[0], foil_settings.touch[1],
+                           foil_settings.touch[2], foil_settings.touch[3], foil_settings.last);
+    foil_write_file(path, text, (size_t) n);
+}
+
+void foil_game_path(const foil_game_t *game, char *out, int size)
+{
+    snprintf(out, (size_t) size, "%s/games/%s", port_data_dir(), game->file);
+}
+
+void foil_save_path(const foil_game_t *game, char *out, int size)
+{
+    snprintf(out, (size_t) size, "%s/saves/%s", port_data_dir(), game->file);
+}
+
+bool foil_game_has_save(const foil_game_t *game)
+{
+    static const char *const kinds[] = {".sav", ".spot", ".disk"};
+    char base[240], path[250];
+    struct stat st;
+    foil_save_path(game, base, sizeof base);
+    for (int i = 0; i < 3; i++) {
+        snprintf(path, sizeof path, "%s%s", base, kinds[i]);
+        if (stat(path, &st) == 0) return true;
+    }
+    return false;
+}
+
+static int by_name(const void *a, const void *b)
+{
+    return strcmp(((const foil_game_t *) a)->name, ((const foil_game_t *) b)->name);
+}
+
+void foil_library_scan(void)
+{
+    char dir[200], path[330];
+    snprintf(dir, sizeof dir, "%s/games", port_data_dir());
+    foil_game_count = 0;
+    DIR *d = opendir(dir);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && foil_game_count < FOIL_MAX_GAMES) {
+        const foil_engine_t *engine = foil_engine_for(e->d_name);
+        if (!engine || strlen(e->d_name) >= sizeof foil_games[0].file) continue;
+        foil_game_t *g = &foil_games[foil_game_count];
+        memset(g, 0, sizeof *g);
+        snprintf(g->file, sizeof g->file, "%s", e->d_name);
+        snprintf(g->system, sizeof g->system, "%s", engine->id);
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        struct stat st;
+        if (stat(path, &st) != 0 || st.st_size <= 0) continue;
+        g->size = (uint32_t) st.st_size;
+
+        /* The name the hub gave it, when it came from there; else the file name. */
+        snprintf(path, sizeof path, "%s/%s.name", dir, e->d_name);
+        FILE *f = fopen(path, "r");
+        if (f) {
+            if (fgets(g->name, sizeof g->name, f)) g->name[strcspn(g->name, "\r\n")] = 0;
+            fclose(f);
+        }
+        if (!g->name[0]) {
+            snprintf(g->name, sizeof g->name, "%s", e->d_name);
+            char *dot = strrchr(g->name, '.');
+            if (dot) *dot = 0;
+            for (char *p = g->name; *p; p++) {
+                if (*p == '_' || *p == '-') *p = ' ';
+            }
+        }
+        foil_game_count++;
+    }
+    closedir(d);
+    qsort(foil_games, (size_t) foil_game_count, sizeof *foil_games, by_name);
+}
+
+bool foil_library_remove(int index, bool saves)
+{
+    static const char *const kept[] = {".sav", ".spot", ".disk"};
+    if (index < 0 || index >= foil_game_count) return false;
+    char path[260], side[280];
+    foil_game_path(&foil_games[index], path, sizeof path);
+    snprintf(side, sizeof side, "%s.name", path);
+    remove(side);
+    snprintf(side, sizeof side, "%s/info/%s.json", port_data_dir(), foil_games[index].file);
+    remove(side);
+    const bool ok = remove(path) == 0;
+    foil_save_path(&foil_games[index], path, sizeof path);
+    for (int i = 0; i < 3 && saves; i++) {
+        snprintf(side, sizeof side, "%s%s", path, kept[i]);
+        remove(side);
+    }
+    foil_library_scan();
+    return ok;
+}
+
+static uint64_t folder_size(const char *name)
+{
+    char dir[200], path[480];
+    struct stat st;
+    uint64_t sum = 0;
+    snprintf(dir, sizeof dir, "%s/%s", port_data_dir(), name);
+    DIR *d = opendir(dir);
+    for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) sum += (uint64_t) st.st_size;
+    }
+    if (d) closedir(d);
+    return sum;
+}
+
+void foil_library_usage(foil_usage_t *out)
+{
+    memset(out, 0, sizeof *out);
+    for (int i = 0; i < foil_game_count; i++) {
+        const foil_game_t *g = &foil_games[i];
+        *(!strcmp(g->system, "gb") ? &out->gb : !strcmp(g->system, "nes") ? &out->nes : &out->brew) += g->size;
+    }
+    out->saves = folder_size("saves");
+    out->art = folder_size("art") + folder_size("info");
+}

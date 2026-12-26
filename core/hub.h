@@ -1,0 +1,113 @@
+/*
+ * The network, the hub and the store. All of it runs on its own thread; the interface
+ * only reads what is here and asks for things. Nothing in this file waits.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef enum {
+    FOIL_WIFI_NONE,    /* no network is saved */
+    FOIL_WIFI_SETUP,   /* the device is its own access point and waits for a phone */
+    FOIL_WIFI_JOINING,
+    FOIL_WIFI_UP,
+    FOIL_WIFI_FAILED,  /* a network is saved and cannot be joined */
+} foil_wifi_state_t;
+
+typedef enum {
+    FOIL_HUB_NONE,        /* no hub address is known */
+    FOIL_HUB_ASKING,      /* talking to the hub */
+    FOIL_HUB_WAITING,     /* a pairing is on the screen and waits to be approved */
+    FOIL_HUB_READY,       /* paired; the store can be used */
+    FOIL_HUB_DENIED,
+    FOIL_HUB_UNREACHABLE,
+} foil_hub_state_t;
+
+typedef enum { FOIL_STORE_IDLE, FOIL_STORE_LOADING, FOIL_STORE_READY, FOIL_STORE_FAILED } foil_store_state_t;
+
+/* Firmware is only shown: it takes the whole device, so it goes on from a computer. */
+typedef enum { FOIL_KIND_GAME, FOIL_KIND_HOMEBREW, FOIL_KIND_FIRMWARE } foil_kind_t;
+
+typedef struct {
+    char id[48];
+    char name[72];
+    char system[8];  /* engine id, as in foil_game_t */
+    char file[112];  /* the name it gets inside <data>/games; also what its poster is filed under */
+    uint32_t size;
+    bool have;       /* already on this device */
+    uint16_t year;   /* 0 when the hub does not know */
+    uint8_t players, rating; /* rating out of 100; 0 for neither known */
+    uint8_t kind;    /* foil_kind_t */
+    uint8_t sha[32]; /* of the file, for homebrew */
+} foil_store_item_t;
+
+/* Reads what was saved and starts joining. Call once, after the settings are loaded. */
+void foil_net_start(void);
+
+/* Turns the radio off while a game runs, so the game has the memory, and back on after. */
+bool foil_net_rest(bool rest); /* what it was before */
+
+foil_wifi_state_t foil_wifi_state(void);
+/* The network that is joined or saved; "" when none. */
+const char *foil_wifi_name(void);
+/* Opens the access point and the page a phone fills in (network, password, hub address). */
+void foil_wifi_setup_begin(void);
+void foil_wifi_setup_end(void);
+/* Text for a QR code that makes a phone join the access point, and its plain name. */
+const char *foil_wifi_setup_qr(void);
+const char *foil_wifi_setup_name(void);
+/* The password of that access point, for a phone that cannot read the code. */
+const char *foil_wifi_setup_key(void);
+/* The address of the page, for a phone that does not open it by itself. */
+const char *foil_wifi_setup_page(void);
+void foil_wifi_forget(void);
+
+foil_hub_state_t foil_hub_state(void);
+/* The hub's address as the person typed it; "" when none. */
+const char *foil_hub_address(void);
+void foil_hub_set_address(const char *address);
+/* Asks the hub for a pairing. The state becomes WAITING once there is something to show. */
+void foil_hub_pair_begin(void);
+/* The link a phone opens to approve this device, and the short code that goes with it. */
+const char *foil_hub_pair_qr(void);
+const char *foil_hub_pair_code(void);
+void foil_hub_forget(void);
+/* Why the last thing failed, in words for the person; "" when nothing did. */
+const char *foil_hub_error(void);
+
+/*
+ * A list that was fetched is kept on the device and shown from there, at once and without a network.
+ * Opening one kept for more than half an hour also asks the hub, behind it, whether that is
+ * still the newest; mostly it is and nothing is sent again. This asks right away.
+ */
+void foil_store_refresh(void);
+/* Puts what came in behind a kept list in its place. True when the list changed. Only the interface
+ * calls it, when nothing on the screen is held by its place in the list. */
+bool foil_store_settle(void);
+/* Since the start: how often the hub sent a list, and how often it said the kept one still holds. */
+void foil_store_asked(int *sent, int *same);
+/* Asks for one of the hub's systems ("gb", "gbc", "nes"...), only the names holding `query` when it is not empty. */
+void foil_store_open(const char *system, const char *query);
+/* The best rated or the newest few of one system, and how many the hub has of it in all. */
+typedef enum { FOIL_BY_NAME, FOIL_BY_RATING, FOIL_BY_AGE } foil_order_t;
+void foil_store_shelf(const char *system, foil_order_t order);
+foil_order_t foil_store_order(void);
+/* The hub took this device for another kind when it was paired, and gives homebrew only after it is paired anew. */
+bool foil_store_repair(void);
+int foil_store_total(void);
+/* A game left the device: the list no longer says it is here. */
+void foil_store_gone(const char *file);
+const char *foil_store_system(void);
+const char *foil_store_query(void);
+foil_store_state_t foil_store_state(void);
+int foil_store_count(void);
+const foil_store_item_t *foil_store_item(int index);
+/* Starts fetching a game into the library. False when there is no room or one is running. */
+bool foil_store_get(int index);
+/* The item being fetched, or -1; and how far it is, 0 to 100. */
+int foil_store_getting(void);
+int foil_store_progress(void);
+void foil_store_cancel(void);
+/* Counts up each time a fetch has finished and the library has a new game. */
+int foil_store_arrivals(void);

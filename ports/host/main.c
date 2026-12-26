@@ -1,0 +1,359 @@
+/*
+ * The PC build: the whole system without a board.
+ *
+ *   foil_host --size 466x466 --round --data <dir> --shots <dir>
+ *
+ * It walks through the interface with real presses, checks that every press lands on the
+ * screen it should, and writes a picture of each step. A wrong screen fails the run.
+ */
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "app.h"
+#include "lvgl.h"
+#include "net_console.h"
+#include "port.h"
+
+static int W = 466, H = 466;
+static bool round_screen;
+static const char *data_dir = ".", *shots_dir;
+static uint16_t *frame;
+static int failures, shot_number;
+
+/* scripted finger */
+static pthread_mutex_t finger_lock = PTHREAD_MUTEX_INITIALIZER;
+static port_point_t finger;
+static bool finger_down;
+
+static struct {
+    int x, y, w, h, zoom;
+} window;
+
+const char *port_data_dir(void) { return data_dir; }
+void port_storage_usage(uint64_t *total, uint64_t *free_bytes) { *total = 18u << 20; *free_bytes = 15u << 20; }
+
+const uint8_t *port_asset(const char *name, size_t *size)
+{
+    char path[400];
+    snprintf(path, sizeof path, FOIL_ASSETS "/%s", name);
+    return foil_read_file(path, 4u << 20, size);
+}
+
+void port_touch_trim(const int trim[4]) { (void) trim; }
+
+int port_touch(port_point_t *points, int max)
+{
+    pthread_mutex_lock(&finger_lock);
+    const int n = finger_down && max > 0 ? 1 : 0;
+    if (n) points[0] = finger;
+    pthread_mutex_unlock(&finger_lock);
+    return n;
+}
+
+void port_game_window(int x, int y, int src_w, int src_h, int zoom)
+{
+    window.x = x, window.y = y, window.w = src_w, window.h = src_h, window.zoom = zoom;
+}
+
+void port_game_present(const uint16_t *fb)
+{
+    if (!window.zoom) return;
+    const int w = window.w * window.zoom / FOIL_ZOOM, h = window.h * window.zoom / FOIL_ZOOM;
+    for (int y = 0; y < h; y++) {
+        if (window.y + y < 0 || window.y + y >= H) continue;
+        const uint16_t *src = fb + (y * FOIL_ZOOM / window.zoom) * window.w;
+        uint16_t *dst = frame + (window.y + y) * W + window.x;
+        for (int x = 0; x < w; x++) {
+            if (window.x + x >= 0 && window.x + x < W) dst[x] = src[x * FOIL_ZOOM / window.zoom];
+        }
+    }
+}
+
+/* A speaker that plays at exactly 32 kHz and holds a twentieth of a second. */
+static int64_t speaker_empty_at;
+bool port_audio_open(void) { speaker_empty_at = 0; return true; }
+void port_audio_write(const int16_t *stereo, int frames)
+{
+    (void) stereo;
+    const int64_t now = port_us();
+    if (speaker_empty_at < now) speaker_empty_at = now;
+    speaker_empty_at += frames * 1000000LL / FOIL_RATE;
+    if (speaker_empty_at - now > 50000) usleep((useconds_t) (speaker_empty_at - now - 50000));
+}
+void port_audio_close(void) {}
+
+/* The PC hears a file: raw 16 kHz mono samples named by FOIL_MIC, then silence. */
+static FILE *mic;
+bool port_mic_open(void)
+{
+    const char *path = getenv("FOIL_MIC");
+    return (mic = path ? fopen(path, "rb") : NULL) != NULL;
+}
+int port_mic_read(int16_t *mono, int frames)
+{
+    const size_t n = fread(mono, 2, (size_t) frames, mic);
+    memset(mono + n, 0, ((size_t) frames - n) * 2);
+    usleep((useconds_t) (frames * 1000 / 16));
+    return frames;
+}
+void port_mic_close(void)
+{
+    if (mic) fclose(mic);
+    mic = NULL;
+}
+int port_battery(bool *charging) { *charging = false; return 82; }
+bool port_external_power(void) { return true; }
+void port_clock_set(int64_t seconds) { (void) seconds; }
+void port_brightness(int percent) { (void) percent; }
+void port_sleep(void) {}
+void port_wake_at(int64_t us) { (void) us; }
+void port_power_off(void) {}
+void port_random(void *out, size_t size) { for (size_t i = 0; i < size; i++) ((uint8_t *) out)[i] = (uint8_t) rand(); }
+
+int64_t port_us(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
+
+static uint32_t tick(void) { return (uint32_t) (port_us() / 1000); }
+static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) { (void) a, (void) px; lv_display_flush_ready(d); }
+
+static void read_finger(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void) indev;
+    pthread_mutex_lock(&finger_lock);
+    data->point.x = finger.x;
+    data->point.y = finger.y;
+    data->state = finger_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    pthread_mutex_unlock(&finger_lock);
+}
+
+static void run(int ms)
+{
+    const int64_t until = port_us() + ms * 1000LL;
+    while (port_us() < until) {
+        lv_timer_handler();
+        foil_ui_tick();
+        usleep(4000);
+    }
+}
+
+static void touch(int x, int y, bool down)
+{
+    const int stage = W < H ? W : H;
+    pthread_mutex_lock(&finger_lock);
+    finger.x = (int16_t) ((W - stage) / 2 + x * stage / 466);
+    finger.y = (int16_t) ((H - stage) / 2 + y * stage / 466);
+    finger_down = down;
+    pthread_mutex_unlock(&finger_lock);
+}
+
+static void tap(int x, int y)
+{
+    touch(x, y, true);
+    run(80);
+    touch(x, y, false);
+    run(120);
+}
+
+static void swipe(int x0, int x1, int y)
+{
+    for (int i = 0; i <= 8; i++) {
+        touch(x0 + (x1 - x0) * i / 8, y, true);
+        run(16);
+    }
+    touch(x1, y, false);
+    run(150);
+}
+
+static void shot(const char *name, const char *expect)
+{
+    const bool right = strcmp(foil_ui_screen(), expect) == 0;
+    printf("%-22s screen=%-8s %s\n", name, foil_ui_screen(), right ? "ok" : "WRONG");
+    failures += !right;
+    if (!shots_dir) return;
+    char path[400];
+    snprintf(path, sizeof path, "%s/%02d-%s.ppm", shots_dir, ++shot_number, name);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P6 %d %d 255\n", W, H);
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            uint16_t c = frame[y * W + x];
+            const int dx = x * 2 - W + 1, dy = y * 2 - H + 1;
+            if (round_screen && dx * dx + dy * dy > W * W) c = 0x4208;
+            const uint8_t rgb[3] = {(uint8_t) ((c >> 11) * 255 / 31), (uint8_t) (((c >> 5) & 63) * 255 / 63), (uint8_t) ((c & 31) * 255 / 31)};
+            fwrite(rgb, 1, 3, f);
+        }
+    }
+    fclose(f);
+}
+
+static void expect_play(const char *name, int ms)
+{
+    run(ms);
+    int fps = 0, drawn = 0, us = 0;
+    foil_play_stats(&fps, &drawn, &us);
+    const bool good = foil_play_state() == FOIL_PLAY_RUNNING && fps >= 55 && fps <= 65;
+    printf("%-22s fps=%d drawn=%d%% work=%dus %s\n", name, fps, drawn, us, good ? "ok" : "WRONG");
+    failures += !good;
+}
+
+/* Takes the lines a device takes on its serial port, so one script can drive both:
+ *   home | hold | power | tap X Y | down X Y | up | freeze H M B C | wait MS | save FILE
+ * and the network commands of core/net_console.h.
+ * `save` writes the picture as it stands: width, height, then the colours, two bytes each. */
+static bool commands;
+
+static int follow_commands(void)
+{
+    char line[400];
+    while (fgets(line, sizeof line, stdin)) {
+        int x = 0, y = 0, battery = 0, charging = 0;
+        char name[300];
+        line[strcspn(line, "\r\n")] = 0;
+        if (foil_net_command(line, name, sizeof name)) {
+            puts(name);
+            fflush(stdout);
+        } else if (!strcmp(line, "home")) foil_ui_key(FOIL_KEY_HOME, false);
+        else if (!strcmp(line, "hold")) foil_ui_key(FOIL_KEY_HOME, true);
+        else if (!strcmp(line, "power")) foil_ui_key(FOIL_KEY_POWER, false);
+        else if (!strcmp(line, "up")) finger_down = false;
+        else if (sscanf(line, "tap %d %d", &x, &y) == 2) {
+            touch(x, y, true);
+            run(90);
+            touch(x, y, false);
+        } else if (sscanf(line, "down %d %d", &x, &y) == 2) touch(x, y, true);
+        else if (sscanf(line, "freeze %d %d %d %d", &x, &y, &battery, &charging) == 4) foil_ui_freeze(x, y, battery, charging != 0);
+        else if (sscanf(line, "wait %d", &x) == 1) run(x);
+        else if (sscanf(line, "save %299s", name) == 1) {
+            FILE *f = fopen(name, "wb");
+            const uint16_t size[2] = {(uint16_t) W, (uint16_t) H};
+            if (!f || fwrite(size, 2, 2, f) != 2 || fwrite(frame, 2, (size_t) W * H, f) != (size_t) W * H) {
+                printf("could not write %s\n", name);
+                return 1;
+            }
+            fclose(f);
+            printf("saved %s screen=%s\n", name, foil_ui_screen());
+            fflush(stdout);
+        } else if (line[0]) {
+            printf("unknown: %s\n", line);
+            return 1;
+        }
+        run(20);
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--round")) round_screen = true;
+        else if (!strcmp(argv[i], "--size") && i + 1 < argc) sscanf(argv[++i], "%dx%d", &W, &H);
+        else if (!strcmp(argv[i], "--data") && i + 1 < argc) data_dir = argv[++i];
+        else if (!strcmp(argv[i], "--shots") && i + 1 < argc) shots_dir = argv[++i];
+        else if (!strcmp(argv[i], "--commands")) commands = true;
+    }
+    char path[400];
+    static const char *const folders[] = {"games", "saves", "config"};
+    for (int i = 0; i < 3; i++) {
+        snprintf(path, sizeof path, "%s/%s", data_dir, folders[i]);
+        mkdir(path, 0700);
+    }
+
+    lv_init();
+    lv_tick_set_cb(tick);
+    frame = calloc((size_t) W * H, 2);
+    lv_display_t *display = lv_display_create(W, H);
+    lv_display_set_flush_cb(display, flush);
+    lv_display_set_buffers(display, frame, NULL, (uint32_t) W * H * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_indev_t *pointer = lv_indev_create();
+    lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(pointer, read_finger);
+
+    foil_ui_start();
+    run(200);
+    if (commands) return follow_commands();
+    shot("home", "home");
+    if (foil_game_count < 3) {
+        puts("the tour needs three games in <data>/games");
+        return 1;
+    }
+    swipe(340, 120, 196);
+    shot("home-next", "home");
+    swipe(120, 340, 196);
+    foil_ui_key(FOIL_KEY_HOME, false);
+    run(150);
+    shot("menu", "menu");
+    tap(233, 381);
+    shot("settings", "set");
+    tap(233, 143);
+    shot("settings-dark", "set");
+    for (int i = 0; i < 5; i++) tap(233, 143);
+    /* the lower key steps back: settings, then the menu, then home */
+    foil_ui_key(FOIL_KEY_HOME, false);
+    run(150);
+    shot("menu-again", "menu");
+    tap(233, 233);
+    shot("clock", "clock");
+    tap(233, 233);
+    shot("home-from-clock", "home");
+    tap(233, 196);
+    shot("detail", "detail");
+    tap(233, 348);
+    expect_play("play-first", 2500);
+    shot("play-touch", "play");
+    foil_ui_key(FOIL_KEY_HOME, false);
+    run(200);
+    shot("pause", "pause");
+    tap(233, 229); /* controls: pad */
+    tap(233, 138); /* continue */
+    expect_play("play-pad", 1500);
+    shot("play-pad", "play");
+    foil_ui_key(FOIL_KEY_HOME, false);
+    run(200);
+    tap(233, 229);
+    tap(233, 325); /* save and leave */
+    shot("home-after", "home");
+    foil_ui_key(FOIL_KEY_HOME, false);
+    run(150);
+    tap(381, 233);
+    shot("saves", "saves");
+    foil_ui_key(FOIL_KEY_HOME, false);
+    run(150);
+    tap(233, 83);
+    shot("store", "store");
+    foil_ui_key(FOIL_KEY_HOME, false);
+    run(150);
+    foil_ui_key(FOIL_KEY_HOME, false);
+    run(150);
+    /* every other game starts, runs at speed, and leaves cleanly */
+    for (int i = 0; i < foil_game_count && i < 3; i++) {
+        swipe(120, 340, 196);
+        swipe(120, 340, 196);
+        for (int k = 0; k < i; k++) swipe(340, 120, 196);
+        tap(233, 410);
+        snprintf(path, sizeof path, "game-%d", i);
+        expect_play(path, 1800);
+        /* hold right, then press A, through the same path a finger takes */
+        touch(194, 343, true);
+        run(400);
+        touch(369, 323, true);
+        run(200);
+        touch(0, 0, false);
+        shot(path, "play");
+        foil_ui_key(FOIL_KEY_HOME, false);
+        run(150);
+        foil_ui_key(FOIL_KEY_HOME, false);
+        run(200);
+    }
+    puts(failures ? "FAILED" : "tour passed");
+    return failures != 0;
+}

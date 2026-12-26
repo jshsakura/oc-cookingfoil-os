@@ -1,0 +1,182 @@
+"""A stand-in for the hub: the pairing, session and retro endpoints as the real one answers them.
+
+Prints the port it listens on, then serves until killed. Every value is made up.
+"""
+import hashlib
+import json
+import os
+import struct
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+ACCESS_KEY = "fake-access-key-" + "a" * 27
+POLLS_BEFORE_APPROVAL = 3
+CART = b"\0asm\1\0\0\0" + bytes(500)
+SMALL = bytes(range(256)) * 128          # 32 KB
+SLOW = b"\x5a" * (64 * 1024)
+
+state = {"secret": None, "polls": 0, "delivered": False, "requests": 0,
+         "words": lambda: os.listdir(sys.argv[1])}
+
+
+def game(system, number, name, file, size, **extra):
+    gid = "%s-%010x" % (system, number)
+    return {"id": gid, "name": name, "system": system, "file": file, "size": size,
+            "romUrl": "/api/retro/games/%s/rom" % gid,
+            # Fields the device does not read, so the reader has something to step over.
+            "bezel": {"kind": "none", "hasBezel": False, "note": "a \"quoted\" {brace]"},
+            "install": {"rom": "roms/%s/%s" % (system, file), "extras": []}, **extra}
+
+
+GAMES = {
+    "gb": [
+        game("gb", 1, "작은 게임", "small.gb", len(SMALL)),
+        game("gb", 2, "느린 게임", "slow.gb", len(SLOW)),
+        game("gb", 3, "압축 게임", "packed.zip", 1000),
+        game("gb", 4, "꺼진 게임", "off.gb", 1000, coreOff=True),
+        game("gb", 5, "나쁜 이름", "../escape.gb", 1000),
+    ],
+    "gbc": [game("gbc", 6, "Colour: test", "Colour: test?.gbc", len(SMALL))],
+}
+
+
+class Hub(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def date_time_string(self, timestamp=None):
+        return "Sat, 26 Dec 2026 04:52:14 GMT"
+
+    def reply(self, status, body, kind="application/json; charset=utf-8"):
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def listed(self, body):
+        """A list with its ETag, or 304. What was answered goes on record for the test."""
+        if "games" in body and "more" in state["words"]():
+            body["games"], body["total"] = body["games"] + [game("gb", 9, "새 게임", "new.gb", 4096)], body["total"] + 1
+        data = json.dumps(body, ensure_ascii=False).encode()
+        etag = 'W/"%s"' % hashlib.sha1(data).hexdigest()
+        same = self.headers.get("If-None-Match") == etag
+        with open(sys.argv[1] + "/asked", "a") as f:
+            f.write("304\n" if same else "200\n")
+        self.send_response(304 if same else 200)
+        self.send_header("ETag", etag)
+        if not same:
+            self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if not same:
+            self.wfile.write(data)
+
+    def pending(self):
+        host = self.headers["Host"]
+        return {"status": "pending", "passwordOnly": True, "pairUrl": "http://%s/pair/%s" % (host, "t" * 43),
+                "pairCode": "ABCD2345", "expiresAt": int(time.time() * 1000) + 600000}
+
+    def device_ok(self):
+        key = self.headers.get("X-Device-Key", "")
+        return len(key) == 64 and all(c in "0123456789ABCDEF" for c in key)
+
+    def paired(self):
+        return self.device_ok() and self.headers.get("X-Access-Key") == ACCESS_KEY
+
+    def speech(self, wav):
+        """Answers with what arrived, so the test can see the sound came through whole."""
+        if not self.paired():
+            return self.reply(401, {"error": "no-credentials"})
+        good = (self.headers["Content-Type"] == "audio/wav" and wav[:4] == b"RIFF" and wav[8:16] == b"WAVEfmt "
+                and struct.unpack("<HHIIHH", wav[20:36]) == (1, 1, 16000, 32000, 2, 16)
+                and struct.unpack("<I", wav[4:8])[0] == len(wav) - 8 and struct.unpack("<I", wav[40:44])[0] == len(wav) - 44)
+        if not good:
+            return self.reply(400, {"error": "bad", "code": "bad_audio"})
+        if len(wav) - 44 > 480000:
+            return self.reply(413, {"error": "long", "code": "audio_too_long"})
+        if not any(wav[44:]):
+            return self.reply(422, {"error": "empty", "code": "empty_audio"})
+        self.reply(200, {"text": "들은 말 %d" % ((len(wav) - 44) // 2)})
+
+    def do_POST(self):
+        raw = self.rfile.read(int(self.headers["Content-Length"]))
+        if urlparse(self.path).path == "/api/device/chat":
+            asked = json.loads(raw)
+            said = asked.get("history", [])
+            return self.reply(200, {"reply": "%s|%d|%s" % (asked["message"], len(said), "/".join("%s:%s" % (t["role"], t["text"]) for t in said)[-60:])})
+        if urlparse(self.path).path == "/api/device/speech":
+            return self.speech(raw)
+        body = json.loads(raw)
+        if urlparse(self.path).path != "/api/pair/request":
+            return self.reply(404, {"error": "not found"})
+        secret = body.get("pairSecret", "")
+        if len(body.get("deviceKey", "")) != 64 or len(secret) != 64 or body.get("platform") != "esp32":
+            return self.reply(400, {"error": "invalid"})
+        state.update(secret=secret, polls=0, requests=state["requests"] + 1)
+        self.reply(200, self.pending())
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        query = parse_qs(url.query)
+        if url.path == "/api/pair/status":
+            if self.headers.get("X-Pair-Secret") != state["secret"]:
+                return self.reply(409, {"error": "pairSecret mismatch"})
+            state["polls"] += 1
+            if state["polls"] < POLLS_BEFORE_APPROVAL:
+                return self.reply(200, self.pending())
+            out = {"status": "approved", "passwordOnly": True}
+            if not state["delivered"]:
+                state["delivered"] = True
+                out.update(accessKey=ACCESS_KEY, libraryUrl="http://example.com")
+            return self.reply(200, out)
+        if not self.paired():
+            return self.reply(401, {"error": "no-credentials"})
+        if url.path == "/api/session":
+            return self.reply(200, {"token": "cfs_fake", "expiresAt": 0})
+        if url.path == "/api/retro/games":
+            games = GAMES.get(query["system"][0], []) if "system" in query else [g for s in GAMES.values() for g in s]
+            page, size = int(query.get("page", ["1"])[0]), 2  # smaller than asked, so paging is exercised
+            size = max(size, int(query["pageSize"][0]))
+            return self.listed({"total": len(games), "page": page, "pageSize": size,
+                                "games": games[(page - 1) * size:page * size]})
+        if url.path == "/api/retro/games/gb-0000000001/rom" or url.path == "/api/retro/games/gbc-0000000006/rom":
+            return self.reply(200, SMALL, "application/octet-stream")
+        if url.path == "/api/retro/games/gb-0000000002/rom":
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(SLOW)))
+            self.end_headers()
+            try:
+                for at in range(0, len(SLOW), 1024):
+                    self.wfile.write(SLOW[at:at + 1024])
+                    self.wfile.flush()
+                    time.sleep(0.1)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if url.path == "/api/homebrew":
+            return self.listed({"homebrew": APPS})
+        if url.path.startswith("/api/homebrew/m-") and url.path.endswith("/download"):
+            return self.reply(200, CART + (b"2" if "2222" in url.path else b""), "application/octet-stream")
+        self.reply(404, {"error": "no such game"})
+
+
+def app(digit, name, kind, file, body, platform="esp32", **extra):
+    digest = hashlib.sha256(body).hexdigest()
+    return {"id": "m-" + digit * 12, "platform": platform, "kind": kind, "name": name, "file_name": file, "size": len(body), "hash": digest,
+            "description": "설명 " + name, "version": "1." + digit, "author": "누군가", "chip": None, "votes": {"up": int(digit), "down": 0},
+            "released_at": "2026-12-0%sT00:00:00.000Z" % digit, "files": [], "icon_url": None, **extra}
+
+
+APPS = [app("1", "Snake", "wasm", "cart.wasm", CART), app("2", "가나 게임", "wasm", "cart.wasm", CART + b"2"),
+        app("3", "Bad sum", "wasm", "bad.wasm", CART, hash="0" * 64), app("4", "Firm", "firmware", "firm.bin", CART, chip="esp32s3"),
+        app("5", "Too big", "wasm", "big.wasm", bytes(256 * 1024 + 1)), app("6", "Switch app", "app", "x.nro", CART, platform="switch")]
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Hub)
+print(server.server_address[1], flush=True)
+sys.stderr = open("/dev/null", "w")
+server.serve_forever()

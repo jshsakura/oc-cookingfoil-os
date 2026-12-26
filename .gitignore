@@ -1,0 +1,8 @@
+.deps
+.build
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+__pycache__/

@@ -1,0 +1,35 @@
+-- What each number in the answer means. Read this file to know what is proved.
+-- A picture is a list of places. Each place is eight numbers:
+--   whether it can be seen (the screen is round, its corners cannot), whether the device sent it a colour,
+--   the red, green and blue that the device sent, and the red, green and blue that were expected.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- How many places can be seen.
+abbrev pub seen : List ℕ → ℕ
+seen (m ∷ _ ∷ _ ∷ _ ∷ _ ∷ _ ∷ _ ∷ _ ∷ rest) = cond (not (eqb m 0)) 1 0 + seen rest
+seen _ = 0
+
+-- How many places that can be seen never got a colour. It is 0 only if the picture fills the screen.
+abbrev pub blank : List ℕ → ℕ
+blank (m ∷ s ∷ _ ∷ _ ∷ _ ∷ _ ∷ _ ∷ _ ∷ rest) = cond (not (eqb m 0) && eqb s 0) 1 0 + blank rest
+blank _ = 0
+
+-- Whether two strengths of one colour lie further apart than `slack`.
+abbrev pub is_off : (slack a b : ℕ) → Bool
+is_off slack a b = ltb (a + slack) b || ltb (b + slack) a
+
+-- How many places that can be seen got a colour of which red, green or blue is off the expected one.
+abbrev pub wrong : (slack : ℕ) → List ℕ → ℕ
+wrong slack (m ∷ s ∷ r ∷ g ∷ b ∷ x ∷ y ∷ z ∷ rest) =
+    cond (not (eqb m 0) && not (eqb s 0) && (is_off slack r x || is_off slack g y || is_off slack b z)) 1 0
+      + wrong slack rest
+wrong _ _ = 0
+
+-- Four bytes are one number, the smallest first.
+abbrev pub words : List ℕ → List ℕ
+words (a ∷ b ∷ c ∷ d ∷ rest) = (a + b * 256 + c * 65536 + d * 16777216) ∷ words rest
+words _ = []

@@ -1,0 +1,73 @@
+/*
+ * Posters: the square box art of a game, kept on the device as plain RGB565 so showing one
+ * costs a file read and nothing else. The hub sends WebP; it is decoded once, when it arrives.
+ *
+ * Threads. The interface's thread calls foil_art(); the network thread calls
+ * foil_art_store(). One lock covers the cache's bookkeeping and the moment a file is
+ * swapped in, removed or read. The slow parts of storing (decoding, scaling, writing the
+ * temporary file) run outside it, so the interface waits for a rename at most.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "lvgl.h"
+
+#define FOIL_ART_SIDE 144
+#define FOIL_ART_BYTES (FOIL_ART_SIDE * FOIL_ART_SIDE * 2)
+/* Posters kept decoded in memory, and so the most one screen may show at a time. */
+#define FOIL_ART_CACHE 12
+/* A picture wider or taller than this is refused: decoding needs four bytes a pixel. */
+#define FOIL_ART_SOURCE_MAX 512
+
+/* `key` names the poster and may be any text, such as the game's file name. FAT does not
+   tell capitals from small letters, so neither do keys. */
+
+/* Decodes a WebP (lossy or lossless), fits it to the square and puts it on disk in place
+   of what was there. Safe from any thread. False when it is no picture or the disk refused. */
+bool foil_art_store(const char *key, const uint8_t *webp, size_t size);
+
+/*
+ * The poster for lv_image_set_src(), or NULL when there is none on disk.
+ * Only the thread that runs LVGL may call this.
+ *
+ * How long the answer lasts: the pointer itself is good for ever (the FOIL_ART_CACHE
+ * descriptors and their pixels are made once and never freed), but it shows this poster
+ * only until FOIL_ART_CACHE other keys have been asked for after the last time this key
+ * was. So a screen that asks for every poster it shows while it is being built, and shows
+ * no more than FOIL_ART_CACHE of them, keeps them all for as long as it stands; a screen
+ * built earlier and still alive may by then show the wrong picture, never freed memory.
+ * A poster that is stored again, forgotten or trimmed keeps its old pixels on a screen
+ * that already shows it; the next foil_art() reads the disk again.
+ */
+const lv_image_dsc_t *foil_art(const char *key);
+
+/* Is there a poster on disk? Looks at the folder and reads nothing. Safe from any thread. */
+bool foil_art_has(const char *key);
+void foil_art_forget(const char *key);
+
+/*
+ * Deletes the oldest posters that `owned` does not claim until the folder holds no more
+ * than keep_bytes (counted in the 4 KB blocks the disk gives out). `owned` gets the key
+ * the poster was stored with and may be NULL; a key too long or too odd to be a file
+ * name is kept under a number and counts as nobody's. Safe from any thread; `owned` is
+ * called on the caller's thread, with no lock held.
+ */
+void foil_art_trim(uint32_t keep_bytes, bool (*owned)(const char *key));
+
+/* ---- the parts without a disk, here so a test can reach them */
+
+#define FOIL_ART_NAME 224
+/* The file name a key gets inside <data>/art, with its ".565". Never a path: no key can
+   leave the folder. False for an empty key. */
+bool foil_art_file_name(const char *key, char *out, size_t size);
+/* The key a file name was made from. False when it was not made by foil_art_file_name()
+   or holds only the key's number. */
+bool foil_art_file_key(const char *name, char *out, size_t size);
+/* Fits w x h pixels of R, G, B, A bytes to the square: the middle is kept when it is not
+   square, see-through parts are laid on FOIL_ART_MATTE. `out` holds FOIL_ART_SIDE squared. */
+void foil_art_scale(const uint8_t *rgba, int w, int h, uint16_t *out);
+/* What shows through a picture with holes, as 0xRRGGBB: a white the screen has exactly. */
+#define FOIL_ART_MATTE 0xf7f7f7

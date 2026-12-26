@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.screenproof.crate.given use count_blank-given, count_seen-given, count_wrong-given, words_of-given
+from Rattle.screenproof.specs use blank, seen, words, wrong
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub count_blank {𝓁} : count_blank-given {𝓁, _}
+count_blank = record {
+  loop-rest = λ now. (now.found + blank now.rest.now ≡ blank now.pixels.now)
+    × (now.found + length now.rest.now ≤ length now.pixels.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub count_seen {𝓁} : count_seen-given {𝓁, _}
+count_seen = record {
+  loop-rest = λ now. (now.found + seen now.rest.now ≡ seen now.pixels.now)
+    × (now.found + length now.rest.now ≤ length now.pixels.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub count_wrong {𝓁} : count_wrong-given {𝓁, _}
+count_wrong = record {
+  loop-rest = λ now. (now.found + wrong now.slack now.rest.now ≡ wrong now.slack now.pixels.now)
+    × (now.found + length now.rest.now ≤ length now.pixels.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub words_of {𝓁} : words_of-given {𝓁, _}
+words_of = record {
+  loop-rest = λ now. now.out ++ words now.rest.now ≡ words now.bytes.now;
+  loop-rest-measure = λ now. length now.rest;
+}

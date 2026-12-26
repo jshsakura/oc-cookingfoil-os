@@ -1,0 +1,7 @@
+# Added to ../sdkconfig.defaults in a build with file transfer over USB.
+
+# FatFs keeps a table of what is open and refuses to delete, rename or overwrite a file
+# that another thread holds open. Without it those calls go through and can break the
+# volume, and with a computer on the cable they can arrive at any moment. The number is
+# how many files and folders may be open at once: the mount allows six files.
+CONFIG_FATFS_FS_LOCK=12

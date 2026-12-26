@@ -1,0 +1,142 @@
+/* What hub.c and hub_store.c share: the one state, its lock, and one request to the hub. */
+#pragma once
+
+#include <ctype.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "app.h"
+#include "hub.h"
+#include "hub_json.h"
+#include "port.h"
+#include "port_net.h"
+
+/* What is kept in <data>/config/net.conf. */
+typedef struct {
+    char wifi[33];
+    char password[65];
+    char hub[128];
+    char device[65]; /* this device's key, made once */
+    char secret[65]; /* proves to the hub that the one asking for the token is the one that asked to pair */
+    char token[96];  /* "" until the hub approved */
+    char platform[12]; /* what the hub was told this device is; "" for one paired before it was asked */
+} saved_t;
+
+typedef struct {
+    pthread_mutex_t lock;
+    bool started;
+    saved_t saved;
+    bool unsaved;
+
+    /* wifi */
+    bool setup_wanted, setup_open, setup_failed;
+    bool rejoin;       /* the saved network changed */
+    bool rest_wanted, resting; /* the radio is off so a game has the memory */
+    bool join_failed;  /* stays true while trying again, so the screen does not flicker */
+    int64_t join_at;
+
+    /* hub */
+    foil_hub_state_t hub;
+    int epoch; /* goes up when the address or the pairing is dropped: older answers are void */
+    bool pair_wanted, check_wanted;
+    int64_t poll_at, pair_until, check_at;
+    int misses;
+    char pair_qr[256], pair_code[16], error[160];
+
+    /* store */
+    foil_store_state_t store;
+    bool list_wanted;
+    char shop_system[8], shop_query[64];
+    foil_order_t shop_order;
+    int total;
+    struct foil_entry *entries;
+    int count;
+    bool look_wanted;          /* the list shown is a kept one that has grown old: ask again behind it */
+    struct foil_entry *newer;  /* what that brought, until the interface takes it */
+    int newer_count, newer_total;
+    int lists_sent, lists_same; /* answers to a question for a list: a new one, or "not changed" */
+    int getting; /* index, -1 when nothing is being fetched */
+    bool cancel;
+    int progress, arrivals;
+} hub_net_t;
+
+extern hub_net_t net;
+static inline void lock(void) { pthread_mutex_lock(&net.lock); }
+static inline void unlock(void) { pthread_mutex_unlock(&net.lock); }
+
+/* Who is asking, as copies taken under the lock. */
+typedef struct {
+    int epoch;
+    char base[160];
+    char device[65], secret[65], token[96];
+} call_t;
+
+/* A whole answer kept in memory, for the calls that are read as JSON. */
+typedef struct {
+    int epoch; /* of the call it answers */
+    char *text;
+    size_t length, room;
+} answer_t;
+
+/* What this device is to the hub. A device key keeps what it was first paired as. */
+#define PLATFORM "esp32"
+
+/* Homebrew comes from its own list: "m-" or "gh-" and twelve digits, which no id of a retro game looks like. */
+#define HOMEBREW "w4"
+static inline bool is_homebrew(const char *id) { return (!strncmp(id, "m-", 2) && strlen(id) == 14) || (!strncmp(id, "gh-", 3) && strlen(id) == 15); }
+/* The hub's last answer about homebrew, whole: the pages of the apps are read from it. */
+static inline void homebrew_path(char *out, size_t size) { snprintf(out, size, "%s/config/homebrew.json", port_data_dir()); }
+
+#define SAY_UNREACHABLE "허브에 연결하지 못했습니다. 주소와 네트워크를 확인해 주세요."
+#define SAY_DENIED "허브가 이 기기를 거절했습니다. 허브에서 기기 상태를 확인해 주세요."
+#define SAY_BUSY "허브에 요청이 많습니다. 잠시 후 다시 시도해 주세요."
+#define SAY_OFFLINE "와이파이에 연결되지 않았습니다."
+#define SAY_BROKEN "허브의 응답이 올바르지 않습니다. 주소를 확인해 주세요."
+
+
+/* In hub.c. */
+void keep(char *out, size_t size, const char *value);
+call_t call_now(void);
+bool collect(void *ctx, const uint8_t *data, size_t size);
+bool stop_stale(void *ctx);
+/* One request with this device's headers. The HTTP status, or 0 when there was no answer. */
+int hub_call(const call_t *c, const char *method, const char *path, const char *body,
+             bool (*sink)(void *, const uint8_t *, size_t), bool (*stop)(void *), void *ctx);
+/* A GET that need not be answered twice: `etag` is what the answer already here came with ("" for none), and 304
+ * says that one still holds. On 200 it becomes the new answer's. */
+#define ETAG_MAX 80
+int hub_get_newer(const call_t *c, const char *path, char etag[ETAG_MAX], bool (*sink)(void *, const uint8_t *, size_t),
+                  bool (*stop)(void *), void *ctx);
+/* The same with a body that is not JSON. */
+typedef struct {
+    const void *data;
+    size_t size;
+    const char *type;
+    int wait_ms; /* 0 for the usual */
+} hub_body_t;
+int hub_send(const call_t *c, const char *method, const char *path, const hub_body_t *body,
+             bool (*sink)(void *, const uint8_t *, size_t), bool (*stop)(void *), void *ctx);
+/* For something asked at `since` (port_us): true while the network or the hub is still coming up,
+ * as after a start or a sleep, and is worth waiting for. Otherwise `why` is NULL when the hub is
+ * there, and what to say when it is not. */
+bool hub_coming(int64_t since, const char **why);
+/* These three are called with the lock held. */
+void say(const char *message);
+void hub_fails(foil_hub_state_t state, const char *message);
+void refused(int status);
+
+/* A query as part of a URL, and text as the inside of a JSON string. */
+void url_words(const char *in, char *out, size_t size);
+void json_quote(const char *in, char *out, size_t size);
+
+/* In hub_weather.c. */
+void step_weather(void);
+
+/* In hub_store.c. */
+void step_store(void);
+/* The kept lists belong to one hub and go with it. */
+void forget_lists(void);
+/* Lock held. Whatever is being fetched for the old state gives up. */
+void interrupt(void);
