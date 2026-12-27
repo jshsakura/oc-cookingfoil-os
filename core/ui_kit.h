@@ -82,6 +82,7 @@ LV_IMAGE_DECLARE(foil_icon_chat);
 LV_IMAGE_DECLARE(foil_icon_mic);
 LV_IMAGE_DECLARE(foil_icon_keys);
 lv_obj_t *ui_rim_tab(bool left, const lv_image_dsc_t *icon, void *action);
+void ui_rim_busy(bool on, int percent);
 LV_IMAGE_DECLARE(foil_icon_grid);
 LV_IMAGE_DECLARE(foil_icon_save);
 LV_IMAGE_DECLARE(foil_icon_slide);

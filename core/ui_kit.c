@@ -764,3 +764,71 @@ lv_obj_t *ui_rim_tab(bool left, const lv_image_dsc_t *icon, void *action)
     lv_obj_align(sign, LV_ALIGN_CENTER, P(left ? 14 : -14), 0);
     return tab;
 }
+
+static struct {
+    lv_obj_t *arc;
+    bool on, spinning;
+    int pct;
+} rim_load;
+
+static void spin_rim(void *o, int32_t deg) { lv_arc_set_rotation((lv_obj_t *) o, (int32_t) (deg % 360)); }
+
+void ui_rim_busy(bool on, int percent)
+{
+    if (!on) {
+        if (rim_load.arc && rim_load.on) {
+            lv_anim_delete(rim_load.arc, spin_rim);
+            lv_obj_add_flag(rim_load.arc, LV_OBJ_FLAG_HIDDEN);
+        }
+        rim_load.on = false;
+        rim_load.spinning = false;
+        return;
+    }
+    if (!rim_load.arc) {
+        lv_obj_t *a = lv_arc_create(lv_layer_top());
+        lv_obj_remove_style_all(a);
+        lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_size(a, P(BASE - 4), P(BASE - 4));
+        lv_obj_set_pos(a, ui.x + P(2), ui.y + P(2));
+        lv_arc_set_bg_angles(a, 0, 360);
+        lv_arc_set_range(a, 0, 100);
+        lv_obj_set_style_arc_opa(a, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(a, P(6), LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(a, C(BUTTER), LV_PART_INDICATOR);
+        lv_obj_set_style_arc_rounded(a, true, LV_PART_INDICATOR);
+        rim_load.arc = a;
+        rim_load.pct = -1;
+    }
+    if (!rim_load.on) {
+        lv_obj_remove_flag(rim_load.arc, LV_OBJ_FLAG_HIDDEN);
+        rim_load.on = true;
+    }
+    const bool spin = percent < 0;
+    if (spin) {
+        if (!rim_load.spinning) {
+            lv_arc_set_value(rim_load.arc, 22);
+            lv_anim_t an;
+            lv_anim_init(&an);
+            lv_anim_set_var(&an, rim_load.arc);
+            lv_anim_set_exec_cb(&an, spin_rim);
+            lv_anim_set_values(&an, 0, 360);
+            lv_anim_set_duration(&an, 1050);
+            lv_anim_set_repeat_count(&an, LV_ANIM_REPEAT_INFINITE);
+            lv_anim_start(&an);
+            rim_load.spinning = true;
+            rim_load.pct = -1;
+        }
+    } else {
+        if (rim_load.spinning) {
+            lv_anim_delete(rim_load.arc, spin_rim);
+            lv_arc_set_rotation(rim_load.arc, 270);
+            rim_load.spinning = false;
+        }
+        const int clamped = percent < 2 ? 2 : percent > 100 ? 100 : percent;
+        if (clamped != rim_load.pct) {
+            lv_arc_set_rotation(rim_load.arc, 270);
+            lv_arc_set_value(rim_load.arc, clamped);
+            rim_load.pct = clamped;
+        }
+    }
+}
