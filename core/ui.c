@@ -556,6 +556,8 @@ static void ring_step(int by)
     ui_again();
 }
 
+static bool ver_checking;
+
 static void settings_ring(void)
 {
     static char left[24], room[64], more[96];
@@ -572,6 +574,14 @@ static void settings_ring(void)
     const bool level = foil_settings.brightness != 0;
     foil_update_t upd;
     foil_update_state(&upd);
+    ver_checking = upd.checking;
+    const char *ver_btn = upd.available ? "업데이트" : upd.checking ? "확인 중" : "확인";
+    const char *ver_about = upd.available ? "새 버전을 설치할 수\n있습니다"
+                          : upd.checking  ? "허브에서 새 버전을\n확인하고 있습니다"
+                          : upd.ready     ? "최신 버전입니다"
+                          : upd.failed    ? "허브 연결을 확인해\n주세요"
+                                          : "업데이트를 확인하고\n설치합니다";
+    void *ver_act = upd.available ? ACT(A_OTA_GO, 0) : upd.checking ? NULL : ACT(A_OTA_CHECK, 0);
     const ui_ring_item_t items[RING_ITEMS] = {
         {&foil_icon_paint, "테마", THEME_NAMES[foil_settings.theme], "변경", "화면의 색과\n분위기를 바꿉니다", 0, 0, ACT(A_THEME, 0), NULL, NULL, 0},
         {&foil_icon_sun, "밝기", level ? "" : "자동", NULL, "가운데를 누르면\n자동으로 맞춥니다", lit() / 10, 10, ACT(A_BRIGHT, 2), ACT(A_BRIGHT, -1), ACT(A_BRIGHT, 1), 0},
@@ -584,7 +594,7 @@ static void settings_ring(void)
         {&foil_icon_link, "허브", foil_hub_state() == FOIL_HUB_READY ? "연결됨" : "연결 안 됨", "열기", "게임을 받아 오는\n내 서버입니다", 0, 0, ACT(A_GO, S_HUB), NULL, NULL, 0},
         {&foil_icon_box, "저장 공간", room, "상세", more, 0, 0, ACT(A_GO, S_STORAGE), NULL, NULL, full},
         {&foil_icon_aim, "터치 보정", "", "시작", "누른 곳이 어긋나면\n바로잡습니다", 0, 0, ACT(A_GO, S_TOUCH), NULL, NULL, 0},
-        {&foil_icon_info, "버전", FOIL_VERSION, upd.available ? "업데이트" : "열기", upd.available ? "새 버전을 설치할 수\n있습니다" : "업데이트를 확인하고\n설치합니다", 0, 0, ACT(A_GO, S_VERSION), NULL, NULL, 0},
+        {&foil_icon_info, "버전", upd.available ? upd.version : FOIL_VERSION, ver_btn, ver_about, 0, 0, ver_act, NULL, NULL, 0},
     };
     for (int i = 0; i < RING_ITEMS; i++) {
         const bool on = i == ring_at;
@@ -636,8 +646,6 @@ static void settings(void)
     ui_lead(&foil_icon_info);
     ui_row(l, "버전", FOIL_VERSION, ACT(A_GO, S_VERSION));
 }
-
-static bool ver_checking;
 
 static void version_screen(void)
 {
@@ -1118,7 +1126,7 @@ void foil_ui_tick(void)
     if (now == S_CLOCK) ui_face_tick();
     if (ui_game_stale()) ui_again();
     if (now == S_MENU) hub_update();
-    if (now == S_VERSION) {
+    if (now == S_VERSION || now == S_SET) {
         foil_update_t u;
         foil_update_state(&u);
         if (u.checking != ver_checking) ui_again();
