@@ -35,12 +35,16 @@ file(GLOB W4 ${ROOT}/third_party/wasm4/*.c)
 file(GLOB NES ${ROOT}/third_party/nofrendo/*.c ${ROOT}/third_party/nofrendo/nes/*.c ${ROOT}/third_party/nofrendo/mappers/*.c)
 # Only these files see nofrendo's folder: its config.h shares a name with the runtime's.
 set_source_files_properties(${ROOT}/core/engine_nes.c ${NES} PROPERTIES INCLUDE_DIRECTORIES ${ROOT}/third_party/nofrendo)
+include(${ROOT}/ports/rust.cmake)
+foil_rust(rust)
+
 add_library(engines STATIC ${ROOT}/core/engine.c ${ROOT}/core/engine_gb.c ${ROOT}/core/engine_w4.c
-  ${ROOT}/core/engine_nes.c ${GB} ${W4} ${NES})
+  ${ROOT}/core/engine_nes.c ${ROOT}/core/engine_app.c ${ROOT}/core/wasm_host.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/squeeze.c ${ROOT}/core/rom.c ${GB} ${W4} ${NES})
 target_include_directories(engines PUBLIC ${ROOT}/core
   PRIVATE ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4)
 target_compile_definitions(engines PRIVATE RETRO_GO=1 SAMPLE_RATE=32000)
-target_link_libraries(engines PUBLIC wamr)
+target_compile_options(engines PRIVATE -sUSE_ZLIB=1)
+target_link_libraries(engines PUBLIC wamr foil_rust)
 
 file(GLOB_RECURSE LVGL_SRC ${LVGL_DIR}/src/*.c)
 add_library(lvgl STATIC ${LVGL_SRC})
@@ -53,12 +57,16 @@ list(APPEND UI ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/zones.
 # Posters. The page has no hub of its own, so core/hub_art.c stays out like core/hub.c.
 include(${ROOT}/ports/libwebp.cmake)
 # The shell is the recorded one (shell.c); the terminal and the session are the real code.
-add_executable(foil main.c ${UI} ${ROOT}/core/play.c ${ROOT}/core/library.c ${ROOT}/core/clean.c ${ROOT}/core/weather.c ${ROOT}/core/hub_json.c ${ROOT}/core/art.c ${ROOT}/core/cat_picture.c ${LIBWEBP_SRC}
+add_executable(foil main.c ${UI} ${ROOT}/core/play.c ${ROOT}/core/library.c ${ROOT}/core/clean.c ${ROOT}/core/ink.c ${ROOT}/core/assets.c ${ROOT}/core/world.c ${ROOT}/core/weather.c ${ROOT}/core/hub_json.c ${ROOT}/core/art.c ${ROOT}/core/shrink.c ${ROOT}/core/cat_picture.c ${LIBWEBP_SRC}
   ${ROOT}/core/term.c ${ROOT}/core/shell.c ${ROOT}/ports/shell_canned.c shell.c
   ${ASSETS} ${FOIL_EXTRA})
-target_link_libraries(foil engines lvgl)
-target_link_options(foil PRIVATE -sPTHREAD_POOL_SIZE=4 -sINITIAL_MEMORY=134217728 -sSTACK_SIZE=1048576
+target_link_libraries(foil foil_rust engines lvgl)
+include(${ROOT}/ports/pack.cmake)
+foil_pack(PACKED)
+target_link_options(foil PRIVATE -sUSE_ZLIB=1 -sPTHREAD_POOL_SIZE=4 -sINITIAL_MEMORY=134217728 -sSTACK_SIZE=1048576
   -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16,UTF8ToString -sEXPORTED_FUNCTIONS=_main,_malloc
-  "--embed-file=${ROOT}/ui/assets/foil_bold.otf@/assets/foil_bold.otf"
-  "--embed-file=${ROOT}/ui/assets/foil_more.ttf@/assets/foil_more.ttf"
+  "--embed-file=${PACKED}/foil_bold.otf.lz@/assets/foil_bold.otf.lz"
+  "--embed-file=${PACKED}/foil_more.ttf.lz@/assets/foil_more.ttf.lz"
+  "--embed-file=${PACKED}/icons.bin.lz@/assets/icons.bin.lz"
+  "--embed-file=${PACKED}/world.ink@/assets/world.ink"
   "--preload-file=${FOIL_GAMES}/games@/data/games")

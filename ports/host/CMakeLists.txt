@@ -37,12 +37,16 @@ file(GLOB W4 ${ROOT}/third_party/wasm4/*.c)
 file(GLOB NES ${ROOT}/third_party/nofrendo/*.c ${ROOT}/third_party/nofrendo/nes/*.c ${ROOT}/third_party/nofrendo/mappers/*.c)
 # Only these files see nofrendo's folder: its config.h shares a name with the runtime's.
 set_source_files_properties(${ROOT}/core/engine_nes.c ${NES} PROPERTIES INCLUDE_DIRECTORIES ${ROOT}/third_party/nofrendo)
+include(${ROOT}/ports/rust.cmake)
+foil_rust(rust)
+
 add_library(engines STATIC ${ROOT}/core/engine.c ${ROOT}/core/engine_gb.c ${ROOT}/core/engine_w4.c
-  ${ROOT}/core/engine_nes.c ${GB} ${W4} ${NES})
+  ${ROOT}/core/engine_nes.c ${ROOT}/core/engine_app.c ${ROOT}/core/wasm_host.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/squeeze.c ${ROOT}/core/rom.c ${GB} ${W4} ${NES})
 target_include_directories(engines PUBLIC ${ROOT}/core
   PRIVATE ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4)
 target_compile_definitions(engines PRIVATE RETRO_GO=1 SAMPLE_RATE=32000)
-target_link_libraries(engines PUBLIC wamr)
+find_package(ZLIB REQUIRED)
+target_link_libraries(engines PUBLIC wamr ZLIB::ZLIB foil_rust)
 
 add_executable(engine_test ${ROOT}/tests/engine_test.c)
 target_link_libraries(engine_test engines)
@@ -55,11 +59,11 @@ target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
 # Posters: the WebP decoder and the code that keeps what it decodes. It names LVGL's
 # picture type and calls nothing of LVGL, so the tests take it without the library.
 include(${ROOT}/ports/libwebp.cmake)
-add_library(art STATIC ${ROOT}/core/art.c ${ROOT}/core/cat_picture.c ${LIBWEBP_SRC})
+add_library(art STATIC ${ROOT}/core/art.c ${ROOT}/core/cat_picture.c ${ROOT}/core/shrink.c ${LIBWEBP_SRC})
 target_include_directories(art PUBLIC ${ROOT}/core ${LVGL_DIR} ${CMAKE_CURRENT_LIST_DIR})
 target_compile_definitions(art PUBLIC LV_CONF_INCLUDE_SIMPLE)
 target_compile_options(art PRIVATE -Wall -Wextra)
-target_link_libraries(art PUBLIC pthread m)
+target_link_libraries(art PUBLIC engines pthread m)
 
 # The hub is a function inside the test, so only the poster code is linked.
 add_executable(art_test ${ROOT}/tests/art_test.c ${ROOT}/core/hub_art.c)
@@ -69,6 +73,10 @@ target_link_libraries(art_test art)
 add_executable(clean_test ${ROOT}/tests/clean_test.c ${ROOT}/core/clean.c)
 target_compile_options(clean_test PRIVATE -Wall -Wextra)
 target_link_libraries(clean_test art)
+
+add_executable(rom_test ${ROOT}/tests/rom_test.c)
+target_compile_options(rom_test PRIVATE -Wall -Wextra)
+target_link_libraries(rom_test engines art foil_rust)
 
 # The terminal is plain C with nothing under it.
 add_executable(tools_test ${ROOT}/tests/tools_test.c ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/zones.c)
@@ -102,7 +110,7 @@ file(GLOB ASSETS ${ROOT}/ui/assets/*.c)
 file(GLOB UI ${ROOT}/core/ui*.c)
 list(APPEND UI ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/zones.c)
 # FOIL_EXTRA adds sources from outside the tree, such as a stand-in for the network.
-set(NET ${ROOT}/core/hub.c ${ROOT}/core/hub_store.c ${ROOT}/core/sha256.c ${ROOT}/core/hub_art.c ${ROOT}/core/hub_chat.c ${ROOT}/core/hub_voice.c ${ROOT}/core/hub_about.c ${ROOT}/core/hub_weather.c ${ROOT}/core/weather.c ${ROOT}/core/hub_json.c ${ROOT}/core/net_console.c net.c)
+set(NET ${ROOT}/core/hub.c ${ROOT}/core/hub_store.c ${ROOT}/core/sha256.c ${ROOT}/core/hub_art.c ${ROOT}/core/hub_chat.c ${ROOT}/core/hub_voice.c ${ROOT}/core/hub_about.c ${ROOT}/core/hub_weather.c ${ROOT}/core/hub_blue.c ${ROOT}/core/weather.c ${ROOT}/core/hub_json.c ${ROOT}/core/net_console.c net.c)
 find_package(CURL REQUIRED)
 add_executable(hub_test ${ROOT}/tests/hub_test.c ${ROOT}/core/hangul.c ${ROOT}/core/library.c ${NET})
 target_compile_definitions(hub_test PRIVATE FOIL_PAIR_POLL_MS=100 FOIL_TESTS="${ROOT}/tests")
@@ -117,7 +125,9 @@ endforeach()
 if(FOIL_EXTRA)
   set(NET ${ROOT}/core/net_console.c ${ROOT}/core/weather.c ${ROOT}/core/hub_json.c)
 endif()
-add_executable(foil_host main.c ${UI} ${ROOT}/core/play.c ${ROOT}/core/library.c ${ROOT}/core/clean.c ${NET} ${ASSETS} ${FOIL_EXTRA})
-target_compile_definitions(foil_host PRIVATE FOIL_ASSETS="${ROOT}/ui/assets")
+include(${ROOT}/ports/pack.cmake)
+foil_pack(PACKED)
+add_executable(foil_host main.c ${UI} ${ROOT}/core/play.c ${ROOT}/core/library.c ${ROOT}/core/clean.c ${ROOT}/core/ink.c ${ROOT}/core/assets.c ${ROOT}/core/world.c ${ROOT}/tests/letters_test.c ${NET} ${ASSETS} ${FOIL_EXTRA})
+target_compile_definitions(foil_host PRIVATE FOIL_ASSETS="${PACKED}")
 target_compile_options(foil_host PRIVATE -Wall -Wextra)
-target_link_libraries(foil_host engines art lvgl shell CURL::libcurl pthread m)
+target_link_libraries(foil_host foil_rust engines art lvgl shell CURL::libcurl pthread m)

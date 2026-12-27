@@ -38,14 +38,14 @@ enum { THEME_RADAR = 6, THEME_CAT };
 
 typedef enum {
     S_NONE, S_HOME, S_MENU, S_STORE, S_DETAIL, S_PLAY, S_PAUSE, S_SAVES, S_SET, S_MESSAGE, S_CLOCK, S_STORAGE,
-    S_WIFI, S_HUB, S_TOUCH, S_APPS, S_APP, S_SHOP, S_KEYS, S_ITEM, S_PICKS, S_CLEAN,
+    S_WIFI, S_HUB, S_TOUCH, S_APPS, S_APP, S_SHOP, S_KEYS, S_ITEM, S_PICKS, S_CLEAN, S_BLUE, S_VERSION,
 } screen_t;
 
 /* What a press asks for, packed with a number into the pointer LVGL hands back. */
 enum {
     A_GO, A_PICK, A_DETAIL, A_PLAY, A_DELETE, A_THEME, A_PAD, A_BRIGHT, A_VOLUME, A_QUIT, A_REST, A_LANG, A_RING, A_WIFI_SETUP,
     A_WIFI_FORGET, A_PAIR, A_HUB_FORGET, A_GET, A_CANCEL, A_REFRESH, A_TRIM, A_BACK, A_APP, A_TOOL, A_SHOP, A_FIND, A_KEY, A_PAGE, A_SHOW, A_ITEM, A_ERASE, A_SHELF, A_PALETTE, A_LOCK, A_FACE, A_MARK,
-    A_TICK, A_CLEAN, A_SWEEP,
+    A_TICK, A_CLEAN, A_SWEEP, A_BLUE, A_OTA_CHECK, A_OTA_GO,
 };
 #define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
 
@@ -61,7 +61,7 @@ static inline int P(int v) { return (v * ui.stage + BASE / 2) / BASE; }
 static inline lv_color_t C(uint32_t rgb) { return lv_color_hex(rgb); }
 
 LV_FONT_DECLARE(foil_text_20);
-LV_FONT_DECLARE(foil_bold_25);
+extern lv_font_t foil_bold_25; /* drawn from the typeface itself: ui_kit_start() */
 LV_FONT_DECLARE(foil_digits_46);
 LV_FONT_DECLARE(foil_word_28);
 LV_FONT_DECLARE(foil_word_20);
@@ -90,6 +90,7 @@ LV_IMAGE_DECLARE(foil_icon_next);
 LV_IMAGE_DECLARE(foil_icon_check);
 LV_IMAGE_DECLARE(foil_icon_down);
 LV_IMAGE_DECLARE(foil_icon_wifi);
+LV_IMAGE_DECLARE(foil_icon_cut);
 LV_IMAGE_DECLARE(foil_icon_signal);
 LV_IMAGE_DECLARE(foil_icon_bolt);
 LV_IMAGE_DECLARE(foil_icon_up);
@@ -105,6 +106,7 @@ LV_IMAGE_DECLARE(foil_icon_link);
 LV_IMAGE_DECLARE(foil_icon_box);
 LV_IMAGE_DECLARE(foil_icon_aim);
 LV_IMAGE_DECLARE(foil_icon_info);
+LV_IMAGE_DECLARE(foil_icon_blue);
 LV_IMAGE_DECLARE(foil_icon_play);
 LV_IMAGE_DECLARE(foil_icon_trash);
 LV_IMAGE_DECLARE(foil_icon_leave);
@@ -188,6 +190,7 @@ LV_IMAGE_DECLARE(foil_spot_pad);
 LV_IMAGE_DECLARE(foil_spot_sound);
 LV_IMAGE_DECLARE(foil_spot_net);
 LV_IMAGE_DECLARE(foil_spot_link);
+LV_IMAGE_DECLARE(foil_spot_blue);
 LV_IMAGE_DECLARE(foil_spot_box);
 LV_IMAGE_DECLARE(foil_spot_aim);
 LV_IMAGE_DECLARE(foil_spot_info);
@@ -352,6 +355,11 @@ void ui_keys_key(int n);
 /* The heading says which page asked: the store shows this when it has no network to use. */
 void ui_wifi_screen(const char *head);
 void ui_hub_screen(void);
+void ui_blue_screen(void);
+/* What an A_BLUE press asks for. */
+enum { BLUE_PAIR, BLUE_ASK, BLUE_STOP, BLUE_FORGET };
+void ui_blue_act(int which);
+const char *ui_blue_word(void);
 void ui_touch_screen(void);
 /* The apps that come with the system (ui_apps.c). */
 void ui_apps_screen(void);

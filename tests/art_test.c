@@ -205,7 +205,7 @@ static void disk(void)
     CHECK(!foil_art_store("first.gb", LOSSLESS, sizeof LOSSLESS / 2) && !foil_art_has("first.gb"));
     CHECK(foil_art_store("first.gb", LOSSLESS, sizeof LOSSLESS) && foil_art_has("first.gb"));
     snprintf(path, sizeof path, "%s/art/first.gb.565", data);
-    CHECK(stat(path, &st) == 0 && st.st_size == FOIL_ART_BYTES);
+    CHECK(stat(path, &st) == 0 && st.st_size == sizeof LOSSLESS);
     snprintf(path, sizeof path, "%s/art/incoming.tmp", data);
     CHECK(stat(path, &st) != 0);
 
@@ -252,6 +252,17 @@ static void disk(void)
     fclose(f);
     CHECK(!foil_art_has("short.gb") && foil_art("short.gb") == NULL);
     remove(path);
+
+    /* Plain dots from an older version are shown, but the hub is asked for the small file all the same. */
+    snprintf(path, sizeof path, "%s/art/plain.gb.565", data);
+    f = fopen(path, "wb");
+    for (int i = 0; i < FOIL_ART_BYTES / 2; i++) fwrite("\x34\x12", 1, 2, f);
+    fclose(f);
+    const lv_image_dsc_t *dots = foil_art("plain.gb");
+    CHECK(dots && ((const uint16_t *) dots->data)[77] == 0x1234 && !foil_art_has("plain.gb"));
+    CHECK(foil_art_store("plain.gb", LOSSY, sizeof LOSSY) && foil_art_has("plain.gb"));
+    CHECK(stat(path, &st) == 0 && st.st_size == sizeof LOSSY);
+    foil_art_forget("plain.gb");
 }
 
 static bool mine(const char *key) { return !strcmp(key, "shelf-0.gb") || !strcmp(key, "first.gb"); }
@@ -271,7 +282,7 @@ static void trimming(void)
 {
     /* Thirteen on disk: first.gb is the oldest, then shelf-0, shelf-1 and so on. */
     char path[400], key[32];
-    const uint32_t each = (FOIL_ART_BYTES + 4095) / 4096 * 4096;
+    const uint32_t each = 4096;
     for (int i = -1; i < FOIL_ART_CACHE; i++) {
         if (i < 0) snprintf(path, sizeof path, "%s/art/first.gb.565", data);
         else snprintf(path, sizeof path, "%s/art/shelf-%d.gb.565", data, i);

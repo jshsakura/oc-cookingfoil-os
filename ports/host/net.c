@@ -4,7 +4,18 @@
 #include <string.h>
 #include <strings.h>
 
+#include "port_blue.h"
 #include "port_net.h"
+
+/* The PC keeps its own time. */
+bool port_blue_has(void) { return false; }
+const char *port_blue_name(void) { return "CookingFoil-PC"; }
+bool port_blue_paired(void) { return false; }
+void port_blue_forget(void) {}
+bool port_blue_begin(bool pairing) { (void) pairing; return false; }
+void port_blue_end(void) {}
+bool port_blue_on(void) { return false; }
+bool port_blue_time(port_blue_time_t *out) { (void) out; return false; }
 
 bool port_net_spawn(void *(*run)(void *))
 {

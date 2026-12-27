@@ -38,7 +38,13 @@ const uint8_t *port_asset(const char *name, size_t *size)
 {
     char path[200];
     snprintf(path, sizeof path, "/assets/%s", name);
-    return foil_read_file(path, 4u << 20, size);
+    /* The world font is asked for at every letter; it is read once, as if it lay in flash. */
+    static uint8_t *world;
+    static size_t world_size;
+    if (strcmp(name, "world.ink")) return foil_read_file(path, 4u << 20, size);
+    if (!world) world = foil_read_file(path, 4u << 20, &world_size);
+    *size = world_size;
+    return world;
 }
 
 void port_touch_trim(const int trim[4]) { (void) trim; }

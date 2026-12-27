@@ -1,0 +1,6 @@
+config FOIL_SD_CARD
+    bool
+    default n
+config TRIAL_TOUCH_SECONDS
+    int "How long to print touches"
+    default 5

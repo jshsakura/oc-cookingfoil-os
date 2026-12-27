@@ -4,6 +4,21 @@
 #include <string.h>
 #include <stdio.h>
 #include "hub.h"
+#include "hub_blue.h"
+/* FOIL_FAKE_BLUE picks the state of Bluetooth, as foil_blue_state_t counts them. */
+static int blue = -1;
+foil_blue_state_t foil_blue_state(void)
+{
+    if (blue < 0) blue = getenv("FOIL_FAKE_BLUE") ? atoi(getenv("FOIL_FAKE_BLUE")) : 0;
+    return (foil_blue_state_t) blue;
+}
+void foil_blue_pair(void) { blue = FOIL_BLUE_PAIRING; }
+void foil_blue_ask(void) { blue = FOIL_BLUE_ASKING; }
+void foil_blue_stop(void) { blue = FOIL_BLUE_NEW; }
+void foil_blue_forget(void) { blue = FOIL_BLUE_NEW; }
+bool foil_blue_known(void) { return blue == FOIL_BLUE_IDLE || blue == FOIL_BLUE_LOST; }
+const char *foil_blue_name(void) { return "CookingFoil-A1B2"; }
+int64_t foil_blue_told(void) { return 0; }
 #ifdef __EMSCRIPTEN__
 #define USUAL 6
 #else

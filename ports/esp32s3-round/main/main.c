@@ -15,11 +15,16 @@
  *   dump                       prints that copy, each row with its number and a checksum
  *   row N                      prints one row of it again
  *   wake                       touches the screen for a moment, also while it sleeps
+ *   files                      every file kept, with its size
+ *   put SIZE CRC NAME          a game for the shelf, sent as tools/foil/put.py does
+ *   drop NAME                  takes one game off the shelf, with its saves
  *   net and the rest           the network commands of core/net_console.h
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
+#include <sys/stat.h>
 
 #include "app.h"
 #include "board.h"
@@ -29,7 +34,9 @@
 #include "weather.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#include "engine.h"
 #include "esp_heap_caps.h"
+#include "esp_rom_crc.h"
 #include "esp_pthread.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -48,6 +55,64 @@
 
 static QueueHandle_t lines;
 
+/* A file into games/. The sender waits for every PUT line, so nothing outruns the port. */
+static void take_file(const char *line)
+{
+    unsigned size = 0, want = 0;
+    int skip = 0;
+    char path[260], temp[270];
+    uint8_t piece[512];
+    if (sscanf(line, "%u %x %n", &size, &want, &skip) != 2 || !skip || !line[skip] || strchr(line + skip, '/') || !foil_engine_for(line + skip)) {
+        puts("PUT refused");
+        return;
+    }
+    uint64_t total, free_bytes;
+    port_storage_usage(&total, &free_bytes);
+    snprintf(path, sizeof path, "%s/games/%s", port_data_dir(), line + skip);
+    snprintf(temp, sizeof temp, "%s.new", path);
+    FILE *f = free_bytes > size + (256u << 10) ? fopen(temp, "wb") : NULL;
+    if (!f) {
+        puts("PUT no room");
+        return;
+    }
+    uint32_t crc = 0;
+    unsigned got = 0;
+    bool good = true;
+    while (good && got < size) {
+        printf("PUT %u\n", got);
+        const unsigned n = size - got < sizeof piece ? size - got : sizeof piece;
+        for (unsigned have = 0; good && have < n;) {
+            const int r = usb_serial_jtag_read_bytes(piece + have, n - have, pdMS_TO_TICKS(3000));
+            good = r > 0;
+            if (good) have += (unsigned) r;
+        }
+        good = good && fwrite(piece, 1, n, f) == n;
+        crc = esp_rom_crc32_le(crc, piece, n);
+        got += n;
+    }
+    good = fclose(f) == 0 && good && crc == want && foil_replace_file(temp, path);
+    if (!good) remove(temp);
+    puts(good ? "PUT done" : "PUT failed");
+    static const char scan[LINE] = "scan";
+    if (good) xQueueSend(lines, scan, portMAX_DELAY);
+}
+
+static void print_files(void)
+{
+    static const char *const folders[] = {"games", "saves", "art", "info", "config", "notes", "rec", ""};
+    char dir[200], path[480];
+    struct stat st;
+    for (size_t i = 0; i < sizeof folders / sizeof *folders; i++) {
+        snprintf(dir, sizeof dir, "%s%s%s", port_data_dir(), folders[i][0] ? "/" : "", folders[i]);
+        DIR *d = opendir(dir);
+        for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
+            snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+            if (stat(path, &st) == 0) printf("FILE %8ld %s/%s%s\n", (long) st.st_size, folders[i], e->d_name, S_ISDIR(st.st_mode) ? "/" : "");
+        }
+        if (d) closedir(d);
+    }
+}
+
 static void serial_task(void *unused)
 {
     (void) unused;
@@ -60,6 +125,8 @@ static void serial_task(void *unused)
             vTaskDelay(pdMS_TO_TICKS(400));
             board_fake_touch(0, 0, false);
             puts("OK wake");
+        } else if (!strncmp(line, "put ", 4)) {
+            take_file(line + 4);
         } else if (line[0]) {
             xQueueSend(lines, line, 0);
         }
@@ -117,6 +184,16 @@ static void command(const char *line)
     else if (!strncmp(line, "time ", 5)) port_clock_set(atoll(line + 5));
     else if (!strcmp(line, "stat")) print_stat();
     else if (!strcmp(line, "bench")) bench();
+    else if (!strcmp(line, "files")) print_files();
+    else if (!strcmp(line, "scan")) foil_library_scan();
+    else if (!strncmp(line, "drop ", 5)) {
+        /* One game by its file name, with what it saved. */
+        for (int i = 0; i < foil_game_count; i++) {
+            if (strcmp(foil_games[i].file, line + 5)) continue;
+            printf("DROP %d\n", foil_library_remove(i, true));
+            break;
+        }
+    }
     else if (!strcmp(line, "i2c")) board_i2c_scan();
     else if (sscanf(line, "edge %d %d", &x, &y) == 2) board_edge_test(x, y);
     else if (!strncmp(line, "ask ", 4)) printf("ASK taken=%d\n", foil_chat_ask(line + 4, (unsigned char) line[4] >= 0x80, NULL, 0));
@@ -181,10 +258,11 @@ void app_main(void)
     foil_ui_start();
 
     usb_serial_jtag_driver_config_t usb = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    usb.rx_buffer_size = 1024; /* two pieces of a file */
     usb_serial_jtag_driver_install(&usb);
     usb_serial_jtag_vfs_use_driver();
     lines = xQueueCreate(8, LINE);
-    xTaskCreatePinnedToCore(serial_task, "serial", 4096, NULL, 2, NULL, 0);
+    xTaskCreatePinnedToCore(serial_task, "serial", 5120, NULL, 2, NULL, 0);
     printf("READY cookingfoil %s\n", FOIL_VERSION);
 
     char line[LINE];

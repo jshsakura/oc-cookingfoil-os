@@ -14,8 +14,9 @@
 #include <stdint.h>
 
 #define FOIL_RATE 32000
-#define FOIL_MAX_W 256
-#define FOIL_MAX_H 240
+/* The largest picture an engine makes. */
+#define FOIL_MAX_W 466
+#define FOIL_MAX_H 466
 /* The most stereo frames one video frame may produce. */
 #define FOIL_MAX_AUDIO 1200
 
@@ -49,6 +50,8 @@ typedef struct {
     /* Runs one frame. `fb` may be NULL to skip drawing. Returns stereo frames in `audio`,
        or -1 when the game stopped with an error. */
     int (*frame)(const foil_input_t *in, uint16_t *fb, int16_t *audio);
+    /* Whether the last frame() drew anything new. NULL: always. */
+    bool (*changed)(void);
     /* Writes battery saves, and the exact spot when `spot` is set. */
     bool (*store)(bool spot);
     /* Goes back to the stored spot. False when there is none. */
@@ -86,3 +89,4 @@ void foil_wasm_free(void *p);
 extern const foil_engine_t foil_engine_gb;
 extern const foil_engine_t foil_engine_w4;
 extern const foil_engine_t foil_engine_nes;
+extern const foil_engine_t foil_engine_app;

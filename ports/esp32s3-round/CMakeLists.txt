@@ -8,3 +8,21 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # The image is given to others: it does not say whose machine it was built on.
 idf_build_set_property(COMPILE_OPTIONS "-ffile-prefix-map=$ENV{HOME}=~" APPEND)
 project(cookingfoil)
+include(${CMAKE_CURRENT_LIST_DIR}/../idf/tail.cmake)
+
+# The whole build is made small; these are the files where the time goes.
+function(fast component)
+  idf_component_get_property(lib ${component} COMPONENT_LIB)
+  idf_component_get_property(dir ${component} COMPONENT_DIR)
+  foreach(pattern ${ARGN})
+    file(GLOB_RECURSE files ${dir}/${pattern})
+    set_property(SOURCE ${files} TARGET_DIRECTORY ${lib} APPEND PROPERTY COMPILE_OPTIONS -O2)
+  endforeach()
+endfunction()
+set(ROOT ../../..)
+fast(foil ${ROOT}/third_party/gnuboy/*.c ${ROOT}/third_party/nofrendo/*.c ${ROOT}/third_party/wasm4/*.c
+  ${ROOT}/.deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c ${ROOT}/.deps/libwebp/src/*.c
+  ${ROOT}/core/play.c ${ROOT}/core/engine*.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/ink.c ${ROOT}/core/wasm_host.c)
+fast(main board.c)
+fast(lvgl__lvgl src/draw/sw/*.c src/draw/lv_draw*.c src/core/lv_refr.c src/core/lv_obj_style.c src/core/lv_obj_pos.c src/core/lv_obj_tree.c
+  src/misc/lv_area.c src/misc/lv_color*.c src/misc/lv_text.c src/misc/lv_circle_buf.c src/font/*.c src/libs/tiny_ttf/*.c src/stdlib/*.c)

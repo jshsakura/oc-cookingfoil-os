@@ -63,6 +63,9 @@ typedef struct {
 } hub_net_t;
 
 extern hub_net_t net;
+/* hub_blue.c: Wi-Fi stays off while this is true, and then the step runs. */
+bool blue_wants_radio(int64_t now);
+void step_blue(int64_t now);
 static inline void lock(void) { pthread_mutex_lock(&net.lock); }
 static inline void unlock(void) { pthread_mutex_unlock(&net.lock); }
 
@@ -136,6 +139,7 @@ void step_weather(void);
 
 /* In hub_store.c. */
 void step_store(void);
+void step_update(void);
 /* The kept lists belong to one hub and go with it. */
 void forget_lists(void);
 /* Lock held. Whatever is being fetched for the old state gives up. */

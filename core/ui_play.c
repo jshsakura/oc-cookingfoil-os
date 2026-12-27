@@ -18,6 +18,15 @@ static struct {
     lv_obj_t *a, *b, *start, *select, *arm[4]; /* arms: left, right, up, down */
 } keys;
 
+/* The battery beside the picture: read twice a minute, drawn again only when it changed. */
+#define CHARGE_EVERY 30000
+static struct {
+    lv_obj_t *mark;
+    int percent;
+    bool charging;
+    uint32_t at;
+} charge;
+
 static foil_rect_t rect(int x, int y, int w, int h)
 {
     return (foil_rect_t){(int16_t) (ui.x + P(x)), (int16_t) (ui.y + P(y)), (int16_t) P(w), (int16_t) P(h)};
@@ -31,6 +40,14 @@ void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out)
     const int dw = lv_display_get_horizontal_resolution(d), dh = lv_display_get_vertical_resolution(d);
     const bool small_keys = strcmp(e->id, "gb") == 0 || strcmp(e->id, "nes") == 0;
     int zoom;
+    if (!strcmp(e->id, "app")) {
+        /* The program is the whole glass and reads the fingers itself. The lower key is the way out. */
+        out->zoom = ui.stage * FOIL_ZOOM / e->height;
+        if (out->zoom < FOIL_ZOOM) out->zoom = FOIL_ZOOM;
+        const int w = e->width * out->zoom / FOIL_ZOOM, h = e->height * out->zoom / FOIL_ZOOM;
+        out->picture = (foil_rect_t){(int16_t) (ui.x + (ui.stage - w) / 2), (int16_t) (ui.y + (ui.stage - h) / 2), (int16_t) w, (int16_t) h};
+        return;
+    }
     if (ui.wide) {
         zoom = (dh - 24) * FOIL_ZOOM / e->height;
         out->picture = (foil_rect_t){0, 0, (int16_t) (e->width * zoom / FOIL_ZOOM), (int16_t) (e->height * zoom / FOIL_ZOOM)};
@@ -49,14 +66,14 @@ void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out)
     } else if (foil_settings.pad) {
         /* No keys on the glass. The picture is 360 high whatever the system, so the round
          * glass trims a little off each corner and leaves a strip above and below: the menu
-         * key above, the two small keys below. */
+         * key, the battery and the view key above, the two small keys below. */
         zoom = 360 * FOIL_ZOOM / e->height;
         out->picture = rect((BASE - e->width * zoom / FOIL_ZOOM) / 2, 53, 0, 0);
         if (small_keys) {
             out->select = rect(181, 418, 48, 40);
             out->start = rect(237, 418, 48, 40);
         }
-        out->view = rect(237, 6, 48, 40);
+        out->view = rect(256, 9, 48, 40);
     } else {
         /* Every system is held the same way: the picture is as high and as low whatever its shape,
          * and the deck under it never moves. The round glass trims the top corners a little.
@@ -179,12 +196,38 @@ static lv_obj_t *east_key(const foil_rect_t *r, const char *words, const lv_imag
     return o;
 }
 
+/* On the strip of glass the picture leaves free, which is another one in each way of playing. */
+static void charge_draw(const foil_play_layout_t *l)
+{
+    if (charge.mark) lv_obj_delete(charge.mark);
+    charge.mark = NULL;
+    charge.percent = ui_battery_now(&charge.charging);
+    charge.at = lv_tick_get();
+    if (charge.percent < 0) return;
+    const bool dark = (ui.T->paper >> 8 & 255) < 128, bare = ui.wide && !l->dpad.w;
+    if (ui.wide && l->picture.x < P(60)) return;
+    charge.mark = ui_battery(ui.root, charge.percent, charge.charging, bare ? 0x8e8e96 : dark ? ui.T->quiet : ui_shade(ui.T->paper, 45));
+    if (ui.wide) lv_obj_align(charge.mark, LV_ALIGN_TOP_LEFT, P(20), P(20));
+    else if (!l->dpad.w) lv_obj_align(charge.mark, LV_ALIGN_TOP_MID, 0, ui.y + P(20));
+    else if (foil_settings.big) lv_obj_align(charge.mark, LV_ALIGN_TOP_MID, P(46), ui.y + P(346)); /* over the B key */
+    else lv_obj_align(charge.mark, LV_ALIGN_TOP_MID, 0, ui.y + P(13));
+}
+
+static void charge_tick(void)
+{
+    if (!charge.at || lv_tick_elaps(charge.at) < CHARGE_EVERY) return;
+    bool charging = false;
+    const int percent = ui_battery_now(&charging);
+    charge.at = lv_tick_get();
+    if (percent != charge.percent || charging != charge.charging) charge_draw(&keys.at);
+}
+
 /* The menu tab and the small keys: they stand beside the picture however the game is played. */
 static void side_keys(const foil_play_layout_t *l)
 {
     if (!ui.wide && foil_settings.pad) {
         /* The picture covers both rims here, so the menu key sits over it and the small keys under it, as marks. */
-        const foil_rect_t top = rect(181, 6, 48, 40);
+        const foil_rect_t top = rect(162, 9, 48, 40);
         lv_obj_t *menu = raw(&top, ui.T->card, P(14));
         ui_press(menu, ui.T->line, ACT(A_GO, S_PAUSE));
         lv_obj_set_ext_click_area(menu, P(8));
@@ -282,12 +325,15 @@ void ui_play_screen(void)
     const foil_engine_t *e = foil_play_engine();
     foil_play_layout_t *l = &keys.at;
     memset(&keys, 0, sizeof keys);
+    memset(&charge, 0, sizeof charge); /* its mark went with the screen before */
     if (!e) return;
     ui_play_layout(e, l);
+    if (!strcmp(e->id, "app")) return;
     if (!ui.wide) shell(l);
     if (!l->dpad.w) {
         if (ui.wide) lv_obj_set_style_bg_color(ui.root, C(NIGHT), 0);
         side_keys(l);
+        charge_draw(l);
         return;
     }
     if (ui.wide) {
@@ -310,6 +356,7 @@ void ui_play_screen(void)
     keys.b = key(d, &pair, &l->b, BUTTER, "B", ui_font(28), INK);
     keys.a = key(d, &pair, &l->a, BUTTER, "A", ui_font(28), INK);
     side_keys(l);
+    charge_draw(l);
 }
 
 static bool within(const foil_rect_t *r, const port_point_t *p, int reach)
@@ -361,6 +408,7 @@ void ui_play_tick(void)
     bool a = false, b = false, start = false, select = false, arm[4] = {false};
     const int n = port_touch(points, 5);
     twice(l, points, n);
+    charge_tick();
     if (!keys.a) {
         for (int i = 0; i < n; i++) {
             start |= within(&l->start, &points[i], SMALL_REACH);
@@ -397,8 +445,9 @@ void ui_pause_screen(void)
     lv_obj_t *slot = ui_box(l, 0, 0, 342, 64 + CAP_LIFT, ui.T->paper, 0);
     ui_lead(&foil_icon_play);
     ui_button_in(slot, 41, 0, 260, 64, "계속하기", ACT(A_GO, S_PLAY));
-    ui_lead(&foil_icon_pad);
-    ui_row(l, "화면", foil_settings.pad ? "전체 화면" : foil_settings.big ? "크게" : "기본", ACT(A_PAD, 0));
+    const bool program = foil_play_engine() && !strcmp(foil_play_engine()->id, "app");
+    if (!program) ui_lead(&foil_icon_pad);
+    if (!program) ui_row(l, "화면", foil_settings.pad ? "전체 화면" : foil_settings.big ? "크게" : "기본", ACT(A_PAD, 0));
     ui_lead(&foil_icon_sound);
     ui_row_level(l, "소리", foil_settings.volume >= 100 ? 3 : foil_settings.volume >= 70 ? 2 : foil_settings.volume ? 1 : 0, 3,
                  ACT(A_VOLUME, 0));
@@ -410,6 +459,8 @@ void ui_pause_screen(void)
     }
     ui_lead(&foil_icon_leave);
     ui_row(l, "저장하고 나가기", "", ACT(A_QUIT, 0));
+    /* A program keeps what it wants as it goes, so there is no sitting to throw away. */
+    if (program) return;
     ui_lead(&foil_icon_stop);
     ui_row(l, "저장하지 않고 나가기", "", ACT(A_QUIT, 1));
 }

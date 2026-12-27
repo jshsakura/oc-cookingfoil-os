@@ -10,7 +10,7 @@
 #include "esp_heap_caps.h"
 #endif
 
-static const foil_engine_t *const engines[] = {&foil_engine_gb, &foil_engine_w4, &foil_engine_nes};
+static const foil_engine_t *const engines[] = {&foil_engine_gb, &foil_engine_w4, &foil_engine_nes, &foil_engine_app};
 static char error_text[160];
 
 const char *foil_engine_error(void) { return error_text; }

@@ -1,5 +1,6 @@
 /* NES and Famicom, through nofrendo (GPL-2.0, see third_party/nofrendo). */
 #include "engine.h"
+#include "rom.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -65,7 +66,7 @@ static bool insert(const char *path, size_t size)
 static bool nes_open(const char *path, const char *save)
 {
     size_t size = 0;
-    image = foil_read_file(path, ROM_MAX, &size);
+    image = foil_rom_whole(path, ROM_MAX, &size);
     if (!image || !whole_cartridge(image, size)) {
         nes_close();
         foil_engine_fail("게임 파일을 읽지 못했습니다");

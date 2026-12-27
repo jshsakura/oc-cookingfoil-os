@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.16)
+set(EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/../idf)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# The image is given to others: it does not say whose machine it was built on.
+idf_build_set_property(COMPILE_OPTIONS "-ffile-prefix-map=$ENV{HOME}=~" APPEND)
+project(cookingfoil)
+include(${CMAKE_CURRENT_LIST_DIR}/../idf/tail.cmake)
+
+# The whole build is made small; these are the files where the time goes. The helpers that make
+# every other function shorter would only slow these down.
+function(fast component)
+  idf_component_get_property(lib ${component} COMPONENT_LIB)
+  idf_component_get_property(dir ${component} COMPONENT_DIR)
+  foreach(pattern ${ARGN})
+    file(GLOB_RECURSE files ${dir}/${pattern})
+    set_property(SOURCE ${files} TARGET_DIRECTORY ${lib} APPEND PROPERTY COMPILE_OPTIONS -O2 -mno-save-restore)
+  endforeach()
+endfunction()
+set(ROOT ../../..)
+fast(foil ${ROOT}/third_party/gnuboy/*.c ${ROOT}/third_party/nofrendo/*.c ${ROOT}/third_party/wasm4/*.c
+  ${ROOT}/.deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c ${ROOT}/.deps/libwebp/src/*.c
+  ${ROOT}/core/play.c ${ROOT}/core/engine*.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/ink.c ${ROOT}/core/wasm_host.c)
+fast(main board.c)
+fast(lvgl__lvgl src/draw/sw/*.c src/draw/lv_draw*.c src/core/lv_refr.c src/core/lv_obj_style.c src/core/lv_obj_pos.c src/core/lv_obj_tree.c
+  src/misc/lv_area.c src/misc/lv_color*.c src/misc/lv_text.c src/misc/lv_circle_buf.c src/font/*.c src/libs/tiny_ttf/*.c src/stdlib/*.c)
+
+# The WebAssembly runtime names memory that code can be written to, which this chip keeps shut.
+# It asks for some only for compiled cartridges, and ours are interpreted.
+if(NOT CONFIG_HEAP_HAS_EXEC_HEAP)
+  idf_component_get_property(foil foil COMPONENT_LIB)
+  target_compile_definitions(${foil} PRIVATE MALLOC_CAP_EXEC=0)
+endif()
+
+get_target_property(rust_lib foil_rust IMPORTED_LOCATION)
+add_custom_target(foil_rust_abi COMMAND ${CMAKE_COMMAND} -DLIB=${rust_lib} -DAR=${CMAKE_AR} -P ${CMAKE_CURRENT_LIST_DIR}/rust_abi.cmake VERBATIM)
+add_dependencies(foil_rust_abi foil_rust_build)
+idf_build_get_property(elf EXECUTABLE)
+add_dependencies(${elf} foil_rust_abi)

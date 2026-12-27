@@ -6,7 +6,10 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.1.0"
+#define FOIL_VERSION "0.1.0-test4"
+#ifndef FOIL_BOARD
+#define FOIL_BOARD "ws-amoled-175c"
+#endif
 #define FOIL_MAX_GAMES 96
 #define FOIL_THEMES 8
 #define FOIL_LOCKS 8

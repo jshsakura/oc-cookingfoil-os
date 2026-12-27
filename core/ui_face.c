@@ -151,6 +151,8 @@ static void face_hiphop(void)
     at(time_row(80, INK, INK), 0, -134);
     day_row(-190, &foil_text_20, INK, BUTTER, INK);
     at(state_row(0xe6e4df), 0, 196);
+    lv_obj_t *sky = weather_row(PALE, QUIET);
+    if (sky) at(sky, 0, 166);
     if (!ui_frozen()) cat.alive = lv_timer_create(cat_lives, 1500, NULL);
 }
 
@@ -411,7 +413,7 @@ void ui_face_nudge(void)
 }
 
 /* The faces the weather is an extra on. The rest are made of it, or leave no room. */
-static bool sky_is_extra(int kind) { return kind == F_DIGITS || kind == F_HANDS || kind == F_TOWER; }
+static bool sky_is_extra(int kind) { return kind == F_DIGITS || kind == F_HIPHOP || kind == F_HANDS || kind == F_TOWER; }
 
 /* What a lock screen may carry, each a press away and seen at once on the clock behind. Butter is on, dark is off. */
 static void marks(int kind)
@@ -442,10 +444,13 @@ static void chooser(int kind)
         lv_obj_align(turn, LV_ALIGN_CENTER, P(side ? 118 : -118), P(150));
     }
     if (kind >= 0) marks(kind);
-    lv_obj_t *name = ui_box(ui.root, 0, 0, 180, 36, PALE, R_PILL);
-    ui_press(name, QUIET, ACT(A_GO, S_SET));
-    lv_obj_center(ui_text(name, ui_face_name(kind), &foil_text_20, INK));
-    lv_obj_align(name, LV_ALIGN_CENTER, 0, P(195));
+    lv_obj_t *apply = ui_box(ui.root, 0, 0, 148, 38, BUTTER, R_PILL);
+    ui_press(apply, BUTTER_DOWN, ACT(A_GO, S_SET));
+    lv_obj_t *row = ui_group(apply, 6);
+    ui_icon(row, &foil_icon_check, INK);
+    ui_text(row, "적용", &foil_text_20, INK);
+    lv_obj_center(row);
+    lv_obj_align(apply, LV_ALIGN_CENTER, 0, P(195));
 }
 
 void ui_face_screen(bool resting, bool choosing, void *action)

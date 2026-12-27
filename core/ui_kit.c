@@ -1,4 +1,6 @@
 #include "art.h"
+#include "assets.h"
+#include "world.h"
 #include "ui_kit.h"
 #include "src/draw/lv_draw_private.h"
 
@@ -14,22 +16,50 @@ static lv_style_t held, sunk;
 #define SINK_MS 90
 #define SPRING_MS 260
 
-/* The syllables the typeface lacks, at the sizes that are drawn ahead of time. Those fonts name
-   these as their fallback, so they are filled in before anything is written. */
-lv_font_t foil_more_20, foil_more_25;
+/*
+ * The syllables the typeface lacks. They are seldom needed, mostly while a word is being typed,
+ * and are half a megabyte once unpacked, so the file is opened by the first of them. Until then
+ * the fonts that name these as their fallback get one that only waits for such a syllable.
+ */
+lv_font_t foil_more_20, foil_more_25, foil_bold_25;
 
-static lv_font_t *more_font(int size)
+static bool more_glyph(const lv_font_t *font, lv_font_glyph_dsc_t *out, uint32_t letter, uint32_t next)
 {
+    if (letter < 0xac00 || letter > 0xd7a3) return false;
     size_t n = 0;
-    const uint8_t *data = port_asset("foil_more.ttf", &n);
-    return data ? lv_tiny_ttf_create_data_ex(data, n, size, LV_FONT_KERNING_NONE, 24) : NULL;
+    const uint8_t *data = foil_asset("foil_more.ttf", &n);
+    lv_font_t *made = data ? lv_tiny_ttf_create_data_ex(data, n, (int32_t) (intptr_t) font->user_data, LV_FONT_KERNING_NONE, 24) : NULL;
+    if (!made) return false;
+    /* It takes the place of the one that waited, whoever points at it. */
+    lv_font_t *const place = (lv_font_t *) (uintptr_t) font;
+    const lv_font_t *const after = font->fallback;
+    *place = *made;
+    place->fallback = after;
+    return place->get_glyph_dsc(place, out, letter, next);
+}
+
+static void more_wait(lv_font_t *font, int size)
+{
+    *font = (lv_font_t) {.get_glyph_dsc = more_glyph, .line_height = size, .user_data = (void *) (intptr_t) size};
 }
 
 void ui_kit_start(void)
 {
-    const lv_font_t *small = more_font(20), *bold = more_font(25);
-    if (small) foil_more_20 = *small;
-    if (bold) foil_more_25 = *bold;
+    foil_icons_start();
+    static lv_font_t world_20, world_25;
+    foil_world_font(&world_20, 20);
+    foil_world_font(&world_25, 25);
+    more_wait(&foil_more_20, 20);
+    more_wait(&foil_more_25, 25);
+    foil_more_20.fallback = &world_20;
+    foil_more_25.fallback = &world_25;
+    size_t n = 0;
+    const uint8_t *data = foil_asset("foil_bold.otf", &n);
+    /* The font of every list: a few screens' worth of letters stays drawn. */
+    const lv_font_t *bold = data ? lv_tiny_ttf_create_data_ex(data, n, 25, LV_FONT_KERNING_NONE, 256) : NULL;
+    foil_bold_25 = bold ? *bold : foil_text_20;
+    if (bold) foil_bold_25.fallback = &foil_more_25;
+    foil_bold_25.line_height = 32, foil_bold_25.base_line = 7; /* what the screens were laid out with */
     static const lv_style_prop_t moved[] = {LV_STYLE_TRANSFORM_WIDTH, LV_STYLE_TRANSFORM_HEIGHT, LV_STYLE_TRANSLATE_Y,
                                             LV_STYLE_BG_COLOR, 0};
     lv_style_transition_dsc_init(&sink, moved, lv_anim_path_ease_out, SINK_MS, 0, NULL);
@@ -48,24 +78,25 @@ lv_font_t *ui_font(int size)
 {
     static struct {
         int size;
-        lv_font_t *font;
+        lv_font_t *font, more, world;
     } made[24];
     size = P(size);
     for (int i = 0; i < 24; i++) {
         if (made[i].font && made[i].size == size) return made[i].font;
         if (!made[i].font) {
             size_t n = 0;
-            const uint8_t *data = port_asset("foil_bold.otf", &n);
+            const uint8_t *data = foil_asset("foil_bold.otf", &n);
             made[i].font = data ? lv_tiny_ttf_create_data_ex(data, n, size, LV_FONT_KERNING_NONE, 48) : NULL;
             if (!made[i].font) break;
-            lv_font_t *more = more_font(size);
-            if (more) more->fallback = &foil_bold_25;
-            made[i].font->fallback = more ? more : &foil_bold_25;
+            more_wait(&made[i].more, size);
+            foil_world_font(&made[i].world, size);
+            made[i].more.fallback = &made[i].world;
+            made[i].font->fallback = &made[i].more;
             made[i].size = size;
             return made[i].font;
         }
     }
-    return (lv_font_t *) &foil_bold_25;
+    return &foil_bold_25;
 }
 
 lv_obj_t *ui_box(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color, int radius)
@@ -167,7 +198,7 @@ lv_obj_t *ui_icon_duo(lv_obj_t *parent, const lv_image_dsc_t *image)
     static const lv_image_dsc_t *const SPOTS[][2] = {
         DUO(chat), DUO(grid), DUO(games), DUO(slide), DUO(apps), DUO(timer), DUO(tomato), DUO(count), DUO(watch), DUO(light), DUO(term), DUO(calc),
         DUO(note), DUO(wave), DUO(todo), DUO(cal), DUO(alarm), DUO(world), DUO(dice),
-        DUO(paint), DUO(sun), DUO(globe), DUO(clock), DUO(pad), DUO(sound), DUO(net), DUO(link), DUO(box), DUO(aim), DUO(info),
+        DUO(paint), DUO(sun), DUO(globe), DUO(clock), DUO(pad), DUO(sound), DUO(net), DUO(link), DUO(blue), DUO(box), DUO(aim), DUO(info),
         DUO(sky), DUO(cat_chat), DUO(cat_grid), DUO(cat_games), DUO(cat_slide), DUO(cat_apps),
         DUO(radar_chat), DUO(radar_grid), DUO(radar_games), DUO(radar_slide), DUO(radar_apps),
     };

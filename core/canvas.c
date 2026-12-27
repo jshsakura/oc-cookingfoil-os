@@ -1,0 +1,418 @@
+#include "canvas.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "engine.h"
+
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#define FAST IRAM_ATTR
+#else
+#define FAST
+#endif
+
+/* Far enough outside any glass, near enough that sums of a few never overflow. */
+#define FAR_OUT 8192
+
+static int within(int v, int low, int high) { return v < low ? low : v > high ? high : v; }
+
+static inline uint16_t mix(uint16_t under, uint16_t over, int alpha)
+{
+    const uint32_t m = 0x07e0f81f, u = (under | (uint32_t) under << 16) & m, o = (over | (uint32_t) over << 16) & m;
+    const uint32_t r = (u + (((o - u) * (uint32_t) ((alpha + 4) >> 3)) >> 5)) & m;
+    return (uint16_t) (r | r >> 16);
+}
+
+void foil_canvas_clip(foil_canvas_t *c, int x, int y, int w, int h)
+{
+    x = within(x, 0, c->w), y = within(y, 0, c->h);
+    c->x0 = x, c->y0 = y;
+    c->x1 = x + within(w, 0, c->w - x), c->y1 = y + within(h, 0, c->h - y);
+}
+
+/* ---------------------------------------------------------------------- shapes */
+
+static inline void dot(const foil_canvas_t *c, int x, int y, uint16_t color, int alpha)
+{
+    if (x < c->x0 || x >= c->x1 || alpha <= 0) return;
+    uint16_t *d = c->px + y * c->w + x;
+    *d = alpha >= 252 ? color : mix(*d, color, alpha);
+}
+
+/* One row from `left` to `right`, in 256ths of a pixel; the two ends are covered in part. */
+static void span(const foil_canvas_t *c, int y, int left, int right, uint16_t color, int alpha)
+{
+    if (y < c->y0 || y >= c->y1 || right <= left) return;
+    const int from = left >> 8, to = right >> 8;
+    if (from == to) {
+        dot(c, from, y, color, (right - left) * alpha >> 8);
+        return;
+    }
+    int a = from, b = to;
+    if (left & 255) dot(c, a++, y, color, (256 - (left & 255)) * alpha >> 8);
+    if (right & 255) dot(c, b, y, color, (right & 255) * alpha >> 8);
+    a = a < c->x0 ? c->x0 : a;
+    b = b > c->x1 ? c->x1 : b;
+    uint16_t *d = c->px + y * c->w + a;
+    if (alpha >= 252) for (int i = b - a; i > 0; i--) *d++ = color;
+    else for (int i = b - a; i > 0; i--, d++) *d = mix(*d, color, alpha);
+}
+
+/* How far a corner of radius r pushes the edge in on this row, in 256ths. */
+static int inset(int row, int h, int r)
+{
+    const int from_end = row < h - 1 - row ? row : h - 1 - row;
+    if (from_end >= r) return 0;
+    const float up = (float) (r - from_end) - .5f;
+    return (int) (((float) r - sqrtf((float) (r * r) - up * up)) * 256);
+}
+
+static bool fits(const foil_canvas_t *c, int *x, int *y, int *w, int *h, int *r)
+{
+    if (!c->px || *w <= 0 || *h <= 0) return false;
+    *x = within(*x, -FAR_OUT, FAR_OUT), *y = within(*y, -FAR_OUT, FAR_OUT);
+    *w = within(*w, 1, FAR_OUT * 2), *h = within(*h, 1, FAR_OUT * 2);
+    *r = within(*r, 0, (*w < *h ? *w : *h) / 2);
+    return true;
+}
+
+void foil_canvas_box(const foil_canvas_t *c, int x, int y, int w, int h, int r, uint16_t color, int alpha)
+{
+    if (!fits(c, &x, &y, &w, &h, &r) || alpha <= 0) return;
+    if (alpha > 255) alpha = 255;
+    const int last = y + h < c->y1 ? y + h : c->y1;
+    for (int row = y < c->y0 ? c->y0 : y; row < last; row++) {
+        const int in = r ? inset(row - y, h, r) : 0;
+        span(c, row, x * 256 + in, (x + w) * 256 - in, color, alpha);
+    }
+}
+
+void foil_canvas_frame(const foil_canvas_t *c, int x, int y, int w, int h, int r, int t, uint16_t color)
+{
+    if (!fits(c, &x, &y, &w, &h, &r) || t <= 0) return;
+    t = within(t, 1, (w < h ? w : h) / 2 + 1);
+    const int last = y + h < c->y1 ? y + h : c->y1;
+    for (int row = y < c->y0 ? c->y0 : y; row < last; row++) {
+        const int in = r ? inset(row - y, h, r) : 0, left = x * 256 + in, right = (x + w) * 256 - in;
+        const int deep = row - y - t, high = h - t * 2;
+        if (deep < 0 || deep >= high || w <= t * 2) {
+            span(c, row, left, right, color, 255);
+            continue;
+        }
+        const int more = r > t ? inset(deep, high, r - t) : 0;
+        span(c, row, left, (x + t) * 256 + more, color, 255);
+        span(c, row, (x + w - t) * 256 - more, right, color, 255);
+    }
+}
+
+void foil_canvas_triangle(const foil_canvas_t *c, int x0, int y0, int x1, int y1, int x2, int y2, uint16_t color)
+{
+    if (!c->px) return;
+    int p[3][2] = {{x0, y0}, {x1, y1}, {x2, y2}};
+    int top = FAR_OUT, bottom = -FAR_OUT;
+    for (int i = 0; i < 3; i++) {
+        p[i][0] = within(p[i][0], -FAR_OUT, FAR_OUT), p[i][1] = within(p[i][1], -FAR_OUT, FAR_OUT);
+        if (p[i][1] < top) top = p[i][1];
+        if (p[i][1] > bottom) bottom = p[i][1];
+    }
+    for (int y = top < c->y0 ? c->y0 : top; y < bottom && y < c->y1; y++) {
+        /* Where the middle of this row crosses the sides. */
+        int64_t left = INT32_MAX, right = INT32_MIN;
+        for (int i = 0; i < 3; i++) {
+            const int *a = p[i], *b = p[(i + 1) % 3];
+            if ((a[1] <= y) == (b[1] <= y)) continue;
+            const int64_t x = a[0] * 256 + (int64_t) (b[0] - a[0]) * ((y - a[1]) * 256 + 128) / (b[1] - a[1]);
+            if (x < left) left = x;
+            if (x > right) right = x;
+        }
+        if (left < right) span(c, y, (int) left, (int) right, color, 255);
+    }
+}
+
+void foil_canvas_line(const foil_canvas_t *c, int x0, int y0, int x1, int y1, int t, uint16_t color)
+{
+    if (!c->px || t <= 0) return;
+    x0 = within(x0, -FAR_OUT, FAR_OUT), y0 = within(y0, -FAR_OUT, FAR_OUT);
+    x1 = within(x1, -FAR_OUT, FAR_OUT), y1 = within(y1, -FAR_OUT, FAR_OUT);
+    t = within(t, 1, 64);
+    const int dx = x1 - x0, dy = y1 - y0, half = t / 2;
+    if (!dx || !dy) {
+        const int x = dx < 0 ? x1 : x0, y = dy < 0 ? y1 : y0;
+        foil_canvas_box(c, x - half, y - half, (dx < 0 ? -dx : dx) + t, (dy < 0 ? -dy : dy) + t, 0, color, 255);
+        return;
+    }
+    /* Round pens along the longer way: a line is short and seldom, so this is quick enough. */
+    const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, n = ax > ay ? ax : ay;
+    for (int i = 0; i <= n; i++) {
+        const int x = x0 + dx * i / n, y = y0 + dy * i / n;
+        if (x + t < c->x0 || y + t < c->y0 || x - t > c->x1 || y - t > c->y1) continue;
+        foil_canvas_box(c, x - half, y - half, t, t, half, color, 255);
+    }
+}
+
+/* -------------------------------------------------------------------- pictures */
+
+typedef struct {
+    uint32_t at;
+    uint16_t x, y, w, h;
+} sheet_frame_t;
+
+typedef struct {
+    uint16_t color;
+    uint8_t alpha, none;
+} ink_t;
+
+struct foil_picture {
+    uint8_t *data;
+    int frames, w, h;
+    const ink_t *inks;
+    const sheet_frame_t *frame;
+    uint32_t *rows; /* where each row of each frame begins, one more than there are rows */
+    uint32_t first[]; /* per frame, into rows */
+};
+
+/* A row is commands: 0..63 skip n+1, 64..127 one colour n-63 times, 128.. n-127 colours. */
+static bool row_is_sound(const uint8_t *p, const uint8_t *end, int w, int colors)
+{
+    while (p < end) {
+        int n = *p++;
+        if (n < 64) w -= n + 1;
+        else if (n < 128) {
+            if (p >= end || *p++ >= colors) return false;
+            w -= n - 63;
+        } else {
+            n -= 127;
+            if (end - p < n) return false;
+            for (int i = 0; i < n; i++) if (*p++ >= colors) return false;
+            w -= n;
+        }
+        if (w < 0) return false;
+    }
+    return true;
+}
+
+/* Everything is checked here, once, so drawing can trust it. */
+static bool sheet_is_sound(foil_picture_t *p, size_t size, int colors)
+{
+    uint32_t *row = p->rows;
+    for (int i = 0; i < p->frames; i++) {
+        const sheet_frame_t *f = &p->frame[i];
+        if (f->x + f->w > p->w || f->y + f->h > p->h || f->at > size || (f->at & 1) || size - f->at < f->h * 2u) return false;
+        const uint16_t *length = (const uint16_t *) (const void *) (p->data + f->at);
+        uint32_t at = f->at + f->h * 2u;
+        p->first[i] = (uint32_t) (row - p->rows);
+        for (int y = 0; y < f->h; y++) {
+            *row++ = at;
+            if (size - at < length[y] || !row_is_sound(p->data + at, p->data + at + length[y], f->w, colors)) return false;
+            at += length[y];
+        }
+        *row++ = at;
+    }
+    return true;
+}
+
+foil_picture_t *foil_picture_open(uint8_t *data, size_t size)
+{
+    uint16_t head[4];
+    foil_picture_t *p = NULL;
+    if (size >= 20 && memcmp(data, "TPR2", 4) == 0) {
+        memcpy(head, data + 4, sizeof head);
+        const size_t frames_at = 20 + head[3] * sizeof(ink_t), body = frames_at + head[0] * sizeof(sheet_frame_t);
+        if (head[0] && head[0] <= 1024 && head[3] && head[3] <= 256 && body <= size) {
+            const sheet_frame_t *frame = (const void *) (data + frames_at);
+            size_t rows = 0;
+            for (int i = 0; i < head[0]; i++) rows += frame[i].h + 1u;
+            p = foil_big_alloc(sizeof *p + head[0] * sizeof *p->first + rows * sizeof *p->rows);
+            if (p) {
+                p->data = data, p->frames = head[0], p->w = head[1], p->h = head[2];
+                p->inks = (const void *) (data + 20), p->frame = frame;
+                p->rows = p->first + head[0];
+                if (sheet_is_sound(p, size, head[3])) return p;
+            }
+        }
+    }
+    foil_big_free(p);
+    foil_big_free(data);
+    return NULL;
+}
+
+void foil_picture_close(foil_picture_t *p)
+{
+    if (!p) return;
+    foil_big_free(p->data);
+    foil_big_free(p);
+}
+
+int foil_picture_frames(const foil_picture_t *p) { return p->frames; }
+void foil_picture_size(const foil_picture_t *p, int *w, int *h) { *w = p->w, *h = p->h; }
+
+/* The common case: actual size and all of it on the canvas. */
+static void FAST whole(const foil_canvas_t *c, const foil_picture_t *p, const sheet_frame_t *f, const uint32_t *row, const ink_t *inks, int x, int y)
+{
+    for (int r = 0; r < f->h; r++) {
+        const uint8_t *s = p->data + row[r], *end = p->data + row[r + 1];
+        uint16_t *d = c->px + (y + r) * c->w + x;
+        while (s < end) {
+            int n = *s++;
+            if (n < 64) d += n + 1;
+            else if (n < 128) {
+                const ink_t k = inks[*s++];
+                n -= 63;
+                if (k.alpha > 247) for (; n; n--) *d++ = k.color;
+                else for (; n; n--, d++) *d = mix(*d, k.color, k.alpha);
+            } else {
+                for (n -= 127; n; n--, d++) {
+                    const ink_t k = inks[*s++];
+                    *d = k.alpha > 247 ? k.color : mix(*d, k.color, k.alpha);
+                }
+            }
+        }
+    }
+}
+
+static void FAST patch(const foil_canvas_t *c, int x, int y, int w, int h, ink_t k)
+{
+    const int x1 = x + w < c->x1 ? x + w : c->x1, y1 = y + h < c->y1 ? y + h : c->y1;
+    if (x < c->x0) x = c->x0;
+    if (y < c->y0) y = c->y0;
+    for (; y < y1; y++) {
+        uint16_t *d = c->px + y * c->w + x;
+        if (k.alpha > 247) for (int i = x1 - x; i > 0; i--) *d++ = k.color;
+        else for (int i = x1 - x; i > 0; i--, d++) *d = mix(*d, k.color, k.alpha);
+    }
+}
+
+void foil_canvas_picture(const foil_canvas_t *c, const foil_picture_t *p, int frame, int x, int y, int scale, bool flip, int tint)
+{
+    if (!c->px || !p || frame < 0 || frame >= p->frames || scale < 1 || scale > 16) return;
+    x = within(x, -FAR_OUT, FAR_OUT), y = within(y, -FAR_OUT, FAR_OUT);
+    const sheet_frame_t *f = &p->frame[frame];
+    const uint32_t *row = p->rows + p->first[frame];
+    ink_t inks[256];
+    const int colors = (int) (((const uint8_t *) p->frame - (const uint8_t *) p->inks) / sizeof(ink_t));
+    memcpy(inks, p->inks, (size_t) colors * sizeof *inks);
+    if (tint >= 0) for (int i = 0; i < colors; i++) inks[i].color = (uint16_t) tint;
+    const int left = x + f->x, top = y + f->y;
+    if (scale == 1 && !flip && left >= c->x0 && top >= c->y0 && left + f->w <= c->x1 && top + f->h <= c->y1) {
+        whole(c, p, f, row, inks, left, top);
+        return;
+    }
+    for (int r = 0; r < f->h; r++) {
+        const int at = y + (f->y + r) * scale;
+        if (at >= c->y1 || at + scale <= c->y0) continue;
+        const uint8_t *s = p->data + row[r], *end = p->data + row[r + 1];
+        for (int col = f->x; s < end;) {
+            const int b = *s++, n = b < 64 ? b + 1 : b < 128 ? b - 63 : 1;
+            int more = b < 128 ? 1 : b - 127;
+            for (; more; more--, col += n) {
+                if (b < 64) continue;
+                patch(c, x + (flip ? p->w - col - n : col) * scale, at, n * scale, scale, inks[*s++]);
+            }
+        }
+    }
+}
+
+/* --------------------------------------------------------------------- letters */
+
+typedef struct {
+    uint32_t code, at;
+    uint8_t w, h;
+    int8_t x, y;
+    uint8_t step, none[3];
+} letter_t;
+
+struct foil_letters {
+    uint8_t *data;
+    const letter_t *letter;
+    int count, height;
+};
+
+foil_letters_t *foil_letters_open(uint8_t *data, size_t size)
+{
+    foil_letters_t *f = NULL;
+    uint16_t head[2];
+    if (size >= 8 && memcmp(data, "TFN1", 4) == 0) {
+        memcpy(head, data + 4, sizeof head);
+        const letter_t *l = (const void *) (data + 8);
+        bool sound = head[0] && 8 + head[0] * sizeof *l <= size;
+        for (int i = 0; sound && i < head[0]; i++) {
+            const size_t bytes = (l[i].w * l[i].h + 3u) / 4;
+            sound = l[i].at <= size && bytes <= size - l[i].at && (!i || l[i].code > l[i - 1].code);
+        }
+        if (sound && (f = foil_big_alloc(sizeof *f)) != NULL) {
+            *f = (foil_letters_t){.data = data, .letter = l, .count = head[0], .height = head[1]};
+            return f;
+        }
+    }
+    foil_big_free(data);
+    return NULL;
+}
+
+void foil_letters_close(foil_letters_t *f)
+{
+    if (!f) return;
+    foil_big_free(f->data);
+    foil_big_free(f);
+}
+
+int foil_letters_height(const foil_letters_t *f) { return f->height; }
+
+static uint32_t next_code(const char **text)
+{
+    const uint8_t *s = (const uint8_t *) *text;
+    uint32_t code = *s++;
+    int more = code >= 0xf0 ? 3 : code >= 0xe0 ? 2 : code >= 0xc0 ? 1 : 0;
+    if (more) code &= 0x3fu >> more;
+    for (; more && (*s & 0xc0) == 0x80; more--) code = code << 6 | (*s++ & 0x3f);
+    *text = (const char *) s;
+    return code;
+}
+
+/* A letter that was not baked is skipped as a blank half as wide as the line is high. */
+static const letter_t *find(const foil_letters_t *f, uint32_t code)
+{
+    int low = 0, high = f->count - 1;
+    while (low <= high) {
+        const int mid = (low + high) / 2;
+        const uint32_t at = f->letter[mid].code;
+        if (at == code) return &f->letter[mid];
+        if (at < code) low = mid + 1;
+        else high = mid - 1;
+    }
+    return NULL;
+}
+
+int foil_letters_width(const foil_letters_t *f, const char *text, int scale)
+{
+    int w = 0;
+    while (*text && *text != '\n') {
+        const letter_t *l = find(f, next_code(&text));
+        w += l ? l->step : f->height / 2;
+    }
+    return w * scale;
+}
+
+void foil_canvas_text(const foil_canvas_t *c, const foil_letters_t *f, const char *text, int x, int y, int scale, uint16_t color)
+{
+    if (!c->px || !f || scale < 1 || scale > 16) return;
+    x = within(x, -FAR_OUT, FAR_OUT), y = within(y, -FAR_OUT, FAR_OUT);
+    static const uint8_t alpha[4] = {0, 85, 170, 255};
+    for (int at = x; *text;) {
+        const uint32_t code = next_code(&text);
+        if (code == '\n') {
+            at = x, y += f->height * scale;
+            continue;
+        }
+        const letter_t *l = find(f, code);
+        if (l && at < c->x1 && y < c->y1) {
+            const uint8_t *bits = f->data + l->at;
+            for (int i = 0, n = l->w * l->h; i < n; i++) {
+                const int a = alpha[bits[i >> 2] >> ((i & 3) * 2) & 3];
+                if (a) patch(c, at + (l->x + i % l->w) * scale, y + (l->y + i / l->w) * scale, scale, scale, (ink_t){color, (uint8_t) a, 0});
+            }
+        }
+        at += (l ? l->step : f->height / 2) * scale;
+        if (at > FAR_OUT * 2) return;
+    }
+}

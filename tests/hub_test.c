@@ -14,6 +14,7 @@
 
 #include "app.h"
 #include "hub.h"
+#include "hub_blue.h"
 #include "hub_about.h"
 #include "hub_chat.h"
 #include "hub_voice.h"
@@ -287,6 +288,25 @@ static int again(void)
 /* The settings file is read here, and it hands its touch correction to a board that is not in this test. */
 void port_touch_trim(const int trim[4]) { (void) trim; }
 
+/* What an iPhone answers with, in Seoul, in New York in summer, and with nothing about the zone. */
+static void phone_time(void)
+{
+    static const uint8_t seoul[10] = {0xea, 0x07, 12, 27, 11, 20, 30, 7}, zone[2] = {36, 0};
+    static const uint8_t york[10] = {0xea, 0x07, 7, 1, 0, 0, 0, 3}, summer[2] = {(uint8_t) -20, 4};
+    static const uint8_t never[10] = {0};
+    int64_t t = 0;
+    check(foil_blue_time(seoul, 10, zone, 2, &t) && t == 1798338030, "a phone's clock and zone make the time");
+    check(foil_blue_time(york, 10, summer, 2, &t) && t == 1782878400, "summer time counts too");
+    char before[64] = "";
+    if (getenv("TZ")) snprintf(before, sizeof before, "%s", getenv("TZ"));
+    setenv("TZ", "KST-9", 1), tzset();
+    check(foil_blue_time(seoul, 10, NULL, 0, &t) && t == 1798338030, "without a zone it is the device's own");
+    if (before[0]) setenv("TZ", before, 1);
+    else unsetenv("TZ");
+    tzset();
+    check(!foil_blue_time(never, 10, zone, 2, &t) && !foil_blue_time(seoul, 5, zone, 2, &t), "a phone that does not know is not believed");
+}
+
 int main(int argc, char **argv)
 {
     srand((unsigned) time(NULL));
@@ -295,6 +315,7 @@ int main(int argc, char **argv)
         return again();
     }
 
+    phone_time();
     snprintf(data, sizeof data, "/tmp/foil-hub-XXXXXX");
     if (!mkdtemp(data)) return 2;
     char path[300];

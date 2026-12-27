@@ -1,5 +1,6 @@
-"""Draws the interface icons as alpha images: python3 tools/icons.py > ui/assets/icons.c"""
+"""Draws the interface icons as alpha images: python3 tools/icons.py > ui/assets/icons.c (and ui/assets/icons.bin)"""
 import io, cairosvg
+from pathlib import Path
 from PIL import Image
 
 P = {
@@ -26,6 +27,7 @@ P = {
  'link': '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
  'box': '<path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/>',
  'aim': '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/>',
+ 'blue': '<path d="M6.500 7.500l11 9-5.500 4.500V3l5.500 4.500-11 9"/>',
  'info': '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
  'play': '<path d="M7 4l13 8-13 8z" fill="#000"/>',
  'trash': '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
@@ -67,6 +69,7 @@ P.update({
  'dice': '<rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/>',
  'moon': '<path d="M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z"/>',
  'plus': '<path d="M12 5v14M5 12h14"/>',
+ 'cut': '<path d="M3 3l18 18M2 9a15 15 0 0 1 4.300-2.700M10.500 5a15 15 0 0 1 11.500 4M5 13a10 10 0 0 1 4.800-2.600M15.500 10.900a10 10 0 0 1 3.500 2.100M8.500 16.500a5 5 0 0 1 6-.700M12 20h.01"/>',
  'open': '<circle cx="12" cy="12" r="8.500"/>',
  'warm': '<path d="M14 13.500V5a2.500 2.500 0 0 0-5 0v8.500a4.500 4.500 0 1 0 5 0zM11.500 9v8"/>',
  'rain': '<path d="M12 3v1.500M3 13a9 8.500 0 0 1 18 0zM12 13v5.500a2 2 0 0 0 4 0"/>',
@@ -74,9 +77,9 @@ P.update({
  'wind': '<path d="M3 9h11a2.750 2.750 0 1 0-2.600-3.700M3 13.500h15.500a2.750 2.750 0 1 1-2.600 3.700M3 18h7.500"/>',
 })
 P['mic'] = P['talk']
-SIZES = {'warm': [22], 'rain': [22], 'drop': [22], 'wind': [22], 'note': [30], 'wave': [30], 'todo': [30], 'cal': [30], 'alarm': [30], 'world': [30], 'dice': [30], 'plus': [28], 'moon': [28], 'open': [28], 'sky': [30], 'star': [24], 'search': [36], 'chat': [40], 'timer': [30], 'tomato': [30], 'count': [30], 'light': [30], 'term': [30], 'home': [40], 'apps': [40], 'calc': [30], 'watch': [30], 'games': [40], 'grid': [40], 'save': [40], 'slide': [40], 'power': [40], 'signal': [40], 'talk': [40], 'keys': [28], 'mic': [28], 'back': [36],
+SIZES = {'warm': [22], 'rain': [22], 'drop': [22], 'wind': [22], 'note': [30], 'wave': [30], 'todo': [30], 'cal': [30], 'alarm': [30], 'world': [30], 'dice': [30], 'plus': [28], 'cut': [30], 'moon': [28], 'open': [28], 'sky': [30], 'star': [24], 'search': [36], 'chat': [40], 'timer': [30], 'tomato': [30], 'count': [30], 'light': [30], 'term': [30], 'home': [40], 'apps': [40], 'calc': [30], 'watch': [30], 'games': [40], 'grid': [40], 'save': [40], 'slide': [40], 'power': [40], 'signal': [40], 'talk': [40], 'keys': [28], 'mic': [28], 'back': [36],
          'next': [28], 'down': [28], 'check': [28], 'wifi': [22], 'bolt': [18], 'up': [28], 'low': [28],
-         'store': [28], 'net': [30], 'paint': [30], 'sun': [30], 'clock': [30], 'pad': [30], 'sound': [30], 'link': [30], 'box': [30], 'aim': [30], 'info': [30], 'play': [28], 'trash': [28], 'leave': [28], 'phone': [28], 'again': [28], 'stop': [28], 'tap': [28], 'bars': [24], 'pick': [24], 'view': [24], 'begin': [24], 'globe': [30], 'weave': [24]}
+         'store': [28], 'net': [30], 'paint': [30], 'sun': [30], 'clock': [30], 'pad': [30], 'sound': [30], 'link': [30], 'box': [30], 'aim': [30], 'blue': [30], 'info': [30], 'play': [28], 'trash': [28], 'leave': [28], 'phone': [28], 'again': [28], 'stop': [28], 'tap': [28], 'bars': [24], 'pick': [24], 'view': [24], 'begin': [24], 'globe': [30], 'weave': [24]}
 
 # The butter half of a two-tone icon: laid over the ink one, part for part, a hair wider so no ink shows at its edge.
 SPOTS = {
@@ -90,6 +93,7 @@ SPOTS = {
  'link': '<path stroke-width="2.4" d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
  'box': '<path stroke-width="2.4" d="M3 7l9 4 9-4M12 11v10"/>',
  'aim': '<circle cx="12" cy="12" r="2.4" fill="#000"/>',
+ 'blue': '<path stroke-width="2.4" d="M12 12V3l5.500 4.500L12 12l5.500 4.500L12 21z"/>',
  'info': '<path stroke-width="2.6" d="M12 11v6M12 7.5h.01"/>',
  'note': '<path stroke-width="2.4" d="M8.500 11h7M8.500 15h5"/>',
  'wave': '<path stroke-width="2.4" d="M12 3.500v17"/>',
@@ -114,18 +118,22 @@ SPOTS = {
 }
 
 
-def emit(name, w, h, data, cf):
-    body = ','.join(str(b) for b in data)
-    print(f'static const uint8_t {name}_px[] = {{{body}}};')
+DOTS = bytearray()
+
+
+def emit(name, w, h, data, cf, stride=None):
+    """The dots of all of them go to one file, which is carried packed; here is only where each begins."""
+    at = len(DOTS)
+    DOTS.extend(data + bytes(-len(data) % 4))
     print(f'const lv_image_dsc_t {name} = {{.header = {{.magic = LV_IMAGE_HEADER_MAGIC, .cf = {cf}, .w = {w}, .h = {h}, '
-          f'.stride = {len(data)//h}}}, .data_size = sizeof {name}_px, .data = {name}_px}};')
+          f'.stride = {stride or len(data)//h}}}, .data_size = {len(data)}, .data = foil_icon_px + {at}}};')
 
 
 def draw(svg, w, h):
     return Image.open(io.BytesIO(cairosvg.svg2png(svg.encode(), output_width=w, output_height=h))).convert('RGBA')
 
 
-print('/* Generated by tools/icons.py. */\n#include "lvgl.h"')
+print('/* Generated by tools/icons.py. */\n#include "lvgl.h"\n#include "../../core/assets.h"')
 for name, sizes in SIZES.items():
     for size in sizes:
         svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" '
@@ -184,11 +192,7 @@ def coloured(name, svg, side):
         v = (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
         colour += bytes((v & 255, v >> 8))
         alpha.append(a)
-    data = bytes(colour + alpha)
-    body = ','.join(map(str, data))
-    print(f'static const uint8_t {name}_px[] = {{{body}}};')
-    print(f'const lv_image_dsc_t {name} = {{.header = {{.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565A8, .w = {side}, .h = {side}, '
-          f'.stride = {side * 2}}}, .data_size = sizeof {name}_px, .data = {name}_px}};')
+    emit(name, side, side, bytes(colour + alpha), 'LV_COLOR_FORMAT_RGB565A8', side * 2)
 
 
 for name, shape in SYSTEMS.items():
@@ -236,3 +240,7 @@ for wear, icons in CLOTHES.items():
             svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" '
                    f'stroke-linecap="round" stroke-linejoin="round">{shape}</svg>')
             emit(f'foil_{part}_{wear}_{name}', 40, 40, draw(svg, 40, 40).getchannel('A').tobytes(), 'LV_COLOR_FORMAT_A8')
+
+# One size for the array and the file.
+print(f'/* Filled by foil_icons_start(). */\nuint8_t foil_icon_px[{len(DOTS)}] FOIL_ICON_ROOM;\nconst size_t foil_icon_px_size = sizeof foil_icon_px;')
+Path(__file__, '../../ui/assets/icons.bin').resolve().write_bytes(DOTS)

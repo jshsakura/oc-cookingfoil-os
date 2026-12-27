@@ -39,18 +39,25 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
   file(GLOB CORE CONFIGURE_DEPENDS ${ROOT}/core/*.c)
   # The WebP decoder for posters; core/art.c is its only user.
   include(${ROOT}/ports/libwebp.cmake)
+  include(${ROOT}/ports/pack.cmake)
+  foil_pack(PACKED)
   set(wamr_includes ${IWASM_DIR}/include ${UTILS_SHARED_DIR} ${PLATFORM_SHARED_DIR}
       ${PLATFORM_SHARED_DIR}/../include ${IWASM_COMMON_DIR})
 endif()
 
 idf_component_register(
-  SRCS ${CORE} ${ASSETS} ${GB} ${W4} ${NES} ${WAMR} ${LIBWEBP_SRC}
+  SRCS assets_idf.c ${CORE} ${ASSETS} ${GB} ${W4} ${NES} ${WAMR} ${LIBWEBP_SRC}
   INCLUDE_DIRS ${ROOT}/core
   PRIV_INCLUDE_DIRS ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4 ${wamr_includes}
   REQUIRES lvgl pthread esp_timer lwip
-  EMBED_FILES ${ROOT}/ui/assets/foil_bold.otf ${ROOT}/ui/assets/foil_more.ttf)
+  PRIV_REQUIRES app_update bootloader_support esp_partition)
+
+# They go behind the finished image, whatever board it is for.
+idf_build_set_property(FOIL_TAIL "${ROOT}/tools/tail.py;${PACKED}/foil_bold.otf.lz;${PACKED}/foil_more.ttf.lz;${PACKED}/icons.bin.lz;${ROOT}/ui/assets/world.ink")
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE RETRO_GO=1 SAMPLE_RATE=32000)
+# Names are cut to the room there is on purpose, and snprintf is how.
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-format-truncation)
 if(CONFIG_IDF_TARGET_ARCH_XTENSA)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BUILD_TARGET_XTENSA=1)
 endif()
@@ -59,3 +66,7 @@ set_source_files_properties(${GB} ${W4} ${NES} ${WAMR} ${ASSETS} PROPERTIES COMP
 
 # Only these files see nofrendo's folder: its config.h shares a name with the runtime's.
 set_source_files_properties(${ROOT}/core/engine_nes.c ${NES} PROPERTIES INCLUDE_DIRECTORIES ${ROOT}/third_party/nofrendo)
+
+include(${ROOT}/ports/rust.cmake)
+foil_rust(rust)
+target_link_libraries(${COMPONENT_LIB} INTERFACE foil_rust)

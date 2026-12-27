@@ -1,0 +1,281 @@
+/*
+ * CookingFoil on the tablet.
+ *
+ * This thread runs the interface on the first core. A running game has the second core
+ * to itself. The serial line takes a few commands so the device can be driven and
+ * measured without a hand on it:
+ *
+ *   home | power | hold        the keys
+ *   tap X Y                    a finger at X,Y for a moment
+ *   down X Y | up              a finger that stays
+ *   stat                       screen, speed, memory
+ *   time SECONDS               sets the clock, in seconds since 1970
+ *   freeze H M B C             holds the clock at H:M, the battery at B percent, charging C
+ *   dump                       prints what is on the panel, each row with its number and a checksum
+ *   row N                      prints one row of it again
+ *   wake                       touches the screen for a moment, also while it sleeps
+ *   files | card               every file kept, with its size; the SD card
+ *   put SIZE CRC NAME          a game for the shelf, sent as tools/foil/put.py does
+ *   drop NAME                  takes one game off the shelf, with its saves
+ *   net and the rest           the network commands of core/net_console.h
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <dirent.h>
+#include <sys/stat.h>
+
+#include "app.h"
+#include "board.h"
+#include "hub.h"
+#include "hub_chat.h"
+#include "hub_voice.h"
+#include "weather.h"
+#include "driver/uart.h"
+#include "driver/uart_vfs.h"
+#include "engine.h"
+#include "esp_heap_caps.h"
+#include "esp_rom_crc.h"
+#include "esp_pthread.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "lvgl.h"
+#include "net_console.h"
+#include "port.h"
+#include "sdkconfig.h"
+
+/* Long enough for a network name and its password. */
+#define LINE 160
+#define LINE_UART CONFIG_ESP_CONSOLE_UART_NUM
+/* Above the network's thread (3) and below the one that reads the touch chip (6). The loop
+   sleeps every round, so whatever is below still gets its turn. */
+#define UI_PRIORITY 4
+
+static QueueHandle_t lines;
+
+/* A file into games/. The sender waits for every PUT line, so nothing outruns the port. */
+static void take_file(const char *line)
+{
+    unsigned size = 0, want = 0;
+    int skip = 0;
+    char path[260], temp[270];
+    uint8_t piece[512];
+    if (sscanf(line, "%u %x %n", &size, &want, &skip) != 2 || !skip || !line[skip] || strchr(line + skip, '/') || !foil_engine_for(line + skip)) {
+        puts("PUT refused");
+        return;
+    }
+    uint64_t total, free_bytes;
+    port_storage_usage(&total, &free_bytes);
+    snprintf(path, sizeof path, "%s/games/%s", port_data_dir(), line + skip);
+    snprintf(temp, sizeof temp, "%s.new", path);
+    FILE *f = free_bytes > size + (256u << 10) ? fopen(temp, "wb") : NULL;
+    if (!f) {
+        puts("PUT no room");
+        return;
+    }
+    uint32_t crc = 0;
+    unsigned got = 0;
+    bool good = true;
+    while (good && got < size) {
+        printf("PUT %u\n", got);
+        const unsigned n = size - got < sizeof piece ? size - got : sizeof piece;
+        for (unsigned have = 0; good && have < n;) {
+            const int r = uart_read_bytes(LINE_UART, piece + have, n - have, pdMS_TO_TICKS(3000));
+            good = r > 0;
+            if (good) have += (unsigned) r;
+        }
+        good = good && fwrite(piece, 1, n, f) == n;
+        crc = esp_rom_crc32_le(crc, piece, n);
+        got += n;
+    }
+    good = fclose(f) == 0 && good && crc == want && foil_replace_file(temp, path);
+    if (!good) remove(temp);
+    puts(good ? "PUT done" : "PUT failed");
+    static const char scan[LINE] = "scan";
+    if (good) xQueueSend(lines, scan, portMAX_DELAY);
+}
+
+static void print_files(void)
+{
+    static const char *const folders[] = {"games", "saves", "art", "info", "config", "notes", "rec", ""};
+    char dir[200], path[480];
+    struct stat st;
+    for (size_t i = 0; i < sizeof folders / sizeof *folders; i++) {
+        snprintf(dir, sizeof dir, "%s%s%s", port_data_dir(), folders[i][0] ? "/" : "", folders[i]);
+        DIR *d = opendir(dir);
+        for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
+            snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+            if (stat(path, &st) == 0) printf("FILE %8ld %s/%s%s\n", (long) st.st_size, folders[i], e->d_name, S_ISDIR(st.st_mode) ? "/" : "");
+        }
+        if (d) closedir(d);
+    }
+}
+
+static void serial_task(void *unused)
+{
+    (void) unused;
+    char line[LINE];
+    while (fgets(line, sizeof line, stdin)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strcmp(line, "wake")) {
+            /* The interface is not listening while the screen sleeps, so this one acts here. */
+            board_fake_touch(512, 300, true);
+            vTaskDelay(pdMS_TO_TICKS(400));
+            board_fake_touch(0, 0, false);
+            puts("OK wake");
+        } else if (!strncmp(line, "put ", 4)) {
+            take_file(line + 4);
+        } else if (line[0]) {
+            xQueueSend(lines, line, 0);
+        }
+    }
+    vTaskDelete(NULL);
+}
+
+static void print_stat(void)
+{
+    int fps = 0, drawn = 0, work = 0;
+    bool charging = false;
+    foil_play_stats(&fps, &drawn, &work);
+    const int battery = port_battery(&charging);
+    printf("STAT screen=%s picked=%d game=%s fps=%d drawn=%d work_us=%d engine_us=%d push_us=%d ui_ms=%d ui_worst_ms=%d ram=%u psram=%u battery=%d card=%d refreshes=%u games=%d store=%d\n",
+           foil_ui_screen(), foil_ui_picked(), foil_settings.last, fps, drawn, work, foil_play_engine_us(), board_present_us(), board_render_ms(false), board_render_ms(true),
+           (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+           battery, store_on_card(), board_refreshes(), foil_game_count, (int) foil_store_state());
+}
+
+/* How fast the chip itself runs, apart from any game: a plain loop, then memory far away. */
+static void bench(void)
+{
+    volatile uint32_t sum = 0;
+    int64_t began = esp_timer_get_time();
+    for (uint32_t i = 0; i < 10000000; i++) sum += i ^ (sum >> 3);
+    const int loop_ms = (int) ((esp_timer_get_time() - began) / 1000);
+    const size_t size = 1024 * 1024;
+    uint8_t *far = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+    int far_ms = -1;
+    if (far) {
+        began = esp_timer_get_time();
+        for (int pass = 0; pass < 4; pass++) {
+            for (size_t i = 0; i < size; i += 4) far[i] = (uint8_t) (far[(i * 7919) % size] + 1);
+        }
+        far_ms = (int) ((esp_timer_get_time() - began) / 1000);
+        free(far);
+    }
+    printf("BENCH loop_ms=%d far_ms=%d\n", loop_ms, far_ms);
+}
+
+static int64_t fake_up_at;
+
+static void command(const char *line)
+{
+    int x = 0, y = 0, battery = 0, charging = 0;
+    char reply[256];
+    if (foil_net_command(line, reply, sizeof reply)) {
+        puts(reply);
+        return;
+    }
+    if (!strcmp(line, "home")) foil_ui_key(FOIL_KEY_HOME, false);
+    else if (!strcmp(line, "hold")) foil_ui_key(FOIL_KEY_HOME, true);
+    else if (!strcmp(line, "power")) foil_ui_key(FOIL_KEY_POWER, false);
+    else if (!strncmp(line, "time ", 5)) port_clock_set(atoll(line + 5));
+    else if (!strcmp(line, "stat")) print_stat();
+    else if (!strcmp(line, "bench")) bench();
+    else if (!strcmp(line, "files")) print_files();
+    else if (!strcmp(line, "scan")) foil_library_scan();
+    else if (!strncmp(line, "drop ", 5)) {
+        /* One game by its file name, with what it saved. */
+        for (int i = 0; i < foil_game_count; i++) {
+            if (strcmp(foil_games[i].file, line + 5)) continue;
+            printf("DROP %d\n", foil_library_remove(i, true));
+            break;
+        }
+    }
+    else if (!strcmp(line, "i2c")) board_i2c_scan();
+    else if (!strncmp(line, "ask ", 4)) printf("ASK taken=%d\n", foil_chat_ask(line + 4, (unsigned char) line[4] >= 0x80, NULL, 0));
+    else if (!strcmp(line, "hear")) printf("HEAR taken=%d\n", foil_voice_begin(foil_settings.lang == 0));
+    else if (!strcmp(line, "heard")) {
+        int low, high;
+        foil_voice_range(&low, &high);
+        printf("HEARD state=%d used=%d low=%d high=%d\n", (int) foil_voice_state(), foil_voice_used(), low, high);
+    }
+    else if (!strcmp(line, "answer")) printf("ANSWER state=%d bytes=%d weather=%d\n", (int) foil_chat_state(), (int) strlen(foil_chat_reply()), foil_weather_seen());
+    else if (!strcmp(line, "card")) store_card_print();
+    else if (!strcmp(line, "dump")) {
+        board_shot_print(-1);
+        return;
+    } else if (sscanf(line, "row %d", &x) == 1) {
+        board_shot_print(x);
+        return;
+    } else if (sscanf(line, "freeze %d %d %d %d", &x, &y, &battery, &charging) == 4) {
+        foil_ui_freeze(x, y, battery, charging != 0);
+    }
+    else if (!strcmp(line, "up")) board_fake_touch(0, 0, false);
+    else if (sscanf(line, "tap %d %d", &x, &y) == 2) {
+        board_fake_touch(x, y, true);
+        fake_up_at = esp_timer_get_time() + 90000;
+    } else if (sscanf(line, "down %d %d", &x, &y) == 2) {
+        board_fake_touch(x, y, true);
+    } else {
+        printf("unknown: %s\n", line);
+        return;
+    }
+    if (strcmp(line, "stat") != 0) printf("OK %s\n", line);
+}
+
+/* The game stops where it is: what it saves next would have nowhere to go. */
+static void card_gone(void)
+{
+    puts("CARD gone");
+    if (foil_play_state() == FOIL_PLAY_RUNNING) foil_ui_key(FOIL_KEY_HOME, false);
+}
+
+static uint32_t tick(void) { return (uint32_t) (esp_timer_get_time() / 1000); }
+
+void app_main(void)
+{
+    vTaskPrioritySet(NULL, UI_PRIORITY);
+    board_start();
+    store_start();
+    lv_init();
+    lv_tick_set_cb(tick);
+    board_display();
+
+    /* The game thread: second core, above the interface. */
+    esp_pthread_cfg_t game = esp_pthread_get_default_config();
+    game.stack_size = 32768;
+    /* Its stack lives in the big memory: 32 KB of the small one is more than is left once the network is up. */
+    game.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    game.prio = 18;
+    game.pin_to_core = 1;
+    game.thread_name = "game";
+    esp_pthread_set_cfg(&game);
+
+    foil_ui_start();
+
+    uart_driver_install(LINE_UART, 1024, 0, 0, NULL, 0); /* two pieces of a file */
+    uart_vfs_dev_use_driver(LINE_UART);
+    lines = xQueueCreate(8, LINE);
+    xTaskCreatePinnedToCore(serial_task, "serial", 5120, NULL, 2, NULL, 0);
+    printf("READY cookingfoil %s\n", FOIL_VERSION);
+
+    char line[LINE];
+    for (;;) {
+        const uint32_t wait = lv_timer_handler();
+        foil_ui_tick();
+        if (store_card_lost()) card_gone();
+        switch (board_key()) {
+        case BOARD_KEY_HOME: foil_ui_key(FOIL_KEY_HOME, false); break;
+        case BOARD_KEY_HOME_LONG: foil_ui_key(FOIL_KEY_HOME, true); break;
+        default: break;
+        }
+        if (fake_up_at && esp_timer_get_time() >= fake_up_at) {
+            board_fake_touch(0, 0, false);
+            fake_up_at = 0;
+        }
+        while (xQueueReceive(lines, line, 0) == pdTRUE) command(line);
+        vTaskDelay(pdMS_TO_TICKS(wait < 5 ? 5 : wait > 10 ? 10 : wait));
+    }
+}

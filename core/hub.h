@@ -111,3 +111,15 @@ int foil_store_progress(void);
 void foil_store_cancel(void);
 /* Counts up each time a fetch has finished and the library has a new game. */
 int foil_store_arrivals(void);
+
+typedef struct {
+    char version[32];
+    char id[48];
+    char sha[65];
+    uint32_t size;
+    bool checking, ready, available, failed;
+} foil_update_t;
+
+void foil_update_check(void);
+void foil_update_state(foil_update_t *out);
+bool foil_update_start(void);

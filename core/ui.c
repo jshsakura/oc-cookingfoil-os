@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "art.h"
+#include "hub_blue.h"
 #include "ui_kit.h"
 
 #define REST_AFTER_MS 60000
@@ -27,7 +28,7 @@ static const theme_t THEMES[FOIL_THEMES] = {
 };
 static const char *const THEME_NAMES[FOIL_THEMES] = {"기본", "다크", "네이비", "퍼플", "그린", "핑크", "레이더", "고양이"};
 static const char *const SCREEN_NAMES[] = {"none", "home", "menu", "store", "detail", "play", "pause", "saves",
-                                           "set", "message", "clock", "storage", "wifi", "hub", "touch", "apps", "app", "shop", "keys", "item", "picks", "clean"};
+                                           "set", "message", "clock", "storage", "wifi", "hub", "touch", "apps", "app", "shop", "keys", "item", "picks", "clean", "blue", "version"};
 
 static screen_t now, wanted;
 #define ARRIVE_MS 160
@@ -201,11 +202,18 @@ static void go(screen_t to, lv_screen_load_anim_t how);
 static screen_t under = S_NONE;
 static bool peeking;
 
+/* What a phone was asked in to for ends with its screen. */
+static void stop_setup(void)
+{
+    if (now == S_WIFI && foil_wifi_state() == FOIL_WIFI_SETUP) foil_wifi_setup_end();
+    if (now == S_BLUE && foil_blue_state() == FOIL_BLUE_PAIRING) foil_blue_stop();
+}
+
 /* One step back along the way in. The side key, a drag to the right and the arrow all end here. */
 static void back(void)
 {
     if (now == S_APP && ui_app_back()) return;
-    if (now == S_WIFI && foil_wifi_state() == FOIL_WIFI_SETUP) foil_wifi_setup_end();
+    stop_setup();
     const screen_t to = behind(now);
     backing = now != S_HOME;
     /* A step back fades: nothing travels, the screen before is simply there again. */
@@ -464,10 +472,11 @@ static void hub_update(void)
     char words[16];
     time_words(words, sizeof words);
     lv_label_set_text(hub.time, words[0] ? words : "--:--");
-    /* Joined, but the time has not come yet: say that, not that all is well. */
+    /* Green once joined; a butter dot while joining, and while the time has yet to come; struck out without a network. */
     const bool up = wifi == FOIL_WIFI_UP, wait = wifi == FOIL_WIFI_JOINING || (up && !set);
-    lv_label_set_text(hub.state, ui_word(wait ? (up ? "시간 동기화 중" : "연결하는 중") : up ? "연결됨" : "오프라인"));
-    lv_obj_set_style_text_color(hub.state, C(up && !wait ? ui.T->good : ui.T->quiet), 0);
+    lv_obj_clean(hub.state);
+    ui_icon(hub.state, up || wait ? &foil_icon_net : &foil_icon_cut, up && !wait ? ui.T->good : ui.T->quiet);
+    if (wait) lv_obj_center(ui_icon(lv_obj_get_child(hub.state, 0), &foil_spot_net, BUTTER));
 }
 
 static void menu(void)
@@ -493,7 +502,7 @@ static void menu(void)
     ui_press(mid, ui.T->line, ACT(A_GO, S_CLOCK));
     hub.time = ui_text(mid, "", &foil_digits_46, ui.T->ink);
     lv_obj_align(hub.time, LV_ALIGN_CENTER, 0, -P(14));
-    hub.state = ui_text(mid, "", &foil_text_20, ui.T->quiet);
+    hub.state = ui_group(mid, 0);
     lv_obj_align(hub.state, LV_ALIGN_CENTER, 0, P(32));
     hub.minute = hub.wifi = -1;
     hub_update();
@@ -561,19 +570,21 @@ static void settings_ring(void)
     const int full = all ? LV_CLAMP(1, (int) ((all - free_bytes) * 100 / all), 100) : 0;
     const foil_wifi_state_t wifi = foil_wifi_state();
     const bool level = foil_settings.brightness != 0;
+    foil_update_t upd;
+    foil_update_state(&upd);
     const ui_ring_item_t items[RING_ITEMS] = {
         {&foil_icon_paint, "테마", THEME_NAMES[foil_settings.theme], "변경", "화면의 색과\n분위기를 바꿉니다", 0, 0, ACT(A_THEME, 0), NULL, NULL, 0},
         {&foil_icon_sun, "밝기", level ? "" : "자동", NULL, "가운데를 누르면\n자동으로 맞춥니다", lit() / 10, 10, ACT(A_BRIGHT, 2), ACT(A_BRIGHT, -1), ACT(A_BRIGHT, 1), 0},
         {&foil_icon_globe, "언어", foil_settings.lang ? "English" : "한국어", "변경", "메뉴와 안내에\n쓰는 말입니다", 0, 0, ACT(A_LANG, 0), NULL, NULL, 0},
         {&foil_icon_clock, "잠금 화면", ui_face_name(foil_settings.rest_clock ? foil_settings.lock : -1), "변경", "쉬는 동안 보여 줄\n시계를 고릅니다", 0, 0, ACT(A_REST, 0), NULL, NULL, 0},
-        {&foil_icon_pad, "게임 화면", foil_settings.pad ? "전체 화면" : foil_settings.big ? "크게" : "기본", "변경", "게임 그림의 크기와\n버튼을 바꿉니다", 0, 0, ACT(A_PAD, 0), NULL, NULL, 0},
         {&foil_icon_sound, "소리", "", NULL, "게임과 알림의\n소리 크기", foil_settings.volume / 10, 10, NULL, ACT(A_VOLUME, -1), ACT(A_VOLUME, 1), 0},
         {&foil_icon_net, "와이파이", wifi == FOIL_WIFI_UP ? foil_wifi_name() : wifi == FOIL_WIFI_JOINING ? "연결 중" : "꺼짐", "열기", "인터넷에 연결할\n와이파이입니다", 0, 0,
          ACT(A_GO, S_WIFI), NULL, NULL, 0},
+        {&foil_icon_blue, "블루투스", ui_blue_word(), "열기", "와이파이 없이\n시간을 맞춥니다", 0, 0, ACT(A_GO, S_BLUE), NULL, NULL, 0},
         {&foil_icon_link, "허브", foil_hub_state() == FOIL_HUB_READY ? "연결됨" : "연결 안 됨", "열기", "게임을 받아 오는\n내 서버입니다", 0, 0, ACT(A_GO, S_HUB), NULL, NULL, 0},
         {&foil_icon_box, "저장 공간", room, "상세", more, 0, 0, ACT(A_GO, S_STORAGE), NULL, NULL, full},
-        {&foil_icon_aim, "터치 보정", "", "열기", "누른 곳이 어긋나면\n바로잡습니다", 0, 0, ACT(A_GO, S_TOUCH), NULL, NULL, 0},
-        {&foil_icon_info, "버전", FOIL_VERSION, NULL, "이 기기에 설치된\n쿠킹호일입니다", 0, 0, NULL, NULL, NULL, 0},
+        {&foil_icon_aim, "터치 보정", "", "시작", "누른 곳이 어긋나면\n바로잡습니다", 0, 0, ACT(A_GO, S_TOUCH), NULL, NULL, 0},
+        {&foil_icon_info, "버전", FOIL_VERSION, upd.available ? "업데이트" : "열기", upd.available ? "새 버전을 설치할 수\n있습니다" : "업데이트를 확인하고\n설치합니다", 0, 0, ACT(A_GO, S_VERSION), NULL, NULL, 0},
     };
     for (int i = 0; i < RING_ITEMS; i++) {
         const bool on = i == ring_at;
@@ -600,9 +611,7 @@ static void settings(void)
     ui_row(l, "언어", foil_settings.lang ? "English" : "한국어", ACT(A_LANG, 0));
     ui_lead(&foil_icon_clock);
     ui_row(l, "잠금 화면", ui_face_name(foil_settings.rest_clock ? foil_settings.lock : -1), ACT(A_REST, 0));
-    ui_section(l, "게임");
-    ui_lead(&foil_icon_pad);
-    ui_row(l, "게임 화면", foil_settings.pad ? "전체 화면" : foil_settings.big ? "크게" : "기본", ACT(A_PAD, 0));
+    ui_section(l, "소리");
     ui_lead(&foil_icon_sound);
     ui_row_level(l, "소리", volume_level(), 3, ACT(A_VOLUME, 0));
     ui_section(l, "연결");
@@ -610,6 +619,10 @@ static void settings(void)
     ui_lead(&foil_icon_net);
     ui_row(l, "와이파이", wifi == FOIL_WIFI_UP ? foil_wifi_name() : wifi == FOIL_WIFI_JOINING ? "연결 중" : "꺼짐",
            ACT(A_GO, S_WIFI));
+    if (foil_blue_state() != FOIL_BLUE_NONE) {
+        ui_lead(&foil_icon_blue);
+        ui_row(l, "블루투스", ui_blue_word(), ACT(A_GO, S_BLUE));
+    }
     ui_lead(&foil_icon_link);
     ui_row(l, "허브", foil_hub_state() == FOIL_HUB_READY ? "연결됨" : "연결 안 됨", ACT(A_GO, S_HUB));
     ui_section(l, "기기");
@@ -621,7 +634,29 @@ static void settings(void)
     ui_lead(&foil_icon_aim);
     ui_row(l, "터치 보정", "", ACT(A_GO, S_TOUCH));
     ui_lead(&foil_icon_info);
-    ui_row(l, "버전", FOIL_VERSION, NULL);
+    ui_row(l, "버전", FOIL_VERSION, ACT(A_GO, S_VERSION));
+}
+
+static bool ver_checking;
+
+static void version_screen(void)
+{
+    foil_update_t u;
+    foil_update_state(&u);
+    ver_checking = u.checking;
+    lv_obj_t *l = ui_list("버전");
+    ui_lead(&foil_icon_info);
+    ui_row(l, "현재 버전", FOIL_VERSION, NULL);
+    if (u.available) {
+        char sub[48];
+        snprintf(sub, sizeof sub, "v%s", u.version);
+        ui_lead(&foil_icon_down);
+        ui_row(l, "업데이트", sub, ACT(A_OTA_GO, 0));
+    } else {
+        const char *st = u.checking ? "확인 중" : u.ready ? "최신 버전" : u.failed ? "확인 실패" : foil_hub_state() == FOIL_HUB_READY ? "" : "허브 미연결";
+        ui_lead(&foil_icon_again);
+        ui_row(l, "업데이트 확인", st, u.checking ? NULL : ACT(A_OTA_CHECK, 0));
+    }
 }
 
 static void message_screen(void)
@@ -703,11 +738,13 @@ static void build(screen_t s)
     case S_CLEAN: ui_clean_screen(); break;
     case S_WIFI: ui_wifi_screen("와이파이"); break;
     case S_HUB: ui_hub_screen(); break;
+    case S_BLUE: ui_blue_screen(); break;
+    case S_VERSION: version_screen(); break;
     case S_TOUCH: ui_touch_screen(); break;
     default: message_screen(); break;
     }
     switch (s) {
-    case S_HOME: case S_STORE: case S_SAVES: case S_SET: case S_STORAGE: case S_PICKS: case S_CLEAN: case S_WIFI: case S_HUB: case S_MESSAGE: case S_APPS: {
+    case S_HOME: case S_STORE: case S_SAVES: case S_SET: case S_STORAGE: case S_PICKS: case S_CLEAN: case S_WIFI: case S_HUB: case S_BLUE: case S_VERSION: case S_MESSAGE: case S_APPS: {
         back_tab(s);
         break;
     }
@@ -772,7 +809,7 @@ void ui_on_action(lv_event_t *e)
         /* The menu key on the game screen: the game has to stop drawing before the menu does. */
         if (n == S_PAUSE && now == S_PLAY) foil_play_pause();
         if (n == S_PICKS) ui_picks_none();
-        if (now == S_WIFI && foil_wifi_state() == FOIL_WIFI_SETUP) foil_wifi_setup_end();
+        stop_setup();
         if (n == S_TOUCH) {
             ui_touch_begin();
             ui_again();
@@ -819,12 +856,20 @@ void ui_on_action(lv_event_t *e)
         if (ui_clean_do(n)) back();
         else ui_again();
         break;
+    case A_OTA_CHECK:
+        foil_update_check();
+        ui_again();
+        break;
+    case A_OTA_GO:
+        if (!foil_update_start()) ui_again();
+        break;
     case A_QUIT:
         if (n) foil_play_drop();
         else foil_play_stop();
         foil_net_rest(false);
         wanted = S_HOME;
         break;
+    case A_BLUE: ui_blue_act(n); ui_again(); break;
     case A_WIFI_SETUP: foil_wifi_setup_begin(); ui_again(); break;
     case A_WIFI_FORGET: foil_wifi_forget(); foil_wifi_setup_begin(); ui_again(); break;
     case A_PAIR:
@@ -977,7 +1022,7 @@ static screen_t behind(screen_t s)
     switch (s) {
     case S_HOME: return S_MENU;
     case S_STORE: case S_SAVES: case S_SET: return S_MENU;
-    case S_STORAGE: case S_WIFI: case S_HUB: case S_TOUCH: return S_SET;
+    case S_STORAGE: case S_WIFI: case S_HUB: case S_BLUE: case S_VERSION: case S_TOUCH: return S_SET;
     case S_PICKS: case S_CLEAN: return S_STORAGE;
     case S_DETAIL: return S_HOME;
     case S_APP: return S_APPS;
@@ -1029,7 +1074,7 @@ void foil_ui_key(foil_key_t key, bool long_press)
             go(S_CLOCK, LV_SCREEN_LOAD_ANIM_FADE_IN);
         }
     } else {
-        if (now == S_WIFI && foil_wifi_state() == FOIL_WIFI_SETUP) foil_wifi_setup_end();
+        stop_setup();
         peeking = now != S_CLOCK && now != S_MESSAGE && now != S_TOUCH;
         under = peeking ? now : S_NONE;
         go(S_MENU, LV_SCREEN_LOAD_ANIM_FADE_IN);
@@ -1073,6 +1118,11 @@ void foil_ui_tick(void)
     if (now == S_CLOCK) ui_face_tick();
     if (ui_game_stale()) ui_again();
     if (now == S_MENU) hub_update();
+    if (now == S_VERSION) {
+        foil_update_t u;
+        foil_update_state(&u);
+        if (u.checking != ver_checking) ui_again();
+    }
     if (now == S_PLAY) ui_play_tick();
     ui_apps_tick(now == S_APP);
     dial_tick();
@@ -1100,7 +1150,7 @@ int foil_ui_picked(void) { return picked; }
 #define TAP_SLACK 22
 
 /* Posters of games on the device are kept; of the rest, the newest that fit in this much. */
-#define ART_KEEP (1536 * 1024)
+#define ART_KEEP (512 * 1024)
 
 static bool art_owned(const char *key)
 {

@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Makes a .foil file from a folder:  uv run --with pillow tools/foil/build.py <folder> <out.foil>
+
+The folder holds foil.json:
+  sources   C or C++ files of the program
+  flags     extra flags for the compiler (optional)
+  letters   {name: {size, text (more letters to bake), font}}   every letter in the sources is baked
+  pictures  {name: {file, cell: [w, h], count, colors}}          a sheet cut left to right, top to bottom
+  pieces    {name: file}   as they are: a wave (16 kHz mono IMA ADPCM), a .tpr.z, any data
+Paths are from the folder. ~ works.
+
+A pack:     "FOILAPP1", u16 pieces, u16 0, then per piece char name[20], u32 at, u32 packed, u32 size.
+            packed == size is stored as it is, else zlib. Little endian.
+Letters:    "TFN1", u16 letters, u16 line height, per letter u32 code, u32 at, u8 w, u8 h, i8 x, i8 y,
+            u8 step, 3 x 0; then the shapes, two bits a pixel from the low end.
+Pictures:   "TPR2", u16 frames, w, h, colours, i16 foot x, y, u32 bytes; per colour u16 RGB565, u8 alpha, 0;
+            per frame u32 at, u16 x, y, w, h; at `at` h x u16 length of each row, then the rows:
+            00nnnnnn skip n+1 | 01nnnnnn colour: n+1 times | 1nnnnnnn colours: n+1 as they are.
+"""
+import json, re, struct, subprocess, sys, tempfile, zlib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+FONT = HERE.parents[1] / "ui/assets/foil_bold.otf"
+
+
+def path(folder, name):
+    p = Path(name).expanduser()
+    return p if p.is_absolute() else folder / p
+
+
+def program(folder, spec):
+    sources = [path(folder, s) for s in spec["sources"]]
+    plus = any(s.suffix in (".cpp", ".cc") for s in sources)
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "app.wasm"
+        line = ["uvx", "--from", "ziglang", "python-zig", "c++" if plus else "cc", "-target", "wasm32-wasi", "-mexec-model=reactor", "-Oz", "-s",
+                f"-I{HERE}", "-Wl,-z,stack-size=32768", "-Wall", *(["-fno-exceptions", "-fno-rtti"] if plus else []), *spec.get("flags", []),
+                "-o", str(out), *map(str, sources)]
+        subprocess.run(line, check=True, cwd=folder)
+        return out.read_bytes()
+
+
+def letters(folder, spec, sources):
+    from PIL import Image, ImageDraw, ImageFont
+    font = ImageFont.truetype(str(path(folder, spec["font"]) if "font" in spec else FONT), spec["size"])
+    words = spec.get("text", "") + "".join("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', s)) for s in sources)
+    codes = sorted({ord(c) for c in words if ord(c) > 126} | set(range(32, 127)))
+    up, down = font.getmetrics()
+    table, shapes, at = b"", b"", 8 + 16 * len(codes)
+    for code in codes:
+        c = chr(code)
+        x0, y0, x1, y1 = font.getbbox(c)
+        w, h = max(0, x1 - x0), max(0, y1 - y0)
+        bits = bytearray((w * h + 3) // 4)
+        if bits:
+            im = Image.new("L", (w, h))
+            ImageDraw.Draw(im).text((-x0, -y0), c, 255, font=font)
+            for i, v in enumerate(im.tobytes()):
+                bits[i >> 2] |= ((v + 42) // 85) << ((i & 3) * 2)
+        table += struct.pack("<IIBBbbB3x", code, at, w, h, x0, y0, round(font.getlength(c)))
+        shapes += bits
+        at += len(bits)
+    return struct.pack("<4sHH", b"TFN1", len(codes), up + down) + table + shapes
+
+
+def row(r):
+    out, lit, i = bytearray(), bytearray(), 0
+    def flush():
+        while lit:
+            out.append(127 + min(128, len(lit)))
+            out.extend(lit[:128])
+            del lit[:128]
+    while i < len(r):
+        j = i
+        while j < len(r) and r[j] == r[i] and j - i < 64:
+            j += 1
+        if r[i] == 0:
+            flush()
+            if any(r[j:]):
+                out.append(j - i - 1)
+        elif j - i >= 3:
+            flush()
+            out += bytes((63 + j - i, r[i]))
+        else:
+            lit += r[i:j]
+        i = j
+    flush()
+    return bytes(out)
+
+
+def pictures(folder, spec):
+    from PIL import Image
+    im = Image.open(path(folder, spec["file"])).convert("RGBA")
+    w, h = spec.get("cell", im.size)
+    across = im.width // w
+    count = spec.get("count", across * (im.height // h))
+    strip = Image.new("RGBA", (w, h * count))
+    for i in range(count):
+        x, y = i % across * w, i // across * h
+        strip.paste(im.crop((x, y, x + w, y + h)), (0, i * h))
+    q = strip.quantize(spec.get("colors", 63), method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+    raw = q.getpalette("RGBA")
+    inks = [tuple(raw[i:i + 4]) for i in range(0, len(raw), 4)]
+    clear = {i for i, k in enumerate(inks) if k[3] < 8}
+    solid = [i for i in range(len(inks)) if i not in clear]
+    swap = bytes(solid.index(i) + 1 if i in solid else 0 for i in range(len(inks))) + bytes(256 - len(inks))
+    px = q.tobytes().translate(swap)
+    head = struct.pack("<HBB", 0, 0, 0) + b"".join(struct.pack("<HBB", inks[i][0] >> 3 << 11 | inks[i][1] >> 2 << 5 | inks[i][2] >> 3, inks[i][3], 0) for i in solid)
+    at, table, body = 20 + len(head) + 12 * count, b"", b""
+    for f in range(count):
+        rows = [px[(f * h + y) * w:(f * h + y + 1) * w] for y in range(h)]
+        ys = [y for y, r in enumerate(rows) if any(r)] or [0]
+        y0, y1 = ys[0], ys[-1] + 1
+        x0 = min((len(r) - len(r.lstrip(b"\0")) for r in rows[y0:y1] if any(r)), default=0)
+        x1 = max((len(r.rstrip(b"\0")) for r in rows[y0:y1]), default=1) or 1
+        packed = [row(r[x0:x1]) for r in rows[y0:y1]]
+        b = struct.pack(f"<{len(packed)}H", *map(len, packed)) + b"".join(packed)
+        b += bytes(-len(b) % 4)
+        table += struct.pack("<I4H", at + len(body), x0, y0, x1 - x0, y1 - y0)
+        body += b
+    foot = spec.get("foot", [w // 2, h])
+    return struct.pack("<4s4H2hI", b"TPR2", count, w, h, len(solid) + 1, *foot, at + len(body)) + head + table + body
+
+
+def main(folder, out):
+    folder = Path(folder).resolve()
+    spec = json.loads((folder / "foil.json").read_text())
+    sources = [path(folder, s).read_text() for s in spec["sources"]]
+    pieces = {"app.wasm": program(folder, spec)}
+    for name, s in spec.get("letters", {}).items():
+        pieces[name] = letters(folder, s, sources)
+    for name, s in spec.get("pictures", {}).items():
+        pieces[name] = pictures(folder, s)
+    for name, s in spec.get("pieces", {}).items():
+        data = path(folder, s).read_bytes()
+        pieces[name] = zlib.decompress(data) if s.endswith(".z") else data
+    at, table, body = 12 + 32 * len(pieces), b"", b""
+    for name, data in pieces.items():
+        if len(name.encode()) > 19 or not data:
+            sys.exit(f"{name}: an empty piece, or a name longer than 19 bytes")
+        packed = zlib.compress(data, 9)
+        # A recording is read as it plays, so it stays as it is; so does what does not shrink.
+        if data[:4] == b"RIFF" or len(packed) >= len(data):
+            packed = data
+        elif len(data) > 2 << 20:
+            sys.exit(f"{name}: {len(data)} bytes; the device unpacks at most 2 MB at once")
+        table += struct.pack("<20sIII", name.encode(), at + len(body), len(packed), len(data))
+        body += packed
+        print(f"{name:20} {len(data):8} {len(packed):8}")
+    Path(out).write_bytes(b"FOILAPP1" + struct.pack("<HH", len(pieces), 0) + table + body)
+    print(f"{out}: {at + len(body)} bytes")
+
+
+main(*sys.argv[1:])

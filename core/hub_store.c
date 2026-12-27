@@ -9,6 +9,13 @@
 #include "hub_internal.h"
 #include "sha256.h"
 
+#ifdef ESP_PLATFORM
+#include "esp_image_format.h"
+#include "esp_ota_ops.h"
+#include "esp_partition.h"
+#include "esp_system.h"
+#endif
+
 #define STORE_MAX 256
 #define PAGE_SIZE 200 /* the most the hub gives at once: each call is a handshake of its own */
 #define SHELF 9 /* the games a shelf holds */
@@ -80,6 +87,33 @@ static bool hash_bytes(const char *hex, uint8_t out[32])
         out[i] = (uint8_t) strtoul(two, NULL, 16);
     }
     return true;
+}
+
+static foil_update_t upd;
+static bool upd_wanted;
+
+static void scan_firmware(const char *json)
+{
+    foil_update_t found = {.ready = true};
+    for (const char *g = foil_json_first(foil_json_member(json, "homebrew")); g; g = foil_json_next(g)) {
+        char text[64], board[64], chip[32];
+        foil_json_string(foil_json_member(g, "platform"), text, sizeof text);
+        if (strcmp(text, PLATFORM)) continue;
+        foil_json_string(foil_json_member(g, "kind"), text, sizeof text);
+        if (strcmp(text, "firmware")) continue;
+        foil_json_string(foil_json_member(g, "board"), board, sizeof board);
+        foil_json_string(foil_json_member(g, "chip"), chip, sizeof chip);
+        if (board[0] ? strcmp(board, FOIL_BOARD) != 0 : strcmp(chip, "esp32s3") != 0) continue;
+        foil_json_string(foil_json_member(g, "id"), found.id, sizeof found.id);
+        foil_json_string(foil_json_member(g, "version"), found.version, sizeof found.version);
+        foil_json_string(foil_json_member(g, "hash"), found.sha, sizeof found.sha);
+        found.size = (uint32_t) foil_json_number(foil_json_member(g, "size"));
+        found.available = found.id[0] && found.version[0] && strcmp(found.version, FOIL_VERSION) != 0;
+        break;
+    }
+    lock();
+    upd = found;
+    unlock();
 }
 
 /* The hub's apps for this kind of device. */
@@ -338,6 +372,7 @@ static int ask_apps(const call_t *c, char etag[ETAG_MAX], struct foil_entry *ent
         static int (*const ORDER[])(const void *, const void *) = {by_name, by_likes, by_day};
         char path[200];
         add_apps(a.text, entries, count);
+        scan_firmware(a.text);
         homebrew_path(path, sizeof path);
         foil_write_file(path, a.text, a.length);
         for (int order = FOIL_BY_AGE; order >= FOIL_BY_NAME; order--) {
@@ -821,4 +856,87 @@ void foil_store_gone(const char *file)
         if (!strcasecmp(net.entries[i].item.file, file)) net.entries[i].item.have = false;
     }
     unlock();
+}
+
+void foil_update_check(void)
+{
+    lock();
+    upd.checking = true;
+    upd.failed = false;
+    upd_wanted = true;
+    unlock();
+}
+
+void foil_update_state(foil_update_t *out)
+{
+    lock();
+    *out = upd;
+    unlock();
+}
+
+void step_update(void)
+{
+    lock();
+    const bool want = upd_wanted;
+    upd_wanted = false;
+    unlock();
+    if (!want) return;
+
+    if (foil_wifi_state() != FOIL_WIFI_UP || foil_hub_state() != FOIL_HUB_READY) {
+        lock();
+        upd.checking = false;
+        upd.failed = true;
+        unlock();
+        return;
+    }
+    const call_t c = call_now();
+    answer_t a = {.epoch = c.epoch};
+    char etag[ETAG_MAX] = "";
+    const int status = hub_get_newer(&c, "/api/homebrew", etag, collect, stop_stale, &a);
+    if (status == 200 && a.length && foil_json_member(a.text, "homebrew")) {
+        scan_firmware(a.text);
+    } else {
+        lock();
+        upd.checking = false;
+        upd.failed = true;
+        unlock();
+    }
+    free(a.text);
+}
+
+bool foil_update_start(void)
+{
+    char hub[128], token[96], id[48], sha[65];
+    lock();
+    const bool ok = upd.available && upd.id[0] && net.saved.hub[0] && net.saved.token[0];
+    snprintf(hub, sizeof hub, "%s", net.saved.hub);
+    snprintf(token, sizeof token, "%s", net.saved.token);
+    snprintf(id, sizeof id, "%s", upd.id);
+    snprintf(sha, sizeof sha, "%s", upd.sha);
+    unlock();
+    if (!ok) return false;
+
+    size_t hlen = strlen(hub);
+    while (hlen > 0 && hub[hlen - 1] == '/') hub[--hlen] = 0;
+
+    char path[200], body[512];
+    snprintf(path, sizeof path, "%s/config/update.conf", port_data_dir());
+    const int n = snprintf(body, sizeof body, "url=%s/api/homebrew/%s/download\ntoken=%s\nsha256=%s\n", hub, id, token, sha);
+    if (n <= 0 || (size_t) n >= sizeof body || !foil_write_file(path, body, (size_t) n)) return false;
+
+#ifdef ESP_PLATFORM
+    const esp_partition_t *ota1 = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, NULL);
+    if (!ota1) {
+        remove(path);
+        return false;
+    }
+    const esp_partition_pos_t pos = {.offset = ota1->address, .size = ota1->size};
+    esp_image_metadata_t meta;
+    if (esp_image_verify(ESP_IMAGE_VERIFY, &pos, &meta) != ESP_OK || esp_ota_set_boot_partition(ota1) != ESP_OK) {
+        remove(path);
+        return false;
+    }
+    esp_restart();
+#endif
+    return true;
 }

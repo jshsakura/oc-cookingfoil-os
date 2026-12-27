@@ -77,7 +77,9 @@ int main(void)
 
     for (int i = 0; i < 100; i++) snprintf(path, sizeof path, "voice/%03d.wav", i), put(path, 2, true);
     CHECK("more than one batch goes", foil_clean(FOIL_CLEAN_VOICE, true, false, false) == 500 && left("voice") == 0);
-    CHECK("what is told of games goes", foil_clean(FOIL_CLEAN_ART, true, false, false) == 16 && left("info") == 0);
+    for (int i = 0; i < 30; i++) snprintf(path, sizeof path, "art/p%02d.565", i), put(path, 10, true);
+    put("art/empty.565", 0, true), put("art/incoming.tmp", 7, true);
+    CHECK("posters and game info all go", foil_clean(FOIL_CLEAN_ART, true, false, false) == 300 + 7 + 16 && left("art") == 0 && left("info") == 0);
     CHECK("no save goes under a game that is open", foil_clean(FOIL_CLEAN_SAVES, true, true, false) == 0 && is("saves/a.gb.sav"));
     CHECK("every save goes", foil_clean(FOIL_CLEAN_SAVES, true, false, false) == 57 && left("saves") == 0);
     CHECK("settings, alarms, notes and games stay", is("config/foil.conf") && is("config/net.conf") && is("config/alarms.txt") && is("notes/n.txt") && is("games/a.gb"));

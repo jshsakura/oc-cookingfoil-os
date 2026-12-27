@@ -1,0 +1,690 @@
+/*
+ * Waveshare ESP32-P4-WIFI6-Touch-LCD-7B.
+ *
+ *   panel  EK79007, 1024x600, two-lane MIPI DSI. The chip sends the picture in PSRAM to the
+ *          panel sixty times a second by itself; whoever draws only writes to that memory
+ *   touch  GT911 on I2C, up to five fingers
+ *   sound  ES8311 and ES7210 on I2S, amplifier enable on GPIO53
+ *   keys   BOOT on GPIO35
+ *
+ * The panel sits upside down in its case, so every picture is written back to front and the
+ * touch chip's answer is turned round.
+ */
+#include "board.h"
+
+#include <assert.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+#include <time.h>
+
+#include "driver/gpio.h"
+#include "driver/i2c_master.h"
+#include "driver/i2s_std.h"
+#include "driver/ledc.h"
+#include "driver/uart.h"
+#include "esp_cache.h"
+#include "esp_codec_dev.h"
+#include "esp_codec_dev_defaults.h"
+#include "esp_heap_caps.h"
+#include "esp_lcd_ek79007.h"
+#include "esp_lcd_mipi_dsi.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_touch_gt911.h"
+#include "esp_ldo_regulator.h"
+#include "esp_log.h"
+#include "esp_random.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "lvgl.h"
+#include "port.h"
+
+#define TAG "board"
+
+#define WIDTH 1024
+#define HEIGHT 600
+#define PIN_SDA 7
+#define PIN_SCL 8
+#define PIN_LCD_RST 33
+#define PIN_LIGHT 32
+#define PIN_BOOT 35
+#define PIN_PA 53
+#define DSI_LDO 3
+#define DSI_LDO_MV 2500
+#define DSI_LANE_MBPS 1000
+
+#define UI_LINES 40
+#define TOUCH_POLL_MS 8
+#define FINGERS 5
+#define LONG_PRESS_US 700000
+
+static i2c_master_bus_handle_t i2c;
+static esp_lcd_panel_handle_t panel;
+static esp_lcd_touch_handle_t touch;
+static esp_codec_dev_handle_t speaker;
+static i2s_chan_handle_t speaker_wire;
+static SemaphoreHandle_t panel_lock, touch_lock;
+/* What the panel shows, from its own first pixel: our last one. */
+static uint16_t *glass;
+
+/* ----------------------------------------------------------------------- panel */
+
+static _Atomic unsigned refreshes;
+
+static bool on_refresh(esp_lcd_panel_handle_t which, esp_lcd_dpi_panel_event_data_t *event, void *ctx)
+{
+    (void) which, (void) event, (void) ctx;
+    atomic_fetch_add(&refreshes, 1);
+    return false;
+}
+
+unsigned board_refreshes(void) { return atomic_load(&refreshes); }
+
+/* The place of our pixel (x, y); the pixels to its right lie before it. */
+static inline uint16_t *spot(int x, int y) { return glass + (HEIGHT - 1 - y) * WIDTH + (WIDTH - 1 - x); }
+
+/* Rows `y` to `y + h - 1` go from the cache to the memory the panel is fed from. */
+static void sync_rows(int y, int h)
+{
+    if (h <= 0) return;
+    esp_cache_msync(spot(WIDTH - 1, y + h - 1), (size_t) h * WIDTH * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+}
+
+static void light_start(void)
+{
+    const ledc_timer_config_t timer = {
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .duty_resolution = LEDC_TIMER_10_BIT,
+        .timer_num = LEDC_TIMER_1,
+        .freq_hz = 5000,
+        .clk_cfg = LEDC_AUTO_CLK,
+    };
+    const ledc_channel_config_t channel = {
+        .gpio_num = PIN_LIGHT,
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel = LEDC_CHANNEL_1,
+        .timer_sel = LEDC_TIMER_1,
+        .flags.output_invert = 1,
+    };
+    ESP_ERROR_CHECK(ledc_timer_config(&timer));
+    ESP_ERROR_CHECK(ledc_channel_config(&channel));
+}
+
+static int light_percent = 100;
+
+static void light(int percent)
+{
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, (uint32_t) (1023 * percent / 100));
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
+}
+
+void port_brightness(int percent)
+{
+    if (percent == light_percent) return;
+    light_percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    light(light_percent);
+}
+
+static void panel_start(void)
+{
+    panel_lock = xSemaphoreCreateMutex();
+    light_start();
+    static esp_ldo_channel_handle_t power;
+    const esp_ldo_channel_config_t ldo = {.chan_id = DSI_LDO, .voltage_mv = DSI_LDO_MV};
+    ESP_ERROR_CHECK(esp_ldo_acquire_channel(&ldo, &power));
+
+    esp_lcd_dsi_bus_handle_t bus;
+    const esp_lcd_dsi_bus_config_t bus_config = {.bus_id = 0, .num_data_lanes = 2, .lane_bit_rate_mbps = DSI_LANE_MBPS};
+    ESP_ERROR_CHECK(esp_lcd_new_dsi_bus(&bus_config, &bus));
+    esp_lcd_panel_io_handle_t io;
+    const esp_lcd_dbi_io_config_t io_config = EK79007_PANEL_IO_DBI_CONFIG();
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_dbi(bus, &io_config, &io));
+    const esp_lcd_dpi_panel_config_t timing = EK79007_1024_600_PANEL_60HZ_CONFIG_CF(LCD_COLOR_FMT_RGB565);
+    ek79007_vendor_config_t vendor = {.mipi_config = {.dsi_bus = bus, .dpi_config = &timing}};
+    const esp_lcd_panel_dev_config_t dev = {
+        .reset_gpio_num = PIN_LCD_RST,
+        .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
+        .bits_per_pixel = 16,
+        .vendor_config = &vendor,
+    };
+    ESP_ERROR_CHECK(esp_lcd_new_panel_ek79007(io, &dev, &panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
+    void *fb = NULL;
+    ESP_ERROR_CHECK(esp_lcd_dpi_panel_get_frame_buffer(panel, 1, &fb));
+    glass = fb;
+    const esp_lcd_dpi_panel_event_callbacks_t events = {.on_refresh_done = on_refresh};
+    ESP_ERROR_CHECK(esp_lcd_dpi_panel_register_event_callbacks(panel, &events, NULL));
+
+    /* Black before the light comes on, so no stale picture flashes at start. */
+    memset(glass, 0, WIDTH * HEIGHT * 2);
+    sync_rows(0, HEIGHT);
+    light(light_percent);
+}
+
+/* ------------------------------------------------------------------------ shot */
+
+static uint32_t crc32_of(const uint8_t *data, int size)
+{
+    uint32_t crc = 0xffffffff;
+    for (int i = 0; i < size; i++) {
+        crc ^= data[i];
+        for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ (0xedb88320 & (0u - (crc & 1)));
+    }
+    return ~crc;
+}
+
+/* One row as it is seen: its number, a checksum of its bytes, and the bytes in base64,
+ * each colour with its high byte first. */
+static void print_row(int row)
+{
+    static const char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    static uint16_t line[WIDTH];
+    static char text[WIDTH * 2 * 4 / 3 + 8];
+    const uint8_t *data = (const uint8_t *) line;
+    const int size = WIDTH * 2;
+    for (int x = 0; x < WIDTH; x++) line[x] = __builtin_bswap16(*spot(x, row));
+    int n = 0;
+    for (int i = 0; i < size; i += 3) {
+        const uint32_t three = (uint32_t) data[i] << 16 | (i + 1 < size ? data[i + 1] << 8 : 0) | (i + 2 < size ? data[i + 2] : 0);
+        text[n++] = letters[three >> 18];
+        text[n++] = letters[(three >> 12) & 63];
+        text[n++] = i + 1 < size ? letters[(three >> 6) & 63] : '=';
+        text[n++] = i + 2 < size ? letters[three & 63] : '=';
+    }
+    text[n] = 0;
+    printf("R %d %08x %s\n", row, (unsigned) crc32_of(data, size), text);
+    fflush(stdout);
+}
+
+void board_shot_print(int row)
+{
+    if (row >= HEIGHT) {
+        puts("SHOT none");
+        return;
+    }
+    /* Nothing else may write between the rows, and the picture holds still. */
+    esp_log_level_set("*", ESP_LOG_NONE);
+    xSemaphoreTake(panel_lock, portMAX_DELAY);
+    if (row >= 0) {
+        print_row(row);
+    } else {
+        printf("SHOT %d %d\n", WIDTH, HEIGHT);
+        for (int i = 0; i < HEIGHT; i++) print_row(i);
+    }
+    xSemaphoreGive(panel_lock);
+    puts("SHOT END");
+    esp_log_level_set("*", CONFIG_LOG_DEFAULT_LEVEL);
+}
+
+/* ------------------------------------------------------------------------ game */
+
+static struct {
+    int x, y, src_w, src_h, out_w, out_h, zoom;
+    bool stale; /* the panel no longer shows the last picture there, so all of it goes out again */
+} window;
+/* The picture as the panel last got it. Most frames of a game leave most of the screen as
+ * it was, and what did not change is not written. */
+static uint16_t *shown;
+static size_t shown_size;
+static uint16_t column[WIDTH];
+static uint16_t stretched[WIDTH];
+static int present_us;
+
+/* Called with the panel held, after the interface drew over `area`. */
+static void game_covered(const lv_area_t *area)
+{
+    if (window.zoom && area->x1 < window.x + window.out_w && area->x2 >= window.x && area->y1 < window.y + window.out_h &&
+        area->y2 >= window.y)
+        window.stale = true;
+}
+
+void port_game_window(int x, int y, int src_w, int src_h, int zoom)
+{
+    xSemaphoreTake(panel_lock, portMAX_DELAY);
+    window.zoom = 0;
+    const int out_w = src_w * zoom / FOIL_ZOOM, out_h = src_h * zoom / FOIL_ZOOM;
+    if (zoom >= FOIL_ZOOM && x >= 0 && y >= 0 && x + out_w <= WIDTH && y + out_h <= HEIGHT) {
+        window.x = x;
+        window.y = y;
+        window.src_w = src_w;
+        window.src_h = src_h;
+        window.out_w = out_w;
+        window.out_h = out_h;
+        for (int i = 0; i < out_w; i++) column[i] = (uint16_t) (i * FOIL_ZOOM / zoom);
+        const size_t need = (size_t) src_w * (size_t) src_h * 2;
+        if (need > shown_size) {
+            heap_caps_free(shown);
+            shown = heap_caps_malloc(need, MALLOC_CAP_SPIRAM);
+            shown_size = shown ? need : 0;
+        }
+        window.stale = true;
+        if (shown) window.zoom = zoom;
+    }
+    xSemaphoreGive(panel_lock);
+}
+
+/* The first place that shows source place `i` or a later one. */
+static inline int first_of(int i, int zoom) { return (i * zoom + FOIL_ZOOM - 1) / FOIL_ZOOM; }
+
+void port_game_present(const uint16_t *fb)
+{
+    enum { TOGETHER = 32 }; /* rows handed to the panel's memory at once */
+    const int64_t began = esp_timer_get_time();
+    xSemaphoreTake(panel_lock, portMAX_DELAY);
+    if (window.zoom) {
+        const int w = window.src_w;
+        int from = 0, to = 0; /* rows written and not yet handed over */
+        for (int r = 0; r < window.src_h; r++) {
+            const uint16_t *new = fb + (size_t) r * w;
+            uint16_t *old = shown + (size_t) r * w;
+            int left = 0, right = w;
+            if (!window.stale) {
+                if (memcmp(old, new, (size_t) w * 2) == 0) continue;
+                while (old[left] == new[left]) left++;
+                while (old[right - 1] == new[right - 1]) right--;
+            }
+            memcpy(old + left, new + left, (size_t) (right - left) * 2);
+            const int x0 = first_of(left, window.zoom);
+            int x1 = first_of(right, window.zoom), y1 = first_of(r + 1, window.zoom);
+            if (x1 > window.out_w) x1 = window.out_w;
+            if (y1 > window.out_h) y1 = window.out_h;
+            const int y0 = first_of(r, window.zoom), n = x1 - x0;
+            if (n <= 0 || y1 <= y0) continue;
+            for (int i = 0; i < n; i++) stretched[n - 1 - i] = new[column[x0 + i]];
+            for (int y = y0; y < y1; y++) memcpy(spot(window.x + x1 - 1, window.y + y), stretched, (size_t) n * 2);
+            if (y0 > to || to - from >= TOGETHER) {
+                sync_rows(window.y + from, to - from);
+                from = y0;
+            }
+            to = y1;
+        }
+        sync_rows(window.y + from, to - from);
+        window.stale = false;
+    }
+    xSemaphoreGive(panel_lock);
+    present_us = (int) (esp_timer_get_time() - began);
+}
+
+int board_present_us(void) { return present_us; }
+
+/* ----------------------------------------------------------------------- touch */
+
+static struct {
+    bool on, down;
+    port_point_t at;
+} fake;
+static port_point_t seen[FINGERS];
+static int seen_count;
+static _Atomic int trim_x = 1000, trim_dx, trim_y = 1000, trim_dy;
+
+void port_touch_trim(const int trim[4])
+{
+    trim_x = trim[0];
+    trim_dx = trim[1];
+    trim_y = trim[2];
+    trim_dy = trim[3];
+}
+
+static int16_t trimmed(int v, int stretch, int shift, int size)
+{
+    v = v * stretch / 1000 + shift;
+    return (int16_t) (v < 0 ? 0 : v >= size ? size - 1 : v);
+}
+
+/* One task reads the chip; everyone else, the game loop above all, looks at the result. */
+static void touch_task(void *unused)
+{
+    (void) unused;
+    for (;;) {
+        esp_lcd_touch_point_data_t data[FINGERS];
+        uint8_t n = 0;
+        /* A read that fails says nothing about the fingers, so what was seen stays. */
+        if (esp_lcd_touch_read_data(touch) == ESP_OK) {
+            if (esp_lcd_touch_get_data(touch, data, &n, FINGERS) != ESP_OK) n = 0;
+            xSemaphoreTake(touch_lock, portMAX_DELAY);
+            for (int i = 0; i < n; i++)
+                seen[i] = (port_point_t){trimmed(data[i].x, trim_x, trim_dx, WIDTH), trimmed(data[i].y, trim_y, trim_dy, HEIGHT)};
+            seen_count = n;
+            if (n) fake.on = false;
+            xSemaphoreGive(touch_lock);
+        }
+        vTaskDelay(pdMS_TO_TICKS(TOUCH_POLL_MS));
+    }
+}
+
+static void touch_start(void)
+{
+    touch_lock = xSemaphoreCreateMutex();
+    esp_lcd_panel_io_handle_t io = NULL;
+    esp_lcd_panel_io_i2c_config_t io_config = ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
+    io_config.scl_speed_hz = 400000;
+    /* The chip answers at one of two places, depending on how a wire stood when it started. */
+    if (i2c_master_probe(i2c, io_config.dev_addr, 100) != ESP_OK) io_config.dev_addr = ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS_BACKUP;
+    const esp_lcd_touch_config_t config = {
+        .x_max = WIDTH,
+        .y_max = HEIGHT,
+        .rst_gpio_num = GPIO_NUM_NC,
+        .int_gpio_num = GPIO_NUM_NC,
+        .flags = {.mirror_x = 1, .mirror_y = 1},
+    };
+    if (esp_lcd_new_panel_io_i2c(i2c, &io_config, &io) != ESP_OK || esp_lcd_touch_new_i2c_gt911(io, &config, &touch) != ESP_OK) {
+        ESP_LOGE(TAG, "touch chip did not answer");
+        touch = NULL;
+        return;
+    }
+    xTaskCreatePinnedToCore(touch_task, "touch", 4096, NULL, 6, NULL, 0);
+}
+
+void board_fake_touch(int x, int y, bool down)
+{
+    xSemaphoreTake(touch_lock, portMAX_DELAY);
+    fake.on = true;
+    fake.down = down;
+    fake.at = (port_point_t){(int16_t) x, (int16_t) y};
+    xSemaphoreGive(touch_lock);
+}
+
+int port_touch(port_point_t *points, int max)
+{
+    int n = 0;
+    xSemaphoreTake(touch_lock, portMAX_DELAY);
+    if (fake.on) {
+        if (fake.down && max > 0) points[n++] = fake.at;
+    } else {
+        for (; n < seen_count && n < max; n++) points[n] = seen[n];
+    }
+    xSemaphoreGive(touch_lock);
+    return n;
+}
+
+/* ------------------------------------------------------------------- interface */
+
+static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
+{
+    const int w = lv_area_get_width(area), h = lv_area_get_height(area);
+    const uint16_t *from = (const uint16_t *) pixels;
+    xSemaphoreTake(panel_lock, portMAX_DELAY);
+    for (int y = 0; y < h; y++, from += w) {
+        uint16_t *to = spot(area->x2, area->y1 + y);
+        for (int x = 0; x < w; x++) to[x] = from[w - 1 - x];
+    }
+    sync_rows(area->y1, h);
+    game_covered(area);
+    xSemaphoreGive(panel_lock);
+    lv_display_flush_ready(display);
+}
+
+static void read_pointer(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    static port_point_t last;
+    port_point_t p;
+    (void) indev;
+    if (port_touch(&p, 1) > 0) {
+        last = p;
+        data->state = LV_INDEV_STATE_PRESSED;
+    } else {
+        data->state = LV_INDEV_STATE_RELEASED;
+    }
+    data->point.x = last.x;
+    data->point.y = last.y;
+}
+
+/* How long the interface took to draw its last picture, and the longest so far. */
+static int render_ms, render_worst_ms;
+static int64_t render_began;
+
+static void on_render(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_RENDER_START) {
+        render_began = esp_timer_get_time();
+        return;
+    }
+    render_ms = (int) ((esp_timer_get_time() - render_began) / 1000);
+    if (render_ms > render_worst_ms) render_worst_ms = render_ms;
+}
+
+int board_render_ms(bool worst)
+{
+    const int ms = worst ? render_worst_ms : render_ms;
+    if (worst) render_worst_ms = 0;
+    return ms;
+}
+
+void board_display(void)
+{
+    /* Drawn in the near memory, which is far faster than drawing on the glass's own. */
+    const size_t bytes = WIDTH * UI_LINES * 2;
+    void *buffer = heap_caps_aligned_alloc(64, bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    assert(buffer);
+    lv_display_t *display = lv_display_create(WIDTH, HEIGHT);
+    lv_display_set_buffers(display, buffer, NULL, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(display, flush);
+    lv_display_add_event_cb(display, on_render, LV_EVENT_RENDER_START, NULL);
+    lv_display_add_event_cb(display, on_render, LV_EVENT_RENDER_READY, NULL);
+    lv_indev_t *pointer = lv_indev_create();
+    lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(pointer, read_pointer);
+}
+
+/* ----------------------------------------------------------------------- sound */
+
+#define SOUND_PINS {.mclk = 13, .bclk = 12, .ws = 10, .dout = 9, .din = 11}
+
+static void sound_start(void)
+{
+    i2s_chan_handle_t tx = NULL;
+    i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+    channel.auto_clear = true;
+    /* As on the round board: short pieces, 30 ms of them. */
+    channel.dma_desc_num = 8;
+    channel.dma_frame_num = 120;
+    ESP_ERROR_CHECK(i2s_new_channel(&channel, &tx, NULL));
+    const i2s_std_config_t std = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(32000),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = SOUND_PINS,
+    };
+    ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx, &std));
+    speaker_wire = tx;
+
+    audio_codec_i2s_cfg_t i2s = {.port = I2S_NUM_0, .tx_handle = tx};
+    audio_codec_i2c_cfg_t control = {.port = 0, .addr = ES8311_CODEC_DEFAULT_ADDR, .bus_handle = i2c};
+    es8311_codec_cfg_t chip = {
+        .ctrl_if = audio_codec_new_i2c_ctrl(&control),
+        .gpio_if = audio_codec_new_gpio(),
+        .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC,
+        .pa_pin = PIN_PA,
+        .use_mclk = true,
+        .hw_gain = {.pa_voltage = 5.0f, .codec_dac_voltage = 3.3f},
+    };
+    esp_codec_dev_cfg_t dev = {
+        .dev_type = ESP_CODEC_DEV_TYPE_OUT,
+        .codec_if = es8311_codec_new(&chip),
+        .data_if = audio_codec_new_i2s_data(&i2s),
+    };
+    speaker = dev.codec_if ? esp_codec_dev_new(&dev) : NULL;
+    if (!speaker) ESP_LOGE(TAG, "sound chip did not answer");
+}
+
+bool port_audio_open(void)
+{
+    esp_codec_dev_sample_info_t format = {.bits_per_sample = 16, .channel = 2, .sample_rate = 32000};
+    if (!speaker || esp_codec_dev_open(speaker, &format) != ESP_CODEC_DEV_OK) return false;
+    esp_codec_dev_set_out_vol(speaker, 70);
+    return true;
+}
+
+void port_audio_write(const int16_t *stereo, int frames) { esp_codec_dev_write(speaker, (void *) stereo, frames * 4); }
+
+void port_audio_close(void)
+{
+    if (speaker) esp_codec_dev_close(speaker);
+}
+
+/* The microphones share the speaker's wires, as on the round board: they are heard through
+ * the second I2S unit, which takes the wires only while listening. */
+static struct {
+    i2s_chan_handle_t wire;
+    const audio_codec_ctrl_if_t *control;
+    const audio_codec_data_if_t *data;
+    const audio_codec_if_t *chip;
+    esp_codec_dev_handle_t dev;
+} mic;
+
+void port_mic_close(void)
+{
+    if (mic.dev) {
+        esp_codec_dev_close(mic.dev);
+        esp_codec_dev_delete(mic.dev);
+    }
+    if (mic.chip) audio_codec_delete_codec_if(mic.chip);
+    if (mic.data) audio_codec_delete_data_if(mic.data);
+    if (mic.control) audio_codec_delete_ctrl_if(mic.control);
+    if (mic.wire) {
+        i2s_del_channel(mic.wire);
+        const i2s_std_gpio_config_t pins = SOUND_PINS;
+        i2s_channel_reconfig_std_gpio(speaker_wire, &pins);
+    }
+    memset(&mic, 0, sizeof mic);
+}
+
+bool port_mic_open(void)
+{
+    enum { MIC_HZ = 16000 };
+    i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_MASTER);
+    channel.dma_desc_num = 6;
+    channel.dma_frame_num = 160;
+    if (i2s_new_channel(&channel, NULL, &mic.wire) != ESP_OK) return false;
+    const i2s_std_config_t std = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(MIC_HZ),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = SOUND_PINS,
+    };
+    bool good = i2s_channel_init_std_mode(mic.wire, &std) == ESP_OK;
+    if (good) {
+        audio_codec_i2s_cfg_t i2s = {.port = I2S_NUM_1, .rx_handle = mic.wire};
+        audio_codec_i2c_cfg_t control = {.port = 0, .addr = ES7210_CODEC_DEFAULT_ADDR, .bus_handle = i2c};
+        mic.control = audio_codec_new_i2c_ctrl(&control);
+        mic.data = audio_codec_new_i2s_data(&i2s);
+        es7210_codec_cfg_t chip = {.ctrl_if = mic.control, .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2};
+        mic.chip = mic.control ? es7210_codec_new(&chip) : NULL;
+        esp_codec_dev_cfg_t dev = {.dev_type = ESP_CODEC_DEV_TYPE_IN, .codec_if = mic.chip, .data_if = mic.data};
+        mic.dev = mic.chip && mic.data ? esp_codec_dev_new(&dev) : NULL;
+        esp_codec_dev_sample_info_t format = {.bits_per_sample = 16, .channel = 2, .sample_rate = MIC_HZ};
+        good = mic.dev && esp_codec_dev_open(mic.dev, &format) == ESP_CODEC_DEV_OK &&
+               esp_codec_dev_set_in_gain(mic.dev, 30.0f) == ESP_CODEC_DEV_OK;
+    }
+    if (!good) {
+        ESP_LOGE(TAG, "microphone did not answer");
+        port_mic_close();
+    }
+    return good;
+}
+
+int port_mic_read(int16_t *mono, int frames)
+{
+    int16_t both[160 * 2];
+    int have = 0;
+    while (have < frames) {
+        const int n = frames - have < 160 ? frames - have : 160;
+        if (esp_codec_dev_read(mic.dev, both, n * 4) != ESP_CODEC_DEV_OK) break;
+        for (int i = 0; i < n; i++) mono[have + i] = (int16_t) ((both[i * 2] + both[i * 2 + 1]) / 2);
+        have += n;
+    }
+    return have;
+}
+
+/* ------------------------------------------------------------- keys and power */
+
+static bool boot_down(void) { return gpio_get_level(PIN_BOOT) == 0; }
+
+board_key_t board_key(void)
+{
+    static int64_t down_at;
+    static bool long_sent;
+    const int64_t now = esp_timer_get_time();
+    if (boot_down()) {
+        if (!down_at) down_at = now, long_sent = false;
+        if (!long_sent && now - down_at >= LONG_PRESS_US) {
+            long_sent = true;
+            return BOARD_KEY_HOME_LONG;
+        }
+    } else if (down_at) {
+        const bool tap = !long_sent && now - down_at > 20000;
+        down_at = 0;
+        if (tap) return BOARD_KEY_HOME;
+    }
+    return BOARD_KEY_NONE;
+}
+
+/* Nothing on the board tells how full a battery is, or whether there is one. */
+int port_battery(bool *charging)
+{
+    if (charging) *charging = false;
+    return -1;
+}
+bool port_external_power(void) { return true; }
+
+static int64_t wake_at;
+void port_wake_at(int64_t us) { wake_at = us; }
+
+/* The light goes out and the chip idles: it runs from a cable, and the radio's chip and
+ * the panel's picture would both have to be started again after a real sleep. */
+void port_sleep(void)
+{
+    port_point_t point;
+    light(0);
+    while (boot_down() || port_touch(&point, 1) > 0) vTaskDelay(pdMS_TO_TICKS(20));
+    while (!boot_down() && port_touch(&point, 1) == 0 && !(wake_at && port_us() >= wake_at)) vTaskDelay(pdMS_TO_TICKS(30));
+    light(light_percent);
+    /* What woke the screen should not also press what is under it. */
+    while (boot_down() || port_touch(&point, 1) > 0) vTaskDelay(pdMS_TO_TICKS(20));
+}
+
+/* The board cannot cut its own power, so off is a sleep with the light out. */
+void port_power_off(void) { port_sleep(); }
+
+/* ------------------------------------------------------------------------ rest */
+
+void port_clock_set(int64_t seconds)
+{
+    const struct timeval now = {.tv_sec = (time_t) seconds};
+    settimeofday(&now, NULL);
+}
+
+/* Every address that answers on the board's I2C bus. */
+void board_i2c_scan(void)
+{
+    printf("I2C");
+    for (uint8_t at = 0x08; at < 0x78; at++)
+        if (i2c_master_probe(i2c, at, 50) == ESP_OK) printf(" %02x", at);
+    puts(" end");
+}
+
+void port_random(void *out, size_t size) { esp_fill_random(out, size); }
+int64_t port_us(void) { return esp_timer_get_time(); }
+
+void board_start(void)
+{
+    setenv("TZ", "KST-9", 1);
+    tzset();
+    const gpio_config_t boot = {.pin_bit_mask = BIT64(PIN_BOOT), .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+    gpio_config(&boot);
+    const i2c_master_bus_config_t bus = {
+        .i2c_port = 0,
+        .sda_io_num = PIN_SDA,
+        .scl_io_num = PIN_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    ESP_ERROR_CHECK(i2c_new_master_bus(&bus, &i2c));
+    panel_start();
+    touch_start();
+    sound_start();
+}

@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 
 #include "port.h"
+#include "rom.h"
 #include "weather.h"
 
 /* A new device speaks English; Korean is one press away in the settings. */
@@ -141,6 +142,7 @@ void foil_library_scan(void)
     }
     closedir(d);
     qsort(foil_games, (size_t) foil_game_count, sizeof *foil_games, by_name);
+    foil_shrink_look();
 }
 
 bool foil_library_remove(int index, bool saves)
@@ -148,6 +150,7 @@ bool foil_library_remove(int index, bool saves)
     static const char *const kept[] = {".sav", ".spot", ".disk"};
     if (index < 0 || index >= foil_game_count) return false;
     char path[260], side[280];
+    foil_shrink_hold(true);
     foil_game_path(&foil_games[index], path, sizeof path);
     snprintf(side, sizeof side, "%s.name", path);
     remove(side);
@@ -159,6 +162,7 @@ bool foil_library_remove(int index, bool saves)
         snprintf(side, sizeof side, "%s%s", path, kept[i]);
         remove(side);
     }
+    foil_shrink_hold(false);
     foil_library_scan();
     return ok;
 }

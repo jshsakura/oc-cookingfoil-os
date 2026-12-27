@@ -13,8 +13,10 @@
 
 #include "app.h"
 #include "port.h"
+#include "rom.h"
 
 #define MAX_SKIP 3
+#define STILL_MAX 30
 
 enum { CMD_NONE, CMD_START, CMD_PAUSE, CMD_CONTINUE, CMD_STOP, CMD_DROP, CMD_MOVE };
 
@@ -32,6 +34,7 @@ static _Atomic uint32_t keys;
 static _Atomic int stat_fps, stat_drawn, stat_us, stat_engine_us;
 
 static uint16_t *picture;
+static size_t picture_size;
 static int16_t sound[FOIL_MAX_AUDIO * 2];
 
 static bool inside(const foil_rect_t *r, const port_point_t *p, int slack)
@@ -120,7 +123,13 @@ static bool open_game(void)
         foil_engine_fail("실행할 수 없는 파일입니다");
         return false;
     }
-    if (!picture) picture = foil_big_alloc(FOIL_MAX_W * FOIL_MAX_H * sizeof *picture);
+    /* A picture over the whole glass takes 434 KB, so each game gets only what it shows. */
+    const size_t need = (size_t) engine->width * (size_t) engine->height * sizeof *picture;
+    if (picture_size != need) {
+        foil_big_free(picture);
+        picture = foil_big_alloc(need);
+        picture_size = picture ? need : 0;
+    }
     if (!picture || !engine->open(game_path, save_path)) return false;
     keep_first_spot();
     if (want_resume) engine->resume();
@@ -141,6 +150,7 @@ static void close_game(bool keep)
     else drop_this_sitting();
     port_audio_close();
     port_game_window(0, 0, 0, 0, 0);
+    foil_shrink_hold(false);
 }
 
 /* Takes the next command. Waits for one unless a game is running. */
@@ -168,17 +178,24 @@ static void finish_command(int new_state)
 static void *run(void *unused)
 {
     (void) unused;
-    int skipped = 0, frames = 0, drawn = 0;
+    int skipped = 0, frames = 0, drawn = 0, still = STILL_MAX;
     int64_t due = 0, second = 0, work = 0, engine_work = 0;
 
     for (;;) {
         switch (next_command()) {
         case CMD_START:
             if (state == FOIL_PLAY_RUNNING || state == FOIL_PLAY_PAUSED) close_game(true);
-            finish_command(open_game() ? FOIL_PLAY_RUNNING : FOIL_PLAY_FAILED);
+            foil_shrink_hold(true);
+            if (open_game()) {
+                finish_command(FOIL_PLAY_RUNNING);
+            } else {
+                foil_shrink_hold(false);
+                finish_command(FOIL_PLAY_FAILED);
+            }
             due = second = port_us();
             frames = drawn = 0;
             work = 0;
+            still = STILL_MAX;
             continue;
         case CMD_PAUSE:
             if (state == FOIL_PLAY_RUNNING) {
@@ -196,6 +213,7 @@ static void *run(void *unused)
                 due = second = port_us();
                 frames = drawn = 0;
                 work = 0;
+                still = STILL_MAX;
                 finish_command(FOIL_PLAY_RUNNING);
             } else {
                 finish_command(state);
@@ -203,6 +221,7 @@ static void *run(void *unused)
             continue;
         case CMD_MOVE:
             if (state == FOIL_PLAY_RUNNING) apply_layout();
+            still = STILL_MAX;
             finish_command(state);
             continue;
         case CMD_STOP:
@@ -232,7 +251,14 @@ static void *run(void *unused)
             continue;
         }
         if (draw) {
-            port_game_present(picture);
+            /* Looking through a picture for what changed costs time and battery, so one the engine
+             * left alone is only sent now and then: the interface may have drawn over it. */
+            if (!engine->changed || engine->changed() || still >= STILL_MAX) {
+                port_game_present(picture);
+                still = 0;
+            } else {
+                still++;
+            }
             drawn++;
             skipped = 0;
         } else {

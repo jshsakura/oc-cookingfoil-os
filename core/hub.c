@@ -14,11 +14,14 @@
 #include "hub_about.h"
 #include "hub_internal.h"
 #include "net_console.h"
+#include "rom.h"
 
 #ifndef FOIL_PAIR_POLL_MS
 #define FOIL_PAIR_POLL_MS 3000
 #endif
 #define TICK_US 50000
+/* Between two blocks of a game being packed: enough for everything below this thread. */
+#define PACK_US 10000
 #define RETRY_US (30 * 1000000LL)
 #define PAIR_LIMIT_S (10 * 60)
 #define PAIR_MISSES 5
@@ -350,7 +353,7 @@ static void check(void)
 
 /* ------------------------------------------------------------------ the thread */
 
-static void step_wifi(int64_t now)
+static void step_wifi(int64_t now, bool blue)
 {
     port_setup_form_t form;
     char wifi[33], password[65], hub[128];
@@ -385,7 +388,7 @@ static void step_wifi(int64_t now)
     if (wanted || port_wifi_fixed_name()) return;
 
     lock();
-    const bool rest = net.rest_wanted, resting = net.resting;
+    const bool rest = net.rest_wanted || blue, resting = net.resting;
     net.resting = rest;
     if (resting && !rest) net.rejoin = true;
     unlock();
@@ -463,18 +466,22 @@ static void *work(void *unused)
 {
     (void) unused;
     for (;;) {
-        step_wifi(port_us());
+        const bool blue = blue_wants_radio(port_us());
+        step_wifi(port_us(), blue);
+        if (blue) step_blue(port_us());
         save_if_changed();
         step_hub(port_us());
         save_if_changed();
         step_store();
+        step_update();
         step_about();
         step_voice();
         step_chat();
         if (foil_store_getting() < 0) step_weather();
         /* Posters come last and one at a time, so they never hold up anything asked for. */
         if (foil_store_getting() < 0) step_art();
-        usleep(TICK_US);
+        /* And packing only fills the time nobody wants. */
+        usleep(foil_store_getting() < 0 && foil_shrink_step() ? PACK_US : TICK_US);
     }
     return NULL;
 }

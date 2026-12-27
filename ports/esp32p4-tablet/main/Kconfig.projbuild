@@ -1,0 +1,7 @@
+menu "CookingFoil tablet"
+    config FOIL_SD_CARD
+        bool "Keep games and saves on the SD card when one is in"
+        default n
+        help
+            Without this nothing in the firmware can write to a card.
+endmenu

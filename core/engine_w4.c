@@ -7,6 +7,7 @@
  * bad game gets an exception and only that game stops.
  */
 #include "engine.h"
+#include "rom.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -14,7 +15,7 @@
 #include "apu.h"
 #include "framebuffer.h"
 #include "util.h"
-#include "wasm_export.h"
+#include "wasm_host.h"
 
 #define SIZE 160
 #define MEMORY_BYTES 65536
@@ -22,6 +23,7 @@
 #define DISK_MAX 1024
 #define WASM_STACK (24 * 1024)
 #define TRACE_MAX 256
+#define MODULE "env"
 
 /* Offsets in the cartridge's memory, from the WASM-4 reference. */
 enum { AT_PALETTE = 0x04, AT_COLORS = 0x14, AT_PAD = 0x16, AT_MOUSE_X = 0x1a, AT_MOUSE_Y = 0x1c,
@@ -33,7 +35,6 @@ static wasm_module_inst_t instance;
 static wasm_exec_env_t exec;
 static wasm_function_inst_t update;
 static uint8_t *memory;
-static bool runtime_up;
 static char disk_path[280];
 static uint8_t disk[DISK_MAX];
 static int disk_size;
@@ -239,25 +240,12 @@ static bool call(const char *name)
 static bool w4_open(const char *path, const char *save)
 {
     char why[128] = "";
-    if (!runtime_up) {
-        RuntimeInitArgs args = {
-            .mem_alloc_type = Alloc_With_Allocator,
-            .mem_alloc_option.allocator = {.malloc_func = (void *) foil_wasm_malloc,
-                                           .realloc_func = (void *) foil_wasm_realloc,
-                                           .free_func = (void *) foil_wasm_free},
-            .native_module_name = "env",
-            .native_symbols = natives,
-            .n_native_symbols = sizeof natives / sizeof *natives,
-        };
-        if (!wasm_runtime_full_init(&args)) {
-            foil_engine_fail("메모리가 부족합니다");
-            return false;
-        }
-        runtime_up = true;
-    }
+    static bool known;
+    if (!foil_wasm_up()) return false;
+    if (!known) known = wasm_runtime_register_natives(MODULE, natives, sizeof natives / sizeof *natives);
 
     size_t size = 0;
-    cart = foil_read_file(path, CART_MAX, &size);
+    cart = foil_rom_whole(path, CART_MAX, &size);
     if (!cart) {
         foil_engine_fail("게임 파일을 읽지 못했습니다");
         return false;
@@ -273,7 +261,7 @@ static bool w4_open(const char *path, const char *save)
     }
 
     module = wasm_runtime_load(cart, (uint32_t) size, why, sizeof why);
-    if (module) instance = wasm_runtime_instantiate(module, WASM_STACK, 0, why, sizeof why);
+    if (module && foil_wasm_imports_only(module, MODULE)) instance = wasm_runtime_instantiate(module, WASM_STACK, 0, why, sizeof why);
     if (instance) exec = wasm_runtime_create_exec_env(instance, WASM_STACK);
     if (!exec || !(memory || power_on(instance))) {
         foil_engine_fail("실행할 수 없는 게임입니다%s%s", why[0] ? ": " : "", why);

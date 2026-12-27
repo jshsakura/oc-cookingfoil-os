@@ -41,6 +41,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "port.h"
+#include "port_blue.h"
 #include "port_net.h"
 
 #define TAG "board"
@@ -62,7 +63,7 @@
 #define PANEL_HZ (80 * 1000 * 1000)
 #define SHOT_SENT_BYTES ((SIZE * SIZE + 7) / 8)
 #define SHOT_ROWS (SIZE + (SHOT_SENT_BYTES + SIZE * 2 - 1) / (SIZE * 2))
-#define GAME_MAX_W 448
+#define GAME_MAX_W SIZE
 #define LONG_PRESS_US 700000
 
 #define AXP_ADDR 0x34
@@ -342,22 +343,6 @@ void port_storage_usage(uint64_t *total, uint64_t *free_bytes)
     esp_vfs_fat_info("/storage", total, free_bytes);
 }
 
-extern const uint8_t otf_start[] asm("_binary_foil_bold_otf_start");
-extern const uint8_t more_start[] asm("_binary_foil_more_ttf_start");
-extern const uint8_t more_end[] asm("_binary_foil_more_ttf_end");
-extern const uint8_t otf_end[] asm("_binary_foil_bold_otf_end");
-
-const uint8_t *port_asset(const char *name, size_t *size)
-{
-    if (!strcmp(name, "foil_more.ttf")) {
-        *size = (size_t) (more_end - more_start);
-        return more_start;
-    }
-    if (strcmp(name, "foil_bold.otf") != 0) return NULL;
-    *size = (size_t) (otf_end - otf_start);
-    return otf_start;
-}
-
 /* ----------------------------------------------------------------------- panel */
 
 static const co5300_lcd_init_cmd_t PANEL_INIT[] = {
@@ -627,15 +612,32 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
     const int64_t began = esp_timer_get_time();
     xSemaphoreTake(panel_lock, portMAX_DELAY);
     if (window.zoom) {
-        const int w = window.out_w;
         for (int top = 0; top < window.out_h; top += GAME_LINES) {
             const int lines = window.out_h - top < GAME_LINES ? window.out_h - top : GAME_LINES;
             const int first = top * FOIL_ZOOM / window.zoom, rows = (top + lines - 1) * FOIL_ZOOM / window.zoom - first + 1;
+            /* The columns of this band that changed. Sending is the slow part, so a figure
+             * that moves on a still ground costs its own width and not the whole glass. */
+            int left = 0, right = window.src_w;
             if (shown) {
-                const size_t at = (size_t) first * window.src_w, size = (size_t) rows * window.src_w * 2;
-                if (!window.stale && memcmp(shown + at, fb + at, size) == 0) continue;
-                memcpy(shown + at, fb + at, size);
+                uint16_t *old = shown + (size_t) first * window.src_w;
+                const uint16_t *new = fb + (size_t) first * window.src_w;
+                if (!window.stale) left = window.src_w, right = 0;
+                for (int r = 0; r < rows; r++, old += window.src_w, new += window.src_w) {
+                    if (!window.stale) {
+                        if (memcmp(old, new, (size_t) window.src_w * 2) == 0) continue;
+                        int a = 0, b = window.src_w;
+                        while (a < left && old[a] == new[a]) a++;
+                        while (b > right && old[b - 1] == new[b - 1]) b--;
+                        left = a, right = b;
+                    }
+                    memcpy(old, new, (size_t) window.src_w * 2);
+                }
+                if (left >= right) continue;
             }
+            const int from_x = left * window.zoom / FOIL_ZOOM & ~1;
+            int to_x = (right * window.zoom / FOIL_ZOOM + 2) & ~1;
+            if (to_x > window.out_w) to_x = window.out_w;
+            const int w = to_x - from_x;
             int last = -1;
             for (int y = 0; y < lines; y++) {
                 const int from = (top + y) * FOIL_ZOOM / window.zoom;
@@ -645,10 +647,10 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
                     continue;
                 }
                 const uint16_t *src = fb + from * window.src_w;
-                for (int x = 0; x < w; x++) row[x] = __builtin_bswap16(src[column[x]]);
+                for (int x = 0; x < w; x++) row[x] = __builtin_bswap16(src[column[from_x + x]]);
                 last = from;
             }
-            push(window.x, window.y + top, w, lines, strip);
+            push(window.x + from_x, window.y + top, w, lines, strip);
         }
         window.stale = false;
     }
@@ -1028,7 +1030,7 @@ void port_sleep(void)
     xSemaphoreGive(touch_bus);
     for (;;) {
         bool felt = true;
-        if (plugged_in() || (port_wifi_state() != PORT_WIFI_OFF && esp_timer_get_time() - began < RADIO_WAIT_US)) {
+        if (plugged_in() || ((port_wifi_state() != PORT_WIFI_OFF || port_blue_on()) && esp_timer_get_time() - began < RADIO_WAIT_US)) {
             vTaskDelay(pdMS_TO_TICKS(60));
             up_since = 0;
         } else {

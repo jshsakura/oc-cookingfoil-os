@@ -146,6 +146,7 @@
 #define IS_CGB (GB.hwtype == GB_HW_CGB)
 
 #include "gnuboy.h"
+#include "rom.h"
 #include "sound.h"
 #include "cpu.h"
 #include "lcd.h"
@@ -201,7 +202,7 @@ typedef struct
 	int rambank;
 
 	// File descriptors that we keep open
-	FILE *romFile;
+	foil_rom_t *romFile; // CookingFoil: as it is or packed
 	FILE *sramFile;
 } gb_cart_t;
 

@@ -197,13 +197,12 @@ void gnuboy_load_bank(int bank)
 		}
 	}
 
-	// Load the 16K page
-	if (fseek(cart.romFile, OFFSET, SEEK_SET) != 0
-		|| !fread(cart.rombanks[bank], BANK_SIZE, 1, cart.romFile))
+	// Load the 16K page. What the file does not have reads as an empty socket does.
+	size_t got = foil_rom_read(cart.romFile, OFFSET, cart.rombanks[bank], BANK_SIZE);
+	if (got < BANK_SIZE)
 	{
 		MESSAGE_WARN("ROM bank loading failed\n");
-		if (!feof(cart.romFile))
-			abort(); // This indicates an SD Card failure
+		memset((byte *)cart.rombanks[bank] + got, 0xFF, BANK_SIZE - got);
 	}
 }
 
@@ -411,17 +410,17 @@ int gnuboy_load_rom_file(const char *file)
 
 	byte header[0x200];
 
-	cart.romFile = fopen(file, "rb");
+	cart.romFile = foil_rom_open(file);
 	if (cart.romFile == NULL)
 	{
 		MESSAGE_ERROR("ROM fopen failed\n");
 		return -1;
 	}
 
-	if (fread(&header, 0x200, 1, cart.romFile) != 1)
+	if (foil_rom_read(cart.romFile, 0, &header, 0x200) != 0x200)
 	{
 		MESSAGE_ERROR("ROM fread failed\n");
-		fclose(cart.romFile);
+		foil_rom_close(cart.romFile);
 		cart.romFile = NULL;
 		return -1;
 	}
@@ -471,7 +470,7 @@ void gnuboy_free_rom(void)
 
 	if (cart.romFile)
 	{
-		fclose(cart.romFile);
+		foil_rom_close(cart.romFile);
 		cart.romFile = NULL;
 	}
 

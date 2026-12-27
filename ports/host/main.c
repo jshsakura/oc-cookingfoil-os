@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.h"
+#include "ui_kit.h"
 #include "lvgl.h"
 #include "net_console.h"
 #include "port.h"
@@ -41,7 +42,13 @@ const uint8_t *port_asset(const char *name, size_t *size)
 {
     char path[400];
     snprintf(path, sizeof path, FOIL_ASSETS "/%s", name);
-    return foil_read_file(path, 4u << 20, size);
+    /* The world font is asked for at every letter; it is read once, as if it lay in flash. */
+    static uint8_t *world;
+    static size_t world_size;
+    if (strcmp(name, "world.ink")) return foil_read_file(path, 4u << 20, size);
+    if (!world) world = foil_read_file(path, 4u << 20, &world_size);
+    *size = world_size;
+    return world;
 }
 
 void port_touch_trim(const int trim[4]) { (void) trim; }
@@ -210,6 +217,7 @@ static void expect_play(const char *name, int ms)
  *   home | hold | power | tap X Y | down X Y | up | freeze H M B C | wait MS | save FILE
  * and the network commands of core/net_console.h.
  * `save` writes the picture as it stands: width, height, then the colours, two bytes each. */
+int foil_letters_test(void); /* tests/letters_test.c */
 static bool commands;
 
 static int follow_commands(void)
@@ -224,6 +232,19 @@ static int follow_commands(void)
             fflush(stdout);
         } else if (!strcmp(line, "home")) foil_ui_key(FOIL_KEY_HOME, false);
         else if (!strcmp(line, "hold")) foil_ui_key(FOIL_KEY_HOME, true);
+        else if (!strncmp(line, "write ", 6)) {
+            /* What some words look like in the fonts of the interface; a bar begins a new line. */
+            int at = 60;
+            for (char *w = strtok(line + 6, "|"); w; w = strtok(NULL, "|"), at += 44) {
+                lv_obj_t *l = lv_label_create(lv_layer_top());
+                lv_label_set_text(l, w);
+                lv_obj_set_style_text_font(l, at / 44 % 2 ? &foil_text_20 : &foil_bold_25, 0);
+                lv_obj_set_style_text_color(l, lv_color_white(), 0);
+                lv_obj_set_style_bg_color(l, lv_color_black(), 0);
+                lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+                lv_obj_align(l, LV_ALIGN_TOP_MID, 0, at);
+            }
+        } else if (!strcmp(line, "letters")) return foil_letters_test();
         else if (!strcmp(line, "power")) foil_ui_key(FOIL_KEY_POWER, false);
         else if (!strcmp(line, "up")) finger_down = false;
         else if (sscanf(line, "tap %d %d", &x, &y) == 2) {

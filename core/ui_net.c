@@ -9,6 +9,8 @@
 
 #include "art.h"
 #include "hub_art.h"
+#include "hub_blue.h"
+#include "rom.h"
 #include "ui_kit.h"
 
 static lv_obj_t *rim;
@@ -21,13 +23,14 @@ void ui_net_rim(void) { rim = foil_store_getting() >= 0 ? ui_rim(foil_store_prog
 static int stamp(void)
 {
     return (int) foil_wifi_state() | (int) foil_hub_state() << 4 | (int) foil_store_state() << 8 |
-           (foil_store_getting() + 1) << 12 | foil_store_count() << 20;
+           (foil_store_getting() + 1) << 12 | foil_store_count() << 20 | (int) foil_blue_state() << 28;
 }
 
 bool ui_net_busy(void)
 {
     const screen_t s = ui_now();
     if (foil_store_getting() >= 0) return true;
+    if (s == S_BLUE) return foil_blue_state() == FOIL_BLUE_PAIRING || foil_blue_state() == FOIL_BLUE_ASKING;
     if (s != S_STORE && s != S_WIFI && s != S_HUB) return false;
     return foil_wifi_state() == FOIL_WIFI_SETUP || foil_wifi_state() == FOIL_WIFI_JOINING ||
            foil_hub_state() == FOIL_HUB_WAITING || foil_hub_state() == FOIL_HUB_ASKING;
@@ -114,6 +117,80 @@ void ui_wifi_screen(const char *head)
         ui_lead(&foil_icon_phone);
         ui_button(108, 300, 250, 60, "휴대폰으로 설정", ACT(A_WIFI_SETUP, 0));
         ui_words(376, 260, "저장된 게임은\n와이파이 없이도 할 수 있습니다", ui.T->quiet);
+        break;
+    }
+}
+
+const char *ui_blue_word(void)
+{
+    switch (foil_blue_state()) {
+    case FOIL_BLUE_NONE: return "없음";
+    case FOIL_BLUE_PAIRING: case FOIL_BLUE_ASKING: return "연결 중";
+    default: return foil_blue_known() ? "연결됨" : "연결 안 됨";
+    }
+}
+
+void ui_blue_act(int which)
+{
+    switch (which) {
+    case BLUE_PAIR: foil_blue_pair(); break;
+    case BLUE_ASK: foil_blue_ask(); break;
+    case BLUE_FORGET: foil_blue_forget(); break;
+    default: foil_blue_stop(); break;
+    }
+}
+
+/* A picture, a line, two quiet lines and one thing to press. */
+static void blue_offer(const char *line, const char *words, const char *press, int which)
+{
+    title("블루투스");
+    ringed(&foil_icon_blue, 88, ui.T->quiet);
+    ui_line(166, 340, line, &foil_bold_25, ui.T->ink);
+    ui_words(208, 320, words, ui.T->quiet);
+    ui_lead(&foil_icon_phone);
+    ui_button(108, 300, 250, 60, press, ACT(A_BLUE, which));
+}
+
+void ui_blue_screen(void)
+{
+    rim = NULL;
+    switch (foil_blue_state()) {
+    case FOIL_BLUE_PAIRING:
+        title("블루투스 연결");
+        ringed(&foil_icon_blue, 104, ui.T->ink);
+        ui_spinner(BASE / 2 - 46, 90, 92);
+        ui_line(200, 340, foil_blue_name(), &foil_bold_25, ui.T->ink);
+        ui_words(244, 340, "휴대폰 설정의 블루투스에서\n이 이름을 누릅니다", ui.T->quiet);
+        ui_words(312, 300, "연결할지 물어보면\n허용합니다", ui.T->quiet);
+        ui_lead(&foil_icon_stop);
+        ui_link(380, "취소", ACT(A_BLUE, BLUE_STOP));
+        break;
+    case FOIL_BLUE_ASKING:
+        title("블루투스");
+        ringed(&foil_icon_blue, 148, ui.T->ink);
+        ui_spinner(BASE / 2 - 46, 134, 92);
+        ui_words(244, 300, "휴대폰에 시간을 묻고 있습니다", ui.T->quiet);
+        break;
+    case FOIL_BLUE_IDLE:
+        done("블루투스", foil_blue_told() ? "시간을 맞췄습니다" : "휴대폰과 연결되었습니다", "켤 때마다 스스로 맞춥니다");
+        ui_lead(&foil_icon_clock);
+        ui_button(118, 300, 230, 60, "시간 맞추기", ACT(A_BLUE, BLUE_ASK));
+        ui_lead(&foil_icon_stop);
+        ui_link(372, "연결 지우기", ACT(A_BLUE, BLUE_FORGET));
+        break;
+    case FOIL_BLUE_LOST:
+        blue_offer("시간을 받지 못했습니다", "휴대폰의 블루투스를 켜고\n가까이에 둡니다", "다시 시도", foil_blue_known() ? BLUE_ASK : BLUE_PAIR);
+        if (!foil_blue_known()) break;
+        ui_lead(&foil_icon_again);
+        ui_link(372, "새로 연결", ACT(A_BLUE, BLUE_PAIR));
+        break;
+    case FOIL_BLUE_NONE:
+        title("블루투스");
+        ringed(&foil_icon_blue, 148, ui.T->quiet);
+        ui_words(244, 300, "이 기기에는 블루투스가 없습니다", ui.T->quiet);
+        break;
+    default:
+        blue_offer("휴대폰을 연결합니다", "와이파이가 없어도\n휴대폰이 시간을 알려 줍니다", "연결하기", BLUE_PAIR);
         break;
     }
 }
@@ -498,8 +575,15 @@ void ui_net_tick(void)
         arrivals = foil_store_arrivals();
         foil_library_scan();
     }
+    /* Games were packed, or a picture was found in one. */
+    static int packed;
+    if (foil_shrink_done() != packed && ui_now() != S_PLAY) {
+        packed = foil_shrink_done();
+        foil_library_scan();
+        if (ui_now() == S_HOME) ui_again();
+    }
     const screen_t s = ui_now();
-    if (s != S_STORE && s != S_SHOP && s != S_ITEM && s != S_WIFI && s != S_HUB) {
+    if (s != S_STORE && s != S_SHOP && s != S_ITEM && s != S_WIFI && s != S_HUB && s != S_BLUE) {
         stamp_shown = stamp();
         return;
     }

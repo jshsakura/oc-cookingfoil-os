@@ -1,8 +1,9 @@
 /*
  * Posters on disk and in memory. See art.h for who may call what.
  *
- * A poster is FOIL_ART_SIDE squared pixels of RGB565, low byte first, with nothing before
- * or after them: exactly what LVGL draws from, on processors that are all little endian.
+ * On disk a poster is the WebP it came as, a few KB; it is unpacked when it is asked for.
+ * Older versions kept FOIL_ART_BYTES of plain RGB565 under the same name: those are still
+ * shown, but count as not there, so that the hub's small one takes their place.
  */
 #include <dirent.h>
 #include <pthread.h>
@@ -50,6 +51,15 @@ static void *big_alloc(size_t size)
     return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #else
     return malloc(size);
+#endif
+}
+
+static void *big_realloc(void *ptr, size_t size)
+{
+#ifdef ESP_PLATFORM
+    return heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    return realloc(ptr, size);
 #endif
 }
 
@@ -213,40 +223,62 @@ static void stale(const char *name)
     }
 }
 
+/* A WebP to the square of a poster. False when it is no picture, or there is no memory. */
+static bool unpack(const uint8_t *webp, size_t size, uint16_t *pixels)
+{
+    WebPBitstreamFeatures f;
+    if (WebPGetFeatures(webp, size, &f) != VP8_STATUS_OK || f.has_animation) return false;
+    if (f.width < 1 || f.height < 1 || f.width > FOIL_ART_SOURCE_MAX || f.height > FOIL_ART_SOURCE_MAX) return false;
+    const size_t bytes = (size_t) f.width * (size_t) f.height * 4;
+    uint8_t *rgba = big_alloc(bytes);
+    const bool done = rgba && WebPDecodeRGBAInto(webp, size, rgba, bytes, f.width * 4) != NULL;
+    if (done && pixels) foil_art_scale(rgba, f.width, f.height, pixels);
+    free(rgba);
+    return done;
+}
+
 bool foil_art_store(const char *key, const uint8_t *webp, size_t size)
 {
     char name[FOIL_ART_NAME], path[400], temp[400], dir[400];
-    WebPBitstreamFeatures f;
-    if (!webp || !key_path(key, name, path, sizeof path) || !art_path("incoming.tmp", temp, sizeof temp)) return false;
-    if (WebPGetFeatures(webp, size, &f) != VP8_STATUS_OK || f.has_animation) return false;
-    if (f.width < 1 || f.height < 1 || f.width > FOIL_ART_SOURCE_MAX || f.height > FOIL_ART_SOURCE_MAX) return false;
+    if (!webp || size > FOIL_ART_FILE_MAX || size == FOIL_ART_BYTES) return false;
+    if (!key_path(key, name, path, sizeof path) || !art_path("incoming.tmp", temp, sizeof temp)) return false;
+    /* All of it, once, now: half a picture must not take the place of a whole one. */
+    if (!unpack(webp, size, NULL)) return false;
 
-    const size_t bytes = (size_t) f.width * (size_t) f.height * 4;
-    uint8_t *rgba = big_alloc(bytes);
-    uint16_t *pixels = big_alloc(FOIL_ART_BYTES);
-    bool done = rgba && pixels && WebPDecodeRGBAInto(webp, size, rgba, bytes, f.width * 4) != NULL;
-    if (done) foil_art_scale(rgba, f.width, f.height, pixels);
-    free(rgba);
-
+    pthread_mutex_lock(&storing);
+    snprintf(dir, sizeof dir, "%s/art", port_data_dir());
+    mkdir(dir, 0777);
+    FILE *file = fopen(temp, "wb");
+    bool done = file && fwrite(webp, 1, size, file) == size;
+    if (file && fclose(file) != 0) done = false;
     if (done) {
-        pthread_mutex_lock(&storing);
-        snprintf(dir, sizeof dir, "%s/art", port_data_dir());
-        mkdir(dir, 0777);
-        FILE *file = fopen(temp, "wb");
-        done = file && fwrite(pixels, 1, FOIL_ART_BYTES, file) == FOIL_ART_BYTES;
-        if (file && fclose(file) != 0) done = false;
-        if (done) {
-            /* FAT cannot rename over a file, and a reader must never find half of one. */
-            pthread_mutex_lock(&shelf);
-            remove(path);
-            done = rename(temp, path) == 0;
-            stale(name);
-            pthread_mutex_unlock(&shelf);
-        }
-        if (!done) remove(temp);
-        pthread_mutex_unlock(&storing);
+        /* FAT cannot rename over a file, and a reader must never find half of one. */
+        pthread_mutex_lock(&shelf);
+        remove(path);
+        done = rename(temp, path) == 0;
+        stale(name);
+        pthread_mutex_unlock(&shelf);
     }
-    free(pixels);
+    if (!done) remove(temp);
+    pthread_mutex_unlock(&storing);
+    return done;
+}
+
+/* Shelf held. What is on disk under `path`, as a poster's pixels. */
+static bool load(const char *path, uint16_t *pixels)
+{
+    struct stat st;
+    if (stat(path, &st) != 0 || st.st_size < 1 || st.st_size > FOIL_ART_FILE_MAX) return false;
+    const size_t size = (size_t) st.st_size;
+    const bool plain_dots = size == FOIL_ART_BYTES;
+    uint8_t *bytes = plain_dots ? (uint8_t *) pixels : big_alloc(size);
+    FILE *file = bytes ? fopen(path, "rb") : NULL;
+    bool done = file && fread(bytes, 1, size, file) == size;
+    if (file) fclose(file);
+    if (!plain_dots) {
+        done = done && unpack(bytes, size, pixels);
+        free(bytes);
+    }
     return done;
 }
 
@@ -256,7 +288,7 @@ bool foil_art_has(const char *key)
     struct stat st;
     if (!key_path(key, name, path, sizeof path)) return false;
     pthread_mutex_lock(&shelf);
-    const bool there = stat(path, &st) == 0 && st.st_size == FOIL_ART_BYTES;
+    const bool there = stat(path, &st) == 0 && st.st_size > 12 && st.st_size != FOIL_ART_BYTES;
     pthread_mutex_unlock(&shelf);
     return there;
 }
@@ -312,13 +344,9 @@ const lv_image_dsc_t *foil_art(const char *key)
             oldest->dsc.header.w = oldest->dsc.header.h = FOIL_ART_SIDE;
             oldest->dsc.header.stride = FOIL_ART_SIDE * 2;
         }
-        FILE *file = oldest->dsc.data ? fopen(path, "rb") : NULL;
-        if (file) {
+        if (oldest->dsc.data) {
             oldest->used = 0; /* whatever it held is being written over */
-            /* One byte more would mean the file is not a poster of this size. */
-            const bool whole = fread((uint8_t *) oldest->dsc.data, 1, FOIL_ART_BYTES, file) == FOIL_ART_BYTES && fgetc(file) == EOF;
-            fclose(file);
-            if (whole) {
+            if (load(path, (uint16_t *) oldest->dsc.data)) {
                 memcpy(oldest->name, name, sizeof name);
                 slot = oldest;
             }
@@ -474,10 +502,46 @@ static int by_age(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
+static void clear_all_art(const char *dir)
+{
+    enum { BATCH = 24, NAME = 256 };
+    char (*names)[NAME] = big_alloc(BATCH * NAME);
+    char path[700];
+    if (!names) return;
+    for (bool more = true; more;) {
+        int count = 0, gone = 0;
+        DIR *d = opendir(dir);
+        for (struct dirent *e; d && (e = readdir(d)) != NULL && count < BATCH;) {
+            struct stat st;
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || strlen(e->d_name) >= NAME) continue;
+            snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+            if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+            snprintf(names[count++], NAME, "%s", e->d_name);
+        }
+        if (d) closedir(d);
+        pthread_mutex_lock(&shelf);
+        for (int i = 0; i < count; i++) {
+            snprintf(path, sizeof path, "%s/%s", dir, names[i]);
+            if (remove(path) == 0) gone++;
+        }
+        pthread_mutex_unlock(&shelf);
+        more = count == BATCH && gone > 0;
+    }
+    free(names);
+    pthread_mutex_lock(&shelf);
+    for (int i = 0; i < FOIL_ART_CACHE; i++) slots[i].used = 0;
+    for (int i = 0; i < CUTS; i++) cuts[i].used = 0;
+    pthread_mutex_unlock(&shelf);
+}
+
 void foil_art_trim(uint32_t keep_bytes, bool (*owned)(const char *key))
 {
     char dir[400], path[700], key[FOIL_ART_NAME];
     snprintf(dir, sizeof dir, "%s/art", port_data_dir());
+    if (keep_bytes == 0 && !owned) {
+        clear_all_art(dir);
+        return;
+    }
     DIR *d = opendir(dir);
     if (!d) return;
     kept_t *list = NULL;
@@ -491,7 +555,7 @@ void foil_art_trim(uint32_t keep_bytes, bool (*owned)(const char *key))
         snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
         if (stat(path, &st) != 0) continue;
         if (count == room) {
-            kept_t *grown = realloc(list, (room = room ? room * 2 : 64) * sizeof *list);
+            kept_t *grown = big_realloc(list, (room = room ? room * 2 : 64) * sizeof *list);
             if (!grown) break;
             list = grown;
         }

@@ -1,10 +1,10 @@
 /*
- * Posters: the square box art of a game, kept on the device as plain RGB565 so showing one
- * costs a file read and nothing else. The hub sends WebP; it is decoded once, when it arrives.
+ * Posters: the square box art of a game, kept on the device as the WebP the hub sent and
+ * unpacked into memory when a screen first shows it. A tenth of the room plain pixels take.
  *
  * Threads. The interface's thread calls foil_art(); the network thread calls
  * foil_art_store(). One lock covers the cache's bookkeeping and the moment a file is
- * swapped in, removed or read. The slow parts of storing (decoding, scaling, writing the
+ * swapped in, removed or read. The slow parts of storing (decoding, writing the
  * temporary file) run outside it, so the interface waits for a rename at most.
  */
 #pragma once
@@ -21,11 +21,13 @@
 #define FOIL_ART_CACHE 12
 /* A picture wider or taller than this is refused: decoding needs four bytes a pixel. */
 #define FOIL_ART_SOURCE_MAX 512
+/* And a file larger than this. */
+#define FOIL_ART_FILE_MAX (64 * 1024)
 
 /* `key` names the poster and may be any text, such as the game's file name. FAT does not
    tell capitals from small letters, so neither do keys. */
 
-/* Decodes a WebP (lossy or lossless), fits it to the square and puts it on disk in place
+/* Makes sure of a WebP (lossy or lossless) by decoding it, and puts it on disk in place
    of what was there. Safe from any thread. False when it is no picture or the disk refused. */
 bool foil_art_store(const char *key, const uint8_t *webp, size_t size);
 

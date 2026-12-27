@@ -47,7 +47,7 @@ static const struct {
     [FOIL_CLEAN_SAVES] = {"세이브 전부", "모든 게임을 처음부터 해야 합니다.\n되돌릴 수 없습니다."},
     [PICKED] = {"고른 게임", "세이브는 남겨 둘 수 있습니다"},
     [GAMES] = {"게임 전부", "세이브는 남겨 둘 수 있습니다"},
-    [EVERYTHING] = {"싹 비우기", "게임, 세이브, 포스터를 모두 지웁니다.\n설정, 메모, 녹음은 그대로입니다."},
+    [EVERYTHING] = {"전체 삭제", "게임, 세이브, 포스터를 모두 지웁니다.\n설정, 메모, 녹음은 그대로입니다."},
 };
 static int asked = -1, pick_count;
 static bool sure;
@@ -128,7 +128,7 @@ void ui_storage_screen(void)
     if (freed) {
         /* Said once, by the page one comes back to. */
         ui_size_words(freed, size, sizeof size);
-        snprintf(words, sizeof words, ui_word("%s 비웠습니다"), size);
+        snprintf(words, sizeof words, ui_word("%s 삭제했습니다"), size);
         say(l, words, ui.T->good);
         if (!ui_frozen()) freed = 0;
     }
@@ -205,7 +205,7 @@ void ui_clean_screen(void)
     ui_size_words(weight(asked), size, sizeof size);
     lv_obj_t *in = ui_band(l, 74);
     lv_obj_center(ui_text(in, size, ui_font(50), ui.T->ink));
-    say(l, sure ? "되돌릴 수 없습니다.\n정말 모두 비우시겠습니까?" : WHAT[asked].lost, sure ? ALERT : ui.T->ink);
+    say(l, sure ? "되돌릴 수 없습니다.\n정말 모두 삭제하시겠습니까?" : WHAT[asked].lost, sure ? ALERT : ui.T->ink);
     in = ui_band(l, 60);
     if (asked == PICKED || asked == GAMES) {
         ui_quiet_button(in, 0, 167, NULL, "게임만 삭제", ALERT, ACT(A_SWEEP, 0));
@@ -215,7 +215,7 @@ void ui_clean_screen(void)
         return;
     }
     /* The second time the two change places, so that pressing twice in a row takes nothing. */
-    ui_quiet_button(in, sure ? 175 : 0, 167, NULL, "비우기", ALERT, ACT(A_SWEEP, 1));
+    ui_quiet_button(in, sure ? 175 : 0, 167, NULL, "삭제", ALERT, ACT(A_SWEEP, 1));
     ui_quiet_button(in, sure ? 0 : 175, 167, NULL, "취소", ui.T->ink, ACT(A_BACK, 0));
 }
 

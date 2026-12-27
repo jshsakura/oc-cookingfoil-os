@@ -1,0 +1,61 @@
+name: Release Firmware
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-esp32s3-round:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v6.0.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+
+      - name: Set release version
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ -n "$TAG" ] && [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            sed -i "s/#define FOIL_VERSION \".*\"/#define FOIL_VERSION \"${TAG}\"/" core/app.h
+          fi
+
+      - name: Build safe Wi-Fi updater
+        run: |
+          cd ports/esp32s3-updater
+          idf.py -B ../../build-updater build
+
+      - name: Build round OS and 16MB/32MB partition tables
+        run: |
+          cd ports/esp32s3-round
+          idf.py -B ../../build-s3 build
+          python "$IDF_PATH/components/partition_table/gen_esp32part.py" partitions-16mb.csv ../../build-s3/partition_table/partition-table-16mb.bin
+
+      - name: Package release assets
+        run: |
+          mkdir -p dist
+          cp build-s3/cookingfoil.bin dist/cookingfoil-os-s3.bin
+          cp build-s3/bootloader/bootloader.bin dist/bootloader.bin
+          cp build-s3/partition_table/partition-table.bin dist/partition-table-32mb.bin
+          cp build-s3/partition_table/partition-table-16mb.bin dist/partition-table-16mb.bin
+          cp build-s3/ota_data_initial.bin dist/ota_data_initial.bin
+          cp build-updater/cookingfoil_updater.bin dist/cookingfoil_updater.bin
+          (cd dist && sha256sum *.bin > SHA256SUMS)
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
