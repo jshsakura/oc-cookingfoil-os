@@ -335,14 +335,14 @@ static void homebrew(void)
     foil_store_shelf("w4", FOIL_BY_AGE);
     WAIT(foil_store_state() == FOIL_STORE_READY);
     usleep(100000);
-    check(foil_store_count() == 4 && foil_store_item(0)->kind == FOIL_KIND_FIRMWARE, "homebrew: the newest first, without what is too big or for another device");
+    check(foil_store_count() == 5 && foil_store_item(0)->kind == FOIL_KIND_FIRMWARE, "homebrew: the newest first, without what is too big or for another device");
     const int before = asked(&same_before);
     foil_store_shelf("w4", FOIL_BY_RATING);
     check(foil_store_state() == FOIL_STORE_READY && !strcmp(foil_store_item(0)->name, "Firm"), "one answer is every order of it");
     foil_store_open("w4", "SNA");
     check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 1, "and is searched on the device");
     foil_store_open("w4", "");
-    check(foil_store_count() == 4 && asked(&same) == before, "none of which asks the hub");
+    check(foil_store_count() == 5 && asked(&same) == before, "none of which asks the hub");
 
     const int one = find("Snake"), two = find("가나 게임"), firm = find("Firm");
     char file[112];
@@ -358,6 +358,13 @@ static void homebrew(void)
     foil_library_scan();
     snprintf(path, sizeof path, "games/%s", file);
     check(file_size(path) == 508 && foil_store_item(one)->have, "and arrives");
+    const int whole = find("Whole glass");
+    snprintf(file, sizeof file, "%s", foil_store_item(whole)->file);
+    check(strstr(file, ".foil") && foil_store_get(whole), "a .foil is fetched, larger than a cartridge may be");
+    WAIT(foil_store_getting() < 0);
+    foil_library_scan();
+    snprintf(path, sizeof path, "games/%s", file);
+    check(file_size(path) == 8 + 256 * 1200 && foil_store_item(whole)->have, "and arrives whole");
     const int bad = find("Bad sum");
     snprintf(path, sizeof path, "games/%s", foil_store_item(bad)->file);
     foil_store_get(bad);

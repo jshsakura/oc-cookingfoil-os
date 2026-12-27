@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.1.0-test18"
+#define FOIL_VERSION "0.1.0-test19"
 #ifndef FOIL_BOARD
 #define FOIL_BOARD "ws-amoled-175c"
 #endif
