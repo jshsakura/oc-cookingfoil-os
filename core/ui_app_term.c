@@ -323,6 +323,9 @@ static void term_screen(void)
 
 static void term_tick(bool showing)
 {
+    const foil_shell_state_t at = foil_shell_state();
+    /* Joined while the address is still being typed, and held for as long as a session is open. */
+    if (showing || at == FOIL_SHELL_CONNECTING || at == FOIL_SHELL_ASK_HOST_KEY || at == FOIL_SHELL_OPEN) foil_net_use();
     pump(showing);
     if (showing && foil_shell_state() != t.shown) ui_again();
 }

@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "hub_art.h"
+#include "card.h"
 #include "hub_chat.h"
 #include "hub_voice.h"
 #include "hub_about.h"
@@ -23,6 +24,15 @@
 /* Between two blocks of a game being packed: enough for everything below this thread. */
 #define PACK_US 10000
 #define RETRY_US (30 * 1000000LL)
+#ifndef FOIL_NET_IDLE_MS
+#define FOIL_NET_IDLE_MS 30000
+#endif
+#define IDLE_US (FOIL_NET_IDLE_MS * 1000LL)
+/* Online by itself: for this long, this often, and until the clock has been set more often. */
+#define PEEK_US (20 * 1000000LL)
+#define PEEK_EVERY_US (3 * 3600 * 1000000LL)
+#define CLOCK_EVERY_US (5 * 60 * 1000000LL)
+#define CLOCK_SET 1735689600 /* 2025; a clock before this was never set */
 #define PAIR_LIMIT_S (10 * 60)
 #define PAIR_MISSES 5
 #define ANSWER_MAX (1 << 20)
@@ -84,23 +94,6 @@ static void make_key(char *out)
     uint8_t raw[32];
     port_random(raw, sizeof raw);
     for (int i = 0; i < 32; i++) snprintf(out + i * 2, 3, "%02X", raw[i]);
-}
-
-/* A fetch cut off by a restart leaves its half behind; it is never resumed. */
-static void drop_parts(void)
-{
-    char dir[200], path[500];
-    snprintf(dir, sizeof dir, "%s/games", port_data_dir());
-    DIR *d = opendir(dir);
-    if (!d) return;
-    struct dirent *e;
-    while ((e = readdir(d)) != NULL) {
-        const char *dot = strrchr(e->d_name, '.');
-        if (!dot || strcasecmp(dot, ".part")) continue;
-        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
-        remove(path);
-    }
-    closedir(d);
 }
 
 hub_net_t net = {.lock = PTHREAD_MUTEX_INITIALIZER, .getting = -1};
@@ -353,6 +346,24 @@ static void check(void)
 
 /* ------------------------------------------------------------------ the thread */
 
+/* Lock held. Whether the radio stays off because nobody needs it. */
+static bool doze(int64_t now, bool plugged)
+{
+    const int mode = foil_settings.wifi;
+    const bool awake = mode == FOIL_WIFI_STAYS || (mode == FOIL_WIFI_SAVES && plugged);
+    if (!net.saved.wifi[0]) return net.dozing = false;
+    if (mode == FOIL_WIFI_NEVER) return net.dozing = true;
+    if (net.dozing && (awake || now >= net.wake_at)) {
+        net.dozing = false;
+        net.rejoin = true;
+        net.used_at = now - IDLE_US + PEEK_US;
+    } else if (!net.dozing && !awake && now - net.used_at >= IDLE_US) {
+        net.dozing = true;
+        net.wake_at = now + (time(NULL) < CLOCK_SET ? CLOCK_EVERY_US : PEEK_EVERY_US);
+    }
+    return net.dozing;
+}
+
 static void step_wifi(int64_t now, bool blue)
 {
     port_setup_form_t form;
@@ -360,10 +371,11 @@ static void step_wifi(int64_t now, bool blue)
     lock();
     const bool wanted = net.setup_wanted, open = net.setup_open;
     keep(hub, sizeof hub, net.saved.hub);
+    keep(wifi, sizeof wifi, net.saved.wifi);
     unlock();
 
     if (wanted && !open) {
-        const bool up = port_setup_begin(hub);
+        const bool up = port_setup_begin(hub, wifi);
         lock();
         net.setup_open = up;
         if (!up) net.setup_wanted = false, net.setup_failed = true;
@@ -372,7 +384,9 @@ static void step_wifi(int64_t now, bool blue)
     }
     if (wanted && port_setup_submitted(&form)) {
         if (form.hub[0]) foil_hub_set_address(form.hub);
-        foil_net_join(form.wifi, form.password);
+        /* Without a network in it the form was for the hub alone: the one that is saved stays. */
+        if (form.wifi[0]) foil_net_join(form.wifi, form.password);
+        else foil_wifi_setup_end();
         /* The phone is still reading the answer. */
         usleep(1500000);
         return;
@@ -387,13 +401,30 @@ static void step_wifi(int64_t now, bool blue)
     }
     if (wanted || port_wifi_fixed_name()) return;
 
+    /* A lost clock is worth a try every time the screen comes on. */
+    static bool plugged;
+    static int64_t looked_at;
+    const bool lost = time(NULL) < CLOCK_SET;
+    if (now - looked_at > 1000000 || !looked_at) plugged = port_external_power(), looked_at = now;
     lock();
     const bool rest = net.rest_wanted || blue, resting = net.resting;
     net.resting = rest;
-    if (resting && !rest) net.rejoin = true;
+    if (resting && !rest) {
+        /* What was off for a game or for the night comes back only for someone who needs it. */
+        if (net.dozing && lost) net.wake_at = now;
+        else if (!net.dozing) net.rejoin = true;
+    }
     unlock();
     if (rest) {
         if (!resting) port_wifi_leave();
+        return;
+    }
+
+    lock();
+    const bool off = doze(now, plugged);
+    unlock();
+    if (off) {
+        if (port_wifi_state() != PORT_WIFI_OFF) port_wifi_leave();
         return;
     }
 
@@ -417,6 +448,7 @@ static void step_wifi(int64_t now, bool blue)
 
 bool hub_coming(int64_t since, const char **why)
 {
+    foil_net_use();
     const foil_wifi_state_t wifi = foil_wifi_state();
     lock();
     const bool paired = net.saved.token[0] != 0, ready = wifi == FOIL_WIFI_UP && paired && net.hub == FOIL_HUB_READY;
@@ -501,10 +533,11 @@ void foil_net_start(void)
     if (strlen(net.saved.device) != 64 || (!net.saved.token[0] && !net.saved.platform[0])) make_key(net.saved.device), net.unsaved = true;
     if (strlen(net.saved.secret) != 64) make_key(net.saved.secret), net.unsaved = true;
     net.rejoin = true;
+    net.used_at = port_us();
     if (net.saved.token[0] && net.saved.hub[0]) net.hub = FOIL_HUB_READY;
     net.check_wanted = true;
     unlock();
-    drop_parts();
+    foil_games_halves(false);
     if (!port_net_spawn(work)) {
         lock();
         say("네트워크를 시작하지 못했습니다. 기기를 다시 켜 주세요.");
@@ -512,16 +545,29 @@ void foil_net_start(void)
     }
 }
 
+void foil_net_use(void)
+{
+    lock();
+    net.used_at = port_us();
+    if (net.dozing && foil_settings.wifi != FOIL_WIFI_NEVER) {
+        net.dozing = net.join_failed = false;
+        net.rejoin = true;
+    }
+    unlock();
+}
+
 foil_wifi_state_t foil_wifi_state(void)
 {
     const char *fixed = port_wifi_fixed_name();
     lock();
-    const bool setup = net.setup_wanted, saved = net.saved.wifi[0] != 0, failed = net.join_failed, rejoin = net.rejoin, setup_failed = net.setup_failed;
+    const bool setup = net.setup_wanted, saved = net.saved.wifi[0] != 0, failed = net.join_failed, rejoin = net.rejoin, setup_failed = net.setup_failed, dozing = net.dozing;
     unlock();
     if (setup) return FOIL_WIFI_SETUP;
     if (setup_failed) return FOIL_WIFI_FAILED;
     if (fixed) return FOIL_WIFI_UP;
     if (!saved) return FOIL_WIFI_NONE;
+    if (foil_settings.wifi == FOIL_WIFI_NEVER) return FOIL_WIFI_OFF;
+    if (dozing) return FOIL_WIFI_ASLEEP;
     if (rejoin) return FOIL_WIFI_JOINING;
     const port_wifi_state_t state = port_wifi_state();
     if (state == PORT_WIFI_UP) return FOIL_WIFI_UP;
@@ -592,7 +638,8 @@ void foil_net_join(const char *name, const char *password)
     net.unsaved = true;
     net.setup_wanted = false;
     net.rejoin = true;
-    net.join_failed = false;
+    net.join_failed = net.dozing = false;
+    net.used_at = port_us();
     net.check_wanted = true;
     interrupt();
     unlock();

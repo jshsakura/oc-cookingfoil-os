@@ -5,8 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
+#include "card.h"
 #include "port.h"
 #include "rom.h"
 #include "weather.h"
@@ -52,6 +54,8 @@ void foil_settings_load(void)
         else if (!strcmp(line, "palette")) foil_settings.palette = clamp(atoi(eq), 0, FOIL_GB_PALETTES - 1);
         else if (!strcmp(line, "city")) foil_settings.city = clamp(atoi(eq), 0, FOIL_CITIES - 1);
         else if (!strcmp(line, "lang")) foil_settings.lang = clamp(atoi(eq), 0, 1);
+        else if (!strcmp(line, "radio")) foil_settings.wifi = clamp(atoi(eq), 0, FOIL_WIFI_MODES - 1);
+        else if (!strcmp(line, "place")) foil_settings.place = clamp(atoi(eq), 0, 2);
         else if (!strcmp(line, "touch")) {
             int t[4];
             if (sscanf(eq, "%d,%d,%d,%d", &t[0], &t[1], &t[2], &t[3]) == 4 && t[0] >= 800 && t[0] <= 1250 && t[2] >= 800 &&
@@ -68,16 +72,18 @@ void foil_settings_save(void)
 {
     char path[200], text[400];
     conf_path(path, sizeof path);
-    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\nclock=%d\nlock=%d\nampm=%d\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\ntouch=%d,%d,%d,%d\nlast=%s\n",
+    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\nclock=%d\nlock=%d\nampm=%d\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\nradio=%d\nplace=%d\ntouch=%d,%d,%d,%d\nlast=%s\n",
                            foil_settings.theme, foil_settings.pad, foil_settings.big, foil_settings.brightness,
-                           foil_settings.volume, foil_settings.rest_clock, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.touch[0], foil_settings.touch[1],
+                           foil_settings.volume, foil_settings.rest_clock, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.place, foil_settings.touch[0], foil_settings.touch[1],
                            foil_settings.touch[2], foil_settings.touch[3], foil_settings.last);
     foil_write_file(path, text, (size_t) n);
 }
 
 void foil_game_path(const foil_game_t *game, char *out, int size)
 {
-    snprintf(out, (size_t) size, "%s/games/%s", port_data_dir(), game->file);
+    /* A card that has gone leaves a path where there is nothing. */
+    const char *home = foil_games_home(game->card);
+    snprintf(out, (size_t) size, "%s/games/%s", home ? home : "/gone", game->file);
 }
 
 void foil_save_path(const foil_game_t *game, char *out, int size)
@@ -103,17 +109,28 @@ static int by_name(const void *a, const void *b)
     return strcmp(((const foil_game_t *) a)->name, ((const foil_game_t *) b)->name);
 }
 
-void foil_library_scan(void)
+static bool listed(const char *file)
+{
+    for (int i = 0; i < foil_game_count; i++) {
+        if (!strcasecmp(foil_games[i].file, file)) return true;
+    }
+    return false;
+}
+
+static void scan(bool card)
 {
     char dir[200], path[330];
-    snprintf(dir, sizeof dir, "%s/games", port_data_dir());
-    foil_game_count = 0;
+    const char *home = foil_games_home(card);
+    if (!home) return;
+    snprintf(dir, sizeof dir, "%s/games", home);
     DIR *d = opendir(dir);
     if (!d) return;
     struct dirent *e;
     while ((e = readdir(d)) != NULL && foil_game_count < FOIL_MAX_GAMES) {
         const foil_engine_t *engine = foil_engine_for(e->d_name);
-        if (!engine || strlen(e->d_name) >= sizeof foil_games[0].file) continue;
+        if (!engine || strlen(e->d_name) >= sizeof foil_games[0].file || (card && listed(e->d_name))) continue;
+        /* What a Mac leaves beside every file it copies onto a card. */
+        if (!strncmp(e->d_name, "._", 2)) continue;
         foil_game_t *g = &foil_games[foil_game_count];
         memset(g, 0, sizeof *g);
         snprintf(g->file, sizeof g->file, "%s", e->d_name);
@@ -122,6 +139,7 @@ void foil_library_scan(void)
         struct stat st;
         if (stat(path, &st) != 0 || st.st_size <= 0) continue;
         g->size = (uint32_t) st.st_size;
+        g->card = card;
 
         /* The name the hub gave it, when it came from there; else the file name. */
         snprintf(path, sizeof path, "%s/%s.name", dir, e->d_name);
@@ -141,13 +159,20 @@ void foil_library_scan(void)
         foil_game_count++;
     }
     closedir(d);
+}
+
+void foil_library_scan(void)
+{
+    foil_game_count = 0;
+    scan(false);
+    scan(true);
     qsort(foil_games, (size_t) foil_game_count, sizeof *foil_games, by_name);
     foil_shrink_look();
 }
 
 bool foil_library_remove(int index, bool saves)
 {
-    static const char *const kept[] = {".sav", ".spot", ".disk"};
+    static const char *const kept[] = {".sav", ".spot", ".spot.was", ".disk"}; /* .was: left when the power went in a game */
     if (index < 0 || index >= foil_game_count) return false;
     char path[260], side[280];
     foil_shrink_hold(true);
@@ -158,7 +183,7 @@ bool foil_library_remove(int index, bool saves)
     remove(side);
     const bool ok = remove(path) == 0;
     foil_save_path(&foil_games[index], path, sizeof path);
-    for (int i = 0; i < 3 && saves; i++) {
+    for (int i = 0; i < 4 && saves; i++) {
         snprintf(side, sizeof side, "%s%s", path, kept[i]);
         remove(side);
     }
@@ -187,6 +212,7 @@ void foil_library_usage(foil_usage_t *out)
     memset(out, 0, sizeof *out);
     for (int i = 0; i < foil_game_count; i++) {
         const foil_game_t *g = &foil_games[i];
+        if (g->card) continue; /* this is about the device */
         *(!strcmp(g->system, "gb") ? &out->gb : !strcmp(g->system, "nes") ? &out->nes : &out->brew) += g->size;
     }
     out->saves = folder_size("saves");

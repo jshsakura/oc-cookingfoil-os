@@ -369,6 +369,7 @@ static void start_ftp(void)
 }
 
 static int seen_transfers;
+static foil_wifi_state_t wifi_seen;
 
 static void ftp_note(lv_obj_t *l, const char *words)
 {
@@ -381,12 +382,14 @@ static void ftp_note(lv_obj_t *l, const char *words)
 static void ftp_screen(void)
 {
     const bool on = worker_up;
-    const bool wifi = foil_wifi_state() == FOIL_WIFI_UP;
+    foil_net_use();
+    wifi_seen = foil_wifi_state();
+    const bool wifi = wifi_seen == FOIL_WIFI_UP;
     seen_transfers = atomic_load(&transfers);
     lv_obj_t *l = ui_list("파일 서버");
 
     if (!wifi && !on) {
-        ftp_note(l, "와이파이에 연결한 뒤\n파일 서버를 켤 수 있습니다");
+        ftp_note(l, wifi_seen == FOIL_WIFI_JOINING ? "와이파이에 연결하고 있습니다" : "와이파이에 연결한 뒤\n파일 서버를 켤 수 있습니다");
         return;
     }
 
@@ -423,6 +426,8 @@ static void ftp_key(int key)
 
 static void ftp_tick(bool showing)
 {
+    if (showing || worker_up) foil_net_use();
+    if (showing && !worker_up && wifi_seen != foil_wifi_state()) ui_again();
     if (worker_up) {
         if (showing) lv_display_trigger_activity(NULL);
         else stop_ftp();

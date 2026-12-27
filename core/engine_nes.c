@@ -144,6 +144,8 @@ static bool save_spot(const char *path)
     return fclose(f) == 0 && wrote;
 }
 
+extern bool mmc5_restored; /* mappers/map005.c */
+
 static bool load_spot(const char *path)
 {
     ppu_tail_t tail;
@@ -151,7 +153,8 @@ static bool load_spot(const char *path)
     if (!f) return false;
     const bool found = fseek(f, -(long) sizeof tail, SEEK_END) == 0 && fread(&tail, sizeof tail, 1, f) == 1;
     fclose(f);
-    if (!found || state_load(path) != 0) return false;
+    mmc5_restored = true;
+    if (!found || state_load(path) != 0 || !mmc5_restored) return false;
     nes->ppu->vaddr_latch = tail.vaddr_latch;
     nes->ppu->flipflop = tail.flipflop;
     nes->ppu->latch = tail.latch;
@@ -170,7 +173,11 @@ static bool nes_store(bool spot)
     if (spot) {
         char temp[290];
         snprintf(temp, sizeof temp, "%s.new", spot_path);
-        ok = save_spot(temp) && foil_replace_file(temp, spot_path) && ok;
+        if (!(save_spot(temp))) {
+            remove(temp); /* half of one must not be taken for a spot */
+            return false;
+        }
+        ok = foil_replace_file(temp, spot_path) && ok;
     }
     return ok;
 }

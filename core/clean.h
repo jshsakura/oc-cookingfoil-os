@@ -6,7 +6,7 @@
 
 typedef enum {
     FOIL_CLEAN_TEMP,  /* halves of downloads and of writes that never ended, and lists that are fetched again */
-    FOIL_CLEAN_ART,   /* posters and what is told of a game: the hub has them */
+    FOIL_CLEAN_ART,   /* posters of games that are not here, and what is told of a game: the hub has them */
     FOIL_CLEAN_LOST,  /* saves of games that are no longer here */
     FOIL_CLEAN_VOICE, /* every recording */
     FOIL_CLEAN_SAVES, /* every save */

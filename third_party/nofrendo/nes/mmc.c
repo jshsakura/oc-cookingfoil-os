@@ -136,6 +136,7 @@ void mmc_reset(void)
    /* Clear special callbacks */
    ppu_setlatchfunc(NULL);
    ppu_setvreadfunc(NULL);
+   ppu_setext(NULL);
    nes_settimer(NULL, 0);
    apu_setext(NULL);
 

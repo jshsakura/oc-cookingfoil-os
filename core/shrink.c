@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 
 #include "art.h"
+#include "card.h"
 #include "engine.h"
 #include "port.h"
 #include "rom.h"
@@ -96,14 +97,14 @@ static bool is_pack(const char *path)
 
 /* ------------------------------------------------------------------ the picture inside a .foil */
 
-static void take_icon(const char *name)
+static void take_icon(const char *home, const char *name)
 {
     struct { char name[20]; uint32_t at, packed, size; } piece;
     char path[600];
     uint8_t head[12];
     uint16_t count = 0;
     if (foil_art_has(name)) return;
-    game_path(name, "", path, sizeof path);
+    snprintf(path, sizeof path, "%s/games/%s", home, name);
     FILE *f = fopen(path, "rb");
     if (f && fread(head, 1, 12, f) == 12 && !memcmp(head, "FOILAPP1", 8)) memcpy(&count, head + 8, 2);
     for (int i = 0; i < count && fread(&piece, sizeof piece, 1, f) == 1; i++) {
@@ -254,6 +255,21 @@ static void mend(const char *file)
     else remove(copy);
 }
 
+/* Games on a card stay as they are: there is room, and they may be someone's own files. */
+static void card_icons(void)
+{
+    char path[300];
+    const char *home = foil_games_home(true);
+    if (!home) return;
+    snprintf(path, sizeof path, "%s/games", home);
+    DIR *d = opendir(path);
+    for (struct dirent *e; d && (e = readdir(d)) != NULL && !held();) {
+        const foil_engine_t *engine = strlen(e->d_name) < NAME ? foil_engine_for(e->d_name) : NULL;
+        if (engine && !strcmp(engine->id, "app")) take_icon(home, e->d_name);
+    }
+    if (d) closedir(d);
+}
+
 /* The next game that is not packed. False when there is none. */
 static bool next(char *name, struct stat *st)
 {
@@ -277,7 +293,7 @@ static bool next(char *name, struct stat *st)
         if (!engine) continue;
         seen[seen_count++] = n;
         if (!strcmp(engine->id, "app")) {
-            take_icon(e->d_name); /* it is packed as it comes */
+            take_icon(port_data_dir(), e->d_name); /* it is packed as it comes */
             continue;
         }
         snprintf(name, NAME, "%s", e->d_name);
@@ -286,6 +302,7 @@ static bool next(char *name, struct stat *st)
         found = stat(game, st) == 0 && st->st_size > SMALLEST && st->st_size <= LARGEST && !is_pack(game);
     }
     if (d) closedir(d);
+    if (!found) card_icons();
     return found;
 }
 

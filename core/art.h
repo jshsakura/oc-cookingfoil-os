@@ -64,10 +64,13 @@ void foil_art_forget(const char *key);
  * Deletes the oldest posters that `owned` does not claim until the folder holds no more
  * than keep_bytes (counted in the 4 KB blocks the disk gives out). `owned` gets the key
  * the poster was stored with and may be NULL; a key too long or too odd to be a file
- * name is kept under a number and counts as nobody's. Safe from any thread; `owned` is
+ * name is kept under a number, and `owned` gets that file name, which begins with "~". Safe from any thread; `owned` is
  * called on the caller's thread, with no lock held.
  */
 void foil_art_trim(uint32_t keep_bytes, bool (*owned)(const char *key));
+
+/* An `owned` for that: is the game of this poster on the device? Such a poster is never cleared away. */
+bool foil_art_of_game(const char *key);
 
 /* ---- the parts without a disk, here so a test can reach them */
 

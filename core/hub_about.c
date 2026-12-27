@@ -3,6 +3,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include "card.h"
 #include "hub_internal.h"
 
 static FOIL_FAR struct {
@@ -114,10 +115,7 @@ static void save(const char *file, const foil_about_t *a)
 
 static bool on_device(const char *file)
 {
-    char path[260];
-    struct stat st;
-    snprintf(path, sizeof path, "%s/games/%s", port_data_dir(), file);
-    return stat(path, &st) == 0;
+    return foil_games_have(file, strlen(file));
 }
 
 void foil_about_open(const char *file, const char *id, const char *name)
@@ -197,6 +195,13 @@ void step_about(void)
     keep(name, sizeof name, page.name);
     unlock();
     if (!wanted) return;
+    foil_net_use();
+    if (foil_wifi_state() == FOIL_WIFI_JOINING) {
+        lock();
+        page.wanted = true;
+        unlock();
+        return;
+    }
     foil_about_t *about = calloc(1, sizeof *about);
     bool got = false;
     if (about && foil_wifi_state() == FOIL_WIFI_UP) {

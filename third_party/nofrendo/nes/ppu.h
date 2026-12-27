@@ -111,6 +111,22 @@ typedef struct
    uint8 x_loc;
 } ppu_obj_t;
 
+/* What the MMC5 does to each fetch of the background, which banks alone cannot say.
+ * The mapper keeps this up to date; every other cartridge leaves it NULL. */
+typedef struct
+{
+   uint8 *bg[8];        /* background banks while sprites are 8x16, 1 KB each */
+   bool bg_last;        /* those were written last, so $2007 reaches them */
+   const uint8 *exram;  /* 1 KB; NULL unless it adds to the background */
+   bool attributes;     /* a palette and a 4 KB bank for every single tile */
+   const uint8 *chr;    /* all of the pattern memory */
+   uint32 chr_mask;     /* its size less one */
+   uint32 upper;        /* added to a tile's bank, in 4 KB */
+   bool split, split_right;
+   uint8 split_tile, split_scroll;
+   uint32 split_bank;   /* in 4 KB */
+} ppu_ext_t;
+
 typedef struct
 {
    /* The NES has only 2 nametables, but we allocate 4 for mappers to use */
@@ -146,7 +162,8 @@ typedef struct
 
    /* Callbacks for naughty mappers */
    ppu_latchfunc_t latchfunc; // For MMC2 and MMC4
-   ppu_vreadfunc_t vreadfunc; // For MMC5
+   ppu_vreadfunc_t vreadfunc;
+   const ppu_ext_t *ext;      // For MMC5
 
    bool vram_accessible;
    bool vram_present;
@@ -172,6 +189,7 @@ int ppu_getopt(ppu_option_t n);
 
 void ppu_setlatchfunc(ppu_latchfunc_t func);
 void ppu_setvreadfunc(ppu_vreadfunc_t func);
+void ppu_setext(const ppu_ext_t *ext);
 
 void ppu_setcontext(const ppu_t *src);
 void ppu_getcontext(ppu_t *dst);

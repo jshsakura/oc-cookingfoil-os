@@ -521,7 +521,7 @@ lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t colo
     lv_obj_set_style_border_width(body, 2, 0);
     lv_obj_set_style_border_color(body, C(color), 0);
     const int room = P(34) - 8, wide = percent <= 0 ? 0 : room * (percent > 100 ? 100 : percent) / 100;
-    lv_obj_t *fill = ui_box(body, 0, 0, 1, 1, charging ? BUTTER : percent <= 15 ? ALERT : color, 3);
+    lv_obj_t *fill = ui_box(body, 0, 0, 1, 1, charging ? BUTTER : percent <= 15 ? ALERT : percent <= 30 ? LOW : color, 3);
     lv_obj_set_pos(fill, 2, 2);
     lv_obj_set_size(fill, wide < 4 ? 4 : wide, P(18) - 8);
     ui_box(g, 0, 0, 3, 8, color, 2);
@@ -734,7 +734,8 @@ lv_obj_t *ui_row_level(lv_obj_t *list, const char *title, int level, int steps, 
 
 void ui_size_words(uint64_t bytes, char *out, int size)
 {
-    if (bytes >= 1024 * 1024) snprintf(out, (size_t) size, "%.1fMB", (double) bytes / 1048576.0);
+    if (bytes >= 1024u * 1024 * 1024) snprintf(out, (size_t) size, "%.1fGB", (double) bytes / 1073741824.0);
+    else if (bytes >= 1024 * 1024) snprintf(out, (size_t) size, "%.1fMB", (double) bytes / 1048576.0);
     else snprintf(out, (size_t) size, "%uKB", (unsigned) ((bytes + 1023) / 1024));
 }
 

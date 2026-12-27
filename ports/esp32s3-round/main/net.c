@@ -31,7 +31,11 @@
 #include "port_net.h"
 
 #define TAG "net"
-#define PAGE_ADDRESS "192.168.4.1" /* the hotspot address every ESP chip starts with, privacy-ok */
+/* Not one of the private addresses a hotspot usually has: an Android phone whose test name leads to one of those
+ * takes the network for one without internet and never opens the page (NetworkMonitor, PR_PRIVATE_IP_DNS). While a
+ * phone is on this hotspot it reaches nothing else, so the address hides nobody. privacy-ok */
+#define PAGE_BYTES 4, 3, 2, 1
+#define PAGE_ADDRESS "4.3.2.1" /* privacy-ok */
 #define JOIN_TRIES 4
 #define SCAN_MAX 16
 #define FORM_MAX 1024
@@ -55,7 +59,7 @@ static atomic_bool dns_run;
 static SemaphoreHandle_t form_lock;
 static port_setup_form_t submitted;
 static bool has_form;
-static char known_hub[128];
+static char known_hub[128], known_wifi[33];
 
 bool port_net_spawn(void *(*run)(void *))
 {
@@ -124,6 +128,19 @@ static bool driver_on(void)
     return true;
 }
 
+static void page_address(esp_netif_t *ap)
+{
+    static const uint8_t at[] = {PAGE_BYTES};
+    esp_netif_ip_info_t ip = {0};
+    memcpy(&ip.ip.addr, at, sizeof at);
+    ip.gw = ip.ip;
+    ip.netmask.addr = htonl(0xffffff00);
+    esp_netif_dhcps_stop(ap);
+    const esp_err_t err = esp_netif_set_ip_info(ap, &ip);
+    if (err != ESP_OK) ESP_LOGE(TAG, "the setup page has no address: %s", esp_err_to_name(err));
+    esp_netif_dhcps_start(ap);
+}
+
 static bool wifi_init(void)
 {
     if (wifi_ready) return driver_on();
@@ -136,7 +153,7 @@ static bool wifi_init(void)
     err = esp_event_loop_create_default();
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return false;
     esp_netif_create_default_wifi_sta();
-    esp_netif_create_default_wifi_ap();
+    page_address(esp_netif_create_default_wifi_ap());
     esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL, NULL);
     esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL, NULL);
     /* The 1.75C has no clock chip, so a full power-off loses the time. Any network brings it back, hub or not. */
@@ -256,15 +273,22 @@ static esp_err_t page_get(httpd_req_t *req)
     httpd_resp_sendstr_chunk(req, PAGE_HEAD);
     httpd_resp_sendstr_chunk(req, SAY("<h1>CookingFoil 설정</h1><form method=post action=/save><fieldset><legend>와이파이</legend>",
                                       "<h1>CookingFoil setup</h1><form method=post action=/save><fieldset><legend>Wi-Fi</legend>"));
+    if (known_wifi[0]) {
+        /* Chosen from the start, so the hub's address can be saved by itself. */
+        httpd_resp_sendstr_chunk(req, SAY("<label><input type=radio name=ssid value='' checked> 지금 와이파이 그대로: ",
+                                          "<label><input type=radio name=ssid value='' checked> Keep the current network: "));
+        send_text(req, known_wifi);
+        httpd_resp_sendstr_chunk(req, "</label>");
+    }
     send_networks(req);
     httpd_resp_sendstr_chunk(req, SAY(
         "<label>목록에 없으면 이름을 입력합니다<input name=other maxlength=32 autocapitalize=off></label>"
         "<label>비밀번호<input name=password type=password maxlength=64></label></fieldset>"
-        "<div class=card><label>쿠킹호일 허브 주소<input name=hub maxlength=127 autocapitalize=off inputmode=url "
+        "<div class=card><label>쿠킹호일 허브 주소 (게임을 받으려면 필요합니다)<input name=hub maxlength=127 autocapitalize=off inputmode=url "
         "placeholder='hub.example.com' value=\"",
         "<label>Not in the list? Type its name<input name=other maxlength=32 autocapitalize=off></label>"
         "<label>Password<input name=password type=password maxlength=64></label></fieldset>"
-        "<div class=card><label>CookingFoil hub address<input name=hub maxlength=127 autocapitalize=off inputmode=url "
+        "<div class=card><label>CookingFoil hub address (needed to get games)<input name=hub maxlength=127 autocapitalize=off inputmode=url "
         "placeholder='hub.example.com' value=\""));
     send_text(req, known_hub);
     httpd_resp_sendstr_chunk(req, SAY("\"></label></div><button>저장하고 연결합니다</button></form>",
@@ -316,7 +340,8 @@ static esp_err_t page_save(httpd_req_t *req)
 
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_sendstr_chunk(req, PAGE_HEAD);
-    httpd_resp_sendstr_chunk(req, form.wifi[0]
+    const bool good = form.wifi[0] || (known_wifi[0] && form.hub[0]);
+    httpd_resp_sendstr_chunk(req, good
         ? SAY("<div class=card><h1>저장했습니다</h1><p>기기가 와이파이에 연결합니다. 기기 화면을 확인해 주세요.</p></div>",
               "<div class=card><h1>Saved</h1><p>The device is joining your Wi-Fi. Look at its screen.</p></div>")
         : SAY("<div class=card><h1>와이파이를 골라 주세요</h1><p><a href=/>돌아갑니다</a></p></div>",
@@ -324,7 +349,7 @@ static esp_err_t page_save(httpd_req_t *req)
     httpd_resp_sendstr_chunk(req, PAGE_TAIL);
     httpd_resp_sendstr_chunk(req, NULL);
 
-    if (form.wifi[0]) {
+    if (good) {
         xSemaphoreTake(form_lock, portMAX_DELAY);
         submitted = form;
         has_form = true;
@@ -337,8 +362,9 @@ static esp_err_t page_save(httpd_req_t *req)
 static esp_err_t page_elsewhere(httpd_req_t *req, httpd_err_code_t error)
 {
     (void) error;
-    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_status(req, "302 Found");
     httpd_resp_set_hdr(req, "Location", "http://" PAGE_ADDRESS "/");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_sendstr(req, "CookingFoil");
 }
 
@@ -351,7 +377,7 @@ static void dns_task(void *unused)
     const struct timeval wait = {.tv_sec = 0, .tv_usec = 200000};
     if (sock >= 0 && bind(sock, (const struct sockaddr *) &here, sizeof here) == 0) {
         setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
-        static const uint8_t answer[] = {0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 30, 0, 4, 192, 168, 4, 1};
+        static const uint8_t answer[] = {0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 30, 0, 4, PAGE_BYTES};
         uint8_t packet[512];
         while (atomic_load(&dns_run)) {
             struct sockaddr_in from;
@@ -381,9 +407,10 @@ static void dns_task(void *unused)
 static char setup_key[9];
 const char *port_setup_key(void) { return setup_key; }
 
-bool port_setup_begin(const char *hub)
+bool port_setup_begin(const char *hub, const char *wifi)
 {
     snprintf(known_hub, sizeof known_hub, "%s", hub);
+    snprintf(known_wifi, sizeof known_wifi, "%s", wifi);
     xSemaphoreTake(form_lock, portMAX_DELAY);
     has_form = false;
     xSemaphoreGive(form_lock);
@@ -468,7 +495,19 @@ static esp_err_t on_http(esp_http_client_event_t *event)
     return ESP_OK;
 }
 
+static bool exchange(const port_http_request_t *request, port_http_response_t *response);
+
+/* Between two requests the radio sleeps through most beacons. While one runs it must not: every answer would wait for
+ * the next beacon it wakes for, up to a third of a second, and a download is hundreds of answers. */
 bool port_http(const port_http_request_t *request, port_http_response_t *response)
+{
+    if (wifi_running) esp_wifi_set_ps(WIFI_PS_NONE);
+    const bool whole = exchange(request, response);
+    if (wifi_running) esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
+    return whole;
+}
+
+static bool exchange(const port_http_request_t *request, port_http_response_t *response)
 {
     const esp_http_client_config_t config = {
         .url = request->url,

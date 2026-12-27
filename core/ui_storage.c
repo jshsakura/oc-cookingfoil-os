@@ -15,6 +15,19 @@ void ui_storage_now(uint64_t *all, uint64_t *left)
     if (ui_frozen()) *all = 22u << 20, *left = 15u << 20;
 }
 
+/* What is left on the card, "" without one. */
+void ui_card_words(char *out, int size)
+{
+    uint64_t all = 0, left = 0;
+    char room[24];
+    out[0] = 0;
+    if (port_card() != PORT_CARD_IN) return;
+    port_card_usage(&all, &left);
+    if (ui_frozen()) left = 58ull << 30;
+    ui_size_words(left, room, sizeof room);
+    snprintf(out, (size_t) size, ui_word("%s 남음"), room);
+}
+
 static void piece(lv_obj_t *parent, int from, int to, uint32_t color)
 {
     lv_obj_t *a = lv_arc_create(parent);
@@ -41,13 +54,13 @@ static const struct {
     const char *name, *lost;
 } WHAT[WHATS] = {
     [FOIL_CLEAN_TEMP] = {"임시 파일", "받다 만 파일과 목록 사본입니다.\n게임과 세이브는 그대로입니다."},
-    [FOIL_CLEAN_ART] = {"포스터와 정보", "허브에서 다시 받을 수 있습니다.\n게임과 세이브는 그대로입니다."},
+    [FOIL_CLEAN_ART] = {"포스터와 정보", "다시 받을 수 있는 것만 지웁니다.\n내 게임의 표지는 그대로입니다."},
     [FOIL_CLEAN_LOST] = {"남은 세이브", "게임을 삭제하고 남은 세이브입니다.\n지우면 이어할 수 없습니다."},
     [FOIL_CLEAN_VOICE] = {"음성 메모", "녹음한 메모를 모두 지웁니다.\n되돌릴 수 없습니다."},
     [FOIL_CLEAN_SAVES] = {"세이브 전부", "모든 게임을 처음부터 해야 합니다.\n되돌릴 수 없습니다."},
     [PICKED] = {"고른 게임", "세이브는 남겨 둘 수 있습니다"},
     [GAMES] = {"게임 전부", "세이브는 남겨 둘 수 있습니다"},
-    [EVERYTHING] = {"전체 삭제", "게임, 세이브, 포스터를 모두 지웁니다.\n설정, 메모, 녹음은 그대로입니다."},
+    [EVERYTHING] = {"전체 삭제", "게임과 세이브를 모두 지웁니다.\n표지, 설정, 메모, 녹음은 남습니다."},
 };
 static int asked = -1, pick_count;
 static bool sure;
@@ -125,6 +138,25 @@ void ui_storage_screen(void)
         ui_size_words(kinds[i].size, words, sizeof words);
         lv_obj_align(ui_text(card, words, &foil_text_20, ui.T->quiet), LV_ALIGN_TOP_RIGHT, -P(18), P(y));
     }
+    const port_card_t slot = port_card();
+    if (slot == PORT_CARD_IN) {
+        /* A press on the one that is on changes nothing. */
+        ui_section(l, "게임 저장 위치");
+        ui_size_words(left, size, sizeof size);
+        ui_row_switch(l, "내장", foil_settings.place != 2, ACT(A_PLACE, 1));
+        ui_row_switch(l, "SD카드", foil_settings.place == 2, ACT(A_PLACE, 2));
+        char room[40];
+        ui_card_words(room, sizeof room);
+        snprintf(words, sizeof words, "%s %s", ui_word("SD카드"), room);
+        say(l, words, ui.T->quiet);
+    } else if (slot != PORT_CARD_NO_SLOT) {
+        ui_section(l, "SD카드");
+        if (slot == PORT_CARD_UNREADABLE) say(l, "카드를 읽을 수 없습니다.\nexFAT이나 FAT32 카드를\n넣어 주세요.", ALERT);
+        snprintf(words, sizeof words, "%s", slot == PORT_CARD_NONE ? ui_word("없음") : "");
+        if (slot == PORT_CARD_NONE && port_card_error()) snprintf(words + strlen(words), sizeof words - strlen(words), " %X", port_card_error());
+        ui_lead(&foil_icon_again);
+        ui_row(l, slot == PORT_CARD_LOOKING ? "찾는 중" : "SD카드 찾기", words, ACT(A_CARD, 0));
+    }
     if (freed) {
         /* Said once, by the page one comes back to. */
         ui_size_words(freed, size, sizeof size);
@@ -145,6 +177,22 @@ void ui_storage_screen(void)
         ui_lead(&foil_icon_trash);
         ui_row(l, WHAT[i].name, words, ACT(A_CLEAN, i));
     }
+}
+
+void ui_place_screen(void)
+{
+    char inside[40], card[40], size[24];
+    uint64_t all = 0, left = 0;
+    ui_storage_now(&all, &left);
+    ui_size_words(left, size, sizeof size);
+    snprintf(inside, sizeof inside, ui_word("%s 남음"), size);
+    ui_card_words(card, sizeof card);
+    lv_obj_t *l = ui_list("어디에 저장할까요?");
+    ui_lead(&foil_icon_box);
+    ui_row(l, "SD카드", card, ACT(A_PLACE, 2));
+    ui_lead(&foil_icon_box);
+    ui_row(l, "내장", inside, ACT(A_PLACE, 1));
+    say(l, "세이브는 항상 내장에\n저장합니다. 저장 위치는 설정의\n저장 공간에서 바꿀 수 있습니다.", ui.T->quiet);
 }
 
 /* ------------------------------------------------------------------ games picked by hand */
@@ -219,21 +267,32 @@ void ui_clean_screen(void)
     ui_quiet_button(in, sure ? 0 : 175, 167, NULL, "취소", ui.T->ink, ACT(A_BACK, 0));
 }
 
+/* Inside and on the card together: a game may have been on either. */
+static uint64_t room_left(void)
+{
+    uint64_t all = 0, inside = 0, card = 0;
+    port_storage_usage(&all, &inside);
+    port_card_usage(&all, &card);
+    return inside + card;
+}
+
 bool ui_clean_do(bool saves)
 {
-    uint64_t all = 0, before = 0, after = 0;
+    uint64_t before, after;
     if (asked < 0 || asked >= WHATS) return true;
     if (asked == EVERYTHING && !sure) {
         sure = true;
         return false;
     }
-    port_storage_usage(&all, &before);
+    before = room_left();
     const bool games = asked == PICKED || asked == GAMES || asked == EVERYTHING;
     /* A paused game holds its files; it is closed as if left, and only then do they go. */
     if ((games || asked == FOIL_CLEAN_SAVES) && foil_play_state() == FOIL_PLAY_PAUSED) {
         foil_play_stop();
         foil_net_rest(false);
     }
+    /* While the games are still here, so that their own posters stay for when they come back. */
+    if (asked == EVERYTHING) sweep_kind(FOIL_CLEAN_ART, true);
     for (int i = foil_game_count - 1; games && i >= 0; i--) {
         if (asked != PICKED || picked_at(i) >= 0) ui_game_drop(i, saves);
     }
@@ -241,9 +300,9 @@ bool ui_clean_do(bool saves)
     if (asked < FOIL_CLEAN_KINDS) sweep_kind((foil_clean_t) asked, true);
     /* Recordings are not games: they stay unless they are asked for by name. */
     for (int k = 0; asked == EVERYTHING && k < FOIL_CLEAN_KINDS; k++) {
-        if (k != FOIL_CLEAN_VOICE) sweep_kind((foil_clean_t) k, true);
+        if (k != FOIL_CLEAN_VOICE && k != FOIL_CLEAN_ART) sweep_kind((foil_clean_t) k, true);
     }
-    port_storage_usage(&all, &after);
+    after = room_left();
     freed = after > before ? after - before : 0;
     asked = -1;
     sure = false;

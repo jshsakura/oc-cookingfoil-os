@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.1.0-test4"
+#define FOIL_VERSION "0.1.0-test18"
 #ifndef FOIL_BOARD
 #define FOIL_BOARD "ws-amoled-175c"
 #endif
@@ -19,6 +19,7 @@ typedef struct {
     char file[112];  /* inside <data>/games */
     char system[8];  /* engine id */
     uint32_t size;
+    bool card;       /* on the memory card */
 } foil_game_t;
 
 typedef struct {
@@ -35,9 +36,12 @@ typedef struct {
     int city;        /* whose weather is shown: see weather.c */
     int lang;        /* 0 Korean, 1 English */
     int touch[4];    /* a finger is at x * [0] / 1000 + [1] and y * [2] / 1000 + [3] of what the chip says */
+    int wifi;        /* FOIL_WIFI_SAVES, _STAYS or _NEVER: see foil_net_use() */
+    int place;       /* where games go: 0 not asked yet, 1 inside the device, 2 the memory card */
     char last[112];  /* file of the game played last */
 } foil_settings_t;
 
+enum { FOIL_WIFI_SAVES, FOIL_WIFI_STAYS, FOIL_WIFI_NEVER, FOIL_WIFI_MODES };
 extern foil_settings_t foil_settings;
 void foil_settings_load(void);
 void foil_settings_save(void);
@@ -69,11 +73,16 @@ typedef struct {
     foil_rect_t picture;
     int zoom; /* in FOIL_ZOOM ths */
     foil_rect_t dpad, a, b, start, select;
+    bool bare;  /* the picture is all there is on the glass, so the battery goes on it */
+    bool glass; /* the picture itself is the cross, and its middle the A key; see glass.h */
     foil_rect_t view; /* changes how the picture is shown; the interface reads it, not the game */
 } foil_play_layout_t;
 
 bool foil_play_start(const foil_game_t *game, const foil_play_layout_t *layout, bool resume);
+/* Returns at once; the save and the spot are written right after. */
 void foil_play_pause(void);
+/* Waits until they are, before the chip sleeps or starts anew. */
+void foil_play_keep(void);
 void foil_play_continue(const foil_play_layout_t *layout);
 /* Stores the save and the exact spot, then closes the game. */
 void foil_play_stop(void);
@@ -83,8 +92,12 @@ foil_play_state_t foil_play_state(void);
 const foil_engine_t *foil_play_engine(void);
 /* Buttons from keys or a controller, added to what the fingers press. */
 void foil_play_keys(uint32_t pad);
+/* What is pressed right now, by whatever means. */
+uint32_t foil_play_pressed(void);
 /* The picture and the keys are somewhere else from now on; the game goes on. */
 void foil_play_move(const foil_play_layout_t *where);
+/* After any of start, continue and move: the screen round the game is drawn, so it may run. */
+void foil_play_show(void);
 /* Frames shown per second and the share of frames drawn, measured over the last second. */
 void foil_play_stats(int *fps, int *drawn_percent, int *frame_us);
 /* The part of a frame spent inside the engine alone, in microseconds. */

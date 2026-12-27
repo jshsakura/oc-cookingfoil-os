@@ -37,6 +37,18 @@ static struct {
 
 const char *port_data_dir(void) { return data_dir; }
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes) { *total = 18u << 20; *free_bytes = 15u << 20; }
+/* FOIL_FAKE_CARD is a folder that stands for a card and is taken out by moving it away, or "none" or "bad". */
+port_card_t port_card(void)
+{
+    const char *card = getenv("FOIL_FAKE_CARD");
+    return !card ? PORT_CARD_NO_SLOT : !strcmp(card, "none") ? PORT_CARD_NONE : !strcmp(card, "bad") ? PORT_CARD_UNREADABLE : access(card, F_OK) ? PORT_CARD_NONE : PORT_CARD_IN;
+}
+const char *port_card_dir(void) { return port_card() == PORT_CARD_IN ? getenv("FOIL_FAKE_CARD") : NULL; }
+void port_card_usage(uint64_t *total, uint64_t *free_bytes) { *total = 59ull << 30; *free_bytes = 58ull << 30; }
+uint32_t port_update_size(void) { return 0; } /* a PC and a page have nothing to update */
+bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent)) { (void) path, (void) sum, (void) progress; return false; }
+bool port_update_go(void) { return false; }
+void port_update_good(void) {}
 
 const uint8_t *port_asset(const char *name, size_t *size)
 {
@@ -120,6 +132,7 @@ void port_brightness(int percent) { (void) percent; }
 void port_sleep(void) {}
 void port_wake_at(int64_t us) { (void) us; }
 void port_power_off(void) {}
+bool port_fell(char *out, size_t size) { const char *how = getenv("FOIL_FAKE_FALL"); return how && snprintf(out, size, "%s", how); }
 void port_random(void *out, size_t size) { for (size_t i = 0; i < size; i++) ((uint8_t *) out)[i] = (uint8_t) rand(); }
 
 int64_t port_us(void)
@@ -214,6 +227,7 @@ static void expect_play(const char *name, int ms)
 }
 
 /* Takes the lines a device takes on its serial port, so one script can drive both:
+ *   go N (a screen by its number, on the PC alone)
  *   home | hold | power | tap X Y | down X Y | up | freeze H M B C | wait MS | save FILE
  * and the network commands of core/net_console.h.
  * `save` writes the picture as it stands: width, height, then the colours, two bytes each. */
@@ -253,6 +267,7 @@ static int follow_commands(void)
             touch(x, y, false);
         } else if (sscanf(line, "down %d %d", &x, &y) == 2) touch(x, y, true);
         else if (sscanf(line, "freeze %d %d %d %d", &x, &y, &battery, &charging) == 4) foil_ui_freeze(x, y, battery, charging != 0);
+        else if (sscanf(line, "go %d", &x) == 1) ui_go((screen_t) x);
         else if (sscanf(line, "wait %d", &x) == 1) run(x);
         else if (sscanf(line, "save %299s", name) == 1) {
             FILE *f = fopen(name, "wb");

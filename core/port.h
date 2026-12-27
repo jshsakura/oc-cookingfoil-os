@@ -27,6 +27,26 @@ typedef struct {
 const char *port_data_dir(void);
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes);
 
+/* A memory card for games. core/card.c answers for a board that has no slot. */
+typedef enum { PORT_CARD_NO_SLOT, PORT_CARD_NONE, PORT_CARD_LOOKING, PORT_CARD_UNREADABLE, PORT_CARD_IN } port_card_t;
+port_card_t port_card(void);
+/* A folder on the card with games/ in it, no trailing slash. NULL unless the card is in. */
+const char *port_card_dir(void);
+void port_card_usage(uint64_t *total, uint64_t *free_bytes);
+/* Looks into the slot again. Returns at once; port_card tells how it went. Only while nothing reads the card. */
+void port_card_look(void);
+/* Why there is none, as a number to read out to whoever looks into it. 0 for no reason known. */
+unsigned port_card_error(void);
+
+/* Updating the system itself. The size of the running one, 0 on a port that cannot. */
+uint32_t port_update_size(void);
+/* A copy of the running system, read back once written; `sum` is its SHA-256. */
+bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent));
+/* Restarts into the updater. Returns only when that failed. */
+bool port_update_go(void);
+/* The running system works: the boot loader stops being ready to go back. */
+void port_update_good(void);
+
 /* A file that ships inside the firmware. */
 const uint8_t *port_asset(const char *name, size_t *size);
 
@@ -66,5 +86,7 @@ void port_sleep(void);
 void port_wake_at(int64_t us);
 /* Turns the device off. Does not return on a board that can. */
 void port_power_off(void);
+/* Whether the device went down by itself the last time, and how, in a few short lines. Told once. */
+bool port_fell(char *out, size_t size);
 void port_random(void *out, size_t size);
 int64_t port_us(void);

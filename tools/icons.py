@@ -42,6 +42,7 @@ P = {
  'begin': '<path d="M7 4l13 8-13 8z" fill="#000"/>',
  'pick': '<rect x="3" y="8" width="18" height="8" rx="4"/>',
  'view': '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+ 'ring': '<path stroke-width="5.200" d="M12 4h.01M19.600 9.500h.01M16.700 18.500h.01M7.300 18.500h.01M4.400 9.500h.01"/>',
  'bars': '<path d="M4 7h16M4 12h16M4 17h16"/>',
  'weave': '<path d="M6 3v6M3 6h6"/><circle cx="18" cy="18" r="1"/>',
  'search': '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/>',
@@ -79,7 +80,7 @@ P.update({
 P['mic'] = P['talk']
 SIZES = {'warm': [22], 'rain': [22], 'drop': [22], 'wind': [22], 'note': [30], 'wave': [30], 'todo': [30], 'cal': [30], 'alarm': [30], 'world': [30], 'dice': [30], 'plus': [28], 'cut': [30], 'moon': [28], 'open': [28], 'sky': [30], 'star': [24], 'search': [36], 'chat': [40], 'timer': [30], 'tomato': [30], 'count': [30], 'light': [30], 'term': [30], 'home': [40], 'apps': [40], 'calc': [30], 'watch': [30], 'games': [40], 'grid': [40], 'save': [40], 'slide': [40], 'power': [40], 'signal': [40], 'talk': [40], 'keys': [28], 'mic': [28], 'back': [36],
          'next': [28], 'down': [28], 'check': [28], 'wifi': [22], 'bolt': [18], 'up': [28], 'low': [28],
-         'store': [28], 'net': [30], 'paint': [30], 'sun': [30], 'clock': [30], 'pad': [30], 'sound': [30], 'link': [30], 'box': [30], 'aim': [30], 'blue': [30], 'info': [30], 'play': [28], 'trash': [28], 'leave': [28], 'phone': [28], 'again': [28], 'stop': [28], 'tap': [28], 'bars': [24], 'pick': [24], 'view': [24], 'begin': [24], 'globe': [30], 'weave': [24]}
+         'store': [28], 'net': [30], 'paint': [30], 'sun': [30], 'clock': [30], 'pad': [30], 'sound': [30], 'link': [30], 'box': [30], 'aim': [30], 'blue': [30], 'info': [30], 'play': [28], 'trash': [28], 'leave': [28], 'phone': [28], 'again': [28], 'stop': [28], 'tap': [28], 'bars': [24], 'ring': [28], 'pick': [24], 'view': [24], 'begin': [24], 'globe': [30], 'weave': [24]}
 
 # The butter half of a two-tone icon: laid over the ink one, part for part, a hair wider so no ink shows at its edge.
 SPOTS = {

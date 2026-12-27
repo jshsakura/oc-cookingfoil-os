@@ -13,6 +13,8 @@ typedef enum {
     FOIL_WIFI_JOINING,
     FOIL_WIFI_UP,
     FOIL_WIFI_FAILED,  /* a network is saved and cannot be joined */
+    FOIL_WIFI_ASLEEP,  /* a network is saved and nobody needs it: foil_net_use() joins it */
+    FOIL_WIFI_OFF,     /* the person keeps it off */
 } foil_wifi_state_t;
 
 typedef enum {
@@ -47,6 +49,11 @@ void foil_net_start(void);
 
 /* Turns the radio off while a game runs, so the game has the memory, and back on after. */
 bool foil_net_rest(bool rest); /* what it was before */
+
+/* On battery the radio is off until something needs the network, and goes off again soon after the
+ * last of these calls. Call it when a thing that needs it is opened, and for as long as it is.
+ * From the first call on the state is JOINING, never ASLEEP. */
+void foil_net_use(void);
 
 foil_wifi_state_t foil_wifi_state(void);
 /* The network that is joined or saved; "" when none. */
@@ -118,8 +125,17 @@ typedef struct {
     char sha[65];
     uint32_t size;
     bool checking, ready, available, failed;
+    int progress;       /* 0 to 100 while it is fetched and this version is kept; -1 otherwise */
+    bool staged;        /* all is on the disk: foil_update_go() */
+    const char *error;  /* why it was given up, or NULL */
 } foil_update_t;
 
 void foil_update_check(void);
 void foil_update_state(foil_update_t *out);
+/* Fetches the new version and puts a copy of this one beside it. Nothing running is touched. */
 bool foil_update_start(void);
+/* Restarts into the updater (ports/esp32s3-updater). False when there is none. */
+bool foil_update_go(void);
+/* Once this version has shown that it works: it stays, and the copies go. What became of the
+   update, in words to show, or NULL when there is nothing to say. */
+const char *foil_update_settle(void);

@@ -30,6 +30,8 @@ bool ui_net_busy(void)
 {
     const screen_t s = ui_now();
     if (foil_store_getting() >= 0) return true;
+    /* A list on its way ends with the network, and that goes to sleep with the glass. It fails by itself in the end. */
+    if ((s == S_STORE || s == S_SHOP) && foil_store_state() == FOIL_STORE_LOADING) return true;
     if (s == S_BLUE) return foil_blue_state() == FOIL_BLUE_PAIRING || foil_blue_state() == FOIL_BLUE_ASKING;
     if (s != S_STORE && s != S_WIFI && s != S_HUB) return false;
     return foil_wifi_state() == FOIL_WIFI_SETUP || foil_wifi_state() == FOIL_WIFI_JOINING ||
@@ -55,7 +57,7 @@ static bool can_browse(void)
     const foil_wifi_state_t wifi = foil_wifi_state();
     const foil_hub_state_t hub = foil_hub_state();
     return foil_store_state() == FOIL_STORE_READY && foil_store_count() > 0 &&
-           (wifi == FOIL_WIFI_UP || wifi == FOIL_WIFI_JOINING || wifi == FOIL_WIFI_FAILED) &&
+           (wifi == FOIL_WIFI_UP || wifi == FOIL_WIFI_JOINING || wifi == FOIL_WIFI_FAILED || wifi == FOIL_WIFI_OFF) &&
            (hub == FOIL_HUB_READY || hub == FOIL_HUB_UNREACHABLE);
 }
 
@@ -85,6 +87,34 @@ static void done(const char *heading, const char *name, const char *words)
     ui_words(248, 300, words, ui.T->quiet);
 }
 
+/* When the radio is on, as three segments of one pill. */
+static void radio_modes(int y)
+{
+    static const char *const NAMES[FOIL_WIFI_MODES] = {"자동", "항상", "끄기"};
+    lv_obj_t *all = ui_box(ui.root, 73, y, 320, 56, ui.T->card, R_PILL);
+    for (int i = 0; i < FOIL_WIFI_MODES; i++) {
+        const bool on = i == foil_settings.wifi;
+        lv_obj_t *one = ui_box(all, 4 + i * 104, 4, 104, 48, on ? BUTTER : ui.T->card, R_PILL);
+        if (!on) ui_press(one, ui.T->line, ACT(A_RADIO, i));
+        lv_obj_center(ui_text(one, NAMES[i], &foil_text_20, on ? INK : ui.T->ink));
+    }
+}
+
+/* A network is saved: whether it is on right now, and when it should be. */
+static void saved_network(foil_wifi_state_t wifi)
+{
+    static const char *const WHEN[FOIL_WIFI_MODES] = {"필요할 때만 켜서\n배터리를 아낍니다", "켜져 있는 동안\n계속 연결합니다", "다시 켤 때까지\n연결하지 않습니다"};
+    title("와이파이");
+    lv_obj_t *mark = ui_box(ui.root, 201, 92, 64, 64, wifi == FOIL_WIFI_UP ? BUTTER : ui.T->card, R_PILL);
+    lv_obj_center(ui_icon(mark, wifi == FOIL_WIFI_OFF ? &foil_icon_cut : &foil_icon_net, wifi == FOIL_WIFI_UP ? INK : ui.T->quiet));
+    ui_line(168, 300, foil_wifi_name(), ui_font(29), ui.T->ink);
+    ui_words(208, 300, wifi == FOIL_WIFI_UP ? "연결되었습니다" : wifi == FOIL_WIFI_ASLEEP ? "쉬는 중" : "꺼짐", ui.T->quiet);
+    radio_modes(244);
+    ui_words(312, 300, WHEN[foil_settings.wifi], ui.T->quiet);
+    ui_lead(&foil_icon_net);
+    ui_link(378, "다른 와이파이", ACT(A_WIFI_FORGET, 0));
+}
+
 void ui_wifi_screen(const char *head)
 {
     rim = NULL;
@@ -92,7 +122,11 @@ void ui_wifi_screen(const char *head)
     case FOIL_WIFI_SETUP:
         title("와이파이 설정");
         qr(foil_wifi_setup_qr(), 86, 164);
-        ui_words(290, 300, "휴대폰 카메라로 찍으면\n설정 화면이 열립니다", ui.T->quiet);
+        /* The phone's own camera: the hub's page has one too, which knows only the code of the next step. */
+        char how[120];
+        const char *page = foil_wifi_setup_page();
+        snprintf(how, sizeof how, ui_word("휴대폰 기본 카메라로 찍습니다\n안 열리면 주소창에 %s"), !strncmp(page, "http://", 7) ? page + 7 : page);
+        ui_words(290, 330, how, ui.T->quiet);
         lv_obj_t *names = ui_group(ui.root, 6);
         ui_chip(names, foil_wifi_setup_name(), ui.T->card, ui.T->ink);
         ui_chip(names, foil_wifi_setup_key(), ui.T->card, ui.T->quiet);
@@ -101,13 +135,7 @@ void ui_wifi_screen(const char *head)
         lv_obj_align(names, LV_ALIGN_TOP_MID, 0, ui.y + P(366));
         break;
     case FOIL_WIFI_JOINING: waiting(head, "와이파이에 연결하고 있습니다"); break;
-    case FOIL_WIFI_UP:
-        done("와이파이", foil_wifi_name(), "연결되었습니다");
-        ui_lead(&foil_icon_store);
-        ui_button(118, 300, 230, 60, "스토어 열기", ACT(A_GO, S_STORE));
-        ui_lead(&foil_icon_net);
-        ui_link(372, "다른 와이파이", ACT(A_WIFI_FORGET, 0));
-        break;
+    case FOIL_WIFI_UP: case FOIL_WIFI_ASLEEP: case FOIL_WIFI_OFF: saved_network(foil_wifi_state()); break;
     default:
         title(head);
         ringed(&foil_icon_signal, 88, ui.T->quiet);
@@ -195,6 +223,19 @@ void ui_blue_screen(void)
     }
 }
 
+static void hub_typed(const char *text)
+{
+    foil_hub_set_address(text);
+    if (foil_hub_address()[0]) foil_hub_pair_begin();
+    ui_go(S_HUB);
+}
+
+void ui_hub_type(void)
+{
+    ui_keys_begin_latin("허브 주소", foil_hub_address(), hub_typed);
+    ui_go(S_KEYS);
+}
+
 void ui_hub_screen(void)
 {
     rim = NULL;
@@ -220,14 +261,18 @@ void ui_hub_screen(void)
         title("허브");
         if (!foil_hub_address()[0]) {
             ui_line(160, 320, "허브 주소가 없습니다", &foil_bold_25, ui.T->ink);
-            ui_words(202, 300, "휴대폰 설정 화면에서\n허브 주소를 입력합니다", ui.T->quiet);
-            ui_button(108, 300, 250, 60, "휴대폰으로 설정", ACT(A_WIFI_SETUP, 0));
+            ui_words(202, 300, "게임을 받아 올 허브의\n주소를 입력합니다", ui.T->quiet);
+            ui_lead(&foil_icon_keys);
+            ui_button(118, 300, 230, 60, "주소 입력", ACT(A_HUB_ADDRESS, 0));
+            ui_lead(&foil_icon_phone);
+            ui_link(372, "휴대폰으로 설정", ACT(A_WIFI_SETUP, 0));
             break;
         }
         ui_line(160, 320, "이 기기를 허브에 연결합니다", &foil_bold_25, ui.T->ink);
         lv_obj_align(ui_chip(ui.root, foil_hub_address(), ui.T->card, ui.T->quiet), LV_ALIGN_TOP_MID, 0, ui.y + P(208));
         ui_lead(&foil_icon_link);
         ui_button(128, 300, 210, 60, "기기 연결", ACT(A_PAIR, 0));
+        ui_link(372, "주소 바꾸기", ACT(A_HUB_ADDRESS, 0));
         break;
     default:
         title("허브");
@@ -236,7 +281,7 @@ void ui_hub_screen(void)
         ui_words(202, 300, foil_hub_error(), ui.T->quiet);
         ui_lead(&foil_icon_again);
         ui_button(128, 300, 210, 60, "다시 시도", ACT(A_PAIR, 0));
-        ui_words(376, 260, "저장된 게임은 계속할 수 있습니다", ui.T->quiet);
+        ui_link(372, "주소 바꾸기", ACT(A_HUB_ADDRESS, 0));
         break;
     }
 }

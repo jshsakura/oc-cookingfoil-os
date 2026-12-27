@@ -30,12 +30,12 @@ const char *port_wifi_fixed_name(void) { return "PC"; }
 void port_wifi_join(const char *name, const char *password) { (void) name, (void) password; }
 void port_wifi_leave(void) {}
 port_wifi_state_t port_wifi_state(void) { return PORT_WIFI_UP; }
-bool port_setup_begin(const char *hub) { (void) hub; return true; }
+bool port_setup_begin(const char *hub, const char *wifi) { (void) hub, (void) wifi; return true; }
 void port_setup_end(void) {}
 bool port_setup_submitted(port_setup_form_t *form) { (void) form; return false; }
 const char *port_setup_name(void) { return "CookingFoil-PC"; }
 const char *port_setup_key(void) { return "00000000"; }
-const char *port_setup_page(void) { return "http://192.168.4.1"; } /* the chip default, privacy-ok */
+const char *port_setup_page(void) { return "http://4.3.2.1"; } /* as on the board, privacy-ok */
 
 typedef struct {
     CURL *curl;

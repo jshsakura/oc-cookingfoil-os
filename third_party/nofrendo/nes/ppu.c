@@ -146,6 +146,14 @@ INLINE void ppu_oamdma(uint8 value)
    nes6502_burn(513);
 }
 
+/* Where $2007 lands. With 8x16 sprites the MMC5 has two sets of banks, and the one written last counts. */
+INLINE uint8 *vdata_at(uint32 addr)
+{
+   if (ppu.ext && addr < 0x2000 && ppu.obj_height == 16 && ppu.ext->bg_last)
+      return ppu.ext->bg[addr >> PPU_PAGESHIFT] + (addr & PPU_PAGEMASK);
+   return &ppu.page[addr >> PPU_PAGESHIFT][addr];
+}
+
 /* Read from $2000-$2007 */
 uint8 ppu_read(uint32 address)
 {
@@ -184,7 +192,7 @@ uint8 ppu_read(uint32 address)
          uint32 addr = ppu.vaddr;
          if (addr >= 0x3000)
             addr -= 0x1000;
-         ppu.vdata_latch = PPU_MEM_READ(addr);
+         ppu.vdata_latch = *vdata_at(addr);
       }
 
       ppu.vaddr += ppu.vaddr_inc;
@@ -304,7 +312,7 @@ void ppu_write(uint32 address, uint8 value)
             if (false == ppu.vram_present && addr >= 0x3000)
                ppu.vaddr -= 0x1000;
 
-            PPU_MEM_WRITE(addr, value);
+            *vdata_at(addr) = value;
          }
       }
       else
@@ -354,6 +362,11 @@ void ppu_setlatchfunc(ppu_latchfunc_t func)
 void ppu_setvreadfunc(ppu_vreadfunc_t func)
 {
    ppu.vreadfunc = func;
+}
+
+void ppu_setext(const ppu_ext_t *ext)
+{
+   ppu.ext = ext;
 }
 
 /* rendering routines */
@@ -469,12 +482,75 @@ INLINE void draw_oamtile(uint8 *surface, uint8 attrib, uint32 pattern, const uin
    }
 }
 
-INLINE void ppu_renderbg(uint8 *vidbuf)
+/* The same for a cartridge with an MMC5, where each tile may have its own bank and palette. */
+static void ppu_renderbg_ext(uint8 *vidbuf, int scanline)
+{
+   const ppu_ext_t *ext = ppu.ext;
+   const bool two_sets = ppu.obj_height == 16;
+   const uint32 fine_y = (ppu.vaddr >> 12) & 7;
+   uint8 *bmp_ptr = vidbuf - ppu.tile_xofs;
+   uint32 v = 0x2000 + (ppu.vaddr & 0x0FFF);
+
+   for (int tile_num = 0; tile_num < 33; tile_num++, bmp_ptr += 8)
+   {
+      const uint8 *pattern;
+      uint32 palette;
+
+      if (ext->split && (ext->split_right ? tile_num >= ext->split_tile : tile_num < ext->split_tile))
+      {
+         const uint32 y = (ext->split_scroll + scanline) % 240;
+         const uint32 x = tile_num & 31;
+         const uint32 tile = ext->exram[((y >> 3) << 5) + x];
+         palette = ext->exram[0x3C0 + ((y >> 5) << 3) + (x >> 2)] >> (((y >> 2) & 4) + (x & 2));
+         pattern = &ext->chr[((ext->split_bank << 12) + (tile << 4) + (y & 7)) & ext->chr_mask];
+      }
+      else
+      {
+         const uint32 tile = PPU_MEM_READ(v);
+         if (ext->attributes)
+         {
+            const uint32 own = ext->exram[v & 0x3FF];
+            palette = own >> 6;
+            pattern = &ext->chr[(((ext->upper + (own & 0x3F)) << 12) + (tile << 4) + fine_y) & ext->chr_mask];
+         }
+         else
+         {
+            const uint32 addr = ppu.bg_base + (tile << 4) + fine_y;
+            const uint32 y = (v >> 5) & 0x1F, x = v & 0x1F;
+            palette = PPU_MEM_READ((v & 0x2C00) + 0x3C0 + ((y >> 2) << 3) + (x >> 2)) >> (((y & 2) << 1) + (x & 2));
+            pattern = two_sets ? ext->bg[addr >> PPU_PAGESHIFT] + (addr & PPU_PAGEMASK) : &ppu.page[addr >> PPU_PAGESHIFT][addr];
+         }
+      }
+
+      const uint32 pat1 = pattern[0], pat2 = pattern[8];
+      draw_bgtile(bmp_ptr, ((pat2 & 0xAA) << 8) | ((pat2 & 0x55) << 1) | ((pat1 & 0xAA) << 7) | (pat1 & 0x55),
+         ppu.palette + ((palette & 3) << 2));
+
+      if ((v & 0x1F) == 0x1F)
+         v = (v & ~0x1F) ^ 0x400;
+      else
+         v++;
+   }
+
+   if (!ppu.left_bg_on)
+   {
+      memset(vidbuf, FULLBG, 8);
+      ppu.left_bg_counter++;
+   }
+}
+
+INLINE void ppu_renderbg(uint8 *vidbuf, int scanline)
 {
    /* draw a line of transparent background color if bg is disabled */
    if (!ppu.bg_on)
    {
       memset(vidbuf, FULLBG, NES_SCREEN_WIDTH);
+      return;
+   }
+
+   if (ppu.ext)
+   {
+      ppu_renderbg_ext(vidbuf, scanline);
       return;
    }
 
@@ -677,7 +753,7 @@ void ppu_renderline(uint8 *bmp, int scanline, bool draw_flag)
       uint8 *vidbuf = NES_SCREEN_GETPTR(bmp, 0, scanline);
 
       if (draw_flag && OPT(PPU_DRAW_BACKGROUND))
-         ppu_renderbg(vidbuf);
+         ppu_renderbg(vidbuf, scanline);
 
       /* TODO: fetch obj data 1 scanline before */
       ppu_renderoam(vidbuf, scanline, draw_flag && OPT(PPU_DRAW_SPRITES));

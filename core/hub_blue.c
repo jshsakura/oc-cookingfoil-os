@@ -106,7 +106,12 @@ bool blue_wants_radio(int64_t now)
         if (job) settle(quiet());
         return false;
     }
-    if (!job && now >= next_at && port_wifi_state() != PORT_WIFI_UP && port_blue_paired()) job = ASK, by_hand = false, until = 0;
+    /* The network has told the time already. */
+    if (!job && port_wifi_state() == PORT_WIFI_UP && time(NULL) >= CLOCK_SET) next_at = now + LATER_US;
+    /* Both share one aerial. Someone who waits for the network comes before a clock nobody asked about. */
+    const bool joining = foil_wifi_state() == FOIL_WIFI_JOINING;
+    if (job && !by_hand && joining) settle(quiet()), next_at = now + SOON_US;
+    if (!job && now >= next_at && port_wifi_state() != PORT_WIFI_UP && !joining && port_blue_paired()) job = ASK, by_hand = false, until = 0;
     /* What nobody is looking at stays quiet about it. */
     if (job) atomic_store(&state, job == PAIR ? FOIL_BLUE_PAIRING : FOIL_BLUE_ASKING);
     return job != NOTHING;

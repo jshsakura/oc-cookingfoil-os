@@ -24,6 +24,12 @@ void board_shot_start(void);
 void board_shot_print(int row);
 void board_power_note(const char *what);
 void board_power_log(bool clear);
+/* Every time it went down by itself (fell.c). */
+void board_fell_log(void);
+/* The SD card (card.c), on the board that has a slot for one. */
+void board_card_start(void);
+void board_card_tick(void);
+void board_card_print(void);
 int board_clock_chip(void);
 void board_i2c_scan(void);
 void board_edge_test(int gap_x, int gap_y);

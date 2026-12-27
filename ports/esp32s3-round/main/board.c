@@ -1,5 +1,5 @@
 /*
- * Waveshare ESP32-S3-Touch-AMOLED-1.75C.
+ * Waveshare ESP32-S3-Touch-AMOLED-1.75C, and the 1.75: the same chips, three other pins.
  *
  *   panel  CO5300, 466x466 round AMOLED, four-wire SPI at 40 MHz
  *   touch  CST9217 on I2C
@@ -27,6 +27,7 @@
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_heap_caps.h"
+#include "esp_flash.h"
 #include "esp_lcd_co5300.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
@@ -51,11 +52,18 @@
 #define PIN_SCL 14
 #define PIN_LCD_CLK 38
 #define PIN_LCD_CS 12
-#define PIN_LCD_RST 1
-#define PIN_TOUCH_RST 2
 #define PIN_TOUCH_INT 11
 #define PIN_BOOT 0
 #define PIN_PA 46
+
+/* The 1.75 has 16 MB of flash and its SD card on the pins that the 1.75C uses for resets, so
+ * these are never touched before the board is known. From the schematics of both. */
+typedef struct {
+    const char *name;
+    int8_t lcd_reset, touch_reset, sound_clock;
+} model_t;
+static const model_t MODEL_175C = {"1.75C", 1, 2, 16}, MODEL_175 = {"1.75", 39, 40, 42};
+static const model_t *model = &MODEL_175C;
 
 #define UI_LINES 24
 #define GAME_LINES 32
@@ -428,7 +436,7 @@ static void panel_start(void)
         .flags.use_qspi_interface = 1,
     };
     const esp_lcd_panel_dev_config_t dev = {
-        .reset_gpio_num = PIN_LCD_RST,
+        .reset_gpio_num = model->lcd_reset,
         .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
         .bits_per_pixel = 16,
         .vendor_config = (void *) &vendor,
@@ -677,7 +685,7 @@ static void touch_start(void)
     const esp_lcd_touch_config_t config = {
         .x_max = SIZE,
         .y_max = SIZE,
-        .rst_gpio_num = PIN_TOUCH_RST,
+        .rst_gpio_num = model->touch_reset,
         .int_gpio_num = GPIO_NUM_NC,
         .flags = {.mirror_x = 1, .mirror_y = 1},
     };
@@ -821,7 +829,7 @@ void board_display(void)
 
 /* ----------------------------------------------------------------------- sound */
 
-#define SOUND_PINS {.mclk = 16, .bclk = 9, .ws = 45, .dout = 8, .din = 10}
+#define SOUND_PINS {.mclk = model->sound_clock, .bclk = 9, .ws = 45, .dout = 8, .din = 10}
 
 static void sound_start(void)
 {
@@ -1077,6 +1085,9 @@ int64_t port_us(void) { return esp_timer_get_time(); }
 
 void board_start(void)
 {
+    uint32_t flash = 0;
+    if (esp_flash_get_physical_size(NULL, &flash) == ESP_OK && flash <= (16u << 20)) model = &MODEL_175;
+    printf("BOARD %s, %u MB\n", model->name, (unsigned) (flash >> 20));
     /* Taken before anything else can break the memory into pieces: a game that cannot
      * get this later would run with sound and no picture. */
     strip = heap_caps_malloc(GAME_MAX_W * GAME_LINES * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
@@ -1085,6 +1096,7 @@ void board_start(void)
     gpio_config(&boot);
     power_start();
     storage_start();
+    if (model == &MODEL_175) board_card_start();
     panel_start();
     touch_start();
     sound_start();

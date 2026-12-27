@@ -98,7 +98,11 @@ static bool gb_store(bool spot)
     }
     if (spot) {
         snprintf(temp, sizeof temp, "%s.new", spot_path);
-        ok = gnuboy_save_state(temp) == 0 && foil_replace_file(temp, spot_path) && ok;
+        if (!(gnuboy_save_state(temp) == 0)) {
+            remove(temp); /* half of one must not be taken for a spot */
+            return false;
+        }
+        ok = foil_replace_file(temp, spot_path) && ok;
     }
     return ok;
 }

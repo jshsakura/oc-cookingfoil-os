@@ -36,17 +36,21 @@ static void sign_chip(lv_obj_t *row, const lv_image_dsc_t *icon, uint32_t color,
     lv_obj_move_to_index(ui_icon(chip, icon, color), 0);
 }
 
+static foil_wifi_state_t wifi_seen;
+
 static void weather_screen(void)
 {
     foil_weather_t w;
     char words[64];
     const foil_city_t *city = &foil_cities[foil_settings.city];
     seen = foil_weather_seen();
+    foil_net_use();
+    wifi_seen = foil_wifi_state();
     ui_head(city->name);
     ui_rim_tab(false, &foil_icon_globe, ACT(A_TOOL, K_CITY));
     if (!foil_weather(&w)) {
         lv_obj_align(ui_picture(ui.root, ui_sky(SKY_PARTLY, false)), LV_ALIGN_TOP_MID, 0, ui.y + P(130));
-        const bool up = foil_wifi_state() == FOIL_WIFI_UP;
+        const bool up = wifi_seen == FOIL_WIFI_UP || wifi_seen == FOIL_WIFI_JOINING;
         ui_line(226, 320, up ? "날씨를 불러오고 있습니다" : "아직 날씨 정보가 없습니다", &foil_bold_25, ui.T->ink);
         if (!up) ui_words(268, 300, "와이파이에 연결되면\n바로 나타납니다", ui.T->quiet);
         return;
@@ -89,7 +93,10 @@ static void weather_key(int n)
 
 static void weather_tick(bool showing)
 {
-    if (showing && seen != foil_weather_seen()) ui_again();
+    if (!showing) return;
+    foil_net_use();
+    foil_weather_t w;
+    if (seen != foil_weather_seen() || (!foil_weather(&w) && wifi_seen != foil_wifi_state())) ui_again();
 }
 
 const ui_app_t ui_app_weather = {&foil_icon_sky, "날씨", weather_screen, weather_key, weather_tick, NULL, NULL, NULL};
