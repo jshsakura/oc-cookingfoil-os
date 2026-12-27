@@ -9,7 +9,6 @@
 #define HINT_US 2600000
 #define HINT_LEVEL 120
 #define HELD_LEVEL 150
-#define MIDDLE_LEVEL 50 /* the A in the middle never goes altogether */
 #define FADE 14 /* a drawn picture */
 #define MARK 41 /* the most a mark is wide, in game pixels; odd */
 
@@ -162,7 +161,7 @@ void foil_glass_stamp(uint16_t *fb, int w, int h, uint32_t pad)
     const int in = h * 8 / 100 > MARK / 2 ? h * 8 / 100 : MARK / 2;
     const int at[MARKS][2] = {{in, h / 2}, {w - 1 - in, h / 2}, {w / 2, in}, {w / 2, h - 1 - in}, {w / 2, h / 2}};
     for (int i = 0; i < MARKS; i++) {
-        const int want = pad & BIT[i] ? HELD_LEVEL : hint ? HINT_LEVEL : i == MIDDLE ? MIDDLE_LEVEL : 0;
+        const int want = pad & BIT[i] ? HELD_LEVEL : hint ? HINT_LEVEL : 0;
         /* It lights at once under a finger and goes quietly. */
         if (level[i] < want) level[i] = pad & BIT[i] || want - level[i] < FADE ? want : level[i] + FADE;
         else level[i] = level[i] - want < FADE ? want : level[i] - FADE;
