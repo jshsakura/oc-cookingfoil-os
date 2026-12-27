@@ -8,25 +8,24 @@
 #include "ui_kit.h"
 
 /* A place on the ring is one app, or several ways of using one that change over on its foot. */
-enum { WAYS = 4 };
+enum { WAYS = 4, APP_SLOTS = 10 };
 static const struct {
     const char *name; /* NULL for the app's own */
     const lv_image_dsc_t *image;
     const ui_app_t *way[WAYS];
-} RING[RING_PLACES] = {
+} RING[APP_SLOTS] = {
     {.way = {&ui_app_note}},
     {.way = {&ui_app_rec}},
     {.way = {&ui_app_todo}},
-    {.way = {&ui_app_days}},
-    {"시계", &foil_icon_clock, {&ui_app_alarm, &ui_app_world}},
-    {"타이머", &foil_icon_timer, {&ui_app_timer, &ui_app_watch, &ui_app_pomo, &ui_app_count}},
+    {"시계", &foil_icon_clock, {&ui_app_alarm, &ui_app_days, &ui_app_world}},
+    {"타이머", &foil_icon_timer, {&ui_app_timer, &ui_app_watch, &ui_app_pomo}},
     {.way = {&ui_app_weather}},
     {.way = {&ui_app_calc}},
-    {.way = {&ui_app_light}},
-    {.way = {&ui_app_dice}},
+    {.way = {&ui_app_ftp}},
     {.way = {&ui_app_term}},
+    {.way = {&ui_app_utils}},
 };
-static uint8_t used[RING_PLACES]; /* the way each was used last */
+static uint8_t used[APP_SLOTS]; /* the way each was used last */
 
 static const ui_app_t *shown = &ui_app_note;
 enum { K_WAY = 2000 };
@@ -36,7 +35,7 @@ static const lv_image_dsc_t *image_of(int i) { return RING[i].image ? RING[i].im
 /* The place on the ring `app` is in, or -1 for the talk, which has its own on the hub. */
 static int place_of(const ui_app_t *app)
 {
-    for (int i = 0; i < RING_PLACES; i++) {
+    for (int i = 0; i < APP_SLOTS; i++) {
         for (int w = 0; w < WAYS; w++) {
             if (RING[i].way[w] == app) return i;
         }
@@ -55,7 +54,7 @@ static void show(const ui_app_t *app)
 
 void ui_apps_pick(int which)
 {
-    if (which < 0 || which >= RING_PLACES) which = 0;
+    if (which < 0 || which >= APP_SLOTS) which = 0;
     show(RING[which].way[used[which]]);
 }
 
@@ -73,37 +72,36 @@ static int at;
 
 void ui_apps_step(int by)
 {
-    at = (at + by + RING_PLACES) % RING_PLACES;
+    at = (at + by + APP_SLOTS) % APP_SLOTS;
     ui_again();
 }
 
 /* True when the press picked one and there is nothing to open yet. */
 bool ui_apps_choose(int which)
 {
-    if (which == at || which < 0 || which >= RING_PLACES) return false;
+    if (which == at || which < 0 || which >= APP_SLOTS) return false;
     at = which;
     ui_again();
     return true;
 }
 
 /* In the order of the ring. */
-static const char *const ABOUT[RING_PLACES] = {
+static const char *const ABOUT[APP_SLOTS] = {
     "짧은 글을\n적어 둡니다",
     "목소리를 녹음하고\n다시 듣습니다",
     "할 일을 적고\n하나씩 지웁니다",
-    "날짜와 요일을\n한 달씩 봅니다",
-    "알람을 맞추고\n세계 시간을 봅니다",
-    "타이머, 스톱워치,\n뽀모도로, 카운터",
+    "알람, 달력,\n세계 시간을 봅니다",
+    "타이머, 스톱워치,\n뽀모도로",
     "지금 날씨와\n몇 시간 뒤 하늘",
-    "더하고 빼고\n곱하고 나눕니다",
-    "화면 전체를\n환하게 켭니다",
-    "한 번에 세 개까지\n굴릴 수 있습니다",
+    "기본 사칙연산과\n공학용 계산기",
+    "와이파이 FTP로\n파일을 주고받습니다",
     "다른 컴퓨터에\n접속합니다",
+    "카운터, 주사위,\n손전등",
 };
 
 void ui_apps_screen(void)
 {
-    for (int i = 0; i < RING_PLACES; i++) ui_ring_disc(i, i == at, image_of(i), ACT(A_APP, i));
+    for (int i = 0; i < APP_SLOTS; i++) ui_ring_disc(i, i == at, image_of(i), ACT(A_APP, i));
     const ui_ring_item_t it = {.image = image_of(at), .name = RING[at].name ? RING[at].name : RING[at].way[0]->name, .value = "", .hint = "열기", .about = ABOUT[at], .action = ACT(A_APP, at)};
     ui_ring_lens(&it);
 }
@@ -181,10 +179,12 @@ static int64_t first; /* the earliest anything wants the device awake */
 /* Every app there is, on the ring or not. */
 static void each(void (*visit)(const ui_app_t *app, bool showing), bool showing)
 {
-    for (int i = 0; i < RING_PLACES * WAYS; i++) {
+    for (int i = 0; i < APP_SLOTS * WAYS; i++) {
         const ui_app_t *app = RING[i / WAYS].way[i % WAYS];
         if (app) visit(app, showing && app == shown);
     }
+    visit(&ui_app_light, showing && shown == &ui_app_light);
+    visit(&ui_app_dice, showing && shown == &ui_app_dice);
     visit(&ui_app_chat, showing && shown == &ui_app_chat);
 }
 

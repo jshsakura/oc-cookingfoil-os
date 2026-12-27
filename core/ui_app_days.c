@@ -60,6 +60,7 @@ static void days_screen(void)
         lv_obj_center(ui_text(cell, words, &foil_bold_25, today ? INK : place % 7 ? ui.T->ink : ALERT));
     }
     if (off) ui_rim_tab(false, &foil_icon_again, ACT(A_TOOL, D_TODAY));
+    ui_app_modes();
 }
 
 const ui_app_t ui_app_days = {&foil_icon_cal, "달력", days_screen, days_key, NULL, NULL, NULL, days_turn};

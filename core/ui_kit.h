@@ -396,7 +396,7 @@ void ui_app_empty(const lv_image_dsc_t *image, const char *words);
 void ui_app_call(void);
 bool ui_app_back(void);
 bool ui_app_turn(int by);
-extern const ui_app_t ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice;
+extern const ui_app_t ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils;
 void ui_apps_tick(bool showing);
 void ui_app_key(int n);
 /* The earliest moment any app needs the device awake, or 0. */

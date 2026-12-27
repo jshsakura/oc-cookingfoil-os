@@ -50,7 +50,7 @@ idf_component_register(
   INCLUDE_DIRS ${ROOT}/core
   PRIV_INCLUDE_DIRS ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4 ${wamr_includes}
   REQUIRES lvgl pthread esp_timer lwip
-  PRIV_REQUIRES app_update bootloader_support esp_partition)
+  PRIV_REQUIRES app_update bootloader_support esp_partition esp_netif)
 
 # They go behind the finished image, whatever board it is for.
 idf_build_set_property(FOIL_TAIL "${ROOT}/tools/tail.py;${PACKED}/foil_bold.otf.lz;${PACKED}/foil_more.ttf.lz;${PACKED}/icons.bin.lz;${ROOT}/ui/assets/world.ink")

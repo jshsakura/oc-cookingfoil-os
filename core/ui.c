@@ -10,7 +10,9 @@
 #include "ui_kit.h"
 
 #define REST_AFTER_MS 60000
+#define REST_AFTER_BAT_MS 25000
 #define REST_STAY_MS 20000
+#define REST_STAY_BAT_MS 10000
 #define REST_BRIGHTNESS 12
 
 static const theme_t THEMES[FOIL_THEMES] = {
@@ -1137,10 +1139,13 @@ void foil_ui_tick(void)
     ui_net_tick();
     if (now == S_PLAY || frozen.on) return;
     if (ui_net_busy()) lv_display_trigger_activity(NULL);
-    const bool idle = lv_display_get_inactive_time(NULL) > REST_AFTER_MS;
+    const bool plugged = port_external_power();
+    const uint32_t after_ms = plugged ? REST_AFTER_MS : REST_AFTER_BAT_MS;
+    const uint32_t stay_ms = plugged ? REST_STAY_MS : REST_STAY_BAT_MS;
+    const bool idle = lv_display_get_inactive_time(NULL) > after_ms;
     if (now == S_CLOCK && resting) {
-        if (lv_tick_elaps(rest_since) > REST_STAY_MS) {
-            if (!port_external_power()) return nap();
+        if (lv_tick_elaps(rest_since) > stay_ms) {
+            if (!plugged) return nap();
             if (rest_lit) port_brightness(REST_BRIGHTNESS);
             rest_lit = false;
         }

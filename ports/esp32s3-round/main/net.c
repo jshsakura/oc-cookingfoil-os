@@ -181,6 +181,7 @@ void port_wifi_join(const char *name, const char *password)
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &config);
     if (!wifi_running) wifi_running = esp_wifi_start() == ESP_OK;
+    if (wifi_running) esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
     tries = 0;
     atomic_store(&wifi_state, PORT_WIFI_JOINING);
     atomic_store(&joining, true);

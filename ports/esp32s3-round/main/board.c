@@ -1034,7 +1034,7 @@ void port_sleep(void)
             vTaskDelay(pdMS_TO_TICKS(60));
             up_since = 0;
         } else {
-            esp_sleep_enable_timer_wakeup(330000);
+            esp_sleep_enable_timer_wakeup(1000000);
             gpio_wakeup_enable(PIN_BOOT, GPIO_INTR_LOW_LEVEL);
             if (gpio_get_level(PIN_TOUCH_INT)) gpio_wakeup_enable(PIN_TOUCH_INT, GPIO_INTR_LOW_LEVEL);
             else gpio_wakeup_disable(PIN_TOUCH_INT);

@@ -9,6 +9,7 @@
 
 #include "cat_picture.h"
 #include "hub.h"
+#include "hub_blue.h"
 #include "ui_kit.h"
 #include "weather.h"
 
@@ -38,13 +39,14 @@ static lv_obj_t *at(lv_obj_t *o, int x, int y)
     return o;
 }
 
-/* Battery and network, the same two marks on every face. */
+/* Battery, Bluetooth and Wi-Fi, the same status marks on every face. */
 static lv_obj_t *state_row(uint32_t ink)
 {
     bool charging = false;
     const int battery = ui_battery_now(&charging);
     lv_obj_t *row = ui_group(f.all, 10);
     if (battery >= 0) ui_battery(row, battery, charging, ink);
+    if (foil_blue_known() || foil_blue_state() == FOIL_BLUE_PAIRING || foil_blue_state() == FOIL_BLUE_ASKING) ui_icon(row, &foil_icon_blue, ink);
     if (foil_wifi_state() == FOIL_WIFI_UP) ui_icon(row, &foil_icon_wifi, ink);
     return row;
 }
@@ -148,11 +150,21 @@ static void face_hiphop(void)
     lv_image_set_pivot(cat.image, 0, 0);
     if (ui.stage != BASE) lv_image_set_scale(cat.image, (uint32_t) (ui.stage * 256 / BASE));
     /* On his cap, which is butter from the top of the glass to his brow. */
-    at(time_row(80, INK, INK), 0, -134);
+    foil_weather_t w;
+    const bool has_sky = foil_settings.sky && foil_weather(&w);
+    if (has_sky) {
+        char deg[16];
+        snprintf(deg, sizeof deg, "%d°", w.temp);
+        at(time_row(74, INK, INK), -32, -134);
+        lv_obj_t *temp = ui_group(f.all, 4);
+        ui_picture(temp, ui_sky(w.sky, true));
+        ui_text(temp, deg, &foil_bold_25, INK);
+        at(temp, 114, -130);
+    } else {
+        at(time_row(80, INK, INK), 0, -134);
+    }
     day_row(-190, &foil_text_20, INK, BUTTER, INK);
     at(state_row(0xe6e4df), 0, 196);
-    lv_obj_t *sky = weather_row(PALE, QUIET);
-    if (sky) at(sky, 0, 166);
     if (!ui_frozen()) cat.alive = lv_timer_create(cat_lives, 1500, NULL);
 }
 

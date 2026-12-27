@@ -1,38 +1,56 @@
-/* The calculator: four sums on round keys, with the answer asked for on the right rim. */
+/* The calculator: standard + scientific modes on round keys, with '=' on the right rim. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "ui_kit.h"
 
-enum { K_DOT = 10, K_CLEAR, K_ADD, K_SUB, K_MUL, K_DIV, K_EQUALS };
+enum {
+    K_DOT = 10, K_CLEAR, K_ADD, K_SUB, K_MUL, K_DIV, K_POW, K_EQUALS,
+    K_SIN, K_COS, K_TAN, K_PI, K_SQRT, K_SQ, K_INV, K_LN, K_LOG, K_E, K_SIGN, K_PCT, K_FACT,
+    K_MODE, K_RAD,
+};
 
 static struct {
-    char entry[20]; /* what the display shows */
+    char entry[24]; /* what the display shows */
     double held;    /* the left side, while an operator waits */
-    int op;         /* K_ADD..K_DIV, or 0 */
+    int op;         /* K_ADD..K_POW, or 0 */
     bool fresh;     /* the next digit starts a new number */
-    bool broken;    /* divided by zero */
+    bool broken;    /* math error (div by 0, domain error, overflow) */
+    bool sci;       /* scientific keypad active */
+    bool rad;       /* radians (false = degrees) */
     lv_obj_t *show, *note;
 } calc = {.entry = "0", .fresh = true};
 
-static const char *op_mark(int op) { return op == K_ADD ? "+" : op == K_SUB ? "-" : op == K_MUL ? "×" : op == K_DIV ? "÷" : ""; }
+static const char *op_mark(int op)
+{
+    return op == K_ADD ? "+" : op == K_SUB ? "-" : op == K_MUL ? "×" : op == K_DIV ? "÷" : op == K_POW ? "^" : "";
+}
 
 static void number_words(double v, char *out, size_t size)
 {
+    if (!isfinite(v)) {
+        calc.broken = true;
+        snprintf(out, size, "Error");
+        return;
+    }
+    if (fabs(v) < 1e-12) v = 0;
     snprintf(out, size, "%.10g", v);
     if (strlen(out) > 13) snprintf(out, size, "%.6e", v);
 }
 
 static void calc_show(void)
 {
-    char note[40] = "";
+    char note[48] = "";
     if (calc.broken) {
-        snprintf(note, sizeof note, "%s", ui_word("0으로는 나눌 수 없습니다"));
+        snprintf(note, sizeof note, "%s", ui_word("계산할 수 없습니다"));
     } else if (calc.op) {
-        char held[20];
+        char held[24];
         number_words(calc.held, held, sizeof held);
         snprintf(note, sizeof note, "%s %s", held, op_mark(calc.op));
+    } else if (calc.sci) {
+        snprintf(note, sizeof note, "%s", calc.rad ? "RAD" : "DEG");
     }
     lv_label_set_text(calc.show, calc.entry);
     lv_label_set_text(calc.note, note);
@@ -46,14 +64,36 @@ static void calc_apply(void)
         calc.broken = true;
         calc.held = 0;
     } else {
-        calc.held = calc.op == K_ADD ? calc.held + v : calc.op == K_SUB ? calc.held - v : calc.op == K_MUL ? calc.held * v
-                    : calc.op == K_DIV ? calc.held / v : v;
+        calc.held = calc.op == K_ADD ? calc.held + v
+                  : calc.op == K_SUB ? calc.held - v
+                  : calc.op == K_MUL ? calc.held * v
+                  : calc.op == K_DIV ? calc.held / v
+                  : calc.op == K_POW ? pow(calc.held, v)
+                                     : v;
     }
     number_words(calc.held, calc.entry, sizeof calc.entry);
 }
 
+static double factorial(double x)
+{
+    if (x < 0 || x > 170 || floor(x) != x) return NAN;
+    double r = 1;
+    for (int i = 2; i <= (int) x; i++) r *= i;
+    return r;
+}
+
 static void calc_key(int key)
 {
+    if (key == K_MODE) {
+        calc.sci = !calc.sci;
+        ui_again();
+        return;
+    }
+    if (key == K_RAD) {
+        calc.rad = !calc.rad;
+        ui_again();
+        return;
+    }
     if (calc.broken || key == K_CLEAR) {
         snprintf(calc.entry, sizeof calc.entry, "0");
         calc.held = 0;
@@ -74,8 +114,31 @@ static void calc_key(int key)
             calc.entry[n] = (char) ('0' + key);
             calc.entry[n + 1] = 0;
         }
+    } else if (key == K_PI || key == K_E) {
+        number_words(key == K_PI ? 3.141592653589793 : 2.718281828459045, calc.entry, sizeof calc.entry);
+        calc.fresh = false;
+    } else if (key >= K_SIN && key <= K_FACT) {
+        const double v = atof(calc.entry);
+        const double ang = calc.rad ? v : v * (3.141592653589793 / 180.0);
+        double r = v;
+        switch (key) {
+        case K_SIN: r = sin(ang); break;
+        case K_COS: r = cos(ang); break;
+        case K_TAN: r = tan(ang); break;
+        case K_SQRT: r = v < 0 ? NAN : sqrt(v); break;
+        case K_SQ: r = v * v; break;
+        case K_INV: r = v == 0 ? NAN : 1.0 / v; break;
+        case K_LN: r = v <= 0 ? NAN : log(v); break;
+        case K_LOG: r = v <= 0 ? NAN : log10(v); break;
+        case K_SIGN: r = -v; break;
+        case K_PCT: r = v / 100.0; break;
+        case K_FACT: r = factorial(v); break;
+        default: break;
+        }
+        number_words(r, calc.entry, sizeof calc.entry);
+        calc.fresh = true;
     } else {
-        /* A second operator in a row only changes which one waits. */
+        /* Binary operator or '='. */
         if (!calc.fresh || !calc.op) calc_apply();
         calc.op = key == K_EQUALS || calc.broken ? 0 : key;
         calc.fresh = true;
@@ -88,25 +151,37 @@ static void calc_screen(void)
     static const struct {
         const char *mark;
         int key;
-    } KEYS[4][4] = {{{"7", 7}, {"8", 8}, {"9", 9}, {"÷", K_DIV}},
-                    {{"4", 4}, {"5", 5}, {"6", 6}, {"×", K_MUL}},
-                    {{"1", 1}, {"2", 2}, {"3", 3}, {"-", K_SUB}},
-                    {{"C", K_CLEAR}, {"0", 0}, {".", K_DOT}, {"+", K_ADD}}};
+    } STD[4][4] = {{{"7", 7}, {"8", 8}, {"9", 9}, {"÷", K_DIV}},
+                   {{"4", 4}, {"5", 5}, {"6", 6}, {"×", K_MUL}},
+                   {{"1", 1}, {"2", 2}, {"3", 3}, {"-", K_SUB}},
+                   {{"C", K_CLEAR}, {"0", 0}, {".", K_DOT}, {"+", K_ADD}}},
+      SCI[4][4] = {{{"sin", K_SIN}, {"cos", K_COS}, {"tan", K_TAN}, {"π", K_PI}},
+                   {{"√", K_SQRT}, {"x²", K_SQ}, {"x^y", K_POW}, {"1/x", K_INV}},
+                   {{"ln", K_LN}, {"log", K_LOG}, {"e", K_E}, {"±", K_SIGN}},
+                   {{"DEG", K_RAD}, {"%", K_PCT}, {"n!", K_FACT}, {"C", K_CLEAR}}};
+
     const bool dark = (ui.T->paper >> 8 & 255) < 128;
     ui_head("계산기");
-    calc.show = ui_line(74, 330, "", ui_font(42), ui.T->ink);
-    calc.note = ui_line(126, 300, "", &foil_text_20, ui.T->quiet);
+    calc.show = ui_line(70, 330, "", ui_font(40), ui.T->ink);
+    calc.note = ui_line(118, 300, "", &foil_text_20, ui.T->quiet);
     for (int row = 0; row < 4; row++) {
         for (int col = 0; col < 4; col++) {
-            const int key = KEYS[row][col].key;
-            const bool sign = key >= K_ADD, clear = key == K_CLEAR;
-            const uint32_t ground = sign ? (dark ? ui.T->line : ui.T->pill) : ui.T->card;
-            const uint32_t ink = clear ? ALERT : sign && !dark ? ui.T->pill_text : ui.T->ink;
-            lv_obj_t *k = ui_box(ui.root, 113 + col * 62, 156 + row * 62, 54, 54, ground, R_PILL);
+            const int key = calc.sci ? SCI[row][col].key : STD[row][col].key;
+            const char *mark = calc.sci ? (key == K_RAD && calc.rad ? "RAD" : SCI[row][col].mark) : STD[row][col].mark;
+            const bool sign = (!calc.sci && key >= K_ADD) || key == K_POW || key == K_RAD;
+            const bool clear = key == K_CLEAR;
+            const uint32_t ground = key == K_RAD && calc.rad ? BUTTER : sign ? (dark ? ui.T->line : ui.T->pill) : ui.T->card;
+            const uint32_t ink = key == K_RAD && calc.rad ? INK : clear ? ALERT : sign && !dark ? ui.T->pill_text : ui.T->ink;
+            lv_obj_t *k = ui_box(ui.root, 113 + col * 62, 146 + row * 60, 54, 52, ground, R_PILL);
             ui_press(k, sign && !dark ? ui_shade(ground, 80) + 0x141418 : ui.T->line, ACT(A_TOOL, key));
-            lv_obj_center(ui_text(k, KEYS[row][col].mark, ui_font(28), ink));
+            lv_obj_center(ui_text(k, mark, strlen(mark) > 2 ? &foil_text_20 : ui_font(26), ink));
         }
     }
+    /* Mode switch pill at the bottom: standard <-> scientific. */
+    lv_obj_t *mode = ui_box(ui.root, BASE / 2 - 64, 396, 128, 36, calc.sci ? BUTTER : ui.T->card, R_PILL);
+    ui_press(mode, calc.sci ? BUTTER_DOWN : ui.T->line, ACT(A_TOOL, K_MODE));
+    lv_obj_center(ui_text(mode, calc.sci ? "기본" : "공학용", &foil_text_20, calc.sci ? INK : ui.T->ink));
+
     /* The answer is asked for on the right rim, across from the way back. */
     lv_obj_t *equals = ui_box(ui.root, BASE - 50, 191, 84, 84, BUTTER, R_PILL);
     ui_press(equals, BUTTER_DOWN, ACT(A_TOOL, K_EQUALS));
@@ -114,6 +189,5 @@ static void calc_screen(void)
     lv_obj_align(ui_text(equals, "=", ui_font(28), INK), LV_ALIGN_LEFT_MID, P(16), 0);
     calc_show();
 }
-
 
 const ui_app_t ui_app_calc = {&foil_icon_calc, "계산기", calc_screen, calc_key, NULL, NULL, NULL, NULL};
