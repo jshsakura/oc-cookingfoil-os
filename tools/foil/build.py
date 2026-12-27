@@ -135,6 +135,8 @@ def main(folder, out):
     for name, s in spec.get("pieces", {}).items():
         data = path(folder, s).read_bytes()
         pieces[name] = zlib.decompress(data) if s.endswith(".z") else data
+    if len(pieces) > 16384:
+        sys.exit(f"{len(pieces)} pieces; the device takes at most 16384")
     at, table, body = 12 + 32 * len(pieces), b"", b""
     for name, data in pieces.items():
         if len(name.encode()) > 19 or not data:

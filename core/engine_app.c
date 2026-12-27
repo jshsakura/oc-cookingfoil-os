@@ -19,7 +19,8 @@
 
 #define SIDE 466
 #define MODULE "foil"
-#define PIECES_MAX 2048
+/* A game of hundreds of creatures has a piece for each of their moves. Only this index stays in memory. */
+#define PIECES_MAX 16384
 #define PIECE_MAX (2u << 20)
 #define PROGRAM_MAX (1u << 20)
 #define KEPT_MAX (64 * 1024)

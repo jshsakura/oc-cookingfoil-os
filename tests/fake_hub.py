@@ -165,6 +165,8 @@ class Hub(BaseHTTPRequestHandler):
         if url.path.startswith("/api/homebrew/m-") and url.path.endswith("/download"):
             if "4444" in url.path and "newer" in state["words"]():
                 return self.reply(200, NEW_FIRM, "application/octet-stream")
+            if "7777" in url.path:
+                return self.reply(200, FOIL, "application/octet-stream")
             return self.reply(200, CART + (b"2" if "2222" in url.path else b""), "application/octet-stream")
         self.reply(404, {"error": "no such game"})
 
@@ -176,9 +178,14 @@ def app(digit, name, kind, file, body, platform="esp32", **extra):
             "released_at": "2026-12-0%sT00:00:00.000Z" % digit, "files": [], "icon_url": None, **extra}
 
 
+FOIL = b"FOILAPP1" + bytes(range(256)) * 1200  # more than a cartridge may be
+OLD = {"released_at": "2026-11-01T00:00:00.000Z", "votes": {"up": 0, "down": 0}}
+
 APPS = [app("1", "Snake", "wasm", "cart.wasm", CART), app("2", "가나 게임", "wasm", "cart.wasm", CART + b"2"),
         app("3", "Bad sum", "wasm", "bad.wasm", CART, hash="0" * 64), app("4", "Firm", "firmware", "firm.bin", CART, chip="esp32s3"),
-        app("5", "Too big", "wasm", "big.wasm", bytes(256 * 1024 + 1)), app("6", "Switch app", "app", "x.nro", CART, platform="switch")]
+        app("5", "Too big", "wasm", "big.wasm", bytes(256 * 1024 + 1)), app("6", "Switch app", "app", "x.nro", CART, platform="switch"),
+        app("7", "Whole glass", "foil", "game.foil", FOIL, **OLD), app("8", "Too much", "foil", "game.foil", FOIL, **{**OLD, "size": 3 << 30}),
+        app("9", "Not one", "foil", "game.bin", FOIL, **OLD)]
 
 NEW_FIRM = CART[:-1] + b"n"  # as long as the old one
 NEWER = dict(app("4", "Firm", "firmware", "firm.bin", NEW_FIRM, chip="esp32s3"), version="1.9")

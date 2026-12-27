@@ -125,18 +125,19 @@ static void add_apps(const char *json, struct foil_entry *entries, int *count)
         foil_json_string(foil_json_member(g, "id"), e.item.id, sizeof e.item.id);
         if (!is_homebrew(e.item.id) || !safe_id(e.item.id)) continue;
         foil_json_string(foil_json_member(g, "kind"), text, sizeof text);
-        const bool cart = !strcmp(text, "wasm");
+        const bool foil = !strcmp(text, "foil"), cart = foil || !strcmp(text, "wasm");
+        const char *const ending = foil ? ".foil" : cart ? ".wasm" : ".bin";
         if (!cart && strcmp(text, "firmware")) continue;
         e.item.kind = cart ? FOIL_KIND_HOMEBREW : FOIL_KIND_FIRMWARE;
         const long long size = foil_json_number(foil_json_member(g, "size"));
-        if (size <= 0 || size > (cart ? APP_MAX : UINT32_MAX)) continue;
+        if (size <= 0 || size > (foil ? INT32_MAX : cart ? APP_MAX : UINT32_MAX)) continue; /* a file here is read with a long; whether it fits is asked when it is fetched */
         foil_json_string(foil_json_member(g, "hash"), hash, sizeof hash);
         if (!hash_bytes(hash, e.item.sha) && cart) continue;
         foil_json_string(foil_json_member(g, "file_name"), text, sizeof text);
         const char *dot = strrchr(text, '.');
-        if (!dot || !safe_name(text) || strcasecmp(dot, cart ? ".wasm" : ".bin")) continue;
+        if (!dot || !safe_name(text) || strcasecmp(dot, ending)) continue;
         /* Half of all cartridges are called cart.wasm; the id keeps them apart. */
-        snprintf(e.item.file, sizeof e.item.file, "%.*s-%.6s%s", dot - text > 80 ? 80 : (int) (dot - text), text, strchr(e.item.id, '-') + 1, cart ? ".wasm" : ".bin");
+        snprintf(e.item.file, sizeof e.item.file, "%.*s-%.6s%s", dot - text > 80 ? 80 : (int) (dot - text), text, strchr(e.item.id, '-') + 1, ending);
         foil_json_string(foil_json_member(g, "name"), e.item.name, sizeof e.item.name);
         if (!e.item.name[0]) snprintf(e.item.name, sizeof e.item.name, "%.*s", (int) sizeof e.item.name - 1, text);
         snprintf(e.item.system, sizeof e.item.system, HOMEBREW);

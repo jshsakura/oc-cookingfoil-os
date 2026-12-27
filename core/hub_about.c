@@ -126,7 +126,7 @@ void foil_about_open(const char *file, const char *id, const char *name)
     if (same) return;
     foil_about_t *kept = calloc(1, sizeof *kept);
     const char *dot = strrchr(file, '.');
-    const bool app = is_homebrew(id) || (dot && !strcasecmp(dot, ".wasm"));
+    const bool app = is_homebrew(id) || (dot && (!strcasecmp(dot, ".wasm") || !strcasecmp(dot, ".foil")));
     const bool known = kept && ((app && from_list(id, kept)) || load(file, kept));
     lock();
     keep(page.file, sizeof page.file, file);
