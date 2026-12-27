@@ -31,7 +31,7 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           curl -L https://github.com/esp-rs/espup/releases/latest/download/espup-x86_64-unknown-linux-gnu -o /usr/local/bin/espup
           chmod +x /usr/local/bin/espup
-          espup install --targets esp32s3 --std=false
+          espup install --targets esp32s3
           echo "FOIL_RUST=$HOME/.rustup/toolchains/esp" >> "$GITHUB_ENV"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
