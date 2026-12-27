@@ -19,4 +19,5 @@ pin() { # name, url, commit
   git -C ".deps/$1" checkout --quiet FETCH_HEAD
 }
 pin libssh2 https://github.com/libssh2/libssh2.git 8e93749dc25ebf3db627500078f1c735ac991b56
+tools/fetch_mtp.sh
 echo "ready: .deps/wamr .deps/lvgl .deps/libwebp .deps/libssh2"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetches TinyUSB into .deps for the build with file transfer over USB (-DFOIL_MTP=1).
+# Fetches TinyUSB into .deps for file transfer over USB on the round board.
 # It is the Espressif copy, at the commit their component 0.21.0~6 was made from: the
 # first line of releases whose device side knows MTP.
 set -euo pipefail

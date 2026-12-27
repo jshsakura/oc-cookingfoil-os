@@ -53,11 +53,10 @@ screen_t ui_now(void) { return now; }
 bool ui_frozen(void) { return frozen.on; }
 void ui_go(screen_t s) { wanted = s; }
 
-void ui_again(void)
-{
-    wanted = now;
-    now = S_NONE;
-}
+/* Draws the screen anew at the next tick. Until then it is still the screen one is on, and a
+ * press that asks for another one meanwhile is kept. */
+static bool anew;
+void ui_again(void) { anew = true; }
 
 void ui_fail(const char *why)
 {
@@ -219,8 +218,10 @@ static void back(void)
 {
     if (now == S_APP && ui_app_back()) return;
     stop_setup();
+    /* The way back never leads to where one already is. */
+    while (depth && trail[depth - 1] == now) depth--;
     const screen_t to = behind(now);
-    backing = now != S_HOME;
+    backing = now != S_HOME && to != now;
     /* A step back fades: nothing travels, the screen before is simply there again. */
     go(to, LV_SCREEN_LOAD_ANIM_FADE_IN);
 }
@@ -299,6 +300,7 @@ static void on_swipe(lv_event_t *e)
  */
 #define DIAL_FROM 80       /* the rim starts at this share of the radius, in percent */
 #define DIAL_WAKE 10       /* degrees before a touch on the rim counts as a turn */
+#define DIAL_WAKE_TAB 20   /* and before one that began on the keys at the sides does: a thumb slips there */
 #define DIAL_GAME 38       /* degrees per game */
 #define DIAL_ROLL 5        /* list pixels per degree */
 
@@ -306,7 +308,7 @@ static void ring_step(int by);
 static int clamp(int v, int low, int high) { return v < low ? low : v > high ? high : v; }
 
 static struct {
-    bool down, on, turning;
+    bool down, on, turning, tab;
     float x, y, turned;
 } dial;
 
@@ -323,6 +325,7 @@ static void dial_tick(void)
     if (!dial.down) {
         dial.down = true;
         dial.on = far * 100 >= half * DIAL_FROM;
+        dial.tab = fabsf(y) < half / 4;
         dial.x = x, dial.y = y, dial.turned = 0;
         return;
     }
@@ -331,7 +334,7 @@ static void dial_tick(void)
     dial.x = x, dial.y = y;
     dial.turned += by;
     if (!dial.turning) {
-        if (fabsf(dial.turned) < DIAL_WAKE) return;
+        if (fabsf(dial.turned) < (dial.tab ? DIAL_WAKE_TAB : DIAL_WAKE)) return;
         for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) lv_indev_wait_release(in);
         dial.turning = true;
         dial.turned = 0;
@@ -811,6 +814,7 @@ static void build(screen_t s)
     const bool moving = arrive != LV_SCREEN_LOAD_ANIM_NONE && old && now != S_NONE && now != S_PLAY && s != S_PLAY && !frozen.on;
     const bool rising = moving && arrive == LV_SCREEN_LOAD_ANIM_FADE_IN;
     lv_screen_load_anim(ui.root, moving && !rising ? arrive : LV_SCREEN_LOAD_ANIM_NONE, moving && !rising ? ARRIVE_MS : 0, 0, true);
+    lv_obj_update_layout(ui.root); /* a finger may be read before the first picture is drawn, and has to find the keys in place */
     if (rising) rise_in(ui.root);
     arrive = LV_SCREEN_LOAD_ANIM_NONE;
     now = s;
@@ -884,7 +888,7 @@ void ui_on_action(lv_event_t *e)
         slide = n > picked ? 1 : -1;
         picked = n;
         wanted = S_HOME;
-        now = S_NONE;
+        anew = true;
         break;
     case A_DETAIL: shown = n; wanted = S_DETAIL; break;
     case A_PLAY: start_game(n); break;
@@ -1094,12 +1098,15 @@ static void remember(screen_t from, screen_t to)
         depth = 0;
         under = S_NONE;
     }
+    /* A screen stands once on the way: coming to it again, from a game, a message or the keys, goes back to it. */
+    int met = 0;
+    while (met < depth && trail[met] != to) met++;
     if (backing) {
         if (depth) depth--;
     } else if (to == S_HOME) {
         depth = 0;
-    } else if (from == S_CLOCK && depth && trail[depth - 1] == to) {
-        depth--; /* back from choosing a lock screen: settings does not lead to itself */
+    } else if (met < depth) {
+        depth = met;
     } else if (from != S_NONE && from != S_CLOCK && from != S_PLAY && from != S_PAUSE && from != S_MESSAGE && from != to) {
         if (depth == 8) memmove(trail, trail + 1, sizeof trail[0] * (size_t) --depth);
         trail[depth++] = from;
@@ -1188,6 +1195,23 @@ static void rest(void)
 static bool play_due;
 static uint32_t play_at;
 
+void foil_ui_rescan(void)
+{
+    char at[2][sizeof foil_games[0].file] = {"", ""};
+    if (picked < foil_game_count) snprintf(at[0], sizeof at[0], "%s", foil_games[picked].file);
+    if (shown < foil_game_count) snprintf(at[1], sizeof at[1], "%s", foil_games[shown].file);
+    foil_library_scan();
+    picked = shown = 0;
+    bool there = false;
+    for (int i = 0; i < foil_game_count; i++) {
+        if (!strcmp(foil_games[i].file, at[0])) picked = i;
+        if (!strcmp(foil_games[i].file, at[1])) shown = i, there = true;
+    }
+    armed = -1;
+    if (now == S_DETAIL && !there) wanted = S_HOME;
+    else if (now == S_HOME || now == S_DETAIL || now == S_STORAGE || now == S_SAVES || now == S_PICKS) ui_again();
+}
+
 /* A card came, went or could not be read. */
 static void card_tick(void)
 {
@@ -1221,6 +1245,21 @@ static void card_tick(void)
     if (now == S_HOME || now == S_STORAGE || now == S_SET || now == S_SAVES || now == S_PICKS) ui_again();
 }
 
+/* Drawing a screen anew takes the key from under the finger, and the press with it: it waits
+ * for the finger to go, though not for long. A turn of the rim is meant to be seen as it is made. */
+#define FINGER_MS 800
+static bool finger_first(void)
+{
+    static uint32_t since;
+    static bool waiting;
+    bool down = false;
+    for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) down |= lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED;
+    if (!anew || !down || dial.turning || now == S_PLAY || now == S_TOUCH || frozen.on) return waiting = false;
+    if (!waiting) since = lv_tick_get();
+    waiting = true;
+    return lv_tick_elaps(since) < FINGER_MS;
+}
+
 void foil_ui_tick(void)
 {
     card_tick();
@@ -1234,8 +1273,10 @@ void foil_ui_tick(void)
         foil_play_pause();
         if (ui.root) lv_obj_invalidate(ui.root);
     }
-    if (wanted != now) {
+    if (wanted != now || (anew && !finger_first())) {
         int scroll = 0;
+        if (wanted == now) now = S_NONE;
+        anew = false;
         /* A setting that redraws its own list keeps the list where it was. */
         if (now == S_NONE && ui.root && lv_obj_get_child_count(ui.root) > 0) scroll = lv_obj_get_scroll_y(lv_obj_get_child(ui.root, 0));
         if (now != S_NONE) remember(now, wanted);
@@ -1255,6 +1296,11 @@ void foil_ui_tick(void)
     }
     if (clock_label && ui_time().tm_min != clock_minute) ui_again();
     if (now == S_CLOCK) ui_face_tick();
+    static uint32_t charge_at;
+    if ((now == S_HOME || now == S_CLOCK) && lv_tick_elaps(charge_at) > 1000) {
+        charge_at = lv_tick_get();
+        if (ui_battery_stale()) ui_again();
+    }
     if (ui_game_stale()) ui_again();
     if (now == S_MENU) hub_update();
     if (now == S_VERSION || now == S_SET) {

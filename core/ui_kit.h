@@ -21,6 +21,7 @@
 #define INK 0x16161a
 #define NIGHT 0x000000
 #define ALERT 0xd9534f
+#define COMING 0x43c46f /* the battery while it charges */
 #define LOW 0xff7a1a /* the battery from 30 percent down; ALERT from 15 */
 /* Corners come from this scale only. */
 #define R_TILE 10
@@ -255,6 +256,8 @@ lv_obj_t *ui_picture(lv_obj_t *parent, const lv_image_dsc_t *image);
 /* Lays the poster kept under `key` over a tile's letter. False when the device has none. */
 bool ui_tile_art(lv_obj_t *tile, const char *key);
 uint32_t ui_tile_color(const char *name);
+/* True when the cable came or went since the battery was last drawn. */
+bool ui_battery_stale(void);
 lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t color);
 /* The ring on the rim. `percent` from 0 to 100, or -1 for one that keeps turning. */
 lv_obj_t *ui_rim(int percent);

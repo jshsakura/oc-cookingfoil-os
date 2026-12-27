@@ -120,6 +120,7 @@ static void serial_task(void *unused)
     char line[LINE];
     while (fgets(line, sizeof line, stdin)) {
         line[strcspn(line, "\r\n")] = 0;
+        if (line[0]) mtp_hook_heard();
         if (!strcmp(line, "wake")) {
             /* The interface is not listening while the screen sleeps, so this one acts here. */
             board_fake_touch(233, 233, true);

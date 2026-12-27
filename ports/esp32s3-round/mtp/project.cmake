@@ -1,9 +1,8 @@
-# File transfer over USB (MTP), for builds made with -DFOIL_MTP=1 or -DFOIL_MTP=boot.
-# Included by ../CMakeLists.txt before IDF's project file. A build without the switch
-# reads none of this.
+# File transfer over USB (MTP), in every build but one made with -DFOIL_MTP=0.
+# Included by ../CMakeLists.txt before IDF's project file.
 #
 #   tools/fetch_mtp.sh                                   once: TinyUSB into .deps
-#   idf.py -B <folder of its own> -DFOIL_MTP=1 build
+#   idf.py -B <folder of its own> build
 #
 # Such a build keeps its settings in its own folder, so the sdkconfig beside the sources
 # stays what the plain build made it.

@@ -183,6 +183,19 @@ static void tap(int x, int y)
     run(120);
 }
 
+/* A press while the screen is drawn anew again and again, as when pictures arrive under the finger. */
+static void tap_busy(int x, int y)
+{
+    for (int i = 0; i < 40; i++) {
+        touch(x, y, i < 20);
+        ui_again();
+        lv_timer_handler();
+        foil_ui_tick();
+        usleep(5000);
+    }
+    run(120);
+}
+
 static void swipe(int x0, int x1, int y)
 {
     for (int i = 0; i <= 8; i++) {
@@ -265,7 +278,8 @@ static int follow_commands(void)
             touch(x, y, true);
             run(90);
             touch(x, y, false);
-        } else if (sscanf(line, "down %d %d", &x, &y) == 2) touch(x, y, true);
+        } else if (sscanf(line, "busy %d %d", &x, &y) == 2) tap_busy(x, y);
+        else if (sscanf(line, "down %d %d", &x, &y) == 2) touch(x, y, true);
         else if (sscanf(line, "freeze %d %d %d %d", &x, &y, &battery, &charging) == 4) foil_ui_freeze(x, y, battery, charging != 0);
         else if (sscanf(line, "go %d", &x) == 1) ui_go((screen_t) x);
         else if (sscanf(line, "wait %d", &x) == 1) run(x);
@@ -288,14 +302,44 @@ static int follow_commands(void)
     return 0;
 }
 
+/* foil_host --back: the way back leads back from everywhere. */
+static int back_test(void)
+{
+    char path[60];
+    /* the way back: past a message, past the keys, and with the screen drawn anew under the finger */
+    static const struct { screen_t by[4]; const char *to[3]; } ways[] = {
+        {{S_SET, S_STORAGE, S_MESSAGE, S_STORAGE}, {"set", "menu", "menu"}},
+        {{S_SET, S_WIFI, S_KEYS, S_WIFI}, {"set", "menu", "menu"}},
+        {{S_SET, S_STORAGE, S_PICKS, S_PICKS}, {"storage", "set", "menu"}},
+    };
+    for (int i = 0; i < 3; i++) {
+        ui_go(S_MENU);
+        run(150);
+        for (int k = 0; k < 4; k++) {
+            ui_go(ways[i].by[k]);
+            run(150);
+        }
+        for (int k = 0; k < 3; k++) {
+            if (k) tap(20, 233);
+            else tap_busy(20, 233);
+            snprintf(path, sizeof path, "back-%d-%d", i, k);
+            shot(path, ways[i].to[k]);
+            if (!strcmp(foil_ui_screen(), "menu")) break;
+        }
+    }
+    return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
+    bool back_only = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--round")) round_screen = true;
         else if (!strcmp(argv[i], "--size") && i + 1 < argc) sscanf(argv[++i], "%dx%d", &W, &H);
         else if (!strcmp(argv[i], "--data") && i + 1 < argc) data_dir = argv[++i];
         else if (!strcmp(argv[i], "--shots") && i + 1 < argc) shots_dir = argv[++i];
         else if (!strcmp(argv[i], "--commands")) commands = true;
+        else if (!strcmp(argv[i], "--back")) back_only = true;
     }
     char path[400];
     static const char *const folders[] = {"games", "saves", "config"};
@@ -317,6 +361,7 @@ int main(int argc, char **argv)
     foil_ui_start();
     run(200);
     if (commands) return follow_commands();
+    if (back_only) return back_test();
     shot("home", "home");
     if (foil_game_count < 3) {
         puts("the tour needs three games in <data>/games");

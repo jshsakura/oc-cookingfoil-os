@@ -9,7 +9,7 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "")
 # fell.c looks at a crash before the system does.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
 
-# File transfer over USB is its own component, in the build only with -DFOIL_MTP=1 (../mtp).
+# File transfer over USB is its own component, in the build unless -DFOIL_MTP=0 (../mtp).
 idf_build_get_property(parts BUILD_COMPONENTS)
 if(foil_mtp IN_LIST parts)
   idf_component_optional_requires(PRIVATE foil_mtp)

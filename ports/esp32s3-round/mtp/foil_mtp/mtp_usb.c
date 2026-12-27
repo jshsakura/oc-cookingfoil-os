@@ -4,17 +4,20 @@
  *
  * The chip's serial-and-debug unit and its USB device unit share the two USB pins, and
  * only one of them is connected at a time. Taking the pins for the device unit is what
- * ends the serial line. Nothing gives them back short of a restart.
+ * ends the serial line; foil_mtp_stop(), or a restart, gives them back.
  */
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "esp_heap_caps.h"
 #include "esp_mac.h"
 #include "esp_private/usb_phy.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
+#include "hal/usb_serial_jtag_ll.h"
 #include "mtp.h"
 #include "sdkconfig.h"
 #include "tusb.h"
@@ -34,37 +37,75 @@
 #endif
 
 static usb_phy_handle_t phy;
-static bool running;
+static TaskHandle_t task;
+static atomic_bool running, leaving;
 
+/* The pins go back to the serial-and-debug unit, as they are when the chip starts. */
+static void pins_back(void)
+{
+    if (phy) usb_del_phy(phy);
+    phy = NULL;
+    usb_serial_jtag_ll_phy_disable_pull_override();
+    usb_serial_jtag_ll_phy_enable_external(false);
+    usb_serial_jtag_ll_phy_enable_pad(true);
+}
+
+/* The choice of unit outlives a restart, and whatever starts next expects the serial line. */
+static void before_restart(void)
+{
+    if (atomic_load(&running)) pins_back();
+}
+
+/* Stays for good once made, and waits between one cable and the next. Only it takes TinyUSB
+ * down, so nothing of it is ever taken from under a call. */
 static void usb_task(void *unused)
 {
     (void) unused;
-    for (;;) tud_task(); /* waits inside until there is something to do */
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        while (!atomic_load(&leaving)) tud_task_ext(100, false);
+        tusb_deinit(0);
+        mtp_store_reset();
+        pins_back();
+        atomic_store(&leaving, false);
+        atomic_store(&running, false);
+    }
 }
 
-bool foil_mtp_active(void) { return running; }
+bool foil_mtp_active(void) { return atomic_load(&running); }
+
+void foil_mtp_stop(void)
+{
+    if (atomic_load(&running)) atomic_store(&leaving, true);
+}
 
 bool foil_mtp_start(void)
 {
-    if (running) return true;
+    if (atomic_load(&running)) return true;
     /* First the table, then the port: a computer asks the moment the port answers. */
     if (!mtp_store_open()) return false;
-    if (!phy) {
-        const usb_phy_config_t config = {
-            .controller = USB_PHY_CTRL_OTG,
-            .target = USB_PHY_TARGET_INT,
-            .otg_mode = USB_OTG_MODE_DEVICE,
-            .otg_speed = USB_PHY_SPEED_UNDEFINED, /* full speed, all this chip has */
-        };
-        if (usb_new_phy(&config, &phy) != ESP_OK) {
-            phy = NULL;
+    if (!task) {
+        if (xTaskCreatePinnedToCoreWithCaps(usb_task, "usb", STACK_SIZE, NULL, 5, &task, 0, STACK_CAPS) != pdPASS) {
+            task = NULL;
             return false;
         }
-        const tusb_rhport_init_t port = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO};
-        if (!tusb_init(0, &port)) return false;
+        esp_register_shutdown_handler(before_restart);
     }
-    running = xTaskCreatePinnedToCoreWithCaps(usb_task, "usb", STACK_SIZE, NULL, 5, NULL, 0, STACK_CAPS) == pdPASS;
-    return running;
+    const usb_phy_config_t config = {
+        .controller = USB_PHY_CTRL_OTG,
+        .target = USB_PHY_TARGET_INT,
+        .otg_mode = USB_OTG_MODE_DEVICE,
+        .otg_speed = USB_PHY_SPEED_UNDEFINED, /* full speed, all this chip has */
+    };
+    const tusb_rhport_init_t port = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO};
+    if (usb_new_phy(&config, &phy) != ESP_OK) phy = NULL;
+    if (!phy || !tusb_init(0, &port)) {
+        pins_back();
+        return false;
+    }
+    atomic_store(&running, true);
+    xTaskNotifyGive(task);
+    return true;
 }
 
 /* A new connection begins with nothing half done from the last one. */

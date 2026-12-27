@@ -15,7 +15,10 @@ if(NOT EXISTS ${FAT}/CMakeLists.txt)
   file(WRITE ${FAT}/src/ffconf.h "${FFCONF_NOW}")
 endif()
 list(APPEND EXTRA_COMPONENT_DIRS ${FAT})
-# -DFOIL_MTP=1 adds file transfer over USB; a build without it is untouched.
+# File transfer over USB; -DFOIL_MTP=0 leaves it out.
+if(NOT DEFINED FOIL_MTP)
+  set(FOIL_MTP 1)
+endif()
 if(FOIL_MTP)
   include(${CMAKE_CURRENT_LIST_DIR}/mtp/project.cmake)
 endif()

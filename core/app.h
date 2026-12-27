@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.2.0" /* what is new moves the middle number, what is mended the last */
+#define FOIL_VERSION "0.2.1" /* every release moves the last number by one; the others move only when the owner says so */
 #ifndef FOIL_BOARD
 #define FOIL_BOARD "ws-amoled-175c"
 #endif
@@ -113,4 +113,6 @@ const char *foil_ui_screen(void);
 /* Which game the home screen has in focus, counted from 0. */
 int foil_ui_picked(void);
 /* Holds the clock, battery and storage figures still, so a check can compare pictures. */
+/* Files came or went from outside: the list is read again, and what was picked stays picked. */
+void foil_ui_rescan(void);
 void foil_ui_freeze(int hour, int minute, int battery, bool charging);

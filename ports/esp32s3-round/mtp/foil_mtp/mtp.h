@@ -7,7 +7,7 @@
  *
  * The chip has one USB port and two things that want it. Until foil_mtp_start() the port
  * is the serial line that flashing and the test commands use. After it the port is the
- * file device, and the serial line is gone until the device restarts.
+ * file device, until foil_mtp_stop() or a restart. When to do which is main/mtp_hook.h.
  */
 #pragma once
 
@@ -17,6 +17,8 @@
  * then still there. Call from the interface thread. */
 bool foil_mtp_start(void);
 bool foil_mtp_active(void);
+/* Gives the port back to the serial line, a moment later. */
+void foil_mtp_stop(void);
 
 /* True once after the computer added, replaced, renamed or removed files and has been
  * quiet for a moment since. Safe from any thread; the answer is meant for one caller. */

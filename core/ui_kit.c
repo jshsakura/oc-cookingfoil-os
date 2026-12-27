@@ -513,6 +513,15 @@ bool ui_tile_art(lv_obj_t *tile, const char *key)
     return true;
 }
 
+static bool battery_shown; /* the last one drawn said it was charging */
+bool ui_battery_stale(void)
+{
+    bool charging = false;
+    return ui_battery_now(&charging) >= 0 && charging != battery_shown;
+}
+
+static void breathe(void *fill, int32_t opa) { lv_obj_set_style_bg_opa(fill, (lv_opa_t) opa, 0); }
+
 lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t color)
 {
     lv_obj_t *g = ui_group(parent, 2);
@@ -521,11 +530,25 @@ lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t colo
     lv_obj_set_style_border_width(body, 2, 0);
     lv_obj_set_style_border_color(body, C(color), 0);
     const int room = P(34) - 8, wide = percent <= 0 ? 0 : room * (percent > 100 ? 100 : percent) / 100;
-    lv_obj_t *fill = ui_box(body, 0, 0, 1, 1, charging ? BUTTER : percent <= 15 ? ALERT : percent <= 30 ? LOW : color, 3);
+    battery_shown = charging;
+    lv_obj_t *fill = ui_box(body, 0, 0, 1, 1, charging ? COMING : percent <= 15 ? ALERT : percent <= 30 ? LOW : color, 3);
     lv_obj_set_pos(fill, 2, 2);
     lv_obj_set_size(fill, wide < 4 ? 4 : wide, P(18) - 8);
     ui_box(g, 0, 0, 3, 8, color, 2);
-    if (charging) lv_obj_center(ui_icon(body, &foil_icon_bolt, percent > 55 ? INK : color));
+    /* The bolt stands beside the battery, where it can be read at any level, and the level breathes. */
+    if (charging) ui_icon(g, &foil_icon_bolt, COMING);
+    if (charging && percent < 100 && !ui_frozen() && ui_now() != S_PLAY) {
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, fill);
+        lv_anim_set_exec_cb(&a, breathe);
+        lv_anim_set_values(&a, LV_OPA_COVER, LV_OPA_40);
+        lv_anim_set_duration(&a, 1100);
+        lv_anim_set_reverse_duration(&a, 1100);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+        lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+        lv_anim_start(&a);
+    }
     return g;
 }
 

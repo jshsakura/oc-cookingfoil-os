@@ -143,11 +143,11 @@ int port_battery(bool *charging)
     static int percent = -1;
     static bool on_charge;
     const int64_t now = esp_timer_get_time();
-    if (!read_at || now - read_at > 5000000) {
+    if (!read_at || now - read_at > 2000000) {
         const uint8_t status1 = axp_read(AXP_STATUS1), state = axp_read(AXP_STATUS2) & 7;
         percent = (status1 & 0x08) ? axp_read(AXP_PERCENT) : -1;
         if (percent > 100) percent = 100;
-        on_charge = (status1 & 0x20) && state <= 3;
+        on_charge = (status1 & 0x20) && state <= 4; /* 4 is full, with the cable still in */
         read_at = now;
     }
     if (charging) *charging = on_charge;

@@ -19,8 +19,8 @@ static struct {
     lv_obj_t *a, *b, *start, *select, *arm[4]; /* arms: left, right, up, down */
 } keys;
 
-/* The battery beside the picture: read twice a minute, drawn again only when it changed. */
-#define CHARGE_EVERY 30000
+/* The battery beside the picture: looked at every two seconds, so that a cable shows at once, and drawn again only when it changed. */
+#define CHARGE_EVERY 2000
 static struct {
     lv_obj_t *mark;
     int percent;

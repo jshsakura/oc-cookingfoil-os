@@ -36,13 +36,14 @@ static struct {
     uint16_t under[MARKS][MARK][MARK];
 } *art;
 
-#define BATTERY_W 39
+#define BATTERY_W 53 /* the battery, 39, and the bolt beside it */
 #define BATTERY_H 18
 #define BATTERY_TOP 20
 static _Atomic int charge_percent = -1;
 static _Atomic bool charge_coming;
 static uint16_t *battery_under;
 static bool battery_on, battery_dark;
+static int battery_x;
 static struct {
     bool on;
     int x, y;
@@ -212,7 +213,7 @@ static uint16_t mix(uint16_t c, uint32_t to, int part)
 /* The shape and the colours of ui_battery(), light or dark as the picture under it asks. */
 void foil_glass_battery(uint16_t *fb, int w, int h)
 {
-    const int percent = charge_percent, x0 = (w - BATTERY_W) / 2;
+    const int percent = charge_percent, x0 = (w - (charge_coming ? BATTERY_W : 39)) / 2;
     const bool coming = charge_coming;
     battery_on = false;
     if (percent < 0 || w < 200 || h < 200) return;
@@ -227,7 +228,7 @@ void foil_glass_battery(uint16_t *fb, int w, int h)
     if (light > 125) battery_dark = true;
     else if (light < 95) battery_dark = false;
     const uint32_t ink = battery_dark ? 0x4a4650 : 0xf2f0ec;
-    const uint32_t fill = coming ? 0xffc23d : percent <= 15 ? 0xd9534f : percent <= 30 ? 0xff7a1a : ink;
+    const uint32_t fill = coming ? 0x43c46f : percent <= 15 ? 0xd9534f : percent <= 30 ? 0xff7a1a : ink;
     const int wide = 26 * (percent > 100 ? 100 : percent) / 100, full = wide < 4 ? 4 : wide;
     for (int y = 0; y < BATTERY_H; y++) {
         uint16_t *row = fb + (BATTERY_TOP + y) * w + x0;
@@ -239,19 +240,20 @@ void foil_glass_battery(uint16_t *fb, int w, int h)
             if (level_in) row[x] = mix(row[x], fill, level_in * 220 / 255);
             if (line) row[x] = mix(row[x], ink, line * 200 / 255);
             if (coming) {
-                const float bx = fx - 17, by = fy;
+                const float bx = fx - 46, by = fy;
                 const float a = off_line(bx, by, 2, -5, -3, 1), b = off_line(bx, by, -3, 1, 3, -1), c = off_line(bx, by, 3, -1, -2, 5);
                 const int bolt = covered(1.4f - fminf(a, fminf(b, c)));
-                if (bolt) row[x] = mix(row[x], percent > 55 ? 0x24242b : ink, bolt);
+                if (bolt) row[x] = mix(row[x], fill, bolt);
             }
         }
     }
+    battery_x = x0;
     battery_on = true;
 }
 
 void foil_glass_battery_lift(uint16_t *fb, int w)
 {
     if (!battery_on) return;
-    for (int y = 0; y < BATTERY_H; y++) memcpy(fb + (BATTERY_TOP + y) * w + (w - BATTERY_W) / 2, battery_under + y * BATTERY_W, BATTERY_W * 2);
+    for (int y = 0; y < BATTERY_H; y++) memcpy(fb + (BATTERY_TOP + y) * w + battery_x, battery_under + y * BATTERY_W, BATTERY_W * 2);
     battery_on = false;
 }
