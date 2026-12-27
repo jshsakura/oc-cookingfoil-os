@@ -117,4 +117,4 @@ static void utils_key(int key)
     if (key >= 0 && key < (int) (sizeof UTILS / sizeof *UTILS)) ui_app_show(UTILS[key]);
 }
 
-const ui_app_t ui_app_utils = {&foil_icon_calc, "유틸리티", utils_screen, utils_key, NULL, NULL, NULL, NULL};
+const ui_app_t ui_app_utils = {&foil_icon_grid, "유틸리티", utils_screen, utils_key, NULL, NULL, NULL, NULL};

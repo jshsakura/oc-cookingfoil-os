@@ -436,4 +436,4 @@ static bool ftp_back(void)
     return false;
 }
 
-const ui_app_t ui_app_ftp = {&foil_icon_box, "파일 서버", ftp_screen, ftp_key, ftp_tick, NULL, ftp_back, NULL};
+const ui_app_t ui_app_ftp = {&foil_icon_save, "파일 서버", ftp_screen, ftp_key, ftp_tick, NULL, ftp_back, NULL};

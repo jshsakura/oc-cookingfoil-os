@@ -143,6 +143,7 @@ static void note_screen(void)
     for (int i = 0; i < notes.count; i++) ui_row(l, notes.title[i][0] ? notes.title[i] : "빈 메모", "", ACT(A_TOOL, i));
     if (!notes.count) ui_app_empty(&foil_icon_note, "오른쪽 + 버튼을 누르면\n메모를 추가할 수 있습니다");
     if (notes.count < NOTES) ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, N_ADD));
+    ui_app_modes();
 }
 
 /* Files may come and go over the cable while nobody looks. */
@@ -257,6 +258,7 @@ static void todo_screen(void)
     /* Once everything is done there is only one thing left to do. */
     if (todo.count && done == todo.count) ui_app_trash(T_SWEEP);
     else ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, T_ADD));
+    ui_app_modes();
 }
 
 const ui_app_t ui_app_todo = {&foil_icon_todo, "할 일", todo_screen, todo_key, NULL, NULL, NULL, NULL};

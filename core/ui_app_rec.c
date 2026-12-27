@@ -162,6 +162,7 @@ static void rec_screen(void)
         }
         if (!rec.count) ui_app_empty(&foil_icon_wave, "오른쪽 마이크 버튼을 누르면\n바로 녹음합니다");
         if (rec.count < MOST) ui_rim_tab(false, &foil_icon_mic, ACT(A_TOOL, R_ADD));
+        ui_app_modes();
         return;
     }
     if (rec.page == HEAR && rec.shown == FOIL_REC_FAILED) {

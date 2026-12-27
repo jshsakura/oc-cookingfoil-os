@@ -8,16 +8,14 @@
 #include "ui_kit.h"
 
 /* A place on the ring is one app, or several ways of using one that change over on its foot. */
-enum { WAYS = 4, APP_SLOTS = 10 };
+enum { WAYS = 4, APP_SLOTS = 8 };
 static const struct {
     const char *name; /* NULL for the app's own */
     const lv_image_dsc_t *image;
     const ui_app_t *way[WAYS];
 } RING[APP_SLOTS] = {
-    {.way = {&ui_app_note}},
-    {.way = {&ui_app_rec}},
-    {.way = {&ui_app_todo}},
-    {"시계", &foil_icon_clock, {&ui_app_alarm, &ui_app_days, &ui_app_world}},
+    {"메모", &foil_icon_note, {&ui_app_note, &ui_app_rec, &ui_app_todo}},
+    {"시계", &foil_icon_alarm, {&ui_app_alarm, &ui_app_days, &ui_app_world}},
     {"타이머", &foil_icon_timer, {&ui_app_timer, &ui_app_watch, &ui_app_pomo}},
     {.way = {&ui_app_weather}},
     {.way = {&ui_app_calc}},
@@ -87,9 +85,7 @@ bool ui_apps_choose(int which)
 
 /* In the order of the ring. */
 static const char *const ABOUT[APP_SLOTS] = {
-    "짧은 글을\n적어 둡니다",
-    "목소리를 녹음하고\n다시 듣습니다",
-    "할 일을 적고\n하나씩 지웁니다",
+    "메모, 음성 메모,\n할 일을 관리합니다",
     "알람, 달력,\n세계 시간을 봅니다",
     "타이머, 스톱워치,\n뽀모도로",
     "지금 날씨와\n몇 시간 뒤 하늘",

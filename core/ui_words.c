@@ -141,6 +141,7 @@ static const struct {
     {"타이머", "Timer"}, {"뽀모도로", "Pomodoro"}, {"카운터", "Counter"}, {"손전등", "Light"}, {"분", "m"},
     {"시간이 다 되었습니다", "Time is up"}, {"건너뛰기", "Skip"},
     {"집중", "Focus"}, {"쉬는 시간", "Break"}, {"긴 휴식", "Long break"},
+    {"메모, 음성 메모,\n할 일을 관리합니다", "Notes, voice memos\nand to-do list"},
     {"알람, 달력,\n세계 시간을 봅니다", "Alarms, calendar\nand world clocks"},
     {"타이머, 스톱워치,\n뽀모도로", "Timer, stopwatch\nand Pomodoro"},
     {"집중 사운드", "Focus sounds"},
