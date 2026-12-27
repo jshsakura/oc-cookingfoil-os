@@ -14,15 +14,26 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: espressif/idf:v6.0.2
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Install Rust toolchain
+      - name: Fetch external C dependencies
+        run: ./tools/fetch.sh
+
+      - name: Install Rust and Espressif Xtensa toolchain
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+          export PATH="$HOME/.cargo/bin:$PATH"
+          curl -L https://github.com/esp-rs/espup/releases/latest/download/espup-x86_64-unknown-linux-gnu -o /usr/local/bin/espup
+          chmod +x /usr/local/bin/espup
+          espup install --targets esp32s3 --std=false
+          echo "FOIL_RUST=$HOME/.rustup/toolchains/esp" >> "$GITHUB_ENV"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Set release version
         run: |
@@ -33,11 +44,13 @@ jobs:
 
       - name: Build safe Wi-Fi updater
         run: |
+          . "$IDF_PATH/export.sh"
           cd ports/esp32s3-updater
           idf.py -B ../../build-updater build
 
       - name: Build round OS and 16MB/32MB partition tables
         run: |
+          . "$IDF_PATH/export.sh"
           cd ports/esp32s3-round
           idf.py -B ../../build-s3 build
           python "$IDF_PATH/components/partition_table/gen_esp32part.py" partitions-16mb.csv ../../build-s3/partition_table/partition-table-16mb.bin
