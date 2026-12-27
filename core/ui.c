@@ -7,6 +7,7 @@
 
 #include "art.h"
 #include "hub_blue.h"
+#include "hub_chat.h"
 #include "ui_kit.h"
 
 #define REST_AFTER_MS 60000
@@ -1133,20 +1134,10 @@ void foil_ui_tick(void)
         foil_update_state(&u);
         if (u.checking != ver_checking) ui_again();
     }
-    if (now == S_PLAY || now == S_CLOCK || now == S_NONE || frozen.on) {
+    if (now == S_PLAY || now == S_CLOCK || now == S_NONE || frozen.on || foil_store_getting() < 0) {
         ui_rim_busy(false, -1);
-    } else if (foil_store_getting() >= 0) {
-        ui_rim_busy(true, foil_store_progress());
     } else {
-        foil_update_t u;
-        foil_update_state(&u);
-        const foil_blue_state_t bs = foil_blue_state();
-        const bool busy = u.checking
-                       || ((now == S_STORE || now == S_SHOP) && foil_store_state() == FOIL_STORE_LOADING)
-                       || (now == S_WIFI && foil_wifi_state() == FOIL_WIFI_JOINING)
-                       || (now == S_HUB && foil_hub_state() == FOIL_HUB_ASKING)
-                       || (now == S_BLUE && (bs == FOIL_BLUE_PAIRING || bs == FOIL_BLUE_ASKING));
-        ui_rim_busy(busy, -1);
+        ui_rim_busy(true, foil_store_progress());
     }
     if (now == S_PLAY) ui_play_tick();
     ui_apps_tick(now == S_APP);

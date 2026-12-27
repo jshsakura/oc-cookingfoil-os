@@ -5,6 +5,7 @@
  * conversations are kept on the device (chats.h): first comes the list of them, where nothing
  * can be asked, and a press opens one with its last turns.
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,6 +68,36 @@ static void open_one(int id)
 /* Whether the answer that is coming belongs to what is on the glass. */
 static bool answers_here(void) { return !talk.listed && talk.asked == talk.id; }
 
+/* Gentle sine chimes for chat events (send, reply, error). Respects volume and never blocks a game or mic. */
+enum { CHIME_SEND, CHIME_REPLY, CHIME_FAIL };
+
+static void chat_chime(int kind)
+{
+    static const struct { int hz[3], ms[3], count; } TONES[3] = {
+        [CHIME_SEND] = {{587, 880, 0}, {45, 55, 0}, 2},
+        [CHIME_REPLY] = {{523, 659, 784}, {55, 55, 95}, 3},
+        [CHIME_FAIL] = {{392, 294, 0}, {65, 95, 0}, 2},
+    };
+    enum { RATE = 32000, MAX_FRAMES = RATE / 10 };
+    static FOIL_FAR int16_t buf[MAX_FRAMES * 2];
+    if (!foil_settings.volume || foil_play_state() != FOIL_PLAY_IDLE || foil_voice_state() != FOIL_VOICE_IDLE) return;
+    if (!port_audio_open()) return;
+    const float amp = (float) (7000 * foil_settings.volume / 100);
+    for (int n = 0; n < TONES[kind].count; n++) {
+        int frames = RATE * TONES[kind].ms[n] / 1000;
+        if (frames > MAX_FRAMES) frames = MAX_FRAMES;
+        const float w = 2.0f * 3.1415926f * (float) TONES[kind].hz[n] / (float) RATE;
+        for (int i = 0; i < frames; i++) {
+            const float attack = i < 160 ? (float) i / 160.0f : 1.0f;
+            const float decay = (float) (frames - i) / (float) frames;
+            const int16_t s = (int16_t) (sinf(w * (float) i) * amp * attack * decay);
+            buf[i * 2] = buf[i * 2 + 1] = s;
+        }
+        port_audio_write(buf, frames);
+    }
+    port_audio_close();
+}
+
 static void ask(const char *text)
 {
     foil_said_t before[TURNS];
@@ -81,6 +112,7 @@ static void ask(const char *text)
     else ui_fail("저장하지 못했습니다. 저장 공간을 확인해 주세요");
     talk.asked = talk.id;
     add(true, false, text);
+    chat_chime(CHIME_SEND);
     talk.live[0] = 0;
     talk.said = 0;
     talk.running = false;
@@ -359,6 +391,7 @@ static void chat_tick(bool showing)
         if (!failed) foil_chats_answer(talk.asked, foil_chat_reply());
         if (talk.asked == talk.id) add(false, failed, foil_chat_reply());
         foil_chat_taken();
+        if (showing) chat_chime(failed ? CHIME_FAIL : CHIME_REPLY);
         snprintf(talk.live, sizeof talk.live, "%s", failed || !here || !talk.count ? "" : talk.turn[talk.count - 1].text);
         talk.running = showing && here && !failed;
         /* What was shown is a beginning of the answer, but not surely cut at the same letter. */
