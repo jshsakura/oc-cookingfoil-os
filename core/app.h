@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.1.0-test20"
+#define FOIL_VERSION "0.2.0" /* what is new moves the middle number, what is mended the last */
 #ifndef FOIL_BOARD
 #define FOIL_BOARD "ws-amoled-175c"
 #endif
