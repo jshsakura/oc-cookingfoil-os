@@ -29,12 +29,14 @@ static uint8 chr_mode;
 static uint8 nametable_mapping;
 static uint8 multiplication[2];
 
+static uint8 prg_ram_bank;
 static uint16 prg_banks[4];
 static uint16 chr_banks[12];
 static uint16 chr_upper_bits;
 static uint16 chr_banks_count;
 
-static int split_tile, split_tile_number, split_region;
+static rom_t *rom;
+static ppu_ext_t ext;
 
 #define IN_FRAME    0x40
 #define IRQ_PENDING 0x80
@@ -81,7 +83,7 @@ static struct
 
 static void prg_setbank(int size, uint32 address, int bank)
 {
-    bool rom = (bank & 0x80);
+    bool rom = (bank & 0x80) || address == 0xE000 || (address == 0xC000 && size == 16) || size == 32;
 
     bank &= 0x7F;
 
@@ -96,7 +98,7 @@ static void prg_update()
     switch (prg_mode)
     {
     case 0: /* 1x32K */
-        prg_setbank(32, 0x8000, prg_banks[0]);
+        prg_setbank(32, 0x8000, prg_banks[3]);
         break;
 
     case 1: /* 2x16K */
@@ -119,43 +121,40 @@ static void prg_update()
     }
 }
 
+/* Both sets of pattern banks: 0-7 for sprites, 8-11 for the background while sprites are 8x16.
+ * With 8x8 sprites the first set serves both; the PPU chooses (see ppu_ext_t). */
 static void chr_update()
 {
-    bool large_spr = nes_getptr()->ppu->obj_height == 16;
+    const int span = 8 >> chr_mode; /* KB that one register covers; the last register of each span counts */
 
-    switch (chr_mode)
+    for (int i = 0; i < 8; i++)
     {
-    case 0: /* 8K */
-        break;
-
-    case 1: /* 4K */
-        break;
-
-    case 2: /* 2K */
-        break;
-
-    case 3: /* 1K */
-        mmc_bankvrom(1, 0 * 0x400, chr_banks[large_spr ? 8  : 0]);
-        mmc_bankvrom(1, 1 * 0x400, chr_banks[large_spr ? 9  : 1]);
-        mmc_bankvrom(1, 2 * 0x400, chr_banks[large_spr ? 10 : 2]);
-        mmc_bankvrom(1, 3 * 0x400, chr_banks[large_spr ? 11 : 3]);
-        mmc_bankvrom(1, 4 * 0x400, chr_banks[large_spr ? 8  : 4]);
-        mmc_bankvrom(1, 5 * 0x400, chr_banks[large_spr ? 9  : 5]);
-        mmc_bankvrom(1, 6 * 0x400, chr_banks[large_spr ? 10 : 6]);
-        mmc_bankvrom(1, 7 * 0x400, chr_banks[large_spr ? 11 : 7]);
-        break;
+        const int last = i | (span - 1);
+        const uint32 sprites = chr_banks[last] * span + (i & (span - 1));
+        const uint32 ground = chr_banks[8 + (last & 3)] * span + (i & (span - 1));
+        mmc_bankvrom(1, i * 0x400, sprites);
+        ext.bg[i] = (rom->chr_rom_banks ? rom->chr_rom : rom->chr_ram) + ground % (chr_banks_count * 8) * 0x400;
     }
 }
 
 static inline void chr_switch(int reg, int value)
 {
     chr_banks[reg] = value | chr_upper_bits;
-    // chr_update();
+    ext.bg_last = reg >= 8;
+    chr_update();
+}
 
-    if (reg >= 8)
-        mmc_bankvrom(1, 0x1000 + (reg - 8) * 0x400, chr_banks[reg]);
-    else
-        mmc_bankvrom(1, reg * 0x400, chr_banks[reg]);
+/* What the extra memory and the split screen add to the background. */
+static void ext_update(void)
+{
+    ext.exram = exram.mode < 2 ? exram.data : NULL;
+    ext.attributes = exram.mode == 1;
+    ext.upper = (chr_upper_bits >> 8) << 6;
+    ext.split = exram.mode < 2 && vert_split.enabled;
+    ext.split_right = vert_split.rightside;
+    ext.split_tile = vert_split.delimiter;
+    ext.split_scroll = vert_split.scroll;
+    ext.split_bank = vert_split.bank;
 }
 
 static inline void nametable_update(uint8 value)
@@ -170,7 +169,7 @@ static inline void nametable_update(uint8 value)
 static inline void nametable_fill()
 {
     memset(ppu_getnametable(3), fill_mode.tile, 32 * 30); // 32 tiles per row, 30 rows
-    memset(ppu_getnametable(3) + 32 * 30, (fill_mode.color | fill_mode.color << 2 | fill_mode.color << 4 | fill_mode.color << 6), 64);
+    memset(ppu_getnametable(3) + 32 * 30, (fill_mode.color & 3) * 0x55, 64);
 }
 
 static void map_hblank(nes_t *nes)
@@ -226,6 +225,7 @@ static void map_write(uint32 address, uint8 value)
     case 0x5104:
         /* Extended RAM mode */
         exram.mode = value & 3;
+        ext_update();
         break;
 
     case 0x5105:
@@ -246,7 +246,9 @@ static void map_write(uint32 address, uint8 value)
         break;
 
     case 0x5113:
-        /* PRG Bankswitching */
+        /* PRG RAM at $6000 */
+        prg_ram_bank = value & 7;
+        mmc_bankprg(8, 0x6000, prg_ram_bank, PRG_RAM);
         break;
 
     case 0x5114:
@@ -277,6 +279,7 @@ static void map_write(uint32 address, uint8 value)
     case 0x5130:
         /* Upper CHR Bank bits */
         chr_upper_bits = (uint16)(value & 3) << 8;
+        ext_update();
         break;
 
     case 0x5200:
@@ -284,16 +287,19 @@ static void map_write(uint32 address, uint8 value)
         vert_split.enabled   = (value >> 7) & 1;
         vert_split.rightside = (value >> 6) & 1;
         vert_split.delimiter = (value & 0x1F);
+        ext_update();
         break;
 
     case 0x5201:
         /* Vertical Split Scroll */
         vert_split.scroll = value;
+        ext_update();
         break;
 
     case 0x5202:
         /* Vertical Split Bank */
-        vert_split.bank = value % (chr_banks_count * 2);
+        vert_split.bank = value;
+        ext_update();
         break;
 
     case 0x5203:
@@ -344,105 +350,6 @@ static uint8 map_read(uint32 address)
     }
 }
 
-static uint8 map_vram_read(uint32 address, uint8 value)
-{
-    bool is_nt_read = false, is_nt_attr_read = false;
-
-    if (address >= 0x2000 && address <= 0x2FFF)
-    {
-        // Nametable fetch vs attr fetch
-        is_nt_read = (address & 0x3FF) < (30 * 32);
-        is_nt_attr_read = !is_nt_read;
-    }
-
-    if (is_nt_read)
-    {
-        split_region = false;
-        split_tile_number++;
-    }
-
-    // Reference: https://github.com/SourMesen/Mesen/blob/master/Core/MMC5.h
-    #if 0
-    int scanline = nes_getptr()->scanline;
-    if (exram.mode <= 1 && scanline < 240)
-    {
-        if (vert_split.enabled)
-        {
-            short scroll = (vert_split.scroll + scanline) % 240;
-            if (address >= 0x2000)
-            {
-                if (is_nt_read)
-                {
-                uint8 tile_number = (split_tile_number + 2) % 42;
-                if (tile_number <= 32 && ((vert_split.rightside && tile_number >= vert_split.delimiter)
-                        || (!vert_split.rightside && tile_number < vert_split.delimiter)))
-                {
-                    // Split region (for next 3 fetches, attribute + 2x tile data)
-                    split_region = true;
-                    split_tile = ((vscroll & 0xF8) << 2) | tile_number;
-                    return exram.data[split_tile];
-                }
-                else
-                {
-                    // Outside of split region (or sprite data), result can get modified by ex ram mode code below
-                    split_region = false;
-                }
-                }
-                else if (split_region)
-                {
-                return exram.data[(0x5FC0 | ((split_tile & 0x380) >> 4) | ((split_tile & 0x1F) >> 2)) - 0x5C00];
-                }
-            }
-            else if (split_region)
-            {
-                // CHR tile fetches for split region
-                return nes->mmc->chr[vert_split.bank * 0x1000 + (((address & ~0x07) | (vscroll & 0x07)) & 0xFFF)];
-            }
-        }
-
-
-        if (exram.mode == 1 && (split_tile_number < 32 || split_tile_number >= 40))
-        {
-            //"In Mode 1, nametable fetches are processed normally, and can come from CIRAM nametables, fill mode, or even Expansion RAM, but attribute fetches are replaced by data from Expansion RAM."
-            //"Each byte of Expansion RAM is used to enhance the tile at the corresponding address in every nametable"
-
-            //When fetching NT data, we set a flag and then alter the VRAM values read by the PPU on the following 3 cycles (palette, tile low/high byte)
-            if (is_nt_read)
-            {
-                _exAttributeLastNametableFetch = address & 0x03FF;
-                _exAttrLastFetchCounter = 3;
-            }
-            else if (_exAttrLastFetchCounter > 0)
-            {
-                _exAttrLastFetchCounter--;
-
-                if (_exAttrLastFetchCounter == 2)
-                {
-                // PPU palette fetch from expansion ram
-                uint8 value = exram.data[_exAttributeLastNametableFetch];
-                uint8 palette = (value & 0xC0) >> 6;
-
-                //"The pattern fetches ignore the standard CHR banking bits, and instead use the top two bits of $5130 and the bottom 6 bits from Expansion RAM to choose a 4KB bank to select the tile from."
-                _exAttrSelectedChrBank = ((value & 0x3F) | (chr_upper_bits >> 2)) % (nes->mmc->chr_banks * 2);
-
-                return palette | palette << 2 | palette << 4 | palette << 6;
-                }
-                else
-                {
-                //PPU tile data fetch (high byte & low byte)
-                return nes->mmc->chr[_exAttrSelectedChrBank * 0x1000 + (address & 0xFFF)];
-                }
-            }
-        }
-    }
-    #else
-    // Silence warnings for now
-    (void)is_nt_attr_read;
-    (void)split_tile;
-    #endif
-    return value;
-}
-
 static uint8 map_exram_read(uint32 address)
 {
     return exram.data[address - 0x5C00];
@@ -456,19 +363,68 @@ static void map_exram_write(uint32 address, uint8 value)
     }
 }
 
+/* The registers, behind a mark: a state from before they were kept holds zeroes here. */
+typedef struct __attribute__((packed))
+{
+    uint8 mark, prg_mode, chr_mode, prg_ram_bank;
+    uint16 prg_banks[4], chr_banks[12], chr_upper_bits;
+    uint8 exram_mode, bg_last;
+    uint8 split_enabled, split_right, split_delimiter, split_scroll, split_bank;
+    uint8 fill_tile, fill_color, irq_enabled, irq_status;
+    int16 irq_scanline;
+    uint8 multiplication[2];
+} saved_t;
+
 static void map_getstate(uint8 *state)
 {
-    //
+    saved_t r = {5, prg_mode, chr_mode, prg_ram_bank};
+    memcpy(r.prg_banks, prg_banks, sizeof r.prg_banks);
+    memcpy(r.chr_banks, chr_banks, sizeof r.chr_banks);
+    r.chr_upper_bits = chr_upper_bits;
+    r.exram_mode = exram.mode, r.bg_last = ext.bg_last;
+    r.split_enabled = vert_split.enabled, r.split_right = vert_split.rightside, r.split_delimiter = vert_split.delimiter;
+    r.split_scroll = vert_split.scroll, r.split_bank = vert_split.bank;
+    r.fill_tile = fill_mode.tile, r.fill_color = fill_mode.color;
+    r.irq_enabled = irq.enabled, r.irq_status = irq.status, r.irq_scanline = irq.scanline;
+    memcpy(r.multiplication, multiplication, 2);
+    memcpy(state, &r, sizeof r);
 }
+
+/* False after a state without the registers: the picture memory in it is of no use either. */
+bool mmc5_restored = true;
 
 static void map_setstate(uint8 *state)
 {
-    //
+    saved_t r;
+    memcpy(&r, state, sizeof r);
+    mmc5_restored = r.mark == 5;
+    if (r.mark != 5)
+        return;
+    prg_mode = r.prg_mode & 3, chr_mode = r.chr_mode & 3, prg_ram_bank = r.prg_ram_bank;
+    memcpy(prg_banks, r.prg_banks, sizeof r.prg_banks);
+    memcpy(chr_banks, r.chr_banks, sizeof r.chr_banks);
+    chr_upper_bits = r.chr_upper_bits;
+    exram.mode = r.exram_mode, ext.bg_last = r.bg_last;
+    vert_split.enabled = r.split_enabled, vert_split.rightside = r.split_right, vert_split.delimiter = r.split_delimiter;
+    vert_split.scroll = r.split_scroll, vert_split.bank = r.split_bank;
+    fill_mode.tile = r.fill_tile, fill_mode.color = r.fill_color;
+    irq.enabled = r.irq_enabled, irq.status = r.irq_status, irq.scanline = r.irq_scanline;
+    memcpy(multiplication, r.multiplication, 2);
+    mmc_bankprg(8, 0x6000, prg_ram_bank, PRG_RAM);
+    prg_update();
+    chr_update();
+    ext_update();
 }
 
 static void map_init(rom_t *cart)
 {
+    rom = cart;
+    memset(&ext, 0, sizeof ext);
+    memset(&vert_split, 0, sizeof vert_split);
+    memset(chr_banks, 0, sizeof chr_banks);
     exram.data = ppu_getnametable(2);
+    exram.mode = 0;
+    prg_ram_bank = 0;
 
     irq.scanline = irq.enabled = 0;
     irq.status = 0;
@@ -484,6 +440,11 @@ static void map_init(rom_t *cart)
 
     chr_banks_count = cart->chr_rom ? cart->chr_rom_banks : cart->chr_ram_banks;
     chr_upper_bits = 0;
+    ext.chr = cart->chr_rom_banks ? cart->chr_rom : cart->chr_ram;
+    ext.chr_mask = 0x2000;
+    while (ext.chr_mask * 2 <= (uint32)chr_banks_count * 0x2000)
+        ext.chr_mask *= 2;
+    ext.chr_mask--;
 
     for (int i = 0; i < 4; i++)
         prg_banks[i] = MMC_LASTBANK;
@@ -496,7 +457,8 @@ static void map_init(rom_t *cart)
     nametable_fill();
     nametable_update(0);
 
-    ppu_setvreadfunc(map_vram_read);
+    ext_update();
+    ppu_setext(&ext);
 }
 
 

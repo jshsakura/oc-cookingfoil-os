@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "app.h"
+#include "card.h"
 #include "hub.h"
 #include "hub_blue.h"
 #include "hub_about.h"
@@ -30,7 +31,27 @@ static volatile int64_t clock_was_set;
 static int failures;
 
 const char *port_data_dir(void) { return data; }
+static char card[300];
+static bool card_in;
+port_card_t port_card(void) { return card_in ? PORT_CARD_IN : PORT_CARD_NONE; }
+const char *port_card_dir(void) { return card_in ? card : NULL; }
+void port_card_usage(uint64_t *total, uint64_t *free_bytes) { *total = 59ull << 30, *free_bytes = 58ull << 30; }
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes) { *total = 18u << 20, *free_bytes = free_space; }
+/* A system of 5000 bytes, all sevens. */
+static bool keep_fails, went;
+static int said_good;
+uint32_t port_update_size(void) { return 5000; }
+bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent))
+{
+    FILE *f = keep_fails ? NULL : fopen(path, "wb");
+    if (!f) return false;
+    for (int i = 0; i < 5000; i++) fputc(7, f);
+    progress(100);
+    memset(sum, 0xab, 32);
+    return fclose(f) == 0;
+}
+bool port_update_go(void) { return went = true; }
+void port_update_good(void) { said_good++; }
 void port_clock_set(int64_t seconds) { clock_was_set = seconds; }
 void port_random(void *out, size_t size) { for (size_t i = 0; i < size; i++) ((uint8_t *) out)[i] = (uint8_t) rand(); }
 int64_t port_us(void)
@@ -41,7 +62,7 @@ int64_t port_us(void)
 }
 
 /* The radio. Off `board`, it is the PC port's: always online. */
-static volatile bool board, form_waiting;
+static volatile bool board, form_waiting, form_hub_only;
 static volatile port_wifi_state_t radio;
 static char joined[33];
 
@@ -56,11 +77,16 @@ void __wrap_port_wifi_join(const char *name, const char *password)
     snprintf(joined, sizeof joined, "%s", name);
     radio = PORT_WIFI_JOINING;
 }
+void __real_port_wifi_leave(void);
+void __wrap_port_wifi_leave(void) { if (board) radio = PORT_WIFI_OFF; else __real_port_wifi_leave(); }
+static volatile bool on_battery;
+bool port_external_power(void) { return !on_battery; }
 bool __wrap_port_setup_submitted(port_setup_form_t *form)
 {
     if (!form_waiting) return __real_port_setup_submitted(form);
     form_waiting = false;
     *form = (port_setup_form_t){.wifi = "home", .password = "made-up", .hub = "hub.example.com/"};
+    if (form_hub_only) *form = (port_setup_form_t){.hub = "other.example.com"};
     return true;
 }
 
@@ -227,6 +253,80 @@ static void kept_lists(void)
     WAIT(foil_store_state() == FOIL_STORE_READY);
 }
 
+static foil_update_t update_now(void)
+{
+    foil_update_t u;
+    foil_update_state(&u);
+    return u;
+}
+
+static void write_step(const char *step)
+{
+    char path[300];
+    snprintf(path, sizeof path, "%s/config/update.conf", data);
+    FILE *f = fopen(path, "w");
+    fprintf(f, "%s\nnew=x\nold=y\n", step);
+    fclose(f);
+}
+
+/* The hub gets another version between the look and the download: the wrong one is never kept,
+ * and the right one is there in the end without anyone asking twice. */
+static void update_changes(void)
+{
+    char path[300];
+    foil_update_settle();
+    foil_update_check();
+    WAIT(!update_now().checking && update_now().ready);
+    snprintf(path, sizeof path, "%s/newer", data);
+    FILE *f = fopen(path, "w");
+    if (f) fclose(f);
+    check(foil_update_start(), "asked for while the hub changes");
+    WAIT(update_now().progress < 0);
+    check(update_now().staged && !update_now().error && !strcmp(update_now().version, "1.9") && file_size("update/new.bin") == 508, "and the new one is what comes");
+    remove(path);
+}
+
+/* A new version of this system: fetched, checked, and the old one put beside it before anything is started. */
+static void update(void)
+{
+    foil_update_check();
+    WAIT(!update_now().checking && update_now().ready);
+    check(update_now().available && !strcmp(update_now().version, "1.4") && update_now().progress < 0, "update: the hub has another version");
+    const uint64_t room = free_space;
+    free_space = 100000;
+    check(foil_update_start(), "it can be asked for");
+    WAIT(update_now().progress < 0);
+    check(!update_now().staged && update_now().error && file_size("update/new.bin") < 0, "without the room nothing is fetched");
+    free_space = 526000;
+    check(foil_update_start(), "with room for one");
+    WAIT(update_now().progress < 0);
+    check(update_now().staged && file_size("update/new.bin") == 508 && file_size("update/old.bin") < 0, "update: only the new one is put down");
+    foil_update_settle();
+    free_space = room;
+    keep_fails = true;
+    foil_update_start();
+    WAIT(update_now().progress < 0);
+    check(!update_now().staged && update_now().error && file_size("update/new.bin") < 0 && file_size("config/update.conf") < 0, "without a copy of the old one nothing goes on");
+    keep_fails = false;
+    check(foil_update_start() && !foil_update_start(), "asked for once");
+    WAIT(update_now().progress < 0);
+    check(update_now().staged && !update_now().error && !went, "then it waits to be started");
+    check(file_size("update/new.bin") == 508 && file_size("update/old.bin") == 5000 && file_size("config/update.conf") > 200, "with both files and what to do");
+    check(foil_update_go() && went, "and starts the updater");
+
+    const char *words = foil_update_settle();
+    check(said_good == 2 && words && strstr(words, "못했습니다"), "an update that was never written is told");
+    check(file_size("update/new.bin") < 0 && file_size("update/old.bin") < 0 && file_size("config/update.conf") < 0, "and nothing is left");
+    write_step("step=trying");
+    words = foil_update_settle();
+    check(words && strstr(words, "마쳤습니다"), "one that works too");
+    write_step("step=restored");
+    words = foil_update_settle();
+    check(words && strstr(words, "되돌렸습니다"), "and one that went back");
+    check(!foil_update_settle() && said_good == 5, "and then nothing more");
+    update_changes();
+}
+
 /* The hub's own list of apps for this kind of device. */
 static void homebrew(void)
 {
@@ -356,6 +456,15 @@ int main(int argc, char **argv)
     check(!strcmp(foil_hub_address(), "hub.example.com"), "the hub address too");
     check(foil_wifi_state() == FOIL_WIFI_JOINING, "setup gives way to joining");
 
+    /* the same page again, for the hub's address alone */
+    joined[0] = 0;
+    foil_wifi_setup_begin();
+    usleep(200000);
+    form_waiting = form_hub_only = true;
+    WAIT(!strcmp(joined, "home"));
+    check(!strcmp(foil_hub_address(), "other.example.com"), "the hub's address can be sent by itself");
+    check(!strcmp(joined, "home") && !strcmp(foil_wifi_name(), "home"), "and the network that was saved is joined again");
+
     foil_hub_set_address(address);
     foil_hub_pair_begin();
     usleep(300000);
@@ -364,6 +473,38 @@ int main(int argc, char **argv)
     WAIT(foil_hub_state() == FOIL_HUB_UNREACHABLE);
     check(foil_wifi_state() == FOIL_WIFI_FAILED && foil_hub_state() == FOIL_HUB_UNREACHABLE && korean(foil_hub_error()),
           "and fails with words when it does not");
+
+    /* on battery the radio is there only for those who need it */
+    foil_net_use();
+    radio = PORT_WIFI_UP;
+    usleep(900000);
+    check(foil_wifi_state() == FOIL_WIFI_UP, "on a cable the network stays");
+    foil_net_use(), on_battery = true;
+    for (int i = 0; i < 8; i++) foil_net_use(), usleep(200000);
+    check(foil_wifi_state() == FOIL_WIFI_UP, "on battery it stays while something needs it");
+    WAIT(foil_wifi_state() == FOIL_WIFI_ASLEEP);
+    usleep(200000);
+    check(foil_wifi_state() == FOIL_WIFI_ASLEEP && radio == PORT_WIFI_OFF, "and goes off soon after");
+    foil_net_rest(true), usleep(200000), foil_net_rest(false), usleep(200000);
+    check(foil_wifi_state() == FOIL_WIFI_ASLEEP && radio == PORT_WIFI_OFF, "a game or a sleep in between does not bring it back");
+    joined[0] = 0;
+    foil_net_use();
+    check(foil_wifi_state() == FOIL_WIFI_JOINING, "asked for, it is on its way at once");
+    WAIT(!strcmp(joined, "home"));
+    check(!strcmp(joined, "home"), "to the network that was saved");
+    foil_settings.wifi = FOIL_WIFI_NEVER;
+    WAIT(radio == PORT_WIFI_OFF);
+    foil_net_use(), usleep(200000);
+    check(foil_wifi_state() == FOIL_WIFI_OFF && radio == PORT_WIFI_OFF, "kept off by hand nothing brings it back");
+    foil_settings.wifi = FOIL_WIFI_STAYS;
+    joined[0] = 0;
+    foil_net_use();
+    WAIT(!strcmp(joined, "home"));
+    radio = PORT_WIFI_UP;
+    usleep(900000);
+    check(foil_wifi_state() == FOIL_WIFI_UP, "and set to stay it stays, on battery too");
+    foil_settings.wifi = FOIL_WIFI_SAVES, on_battery = false;
+
     board = false;
     foil_hub_set_address("");
 
@@ -397,6 +538,7 @@ int main(int argc, char **argv)
 
     kept_lists();
     homebrew();
+    update();
     foil_store_open("*", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
 
@@ -412,7 +554,8 @@ int main(int argc, char **argv)
     WAIT(foil_store_state() == FOIL_STORE_READY);
 
     /* a fetch; the homebrew above has brought one already */
-    const int came = foil_store_arrivals(), had = foil_game_count;
+    int came = foil_store_arrivals();
+    const int had = foil_game_count;
     check(foil_store_get(small), "with just enough room it starts");
     WAIT(foil_store_arrivals() == came + 1 && foil_store_getting() == -1);
     check(foil_store_arrivals() == came + 1 && foil_store_progress() == 100, "and arrives");
@@ -427,6 +570,33 @@ int main(int argc, char **argv)
     foil_store_get(colour);
     WAIT(foil_store_arrivals() == came + 2 && foil_store_getting() == -1);
     check(file_size("games/Colour_ test_.gbc") == SMALL_SIZE, "characters FAT refuses are replaced");
+
+    /* onto a memory card, when that is where games go */
+    snprintf(card, sizeof card, "%s/card", data);
+    foil_settings.place = 2;
+    check(!foil_store_get(small) && strstr(foil_hub_error(), "SD카드가 없습니다"), "without the card nothing is fetched, and it says why");
+    char folder[300];
+    mkdir(card, 0777), snprintf(folder, sizeof folder, "%s/games", card), mkdir(folder, 0777);
+    card_in = true, free_space = 0;
+    foil_library_scan();
+    const int all = foil_game_count;
+    check(foil_store_get(small), "a full device does not matter to a card");
+    WAIT(foil_store_arrivals() == came + 3 && foil_store_getting() == -1);
+    check(file_holds_pattern("card/games/small.gb") && first_line_is("card/games/small.gb.name", "작은 게임"), "the game is on the card, with its name");
+    check(file_size("games/small.gb") == -1 && file_size("games/small.gb.name") == -1, "and no longer inside the device");
+    foil_library_scan();
+    int on_card = 0;
+    for (int i = 0; i < foil_game_count; i++) on_card += foil_games[i].card;
+    check(foil_game_count == all && on_card == 1, "the library has both places, each game once");
+    card_in = false;
+    foil_library_scan();
+    check(foil_game_count == all - 1 && foil_card_missed(), "with the card out its game is not listed, and the device knows one is missing");
+    foil_settings.place = 1, free_space = 15u << 20;
+    foil_store_get(small);
+    WAIT(foil_store_arrivals() == came + 4 && foil_store_getting() == -1);
+    foil_library_scan();
+    check(foil_game_count == all && file_size("games/small.gb") > 0, "fetched again it is inside the device");
+    came += 2;
 
     /* cancelled half way */
     check(foil_store_get(slow) && !foil_store_get(small), "one fetch at a time");

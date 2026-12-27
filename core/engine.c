@@ -104,6 +104,18 @@ bool foil_replace_file(const char *temp, const char *path)
     return rename(temp, path) == 0;
 }
 
+_Atomic bool foil_spot_give_up;
+bool foil_spot_write(const void *data, size_t size, FILE *file)
+{
+    const uint8_t *from = data;
+    while (size) {
+        const size_t n = size < 4096 ? size : 4096;
+        if (foil_spot_give_up || fwrite(from, 1, n, file) != n) return false;
+        from += n, size -= n;
+    }
+    return true;
+}
+
 bool foil_write_file(const char *path, const void *data, size_t size)
 {
     char temp[300];

@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #define FOIL_RATE 32000
 /* The largest picture an engine makes. */
@@ -71,6 +72,10 @@ uint8_t *foil_read_file(const char *path, size_t max, size_t *size);
 /* Writes beside the target and renames, so a cut in power keeps the old file. */
 bool foil_write_file(const char *path, const void *data, size_t size);
 bool foil_replace_file(const char *temp, const char *path);
+/* For the exact spot, which takes seconds: a write in pieces that fails as soon as
+ * foil_spot_give_up is set. The spot stored before stays, and a later pause stores anew. */
+bool foil_spot_write(const void *data, size_t size, FILE *file);
+extern _Atomic bool foil_spot_give_up;
 
 /* PSRAM on the device, the ordinary heap elsewhere. */
 void *foil_big_alloc(size_t size);

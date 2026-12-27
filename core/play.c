@@ -10,15 +10,17 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "app.h"
+#include "glass.h"
 #include "port.h"
 #include "rom.h"
 
 #define MAX_SKIP 3
 #define STILL_MAX 30
 
-enum { CMD_NONE, CMD_START, CMD_PAUSE, CMD_CONTINUE, CMD_STOP, CMD_DROP, CMD_MOVE };
+enum { CMD_NONE, CMD_START, CMD_PAUSE, CMD_CONTINUE, CMD_STOP, CMD_DROP, CMD_MOVE, CMD_SHOW, CMD_KEEP };
 
 static pthread_t thread;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -26,11 +28,18 @@ static pthread_cond_t wake = PTHREAD_COND_INITIALIZER, done = PTHREAD_COND_INITI
 static bool thread_up;
 static int command;
 static bool want_resume;
+/* A game that was opened, continued or moved stands still until the interface has drawn the
+ * screen around it: its picture goes straight to the panel and would be there first. */
+static bool held;
+/* Writing the spot takes seconds, so the menu does not wait for it: a pause owes it, and it is
+ * written a moment later, when the menu stands. `stored` says that nothing was played since. */
+#define OWED_AFTER_MS 400
+static bool owed, stored;
 static char game_path[260], save_path[260];
 static foil_play_layout_t layout;
 static const foil_engine_t *engine;
 static _Atomic int state = FOIL_PLAY_IDLE;
-static _Atomic uint32_t keys;
+static _Atomic uint32_t keys, pressed;
 static _Atomic int stat_fps, stat_drawn, stat_us, stat_engine_us;
 
 static uint16_t *picture;
@@ -50,6 +59,10 @@ static void read_touch(foil_input_t *in)
     port_point_t points[4];
     const int n = port_touch(points, 4);
     in->x = in->y = -1;
+    if (layout.glass) {
+        in->pad |= foil_glass_read(&layout, points, n);
+        return;
+    }
     for (int i = 0; i < n; i++) {
         const port_point_t *p = &points[i];
         if (inside(&layout.dpad, p, 14)) {
@@ -131,6 +144,7 @@ static bool open_game(void)
         picture_size = picture ? need : 0;
     }
     if (!picture || !engine->open(game_path, save_path)) return false;
+    owed = stored = false;
     keep_first_spot();
     if (want_resume) engine->resume();
     if (!port_audio_open()) {
@@ -138,13 +152,19 @@ static bool open_game(void)
         foil_engine_fail("소리를 켜지 못했습니다");
         return false;
     }
-    apply_layout();
     return true;
+}
+
+static void keep_spot(void)
+{
+    if (!stored) stored = engine->store(true);
+    owed = false;
 }
 
 static void close_game(bool keep)
 {
-    if (keep) engine->store(true);
+    if (keep) keep_spot();
+    owed = false;
     engine->close();
     if (keep) keep_first_spot_done();
     else drop_this_sitting();
@@ -157,7 +177,20 @@ static void close_game(bool keep)
 static int next_command(void)
 {
     pthread_mutex_lock(&lock);
-    while (command == CMD_NONE && state != FOIL_PLAY_RUNNING) pthread_cond_wait(&wake, &lock);
+    if (owed) {
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += OWED_AFTER_MS * 1000000L;
+        until.tv_sec += until.tv_nsec / 1000000000L;
+        until.tv_nsec %= 1000000000L;
+        while (command == CMD_NONE && pthread_cond_timedwait(&wake, &lock, &until) == 0) {}
+        if (command == CMD_NONE) {
+            pthread_mutex_unlock(&lock);
+            keep_spot();
+            pthread_mutex_lock(&lock);
+        }
+    }
+    while (command == CMD_NONE && (state != FOIL_PLAY_RUNNING || held)) pthread_cond_wait(&wake, &lock);
     const int c = command;
     pthread_mutex_unlock(&lock);
     return c;
@@ -186,22 +219,19 @@ static void *run(void *unused)
         case CMD_START:
             if (state == FOIL_PLAY_RUNNING || state == FOIL_PLAY_PAUSED) close_game(true);
             foil_shrink_hold(true);
+            held = true;
             if (open_game()) {
                 finish_command(FOIL_PLAY_RUNNING);
             } else {
                 foil_shrink_hold(false);
                 finish_command(FOIL_PLAY_FAILED);
             }
-            due = second = port_us();
-            frames = drawn = 0;
-            work = 0;
-            still = STILL_MAX;
             continue;
         case CMD_PAUSE:
             if (state == FOIL_PLAY_RUNNING) {
-                engine->store(true);
                 port_audio_close();
                 port_game_window(0, 0, 0, 0, 0);
+                owed = !stored;
                 finish_command(FOIL_PLAY_PAUSED);
             } else {
                 finish_command(state);
@@ -209,19 +239,30 @@ static void *run(void *unused)
             continue;
         case CMD_CONTINUE:
             if (state == FOIL_PLAY_PAUSED && port_audio_open()) {
-                apply_layout();
-                due = second = port_us();
-                frames = drawn = 0;
-                work = 0;
-                still = STILL_MAX;
+                held = true;
+                owed = false;
                 finish_command(FOIL_PLAY_RUNNING);
             } else {
                 finish_command(state);
             }
             continue;
         case CMD_MOVE:
+            port_game_window(0, 0, 0, 0, 0);
+            held = true;
+            finish_command(state);
+            continue;
+        case CMD_SHOW:
             if (state == FOIL_PLAY_RUNNING) apply_layout();
+            foil_glass_begin();
+            held = false;
+            due = second = port_us();
+            frames = drawn = 0;
+            work = engine_work = 0;
             still = STILL_MAX;
+            finish_command(state);
+            continue;
+        case CMD_KEEP:
+            if (owed) keep_spot();
             finish_command(state);
             continue;
         case CMD_STOP:
@@ -240,7 +281,9 @@ static void *run(void *unused)
         const bool draw = began - due < engine->frame_us / 4 || skipped >= MAX_SKIP;
         foil_input_t in = {.pad = keys};
         read_touch(&in);
+        pressed = in.pad;
         const int64_t engine_began = port_us();
+        stored = false;
         const int samples = engine->frame(&in, draw ? picture : NULL, sound);
         engine_work += port_us() - engine_began;
         if (samples < 0) {
@@ -254,7 +297,11 @@ static void *run(void *unused)
             /* Looking through a picture for what changed costs time and battery, so one the engine
              * left alone is only sent now and then: the interface may have drawn over it. */
             if (!engine->changed || engine->changed() || still >= STILL_MAX) {
+                if (layout.glass) foil_glass_stamp(picture, engine->width, engine->height, in.pad);
+                if (layout.bare) foil_glass_battery(picture, engine->width, engine->height);
                 port_game_present(picture);
+                if (layout.bare) foil_glass_battery_lift(picture, engine->width);
+                if (layout.glass) foil_glass_lift(picture, engine->width);
                 still = 0;
             } else {
                 still++;
@@ -326,10 +373,17 @@ bool foil_play_start(const foil_game_t *game, const foil_play_layout_t *where, b
 
 void foil_play_pause(void) { send(CMD_PAUSE); }
 
+void foil_play_keep(void)
+{
+    if (thread_up) send(CMD_KEEP);
+}
+
 void foil_play_continue(const foil_play_layout_t *where)
 {
     layout = *where;
+    foil_spot_give_up = true;
     send(CMD_CONTINUE);
+    foil_spot_give_up = false;
 }
 
 void foil_play_move(const foil_play_layout_t *where)
@@ -338,11 +392,13 @@ void foil_play_move(const foil_play_layout_t *where)
     send(CMD_MOVE);
 }
 
+void foil_play_show(void) { send(CMD_SHOW); }
 void foil_play_stop(void) { send(CMD_STOP); }
 void foil_play_drop(void) { send(CMD_DROP); }
 foil_play_state_t foil_play_state(void) { return (foil_play_state_t) state; }
 const foil_engine_t *foil_play_engine(void) { return engine; }
 void foil_play_keys(uint32_t pad) { keys = pad; }
+uint32_t foil_play_pressed(void) { return pressed; }
 
 void foil_play_stats(int *fps, int *drawn_percent, int *frame_us)
 {

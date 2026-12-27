@@ -70,8 +70,10 @@ typedef struct
    }                                                 \
 }
 
+/* core/engine.c: a write that is given up when the player goes back into the game */
+extern bool foil_spot_write(const void *data, size_t size, FILE *file);
 #define _fwrite(buffer, size) {                      \
-   if (fwrite(buffer, size, 1, file) != 1)           \
+   if (!foil_spot_write(buffer, size, file))         \
    {                                                 \
       MESSAGE_ERROR("state_save: fwrite failed.\n"); \
       goto _error;                                   \
@@ -215,7 +217,9 @@ int state_save(const char* fn)
    {
       MESSAGE_INFO("  - Saving VRAM block\n");
 
-      _fwrite("VRAM\x00\x00\x00\x01\x00\x00\x20\x00", 12);
+      const uint32 length = swap32(0x2000 * machine->cart->chr_ram_banks);
+      _fwrite("VRAM\x00\x00\x00\x01", 8);
+      _fwrite(&length, 4);
       _fwrite(machine->cart->chr_ram, 0x2000 * machine->cart->chr_ram_banks);
       numberOfBlocks++;
    }
@@ -228,8 +232,10 @@ int state_save(const char* fn)
       MESSAGE_INFO("  - Saving SRAM block\n");
 
       // Byte 0 = SRAM enabled (unused)
-      // Length is always $2001
-      _fwrite("SRAM\x00\x00\x00\x01\x00\x00\x20\x01\x01", 13);
+      const uint32 length = swap32(0x2000 * machine->cart->prg_ram_banks + 1);
+      _fwrite("SRAM\x00\x00\x00\x01", 8);
+      _fwrite(&length, 4);
+      _fwrite("\x01", 1);
       _fwrite(machine->cart->prg_ram, 0x2000 * machine->cart->prg_ram_banks);
       numberOfBlocks++;
    }

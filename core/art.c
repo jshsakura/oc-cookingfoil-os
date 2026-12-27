@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "art.h"
+#include "card.h"
 #include "port.h"
 #include "webp/decode.h"
 
@@ -534,6 +535,24 @@ static void clear_all_art(const char *dir)
     pthread_mutex_unlock(&shelf);
 }
 
+bool foil_art_of_game(const char *key)
+{
+    char path[700], name[FOIL_ART_NAME];
+    if (foil_games_have(key, strlen(key))) return true;
+    if (key[0] != '~') return false;
+    /* A number cannot be read back, so every game is asked for its own. */
+    bool found = false;
+    for (int card = 0; card < 2 && !found; card++) {
+        const char *home = foil_games_home(card);
+        if (!home) continue;
+        snprintf(path, sizeof path, "%s/games", home);
+        DIR *d = opendir(path);
+        for (struct dirent *e; d && !found && (e = readdir(d)) != NULL;) found = foil_art_file_name(e->d_name, name, sizeof name) && !strcmp(name, key);
+        if (d) closedir(d);
+    }
+    return found;
+}
+
 void foil_art_trim(uint32_t keep_bytes, bool (*owned)(const char *key))
 {
     char dir[400], path[700], key[FOIL_ART_NAME];
@@ -568,7 +587,7 @@ void foil_art_trim(uint32_t keep_bytes, bool (*owned)(const char *key))
     closedir(d);
     if (list) qsort(list, count, sizeof *list, by_age);
     for (size_t i = 0; i < count && total > keep_bytes; i++) {
-        if (owned && foil_art_file_key(list[i].name, key, sizeof key) && owned(key)) continue;
+        if (owned && owned(foil_art_file_key(list[i].name, key, sizeof key) ? key : list[i].name)) continue;
         drop(list[i].name);
         total -= list[i].bytes;
     }

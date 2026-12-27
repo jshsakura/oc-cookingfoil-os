@@ -15,6 +15,7 @@
  *   dump                       prints that copy, each row with its number and a checksum
  *   row N                      prints one row of it again
  *   wake                       touches the screen for a moment, also while it sleeps
+ *   card                       the SD card, and the error when it was not taken in
  *   files                      every file kept, with its size
  *   put SIZE CRC NAME          a game for the shelf, sent as tools/foil/put.py does
  *   drop NAME                  takes one game off the shelf, with its saves
@@ -185,6 +186,7 @@ static void command(const char *line)
     else if (!strcmp(line, "stat")) print_stat();
     else if (!strcmp(line, "bench")) bench();
     else if (!strcmp(line, "files")) print_files();
+    else if (!strcmp(line, "card")) board_card_print();
     else if (!strcmp(line, "scan")) foil_library_scan();
     else if (!strncmp(line, "drop ", 5)) {
         /* One game by its file name, with what it saved. */
@@ -193,6 +195,14 @@ static void command(const char *line)
             printf("DROP %d\n", foil_library_remove(i, true));
             break;
         }
+    }
+    else if (!strcmp(line, "ota check")) foil_update_check();
+    else if (!strcmp(line, "ota get")) printf("OTA taken=%d\n", foil_update_start());
+    else if (!strcmp(line, "ota")) {
+        foil_update_t u;
+        foil_update_state(&u);
+        printf("OTA running=%s hub=%s available=%d checking=%d progress=%d staged=%d error=%s\n", FOIL_VERSION, u.version, u.available, u.checking, u.progress, u.staged,
+               u.error ? u.error : "none");
     }
     else if (!strcmp(line, "i2c")) board_i2c_scan();
     else if (sscanf(line, "edge %d %d", &x, &y) == 2) board_edge_test(x, y);
@@ -209,6 +219,7 @@ static void command(const char *line)
     else if (!strncmp(line, "unplug ", 7)) board_as_if_out(atoi(line + 7));
     else if (!strcmp(line, "slept")) board_slept_print();
     else if (!strcmp(line, "powerlog")) board_power_log(false);
+    else if (!strcmp(line, "fell")) board_fell_log();
     else if (!strcmp(line, "powerlog clear")) board_power_log(true);
     else if (!strcmp(line, "shot")) {
         board_shot_start();
@@ -269,6 +280,7 @@ void app_main(void)
     for (;;) {
         const uint32_t wait = lv_timer_handler();
         foil_ui_tick();
+        board_card_tick();
         mtp_hook_tick();
         board_power_note(foil_ui_screen());
         switch (board_key()) {

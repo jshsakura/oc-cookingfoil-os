@@ -356,8 +356,12 @@ int gnuboy_load_rom(const byte *data, size_t size)
 			checksum += header[0x0134 + i];
 		}
 
+		// The boot ROM looks up only what Nintendo published; any other game gets the usual colours,
+		// or one whose title adds up the same would wear a palette made for another (Initial D Gaiden).
+		const bool nintendo = header[0x014B] == 0x33 ? header[0x0144] == '0' && header[0x0145] == '1' : header[0x014B] == 0x01;
+
 		// Check if the checksum is in the list.
-		for (size_t idx = 0; idx < 79; idx++)
+		for (size_t idx = 0; nintendo && idx < 79; idx++)
 		{
 			if (col_checksum[idx] == checksum)
 			{
@@ -699,6 +703,9 @@ typedef struct
 } sblock_t;
 
 
+/* core/engine.c: a write that is given up when the player goes back into the game */
+extern bool foil_spot_write(const void *data, size_t size, FILE *file);
+
 static int do_save_load(const char *file, bool save)
 {
 	uint32_t sav_ver = SAVE_VERSION;
@@ -819,7 +826,7 @@ static int do_save_load(const char *file, bool save)
 
 		for (int i = 0; blocks[i].ptr != NULL; i++)
 		{
-			if (fwrite(blocks[i].ptr, 4096, blocks[i].len, fp) < 1)
+			if (!foil_spot_write(blocks[i].ptr, 4096 * (size_t) blocks[i].len, fp))
 			{
 				MESSAGE_ERROR("Write error in block %d\n", i);
 				goto _error;

@@ -59,6 +59,12 @@ static void begin(const char *title, const char *initial, void (*done)(const cha
 
 void ui_keys_begin(const char *title, const char *initial, void (*done)(const char *text)) { begin(title, initial, done, 72); }
 
+void ui_keys_begin_latin(const char *title, const char *initial, void (*done)(const char *text))
+{
+    ui_keys_begin(title, initial, done);
+    keys.lang = ENGLISH;
+}
+
 void ui_keys_begin_long(const char *title, const char *initial, void (*done)(const char *text))
 {
     begin(title, initial, done, sizeof keys.text);

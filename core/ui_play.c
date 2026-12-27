@@ -6,6 +6,7 @@
  */
 #include <string.h>
 
+#include "glass.h"
 #include "ui_kit.h"
 
 #define WINDOW 0x24242b
@@ -46,6 +47,7 @@ void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out)
         if (out->zoom < FOIL_ZOOM) out->zoom = FOIL_ZOOM;
         const int w = e->width * out->zoom / FOIL_ZOOM, h = e->height * out->zoom / FOIL_ZOOM;
         out->picture = (foil_rect_t){(int16_t) (ui.x + (ui.stage - w) / 2), (int16_t) (ui.y + (ui.stage - h) / 2), (int16_t) w, (int16_t) h};
+        out->bare = true;
         return;
     }
     if (ui.wide) {
@@ -64,16 +66,20 @@ void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out)
             }
         }
     } else if (foil_settings.pad) {
-        /* No keys on the glass. The picture is 360 high whatever the system, so the round
-         * glass trims a little off each corner and leaves a strip above and below: the menu
-         * key, the battery and the view key above, the two small keys below. */
+        /* The picture is 360 high whatever the system, so the round glass trims a little off each
+         * corner and leaves a strip above and below: the menu key, the battery and the view key above,
+         * the two round keys below with the small ones on either side. The picture itself is the
+         * cross and its middle is A, unless the game reads the fingers on it. */
         zoom = 360 * FOIL_ZOOM / e->height;
         out->picture = rect((BASE - e->width * zoom / FOIL_ZOOM) / 2, 53, 0, 0);
+        out->glass = !e->uses_touch;
+        out->b = rect(182, 416, 44, 44);
+        out->a = rect(240, 416, 44, 44);
         if (small_keys) {
-            out->select = rect(181, 418, 48, 40);
-            out->start = rect(237, 418, 48, 40);
+            out->select = rect(126, 415, 46, 36);
+            out->start = rect(294, 415, 46, 36);
         }
-        out->view = rect(256, 9, 48, 40);
+        out->view = rect(276, 9, 48, 40);
     } else {
         /* Every system is held the same way: the picture is as high and as low whatever its shape,
          * and the deck under it never moves. The round glass trims the top corners a little.
@@ -110,21 +116,26 @@ static lv_obj_t *raw(const foil_rect_t *r, uint32_t color, int radius)
     return o;
 }
 
+static bool arriving;
+void ui_play_arrive(bool yes) { arriving = yes; }
+
 static void rise(void *o, int32_t v) { lv_obj_set_style_translate_y(o, v, 0); }
 
-/* A group of keys: it comes up from under the glass when the game opens, each a beat after the last. */
+/* A group of keys: it comes up from under the glass when the game opens, each a beat after the
+ * last. The game itself waits for them, UI_PLAY_ARRIVES. */
 static lv_obj_t *deck(foil_rect_t box, int order)
 {
     lv_obj_t *d = raw(&box, 0, 0);
     lv_obj_set_height(d, box.h + P(CAP_LIFT));
     lv_obj_set_style_bg_opa(d, LV_OPA_TRANSP, 0);
+    if (!arriving) return d;
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, d);
     lv_anim_set_exec_cb(&a, rise);
     lv_anim_set_values(&a, P(170), 0);
-    lv_anim_set_delay(&a, 80 + order * 70);
-    lv_anim_set_duration(&a, 380);
+    lv_anim_set_delay(&a, 40 + order * 70);
+    lv_anim_set_duration(&a, 320);
     lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
     lv_anim_start(&a);
     return d;
@@ -203,7 +214,8 @@ static void charge_draw(const foil_play_layout_t *l)
     charge.mark = NULL;
     charge.percent = ui_battery_now(&charge.charging);
     charge.at = lv_tick_get();
-    if (charge.percent < 0) return;
+    foil_glass_charge(charge.percent, charge.charging);
+    if (charge.percent < 0 || l->bare) return;
     const bool dark = (ui.T->paper >> 8 & 255) < 128, bare = ui.wide && !l->dpad.w;
     if (ui.wide && l->picture.x < P(60)) return;
     charge.mark = ui_battery(ui.root, charge.percent, charge.charging, bare ? 0x8e8e96 : dark ? ui.T->quiet : ui_shade(ui.T->paper, 45));
@@ -222,26 +234,44 @@ static void charge_tick(void)
     if (percent != charge.percent || charging != charge.charging) charge_draw(&keys.at);
 }
 
+/* A mark with no key drawn round it. It dims under a finger. */
+static lv_obj_t *bare_key(const foil_rect_t *r, const lv_image_dsc_t *icon)
+{
+    lv_obj_t *o = raw(r, 0, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_opa(o, LV_OPA_40, LV_STATE_PRESSED);
+    lv_obj_center(ui_icon(o, icon, ui.T->ink));
+    return o;
+}
+
+static lv_obj_t *round_key(const foil_rect_t *r, const char *name)
+{
+    lv_obj_t *o = raw(r, BUTTER, LV_RADIUS_CIRCLE);
+    lv_obj_set_style_bg_color(o, C(ui_shade(BUTTER, 78)), LV_STATE_PRESSED);
+    lv_obj_center(ui_text(o, name, ui_font(20), INK));
+    return o;
+}
+
 /* The menu tab and the small keys: they stand beside the picture however the game is played. */
 static void side_keys(const foil_play_layout_t *l)
 {
     if (!ui.wide && foil_settings.pad) {
-        /* The picture covers both rims here, so the menu key sits over it and the small keys under it, as marks. */
-        const foil_rect_t top = rect(162, 9, 48, 40);
-        lv_obj_t *menu = raw(&top, ui.T->card, P(14));
-        ui_press(menu, ui.T->line, ACT(A_GO, S_PAUSE));
+        /* The picture covers both rims here, so the keys stand over and under it: marks alone, and
+         * only the two that are played with are filled. */
+        const foil_rect_t top = rect(142, 9, 48, 40);
+        lv_obj_t *menu = bare_key(&top, &foil_icon_bars);
+        lv_obj_add_flag(menu, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_ext_click_area(menu, P(8));
-        lv_obj_center(ui_icon(menu, &foil_icon_bars, ui.T->ink));
-        lv_obj_t *view = raw(&l->view, ui.T->card, P(14));
-        ui_press(view, ui.T->line, ACT(A_PAD, 0));
-        lv_obj_center(ui_icon(view, &foil_icon_view, ui.T->ink));
+        lv_obj_add_event_cb(menu, ui_on_action, LV_EVENT_CLICKED, ACT(A_GO, S_PAUSE));
+        lv_obj_t *view = bare_key(&l->view, &foil_icon_view);
+        lv_obj_add_flag(view, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(view, P(8));
+        lv_obj_add_event_cb(view, ui_on_action, LV_EVENT_CLICKED, ACT(A_PAD, 0));
+        keys.b = round_key(&l->b, "B");
+        keys.a = round_key(&l->a, "A");
         if (l->start.w) {
-            keys.start = raw(&l->start, ui.T->card, P(14));
-            lv_obj_center(ui_icon(keys.start, &foil_icon_begin, ui.T->ink));
-            keys.select = raw(&l->select, ui.T->card, P(14));
-            lv_obj_center(ui_icon(keys.select, &foil_icon_pick, ui.T->ink));
-            lv_obj_set_style_bg_color(keys.start, C(ui.T->line), LV_STATE_PRESSED);
-            lv_obj_set_style_bg_color(keys.select, C(ui.T->line), LV_STATE_PRESSED);
+            keys.start = bare_key(&l->start, &foil_icon_begin);
+            keys.select = bare_key(&l->select, &foil_icon_pick);
         }
         return;
     }
@@ -328,7 +358,10 @@ void ui_play_screen(void)
     memset(&charge, 0, sizeof charge); /* its mark went with the screen before */
     if (!e) return;
     ui_play_layout(e, l);
-    if (!strcmp(e->id, "app")) return;
+    if (l->bare) {
+        charge_draw(l);
+        return;
+    }
     if (!ui.wide) shell(l);
     if (!l->dpad.w) {
         if (ui.wide) lv_obj_set_style_bg_color(ui.root, C(NIGHT), 0);
@@ -373,8 +406,8 @@ static void hold(lv_obj_t *o, bool on)
 
 /*
  * Two quick taps on the picture change how it is shown: keys and a picture that fits,
- * keys and a larger picture, no keys and the picture over the whole glass. A game that
- * reads the glass itself keeps its taps; the key beside the picture and the menu do the same.
+ * keys and a larger picture, and the picture over the whole glass. There a tap is a key of the
+ * game, as in a game that reads the glass itself; the key beside the picture and the menu do the same.
  */
 static void twice(const foil_play_layout_t *l, const port_point_t *points, int n)
 {
@@ -383,7 +416,7 @@ static void twice(const foil_play_layout_t *l, const port_point_t *points, int n
     const foil_engine_t *e = foil_play_engine();
     const bool down = n == 1 && within(&l->picture, &points[0], 0);
     const uint32_t t = lv_tick_get();
-    if (!e || e->uses_touch || n > 1) {
+    if (!e || e->uses_touch || l->glass || n > 1) {
         was_down = false;
         tap_at = 0;
         return;
@@ -409,13 +442,12 @@ void ui_play_tick(void)
     const int n = port_touch(points, 5);
     twice(l, points, n);
     charge_tick();
-    if (!keys.a) {
-        for (int i = 0; i < n; i++) {
-            start |= within(&l->start, &points[i], SMALL_REACH);
-            select |= within(&l->select, &points[i], SMALL_REACH);
-        }
-        hold(keys.start, start);
-        hold(keys.select, select);
+    if (!l->dpad.w) {
+        const uint32_t pad = foil_play_pressed();
+        hold(keys.a, pad & FOIL_PAD_A);
+        hold(keys.b, pad & FOIL_PAD_B);
+        hold(keys.start, pad & FOIL_PAD_START);
+        hold(keys.select, pad & FOIL_PAD_SELECT);
         return;
     }
     for (int i = 0; i < n; i++) {

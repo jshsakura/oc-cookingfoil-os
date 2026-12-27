@@ -321,6 +321,7 @@ static void chat_screen(void)
     }
     talk.shown = foil_chat_state();
     talk.words = NULL;
+    foil_net_use();
     const foil_wifi_state_t wifi = foil_wifi_state();
     /* A question asked while the network comes up waits for it. */
     const bool ready = wifi == FOIL_WIFI_JOINING || (wifi == FOIL_WIFI_UP && foil_hub_state() == FOIL_HUB_READY);
@@ -383,6 +384,8 @@ static void run_in(void)
 
 static void chat_tick(bool showing)
 {
+    /* The network is there by the time the question is asked. */
+    if (showing) foil_net_use();
     if (voice_tick(showing)) return;
     const foil_chat_state_t state = foil_chat_state();
     if (state == FOIL_CHAT_DONE || state == FOIL_CHAT_FAILED) {

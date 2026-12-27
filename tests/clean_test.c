@@ -8,6 +8,7 @@
 #include <unistd.h>
 #include <utime.h>
 
+#include "art.h"
 #include "clean.h"
 #include "engine.h"
 
@@ -71,6 +72,9 @@ int main(void)
     CHECK("a file just being written stays", is("config/net.conf.new"));
     CHECK("the game, its name and its saves stay", is("games/a.gb") && is("games/a.gb.name") && is("saves/a.gb.sav") && is("saves/a.gb.spot"));
 
+    put("config/card.used", 2, true);
+    CHECK("with a card missing no save counts as left over", foil_clean(FOIL_CLEAN_LOST, true, false, false) == 0 && is("saves/gone.gb.sav"));
+    snprintf(path, sizeof path, "%s/config/card.used", home), remove(path);
     CHECK("saves without a game are counted", foil_clean(FOIL_CLEAN_LOST, false, false, false) == 50 + 60 + 9);
     CHECK("and go", foil_clean(FOIL_CLEAN_LOST, true, false, false) == 119 && !is("saves/gone.gb.sav"));
     CHECK("the other saves and unknown files stay", is("saves/a.gb.sav") && is("saves/readme"));
@@ -78,8 +82,17 @@ int main(void)
     for (int i = 0; i < 100; i++) snprintf(path, sizeof path, "voice/%03d.wav", i), put(path, 2, true);
     CHECK("more than one batch goes", foil_clean(FOIL_CLEAN_VOICE, true, false, false) == 500 && left("voice") == 0);
     for (int i = 0; i < 30; i++) snprintf(path, sizeof path, "art/p%02d.565", i), put(path, 10, true);
+    char longest[256];
+    memset(longest, 'L', sizeof longest), strcpy(longest + 230, ".gb");
+    char own[2][300], file[240];
+    foil_art_file_name("a.gb", file, sizeof file), snprintf(own[0], sizeof own[0], "art/%s", file);
+    foil_art_file_name(longest, file, sizeof file), snprintf(own[1], sizeof own[1], "art/%s", file);
+    CHECK("a very long name is kept under a number", file[0] == '~');
+    snprintf(path, sizeof path, "games/%s", longest), put(path, 1, true);
+    put(own[0], 21, true), put(own[1], 22, true);
     put("art/empty.565", 0, true), put("art/incoming.tmp", 7, true);
-    CHECK("posters and game info all go", foil_clean(FOIL_CLEAN_ART, true, false, false) == 300 + 7 + 16 && left("art") == 0 && left("info") == 0);
+    CHECK("posters of other games and all game info go", foil_clean(FOIL_CLEAN_ART, true, false, false) == 300 + 7 + 16 && left("art") == 2 && left("info") == 0);
+    CHECK("the posters of the games here stay", is(own[0]) && is(own[1]));
     CHECK("no save goes under a game that is open", foil_clean(FOIL_CLEAN_SAVES, true, true, false) == 0 && is("saves/a.gb.sav"));
     CHECK("every save goes", foil_clean(FOIL_CLEAN_SAVES, true, false, false) == 57 && left("saves") == 0);
     CHECK("settings, alarms, notes and games stay", is("config/foil.conf") && is("config/net.conf") && is("config/alarms.txt") && is("notes/n.txt") && is("games/a.gb"));

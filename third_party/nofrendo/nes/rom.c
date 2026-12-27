@@ -61,6 +61,11 @@ void rom_loadsram(const char *filename)
    }
 }
 
+static int ram_size(uint8 shifts)
+{
+   return ((shifts & 0x0F) ? 64 << (shifts & 0x0F) : 0) + ((shifts >> 4) ? 64 << (shifts >> 4) : 0);
+}
+
 /* Load a ROM from a memory buffer */
 rom_t *rom_loadmem(uint8 *data, size_t size)
 {
@@ -88,7 +93,8 @@ rom_t *rom_loadmem(uint8 *data, size_t size)
       // A general rule of thumb: if the last 4 bytes are not all zero, and the header is
       // not marked for NES 2.0 format, an emulator should either mask off the upper 4 bits
       // of the mapper number or simply refuse to load the ROM.
-      if (header->reserved2 != 0)
+      const bool nes2 = (header->mapper_hinybble & 0x0C) == 0x08;
+      if (header->reserved2 != 0 && !nes2)
          rom.mapper_number &= 0x0F;
       rom.battery = (header->rom_type & ROM_FLAG_BATTERY);
       rom.fourscreen = (header->rom_type & ROM_FLAG_FOURSCREEN);
@@ -98,6 +104,15 @@ rom_t *rom_loadmem(uint8 *data, size_t size)
       rom.chr_rom_banks = header->chr_banks;
       rom.prg_ram_banks = 1; // 8KB. Not specified by iNES
       rom.chr_ram_banks = 1; // 8KB. Not specified by iNES
+      if (nes2)
+      {
+         // NES 2.0 says how much of each there is, as 64 << n, volatile and battery-backed apart.
+         const int prg = ram_size(data[10]), chr = ram_size(data[11]);
+         if (prg > ROM_PRG_BANK_SIZE && prg <= 0x20000)
+            rom.prg_ram_banks = (prg + ROM_PRG_BANK_SIZE - 1) / ROM_PRG_BANK_SIZE;
+         if (chr > ROM_CHR_BANK_SIZE && chr <= 0x80000)
+            rom.chr_ram_banks = (chr + ROM_CHR_BANK_SIZE - 1) / ROM_CHR_BANK_SIZE;
+      }
 
       if (rom.fourscreen)
          rom.mirroring = PPU_MIRROR_FOUR;

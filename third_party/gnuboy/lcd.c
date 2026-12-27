@@ -23,7 +23,11 @@ typedef struct
 #define VBANKS GB.vbanks
 #define CYCLES GB.cycles
 
-static byte BUF[0x100];
+/* A window that begins left of the glass (WX -7 to -1) is drawn from there, so both line buffers
+ * have room in front. Without it the drawing ran over WX itself. */
+#define BEFORE 8
+static byte line_buffer[BEFORE + 0x100];
+#define BUF (line_buffer + BEFORE)
 static int WX, WY;
 static bool pal_dirty;
 
@@ -470,7 +474,7 @@ void gb_lcd_reset(bool hard)
 		memset(&GB.pal, 0, 128);
 	}
 
-	memset(BUF, 0, sizeof(BUF));
+	memset(line_buffer, 0, sizeof(line_buffer));
 
 	WX = 0;
 	WY = R_WY;
@@ -635,7 +639,8 @@ static inline void lcd_renderline()
 	if (!host.video.enabled || !host.video.buffer)
 		return;
 
-	byte PRI[0x100];
+	byte pri_buffer[BEFORE + 0x100];
+	byte *PRI = pri_buffer + BEFORE;
 	int WND[64];
 	int BG[64];
 	gb_vs_t VS[10];

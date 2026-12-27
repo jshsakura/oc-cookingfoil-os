@@ -1,16 +1,17 @@
 /*
- * CookingFoil OS safe updater (lives in ota_1, updates ota_0 over Wi-Fi).
+ * The safe updater: it lives in ota_1 and writes the system in ota_0.
  *
- * When the main OS starts an update, it writes /storage/config/update.conf with
- * url=, token= (optional), sha256= (optional), sets the boot partition to ota_1,
- * and reboots. This small image connects to Wi-Fi using /storage/config/net.conf,
- * streams the new firmware directly into ota_0 (preserving FOILTAIL assets behind
- * the ESP image), verifies SHA-256 and the ESP image header, removes update.conf,
- * switches boot back to ota_0, and restarts.
+ * The running system first puts two files in /storage/update: new.bin, fetched and checked, and
+ * old.bin, a copy of itself. Then it writes config/update.conf and starts this. What
+ * the "step" in there says:
  *
- * If power fails mid-flash, otadata still points here so the board retries instead
- * of bricking. If no update is pending or Wi-Fi fails before ota_0 is touched, it
- * boots straight back into ota_0.
+ *   install   write new.bin, say "trying" and start it
+ *   trying    it was started and never said that it works: the boot loader came back here.
+ *             Write old.bin, say "restored" and start that
+ *
+ * A cut in power while writing leaves the step as it was, so the next start does it again. No
+ * network is needed for any of this. Without a step but with url=, as versions up to
+ * 0.1.0-test4 leave it, the new system is fetched straight into ota_0.
  */
 #include <ctype.h>
 #include <stdbool.h>
@@ -226,9 +227,90 @@ static bool flash_from_url(const esp_partition_t *ota0, const char *url, const c
     return ok;
 }
 
+#define CONF "/storage/config/update.conf"
+
+static bool say_step(const char *step, const char *news, const char *olds)
+{
+    FILE *f = fopen(CONF ".new", "w");
+    if (!f) return false;
+    const bool wrote = fprintf(f, "step=%s\nnew=%s\nold=%s\n", step, news, olds) > 0;
+    if (fclose(f) != 0 || !wrote) return false;
+    remove(CONF);
+    return rename(CONF ".new", CONF) == 0;
+}
+
+/* Whether the file is what it was when it was put there. */
+static bool file_whole(const char *path, const char *want, size_t most)
+{
+    static uint8_t piece[CHUNK_SIZE];
+    uint8_t digest[32];
+    size_t size = 0;
+    foil_sha256_t sha;
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    foil_sha256_begin(&sha);
+    for (size_t n; (n = fread(piece, 1, sizeof piece, f)) > 0; size += n) foil_sha256_add(&sha, piece, n);
+    fclose(f);
+    foil_sha256_end(&sha, digest);
+    return size > 0 && size <= most && hex_equal(digest, want);
+}
+
+static bool flash_file(const esp_partition_t *ota0, const char *path)
+{
+    static uint8_t piece[CHUNK_SIZE], back[CHUNK_SIZE];
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    bool ok = true;
+    size_t at = 0;
+    for (size_t n; ok && (n = fread(piece, 1, sizeof piece, f)) > 0; at += CHUNK_SIZE) {
+        /* Sixteen at once take little longer to erase than one. */
+        ok = at + CHUNK_SIZE <= ota0->size && (at % (16 * CHUNK_SIZE) || esp_partition_erase_range(ota0, at, 16 * CHUNK_SIZE) == ESP_OK)
+            && esp_partition_write(ota0, at, piece, n) == ESP_OK && esp_partition_read(ota0, at, back, n) == ESP_OK && !memcmp(piece, back, n);
+    }
+    ok = ok && !ferror(f) && ota0_valid(ota0);
+    fclose(f);
+    printf("UPDATER wrote %u bytes of %s: %s\n", (unsigned) at, path, ok ? "good" : "bad");
+    return ok;
+}
+
+/* Writes one of the two files and starts it, trying a few times. Returns when it cannot. */
+static void put_system(const esp_partition_t *ota0, const char *path, const char *sum, const char *step, const char *news, const char *olds)
+{
+    if (!file_whole(path, sum, ota0->size)) {
+        printf("UPDATER %s is not whole\n", path);
+        return;
+    }
+    for (int i = 0; i < 3; i++) {
+        if (flash_file(ota0, path) && say_step(step, news, olds)) boot_ota0(ota0);
+    }
+}
+
+static void staged(const esp_partition_t *ota0, const char *step)
+{
+    char news[72] = {0}, olds[72] = {0};
+    read_kv(CONF, "new", news, sizeof news);
+    read_kv(CONF, "old", olds, sizeof olds);
+    printf("UPDATER step %s\n", step);
+    if (!strcmp(step, "install")) put_system(ota0, "/storage/update/new.bin", news, "trying", news, olds);
+    /* Here again after "trying", or the new one could not be written. */
+    if (!strcmp(step, "install") || !strcmp(step, "trying")) {
+        if (!strcmp(step, "install") && !file_whole("/storage/update/new.bin", news, ota0->size) && ota0_valid(ota0)) {
+            say_step("refused", news, olds); /* nothing was touched yet, or it was written whole */
+            boot_ota0(ota0);
+        }
+        put_system(ota0, "/storage/update/old.bin", olds, "restored", news, olds);
+    }
+    /* Neither file will do. What is there is started if it is whole. */
+    if (ota0_valid(ota0)) boot_ota0(ota0);
+    printf("UPDATER no system to start: install over USB\n");
+    while (true) vTaskDelay(pdMS_TO_TICKS(5000));
+}
+
 void app_main(void)
 {
     const esp_partition_t *ota0 = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, NULL);
+    /* Started on trial like any other: without this a second start in a row would go to ota_0, which may be half written. */
+    esp_ota_mark_app_valid_cancel_rollback();
     wl_handle_t wear = WL_INVALID_HANDLE;
     const esp_vfs_fat_mount_config_t mount = {.format_if_mount_failed = false, .max_files = 4, .allocation_unit_size = 4096};
     if (esp_vfs_fat_spiflash_mount_rw_wl("/storage", "storage", &mount, &wear) != ESP_OK) {
@@ -236,6 +318,9 @@ void app_main(void)
         if (ota0_valid(ota0)) boot_ota0(ota0);
         while (true) vTaskDelay(pdMS_TO_TICKS(5000));
     }
+
+    char step[16] = {0};
+    if (read_kv(CONF, "step", step, sizeof step)) staged(ota0, step);
 
     char url[256] = {0}, token[128] = {0}, want_sha[72] = {0}, ssid[36] = {0}, pass[68] = {0};
     if (!read_kv("/storage/config/update.conf", "url", url, sizeof url) || !url[0]) {

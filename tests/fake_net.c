@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include "app.h"
 #include "hub.h"
 #include "hub_blue.h"
 /* FOIL_FAKE_BLUE picks the state of Bluetooth, as foil_blue_state_t counts them. */
@@ -68,17 +69,18 @@ void foil_net_start(void)
     foil_weather_put(getenv("FOIL_FAKE_SKY") ? getenv("FOIL_FAKE_SKY") : FAKE_SKY, time(NULL));
 }
 bool foil_net_rest(bool rest) { (void) rest; return false; }
-foil_wifi_state_t foil_wifi_state(void) { const int m = mode(); return m == 0 ? FOIL_WIFI_NONE : m == 1 ? FOIL_WIFI_SETUP : m == 2 ? FOIL_WIFI_JOINING : FOIL_WIFI_UP; }
+foil_wifi_state_t foil_wifi_state(void) { const int m = mode(); return m == 0 ? FOIL_WIFI_NONE : m == 1 ? FOIL_WIFI_SETUP : m == 2 ? FOIL_WIFI_JOINING : foil_settings.wifi == FOIL_WIFI_NEVER ? FOIL_WIFI_OFF : getenv("FOIL_FAKE_ASLEEP") ? FOIL_WIFI_ASLEEP : FOIL_WIFI_UP; }
+void foil_net_use(void) {}
 const char *foil_wifi_name(void) { return mode() >= 3 ? "우리집 와이파이" : ""; }
 void foil_wifi_setup_begin(void) {}
 void foil_wifi_setup_end(void) {}
 const char *foil_wifi_setup_qr(void) { return "WIFI:T:WPA;S:CookingFoil-1A2B;P:48213370;;"; }
 const char *foil_wifi_setup_name(void) { return "CookingFoil-1A2B"; }
 const char *foil_wifi_setup_key(void) { return "48213370"; }
-const char *foil_wifi_setup_page(void) { return "http://192.168.4.1"; } /* the chip default, privacy-ok */
+const char *foil_wifi_setup_page(void) { return "http://4.3.2.1"; } /* as on the board, privacy-ok */
 void foil_wifi_forget(void) {}
 foil_hub_state_t foil_hub_state(void) { const int m = mode(); return m <= 3 ? FOIL_HUB_NONE : m == 4 ? FOIL_HUB_WAITING : m == 5 ? FOIL_HUB_UNREACHABLE : FOIL_HUB_READY; }
-const char *foil_hub_address(void) { return mode() >= 3 ? "hub.example.com" : ""; }
+const char *foil_hub_address(void) { return getenv("FOIL_FAKE_NOHUB") ? "" : mode() >= 3 ? "hub.example.com" : ""; }
 void foil_hub_set_address(const char *a) { (void) a; }
 void foil_hub_pair_begin(void) {}
 const char *foil_hub_pair_qr(void) { return "https://hub.example.com/pair?code=4821-7730"; }
@@ -157,3 +159,10 @@ int foil_voice_level(void) { static const int L[] = {20, 65, 90, 40, 75, 30, 100
 int foil_voice_used(void) { return voice_at / 15; }
 const char *foil_voice_words(void) { return "어제 하던 게임 뭐였지?"; }
 void foil_voice_taken(void) { voice = FOIL_VOICE_IDLE; }
+
+/* The hub here has nothing newer. */
+void foil_update_check(void) {}
+void foil_update_state(foil_update_t *out) { *out = (foil_update_t) {.ready = true, .progress = -1, .staged = getenv("FOIL_FAKE_STAGED") != NULL}; }
+bool foil_update_start(void) { return false; }
+bool foil_update_go(void) { return false; }
+const char *foil_update_settle(void) { return getenv("FOIL_FAKE_UPDATED") ? "업데이트를 마쳤습니다" : NULL; }

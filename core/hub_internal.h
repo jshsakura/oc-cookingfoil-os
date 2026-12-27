@@ -36,6 +36,9 @@ typedef struct {
     bool rest_wanted, resting; /* the radio is off so a game has the memory */
     bool join_failed;  /* stays true while trying again, so the screen does not flicker */
     int64_t join_at;
+    bool dozing;       /* the radio is off because nobody needs it */
+    int64_t used_at;   /* when something last did */
+    int64_t wake_at;   /* while dozing: when to go online by itself, for the clock and the weather */
 
     /* hub */
     foil_hub_state_t hub;

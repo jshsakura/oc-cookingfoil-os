@@ -46,7 +46,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
 endif()
 
 idf_component_register(
-  SRCS assets_idf.c ${CORE} ${ASSETS} ${GB} ${W4} ${NES} ${WAMR} ${LIBWEBP_SRC}
+  SRCS assets_idf.c update_idf.c ${CORE} ${ASSETS} ${GB} ${W4} ${NES} ${WAMR} ${LIBWEBP_SRC}
   INCLUDE_DIRS ${ROOT}/core
   PRIV_INCLUDE_DIRS ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4 ${wamr_includes}
   REQUIRES lvgl pthread esp_timer lwip

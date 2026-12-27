@@ -2,19 +2,16 @@
  * The store: the hub's games this device can run, and fetching one into the library. The
  * slow parts run on the network thread of hub.c.
  */
+#include <sys/stat.h>
 #include <strings.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "hub_about.h"
+#include "card.h"
 #include "hub_internal.h"
 #include "sha256.h"
 
-#ifdef ESP_PLATFORM
-#include "esp_image_format.h"
-#include "esp_ota_ops.h"
-#include "esp_partition.h"
-#include "esp_system.h"
-#endif
 
 #define STORE_MAX 256
 #define PAGE_SIZE 200 /* the most the hub gives at once: each call is a handshake of its own */
@@ -89,12 +86,13 @@ static bool hash_bytes(const char *hex, uint8_t out[32])
     return true;
 }
 
-static foil_update_t upd;
-static bool upd_wanted;
+static foil_update_t upd = {.progress = -1};
+static bool upd_wanted, upd_get;
 
-static void scan_firmware(const char *json)
+/* `fetching`: asked again right before or between downloads, which go on. */
+static void scan_firmware(const char *json, bool fetching)
 {
-    foil_update_t found = {.ready = true};
+    foil_update_t found = {.ready = true, .progress = fetching ? 0 : -1};
     for (const char *g = foil_json_first(foil_json_member(json, "homebrew")); g; g = foil_json_next(g)) {
         char text[64], board[64], chip[32];
         foil_json_string(foil_json_member(g, "platform"), text, sizeof text);
@@ -112,7 +110,7 @@ static void scan_firmware(const char *json)
         break;
     }
     lock();
-    upd = found;
+    if (fetching || (upd.progress < 0 && !upd.staged)) upd = found;
     unlock();
 }
 
@@ -372,7 +370,7 @@ static int ask_apps(const call_t *c, char etag[ETAG_MAX], struct foil_entry *ent
         static int (*const ORDER[])(const void *, const void *) = {by_name, by_likes, by_day};
         char path[200];
         add_apps(a.text, entries, count);
-        scan_firmware(a.text);
+        scan_firmware(a.text, false);
         homebrew_path(path, sizeof path);
         foil_write_file(path, a.text, a.length);
         for (int order = FOIL_BY_AGE; order >= FOIL_BY_NAME; order--) {
@@ -567,7 +565,9 @@ static void fetch(void)
     char path[120], game[340], part[350], side[350];
     const bool app = e.item.kind == FOIL_KIND_HOMEBREW;
     snprintf(path, sizeof path, app ? "/api/homebrew/%s/download" : "/api/retro/games/%s/rom", e.item.id);
-    snprintf(game, sizeof game, "%s/games/%s", port_data_dir(), e.item.file);
+    const bool card = foil_settings.place == 2;
+    const char *home = foil_games_home(card);
+    snprintf(game, sizeof game, "%s/games/%s", home ? home : "/gone", e.item.file);
     snprintf(part, sizeof part, "%s.part", game);
     snprintf(side, sizeof side, "%s.name", game);
 
@@ -599,6 +599,17 @@ static void fetch(void)
         if (!done) remove(side);
     }
     if (!done || cancelled) remove(part);
+    else {
+        /* One game, one place: fetched anew, it has moved. */
+        const char *before = foil_games_home(!card);
+        if (card) foil_card_used();
+        if (before) {
+            snprintf(game, sizeof game, "%s/games/%s", before, e.item.file);
+            snprintf(side, sizeof side, "%s.name", game);
+            remove(game);
+            remove(side);
+        }
+    }
 
     bool kept = false;
     lock();
@@ -636,9 +647,13 @@ void step_store(void)
     if (list && wifi == FOIL_WIFI_UP) load_list(false);
 
     lock();
-    const bool get = net.getting >= 0;
+    const bool get = net.getting >= 0, given_up = net.cancel;
     unlock();
-    if (get) return fetch();
+    if (get) {
+        foil_net_use();
+        if (foil_wifi_state() == FOIL_WIFI_JOINING && !given_up) return;
+        return fetch();
+    }
 
     lock();
     const bool look = net.look_wanted && !net.list_wanted && wifi == FOIL_WIFI_UP && net.hub == FOIL_HUB_READY;
@@ -795,8 +810,12 @@ const foil_store_item_t *foil_store_item(int index)
 bool foil_store_get(int index)
 {
     uint64_t total = 0, free_bytes = 0;
-    port_storage_usage(&total, &free_bytes);
-    const bool online = foil_wifi_state() == FOIL_WIFI_UP;
+    const bool card = foil_settings.place == 2, there = !card || port_card_dir();
+    if (card) port_card_usage(&total, &free_bytes);
+    else port_storage_usage(&total, &free_bytes);
+    foil_net_use();
+    const foil_wifi_state_t wifi = foil_wifi_state();
+    const bool online = wifi == FOIL_WIFI_UP || wifi == FOIL_WIFI_JOINING;
     bool started = false;
     lock();
     /* Not while a list is on its way: the index would then name another game. */
@@ -805,6 +824,8 @@ bool foil_store_get(int index)
         /* nothing to say: one is already running, or there is nothing there */
     } else if (!online) {
         say(SAY_OFFLINE);
+    } else if (!there) {
+        say("SD카드가 없습니다. 저장 공간에서 저장 위치를 바꿔 주세요.");
     } else if (free_bytes < (uint64_t) net.entries[index].item.size + SPARE_BYTES) {
         say("저장 공간이 부족합니다. 게임을 삭제한 뒤 다시 시도해 주세요.");
     } else {
@@ -860,6 +881,7 @@ void foil_store_gone(const char *file)
 
 void foil_update_check(void)
 {
+    foil_net_use();
     lock();
     upd.checking = true;
     upd.failed = false;
@@ -874,12 +896,166 @@ void foil_update_state(foil_update_t *out)
     unlock();
 }
 
+#define UPDATE_SPARE (512u * 1024)
+
+static void update_path(const char *name, char *out, size_t size) { snprintf(out, size, "%s/update%s%s", port_data_dir(), name[0] ? "/" : "", name); }
+
+static void drop_update(void)
+{
+    static const char *const files[] = {"new.bin", "old.bin"};
+    char path[200];
+    for (int i = 0; i < 2; i++) update_path(files[i], path, sizeof path), remove(path);
+}
+
+static void hex(const uint8_t sum[32], char out[65])
+{
+    for (int i = 0; i < 32; i++) snprintf(out + i * 2, 3, "%02x", sum[i]);
+}
+
+typedef struct {
+    answer_t a; /* first, so stop_stale() can read the epoch */
+    FILE *file;
+    uint32_t size, received;
+    foil_sha256_t sum;
+} image_t;
+
+static bool image_piece(void *ctx, const uint8_t *data, size_t size)
+{
+    image_t *i = ctx;
+    if (size > i->size - i->received || fwrite(data, 1, size, i->file) != size) return false;
+    foil_sha256_add(&i->sum, data, size);
+    i->received += (uint32_t) size;
+    lock();
+    upd.progress = (int) ((uint64_t) i->received * 85 / i->size);
+    unlock();
+    return true;
+}
+
+static void keep_progress(int percent)
+{
+    lock();
+    upd.progress = 85 + percent * 15 / 100;
+    unlock();
+}
+
+/* The new version, whole and checked, and a copy of the running one: only then is the updater asked to do anything. */
+static const char *fetch_update(bool *again)
+{
+    foil_update_t u;
+    char path[200], call[96], hub[128], token[96], body[640], sum[65], old[65];
+    *again = false;
+    lock();
+    u = upd;
+    snprintf(hub, sizeof hub, "%s", net.saved.hub);
+    snprintf(token, sizeof token, "%s", net.saved.token);
+    unlock();
+    drop_update();
+    uint64_t total = 0, room = 0;
+    port_storage_usage(&total, &room);
+    const uint32_t mine = port_update_size();
+    if (!mine) return "이 기기에서는\n업데이트할 수 없습니다";
+    if (!u.size || strlen(u.sha) != 64) return "허브의 업데이트 정보가\n올바르지 않습니다";
+    if (room < (uint64_t) u.size + UPDATE_SPARE) return "저장 공간이 부족합니다.\n5MB를 비워 주세요";
+    /* A small board may not have room for both. Then a new version that does not start is mended over USB. */
+    const bool both = room >= (uint64_t) u.size + mine + UPDATE_SPARE;
+
+    update_path("", path, sizeof path);
+    mkdir(path, 0777);
+    update_path("new.bin", path, sizeof path);
+    const call_t c = call_now();
+    image_t i = {.a = {.epoch = c.epoch}, .size = u.size, .file = fopen(path, "wb")};
+    if (!i.file) return "저장 공간에\n쓰지 못했습니다";
+    foil_sha256_begin(&i.sum);
+    snprintf(call, sizeof call, "/api/homebrew/%s/download", u.id);
+    const int status = hub_call(&c, "GET", call, NULL, image_piece, stop_stale, &i);
+    const bool closed = fclose(i.file) == 0;
+    uint8_t digest[32];
+    foil_sha256_end(&i.sum, digest);
+    hex(digest, sum);
+    lock();
+    *again = c.epoch == net.epoch;
+    unlock();
+    if (!closed || status != 200 || i.received != i.size) return "다운로드하지 못했습니다.\n다시 시도해 주세요";
+    if (strcasecmp(sum, u.sha)) return "받은 파일이\n손상되었습니다";
+    *again = false;
+
+    update_path("old.bin", path, sizeof path);
+    if (both && !port_update_keep(path, digest, keep_progress)) return "지금 버전을\n보관하지 못했습니다";
+    hex(digest, old);
+    if (!both) old[0] = 0;
+    /* The first updater knew only an address and fetched from it; the lines for it stay. */
+    const int n = snprintf(body, sizeof body, "step=install\nnew=%s\nold=%s\nurl=%s%s\ntoken=%s\nsha256=%s\n", sum, old, hub, call, token, sum);
+    snprintf(path, sizeof path, "%s/config/update.conf", port_data_dir());
+    if (n <= 0 || (size_t) n >= sizeof body || !foil_write_file(path, body, (size_t) n)) return "저장 공간에\n쓰지 못했습니다";
+    return NULL;
+}
+
+/* What the hub has now. */
+static bool look_for_update(bool fetching)
+{
+    const call_t c = call_now();
+    answer_t a = {.epoch = c.epoch};
+    char etag[ETAG_MAX] = "";
+    const int status = hub_get_newer(&c, "/api/homebrew", etag, collect, stop_stale, &a);
+    const bool good = status == 200 && a.length && foil_json_member(a.text, "homebrew");
+    if (good) scan_firmware(a.text, fetching);
+    free(a.text);
+    return good;
+}
+
+#define UPDATE_TRIES 4
+#ifndef UPDATE_PAUSE_MS
+#define UPDATE_PAUSE_MS 15000
+#endif
+
+/* The hub may have got a newer version since it was last asked, and for a moment its list and its
+ * file may belong to two versions. So it is asked anew before every try, and what did not come
+ * whole or does not match is fetched again before anyone hears of it. */
+static void get_update(void)
+{
+    const char *error = NULL;
+    for (int i = 0; i < UPDATE_TRIES; i++) {
+        bool again = true;
+        if (i) {
+            for (int ms = 0; ms < UPDATE_PAUSE_MS; ms += 100) {
+                foil_net_use();
+                usleep(100000);
+            }
+        }
+        error = "허브 연결을 확인해\n주세요";
+        if (look_for_update(true)) {
+            foil_update_t u;
+            foil_update_state(&u);
+            if (!u.available) {
+                error = NULL;
+                break;
+            }
+            error = fetch_update(&again);
+        }
+        if (!error || !again) break;
+        drop_update();
+    }
+    if (error) drop_update();
+    lock();
+    upd.progress = -1;
+    upd.error = error;
+    upd.staged = !error && upd.available;
+    unlock();
+}
+
 void step_update(void)
 {
     lock();
-    const bool want = upd_wanted;
-    upd_wanted = false;
+    const bool want = upd_wanted, get = upd_get;
     unlock();
+    /* The network may have been asleep until this was asked for. */
+    if (!want && !get) return;
+    foil_net_use();
+    if (foil_wifi_state() == FOIL_WIFI_JOINING) return;
+    lock();
+    upd_wanted = upd_get = false;
+    unlock();
+    if (get) get_update();
     if (!want) return;
 
     if (foil_wifi_state() != FOIL_WIFI_UP || foil_hub_state() != FOIL_HUB_READY) {
@@ -889,54 +1065,51 @@ void step_update(void)
         unlock();
         return;
     }
-    const call_t c = call_now();
-    answer_t a = {.epoch = c.epoch};
-    char etag[ETAG_MAX] = "";
-    const int status = hub_get_newer(&c, "/api/homebrew", etag, collect, stop_stale, &a);
-    if (status == 200 && a.length && foil_json_member(a.text, "homebrew")) {
-        scan_firmware(a.text);
-    } else {
-        lock();
-        upd.checking = false;
-        upd.failed = true;
-        unlock();
-    }
-    free(a.text);
+    if (look_for_update(false)) return;
+    lock();
+    upd.checking = false;
+    upd.failed = true;
+    unlock();
 }
 
 bool foil_update_start(void)
 {
-    char hub[128], token[96], id[48], sha[65];
     lock();
-    const bool ok = upd.available && upd.id[0] && net.saved.hub[0] && net.saved.token[0];
-    snprintf(hub, sizeof hub, "%s", net.saved.hub);
-    snprintf(token, sizeof token, "%s", net.saved.token);
-    snprintf(id, sizeof id, "%s", upd.id);
-    snprintf(sha, sizeof sha, "%s", upd.sha);
+    const bool ok = upd.available && upd.id[0] && upd.progress < 0 && !upd.staged && net.saved.hub[0] && net.saved.token[0];
+    if (ok) upd.progress = 0, upd.error = NULL, upd_get = true;
     unlock();
-    if (!ok) return false;
+    return ok;
+}
 
-    size_t hlen = strlen(hub);
-    while (hlen > 0 && hub[hlen - 1] == '/') hub[--hlen] = 0;
+bool foil_update_go(void) { return port_update_go(); }
 
-    char path[200], body[512];
+static bool conf_step(char *step, size_t size)
+{
+    char path[200], line[340];
+    bool found = false;
     snprintf(path, sizeof path, "%s/config/update.conf", port_data_dir());
-    const int n = snprintf(body, sizeof body, "url=%s/api/homebrew/%s/download\ntoken=%s\nsha256=%s\n", hub, id, token, sha);
-    if (n <= 0 || (size_t) n >= sizeof body || !foil_write_file(path, body, (size_t) n)) return false;
+    FILE *f = fopen(path, "r");
+    while (f && !found && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        found = !strncmp(line, "step=", 5);
+        if (found) snprintf(step, size, "%.*s", (int) size - 1, line + 5);
+    }
+    if (f) fclose(f);
+    return found;
+}
 
-#ifdef ESP_PLATFORM
-    const esp_partition_t *ota1 = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, NULL);
-    if (!ota1) {
-        remove(path);
-        return false;
-    }
-    const esp_partition_pos_t pos = {.offset = ota1->address, .size = ota1->size};
-    esp_image_metadata_t meta;
-    if (esp_image_verify(ESP_IMAGE_VERIFY, &pos, &meta) != ESP_OK || esp_ota_set_boot_partition(ota1) != ESP_OK) {
-        remove(path);
-        return false;
-    }
-    esp_restart();
-#endif
-    return true;
+const char *foil_update_settle(void)
+{
+    char step[16] = "", path[200];
+    port_update_good();
+    lock();
+    upd.staged = false;
+    unlock();
+    if (!conf_step(step, sizeof step)) return NULL;
+    drop_update();
+    snprintf(path, sizeof path, "%s/config/update.conf", port_data_dir());
+    remove(path);
+    if (!strcmp(step, "trying")) return "업데이트를 마쳤습니다";
+    if (!strcmp(step, "restored")) return "새 버전이 켜지지 않아\n이전 버전으로\n되돌렸습니다";
+    return "업데이트를 설치하지\n못했습니다. 이전 버전을\n그대로 사용합니다";
 }

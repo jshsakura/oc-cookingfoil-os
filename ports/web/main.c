@@ -34,6 +34,10 @@ static struct {
 
 const char *port_data_dir(void) { return "/data"; }
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes) { *total = 22u << 20; *free_bytes = 18u << 20; }
+uint32_t port_update_size(void) { return 0; } /* a PC and a page have nothing to update */
+bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent)) { (void) path, (void) sum, (void) progress; return false; }
+bool port_update_go(void) { return false; }
+void port_update_good(void) {}
 const uint8_t *port_asset(const char *name, size_t *size)
 {
     char path[200];
@@ -121,6 +125,7 @@ static int64_t wake_at;
 void port_sleep(void) { dark = true; }
 void port_wake_at(int64_t us) { wake_at = us; }
 void port_power_off(void) { dark = true; }
+bool port_fell(char *out, size_t size) { (void) out, (void) size; return false; }
 void port_random(void *out, size_t size) { for (size_t i = 0; i < size; i++) ((uint8_t *) out)[i] = (uint8_t) rand(); }
 
 int64_t port_us(void)

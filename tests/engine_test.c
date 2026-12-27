@@ -88,6 +88,10 @@ static void game(const char *path)
     if (strcmp(e->id, "gb") == 0 || strcmp(e->id, "nes") == 0) {
         best = 0;
         const uint32_t a = play(e, 120, &samples, &best);
+        /* Going back into the game gives up the storing; the spot from before stays. */
+        foil_spot_give_up = true;
+        CHECK(!e->store(true), "stored though given up");
+        foil_spot_give_up = false;
         e->close();
         CHECK(e->open(path, save), "reopen");
         CHECK(e->resume(), "resume");

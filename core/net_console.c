@@ -11,7 +11,7 @@ __attribute__((weak)) void foil_net_join(const char *name, const char *password)
 
 static void status(char *reply, int size)
 {
-    static const char *const wifi[] = {"none", "setup", "joining", "up", "failed"};
+    static const char *const wifi[] = {"none", "setup", "joining", "up", "failed", "asleep", "off"};
     static const char *const hub[] = {"none", "asking", "waiting", "ready", "denied", "unreachable"};
     static const char *const store[] = {"idle", "loading", "ready", "failed"};
     int sent, same;

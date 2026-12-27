@@ -12,6 +12,7 @@
 #include <time.h>
 
 #include "art.h"
+#include "card.h"
 #include "engine.h"
 #include "port.h"
 
@@ -26,6 +27,7 @@ static bool there(const char *folder, const char *name, size_t length)
 {
     char path[520];
     struct stat st;
+    if (!strcmp(folder, "games")) return foil_games_have(name, length);
     snprintf(path, sizeof path, "%s/%s/%.*s", port_data_dir(), folder, (int) length, name);
     return stat(path, &st) == 0;
 }
@@ -72,9 +74,13 @@ static bool goes(const asked_t *a, const char *folder, const char *name, const s
         if (!strcmp(folder, "saves")) return !a->playing && without(name, ".spot.was");
         return !strcmp(folder, "config") && !strncmp(name, "shop-", 5) && without(name, ".bin");
     }
-    case FOIL_CLEAN_LOST: return lost_save(name);
+    case FOIL_CLEAN_LOST: return !foil_card_missed() && lost_save(name);
     case FOIL_CLEAN_SAVES: return !a->playing;
-    case FOIL_CLEAN_ART: case FOIL_CLEAN_VOICE: return true;
+    case FOIL_CLEAN_ART: {
+        char key[FOIL_ART_NAME];
+        return strcmp(folder, "art") || !foil_art_of_game(foil_art_file_key(name, key, sizeof key) ? key : name);
+    }
+    case FOIL_CLEAN_VOICE: return true;
     default: return false;
     }
 }
@@ -124,8 +130,8 @@ uint64_t foil_clean(foil_clean_t kind, bool now, bool playing, bool fetching)
         return sum;
     case FOIL_CLEAN_ART:
         sum = sweep(&a, "art", false);
-        /* The posters' own code lets them go: it knows which are on a screen. */
-        if (now) foil_art_trim(0, NULL), sum -= sweep(&a, "art", false);
+        /* The posters' own code lets them go: it knows which are on a screen. Halves are left for the sweep. */
+        if (now) foil_art_trim(0, foil_art_of_game), sweep(&a, "art", true);
         return sum + sweep(&a, "info", now);
     case FOIL_CLEAN_LOST: case FOIL_CLEAN_SAVES: return sweep(&a, "saves", now);
     case FOIL_CLEAN_VOICE: return sweep(&a, "voice", now);

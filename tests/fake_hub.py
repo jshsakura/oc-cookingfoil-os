@@ -159,8 +159,12 @@ class Hub(BaseHTTPRequestHandler):
                 pass
             return
         if url.path == "/api/homebrew":
-            return self.listed({"homebrew": APPS})
+            # "newer": the file is another version already, and the list says so from the second look on.
+            state["looks"] = state.get("looks", 0) + 1 if "newer" in state["words"]() else 0
+            return self.listed({"homebrew": ([NEWER] if state["looks"] > 1 else []) + APPS})
         if url.path.startswith("/api/homebrew/m-") and url.path.endswith("/download"):
+            if "4444" in url.path and "newer" in state["words"]():
+                return self.reply(200, NEW_FIRM, "application/octet-stream")
             return self.reply(200, CART + (b"2" if "2222" in url.path else b""), "application/octet-stream")
         self.reply(404, {"error": "no such game"})
 
@@ -175,6 +179,9 @@ def app(digit, name, kind, file, body, platform="esp32", **extra):
 APPS = [app("1", "Snake", "wasm", "cart.wasm", CART), app("2", "가나 게임", "wasm", "cart.wasm", CART + b"2"),
         app("3", "Bad sum", "wasm", "bad.wasm", CART, hash="0" * 64), app("4", "Firm", "firmware", "firm.bin", CART, chip="esp32s3"),
         app("5", "Too big", "wasm", "big.wasm", bytes(256 * 1024 + 1)), app("6", "Switch app", "app", "x.nro", CART, platform="switch")]
+
+NEW_FIRM = CART[:-1] + b"n"  # as long as the old one
+NEWER = dict(app("4", "Firm", "firmware", "firm.bin", NEW_FIRM, chip="esp32s3"), version="1.9")
 
 server = ThreadingHTTPServer(("127.0.0.1", 0), Hub)
 print(server.server_address[1], flush=True)

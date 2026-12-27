@@ -28,9 +28,10 @@ typedef struct {
     char hub[128];
 } port_setup_form_t;
 
-/* `hub` is shown in the page as the address already known. */
+/* `hub` is shown in the page as the address already known, and `wifi` as the network that may stay: a form without a
+ * network then changes only the hub. */
 /* False when the radio or the page could not be started: there is then nothing for a phone to join. */
-bool port_setup_begin(const char *hub);
+bool port_setup_begin(const char *hub, const char *wifi);
 void port_setup_end(void);
 /* True once for every form a phone has sent. */
 bool port_setup_submitted(port_setup_form_t *form);
