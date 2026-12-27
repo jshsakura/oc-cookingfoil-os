@@ -155,9 +155,9 @@ static void calc_screen(void)
                    {{"4", 4}, {"5", 5}, {"6", 6}, {"×", K_MUL}},
                    {{"1", 1}, {"2", 2}, {"3", 3}, {"-", K_SUB}},
                    {{"C", K_CLEAR}, {"0", 0}, {".", K_DOT}, {"+", K_ADD}}},
-      SCI[4][4] = {{{"sin", K_SIN}, {"cos", K_COS}, {"tan", K_TAN}, {"π", K_PI}},
-                   {{"√", K_SQRT}, {"x²", K_SQ}, {"x^y", K_POW}, {"1/x", K_INV}},
-                   {{"ln", K_LN}, {"log", K_LOG}, {"e", K_E}, {"±", K_SIGN}},
+      SCI[4][4] = {{{"sin", K_SIN}, {"cos", K_COS}, {"tan", K_TAN}, {"pi", K_PI}},
+                   {{"sqrt", K_SQRT}, {"x^2", K_SQ}, {"x^y", K_POW}, {"1/x", K_INV}},
+                   {{"ln", K_LN}, {"log", K_LOG}, {"e", K_E}, {"+/-", K_SIGN}},
                    {{"DEG", K_RAD}, {"%", K_PCT}, {"n!", K_FACT}, {"C", K_CLEAR}}};
 
     const bool dark = (ui.T->paper >> 8 & 255) < 128;
