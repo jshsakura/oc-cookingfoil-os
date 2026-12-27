@@ -40,6 +40,7 @@ static void count_screen(void)
     lv_obj_center(count.show);
     count_show();
     lv_obj_align_to(ui_icon(disc, &foil_icon_tap, ui.T->quiet), disc, LV_ALIGN_BOTTOM_MID, 0, -P(14));
+    ui_app_modes();
     if (!count.n) return;
     lv_obj_t *less = ui_box(ui.root, 183, 302, 100, 52, ui.T->card, R_PILL);
     ui_press(less, ui.T->line, ACT(A_TOOL, C_LESS));
@@ -101,7 +102,7 @@ const ui_app_t ui_app_light = {&foil_icon_light, "손전등", light_screen, ligh
 
 /* ------------------------------------------------------------------- utilities folder */
 
-static const ui_app_t *const UTILS[] = {&ui_app_count, &ui_app_dice, &ui_app_light};
+static const ui_app_t *const UTILS[] = {&ui_app_dice, &ui_app_light};
 
 static void utils_screen(void)
 {
@@ -117,4 +118,4 @@ static void utils_key(int key)
     if (key >= 0 && key < (int) (sizeof UTILS / sizeof *UTILS)) ui_app_show(UTILS[key]);
 }
 
-const ui_app_t ui_app_utils = {&foil_icon_grid, "유틸리티", utils_screen, utils_key, NULL, NULL, NULL, NULL};
+const ui_app_t ui_app_utils = {&foil_icon_weave, "유틸리티", utils_screen, utils_key, NULL, NULL, NULL, NULL};

@@ -167,7 +167,7 @@ static const struct {
     {"익명 로그인으로 게임·세이브\n폴더에 바로 접속합니다", "Connect anonymously to access\ngames and saves"},
     {"같은 와이파이의 PC나 폰에서\nUSB 없이 파일을 주고받습니다", "Transfer files from a PC or phone\non the same Wi-Fi without USB"},
     {"유틸리티", "Utilities"},
-    {"카운터, 주사위,\n손전등", "Counter, dice\nand flashlight"},
+    {"주사위, 손전등", "Dice and flashlight"},
     {"기본 사칙연산과\n공학용 계산기", "Standard and\nscientific calculator"},
     {"공학용", "Scientific"},
     {"계산할 수 없습니다", "Math error"},

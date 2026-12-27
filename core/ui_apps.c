@@ -16,7 +16,7 @@ static const struct {
 } RING[APP_SLOTS] = {
     {"메모", &foil_icon_note, {&ui_app_note, &ui_app_rec, &ui_app_todo}},
     {"시계", &foil_icon_alarm, {&ui_app_alarm, &ui_app_days, &ui_app_world}},
-    {"타이머", &foil_icon_timer, {&ui_app_timer, &ui_app_watch, &ui_app_pomo}},
+    {"타이머", &foil_icon_timer, {&ui_app_timer, &ui_app_watch, &ui_app_pomo, &ui_app_count}},
     {.way = {&ui_app_weather}},
     {.way = {&ui_app_calc}},
     {.way = {&ui_app_ftp}},
@@ -87,12 +87,12 @@ bool ui_apps_choose(int which)
 static const char *const ABOUT[APP_SLOTS] = {
     "메모, 음성 메모,\n할 일을 관리합니다",
     "알람, 달력,\n세계 시간을 봅니다",
-    "타이머, 스톱워치,\n뽀모도로",
+    "타이머, 스톱워치,\n뽀모도로, 카운터",
     "지금 날씨와\n몇 시간 뒤 하늘",
     "기본 사칙연산과\n공학용 계산기",
     "와이파이 FTP로\n파일을 주고받습니다",
     "다른 컴퓨터에\n접속합니다",
-    "카운터, 주사위,\n손전등",
+    "주사위, 손전등",
 };
 
 void ui_apps_screen(void)
