@@ -10,7 +10,11 @@ set(LVGL_DIR "" CACHE PATH "LVGL 9.5.0 checkout (tools/fetch.sh)")
 set(LIBWEBP_DIR "${ROOT}/.deps/libwebp" CACHE PATH "libwebp checkout (tools/fetch.sh)")
 
 set(WAMR_BUILD_PLATFORM linux)
-set(WAMR_BUILD_TARGET X86_64)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+  set(WAMR_BUILD_TARGET AARCH64)
+else()
+  set(WAMR_BUILD_TARGET X86_64)
+endif()
 set(WAMR_BUILD_INTERP 1)
 set(WAMR_BUILD_FAST_INTERP 1)
 set(WAMR_BUILD_AOT 0)
@@ -38,7 +42,9 @@ file(GLOB NES ${ROOT}/third_party/nofrendo/*.c ${ROOT}/third_party/nofrendo/nes/
 # Only these files see nofrendo's folder: its config.h shares a name with the runtime's.
 set_source_files_properties(${ROOT}/core/engine_nes.c ${NES} PROPERTIES INCLUDE_DIRECTORIES ${ROOT}/third_party/nofrendo)
 include(${ROOT}/ports/rust.cmake)
-foil_rust(rust)
+foil_rust(rust TABLET)
+# The tests that have no screens leave out the tablet's, and with them the calls into LVGL.
+add_link_options(-Wl,--gc-sections)
 
 add_library(engines STATIC ${ROOT}/core/engine.c ${ROOT}/core/engine_gb.c ${ROOT}/core/engine_w4.c
   ${ROOT}/core/engine_nes.c ${ROOT}/core/engine_app.c ${ROOT}/core/wasm_host.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/squeeze.c ${ROOT}/core/rom.c ${GB} ${W4} ${NES})
@@ -121,13 +127,27 @@ foreach(wrapped port_wifi_fixed_name port_wifi_state port_wifi_join port_setup_s
   target_link_options(hub_test PRIVATE -Wl,--wrap=${wrapped})
 endforeach()
 
+# SOLO's client against tests/fake_solo.py.
+add_executable(solo_test ${ROOT}/tests/solo_test.c ${ROOT}/core/solo.c ${ROOT}/core/solo_play.c ${ROOT}/core/solo_keep.c ${ROOT}/core/solo_local.c ${ROOT}/core/hub_json.c net.c)
+target_compile_definitions(solo_test PRIVATE FOIL_TABLET=1 FOIL_TESTS="${ROOT}/tests")
+target_compile_options(solo_test PRIVATE -Wall -Wextra)
+target_link_libraries(solo_test foil_rust engines art lvgl CURL::libcurl pthread m)
+
+# The feeds against tests/fake_feed.py.
+add_executable(feed_test ${ROOT}/tests/feed_test.c ${ROOT}/core/hub_feed.c net.c)
+target_compile_definitions(feed_test PRIVATE FOIL_TABLET=1 FOIL_TESTS="${ROOT}/tests")
+target_compile_options(feed_test PRIVATE -Wall -Wextra)
+target_link_libraries(feed_test foil_rust engines art lvgl CURL::libcurl pthread m)
+
 # A stand-in replaces the network, not the console that drives it.
 if(FOIL_EXTRA)
-  set(NET ${ROOT}/core/net_console.c ${ROOT}/core/weather.c ${ROOT}/core/hub_json.c)
+  set(NET ${ROOT}/core/net_console.c ${ROOT}/core/weather.c ${ROOT}/core/hub_json.c ${ROOT}/tests/fake_rows.c net.c)
+else()
+  list(APPEND NET ${ROOT}/core/hub_rows.c)
 endif()
 include(${ROOT}/ports/pack.cmake)
 foil_pack(PACKED)
-add_executable(foil_host main.c ${UI} ${ROOT}/core/play.c ${ROOT}/core/library.c ${ROOT}/core/clean.c ${ROOT}/core/ink.c ${ROOT}/core/assets.c ${ROOT}/core/world.c ${ROOT}/tests/letters_test.c ${NET} ${ASSETS} ${FOIL_EXTRA})
-target_compile_definitions(foil_host PRIVATE FOIL_ASSETS="${PACKED}")
+add_executable(foil_host main.c ${UI} ${ROOT}/core/play.c ${ROOT}/core/library.c ${ROOT}/core/clean.c ${ROOT}/core/ink.c ${ROOT}/core/assets.c ${ROOT}/core/world.c ${ROOT}/tests/letters_test.c ${ROOT}/core/solo.c ${ROOT}/core/solo_play.c ${ROOT}/core/solo_keep.c ${ROOT}/core/solo_local.c ${ROOT}/core/hub_feed.c ${NET} ${ASSETS} ${FOIL_EXTRA})
+target_compile_definitions(foil_host PRIVATE FOIL_ASSETS="${PACKED}" FOIL_TABLET=1)
 target_compile_options(foil_host PRIVATE -Wall -Wextra)
 target_link_libraries(foil_host foil_rust engines art lvgl shell CURL::libcurl pthread m)

@@ -21,6 +21,19 @@ void port_wifi_leave(void);
 /* Safe from any thread. */
 port_wifi_state_t port_wifi_state(void);
 
+#ifdef FOIL_TABLET
+typedef struct {
+    char name[33];
+    int8_t strength; /* 1 to 3 */
+    bool locked;     /* asks for a password */
+} port_wifi_seen_t;
+/* The networks in reach, the strongest first and each name once; -1 when the radio does not answer. Takes some
+ * seconds, and breaks off an attempt to join. */
+int port_wifi_look(port_wifi_seen_t *out, int max);
+/* Tells the serial line how far this device gets: the router, the world, a name. */
+void port_net_reach(void);
+#endif
+
 /* ---- setup: an access point and one page a phone fills in */
 typedef struct {
     char wifi[33];
@@ -48,7 +61,8 @@ typedef struct {
     const char *body;           /* NULL for none */
     size_t size;                /* of a body that is not text; 0 for one that ends in a NUL */
     int wait_ms;                /* how long an answer may take to begin; 0 for the usual */
-    /* Gets the body of a 200 answer piece by piece; false gives up. */
+    /* Gets the body of a 200 answer, or of a 206 when a part was asked for, piece by piece; false gives up.
+     * The status is known by then. */
     bool (*sink)(void *ctx, const uint8_t *data, size_t size);
     /* Asked while waiting; true gives up. */
     bool (*stop)(void *ctx);
@@ -59,6 +73,9 @@ typedef struct {
     int status;
     char date[40]; /* the Date header, "" when there was none */
     char etag[80]; /* the ETag header, "" when there was none or it is longer than this */
+#ifdef FOIL_TABLET
+    char location[300]; /* where it says to ask instead, "" when it does not or that is longer than this */
+#endif
     bool lines;    /* the answer is written line by line, and each piece goes to the sink the moment it comes */
 } port_http_response_t;
 

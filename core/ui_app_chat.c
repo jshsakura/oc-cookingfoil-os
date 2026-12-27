@@ -390,6 +390,8 @@ static void chat_tick(bool showing)
     }
 }
 
+bool ui_chat_open(void) { return talk.known && !talk.listed; }
+
 /* From a conversation to the list, and from the listening lens to where it was started. */
 static bool chat_back(void)
 {

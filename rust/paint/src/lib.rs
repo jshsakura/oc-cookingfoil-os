@@ -1,0 +1,8 @@
+//! What the tablet draws pixel by pixel: the stage of its home, the record player and the shapes of its
+//! widgets. Only arithmetic: no LVGL, no system, no heap.
+#![cfg_attr(not(test), no_std)]
+
+pub mod paper;
+pub mod play;
+pub mod stage;
+pub mod vinyl;

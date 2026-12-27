@@ -36,6 +36,7 @@ static foil_rect_t rect(int x, int y, int w, int h)
 void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out)
 {
     memset(out, 0, sizeof *out);
+    if (ui_wide()) ui_tab_frame(S_PLAY); /* asked before the screen changes: a game has the whole glass */
     const lv_display_t *d = lv_display_get_default();
     const int dw = lv_display_get_horizontal_resolution(d), dh = lv_display_get_vertical_resolution(d);
     const bool small_keys = strcmp(e->id, "gb") == 0 || strcmp(e->id, "nes") == 0;
@@ -48,7 +49,7 @@ void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out)
         out->picture = (foil_rect_t){(int16_t) (ui.x + (ui.stage - w) / 2), (int16_t) (ui.y + (ui.stage - h) / 2), (int16_t) w, (int16_t) h};
         return;
     }
-    if (ui.wide) {
+    if (ui_wide()) {
         zoom = (dh - 24) * FOIL_ZOOM / e->height;
         out->picture = (foil_rect_t){0, 0, (int16_t) (e->width * zoom / FOIL_ZOOM), (int16_t) (e->height * zoom / FOIL_ZOOM)};
         out->picture.x = (int16_t) ((dw - out->picture.w) / 2);
@@ -94,7 +95,7 @@ void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out)
         }
     }
     /* Whole device pixels: the picture is copied, never resampled by the interface. */
-    if (!ui.wide) zoom = zoom * ui.stage / BASE;
+    if (!ui_wide()) zoom = zoom * ui.stage / BASE;
     if (zoom < FOIL_ZOOM) zoom = FOIL_ZOOM;
     out->zoom = zoom;
     out->picture.w = (int16_t) (e->width * zoom / FOIL_ZOOM);
@@ -204,10 +205,10 @@ static void charge_draw(const foil_play_layout_t *l)
     charge.percent = ui_battery_now(&charge.charging);
     charge.at = lv_tick_get();
     if (charge.percent < 0) return;
-    const bool dark = (ui.T->paper >> 8 & 255) < 128, bare = ui.wide && !l->dpad.w;
-    if (ui.wide && l->picture.x < P(60)) return;
+    const bool dark = (ui.T->paper >> 8 & 255) < 128, bare = ui_wide() && !l->dpad.w;
+    if (ui_wide() && l->picture.x < P(60)) return;
     charge.mark = ui_battery(ui.root, charge.percent, charge.charging, bare ? 0x8e8e96 : dark ? ui.T->quiet : ui_shade(ui.T->paper, 45));
-    if (ui.wide) lv_obj_align(charge.mark, LV_ALIGN_TOP_LEFT, P(20), P(20));
+    if (ui_wide()) lv_obj_align(charge.mark, LV_ALIGN_TOP_LEFT, P(20), P(20));
     else if (!l->dpad.w) lv_obj_align(charge.mark, LV_ALIGN_TOP_MID, 0, ui.y + P(20));
     else if (foil_settings.big) lv_obj_align(charge.mark, LV_ALIGN_TOP_MID, P(46), ui.y + P(346)); /* over the B key */
     else lv_obj_align(charge.mark, LV_ALIGN_TOP_MID, 0, ui.y + P(13));
@@ -225,7 +226,7 @@ static void charge_tick(void)
 /* The menu tab and the small keys: they stand beside the picture however the game is played. */
 static void side_keys(const foil_play_layout_t *l)
 {
-    if (!ui.wide && foil_settings.pad) {
+    if (!ui_wide() && foil_settings.pad) {
         /* The picture covers both rims here, so the menu key sits over it and the small keys under it, as marks. */
         const foil_rect_t top = rect(162, 9, 48, 40);
         lv_obj_t *menu = raw(&top, ui.T->card, P(14));
@@ -245,7 +246,7 @@ static void side_keys(const foil_play_layout_t *l)
         }
         return;
     }
-    if (!ui.wide) {
+    if (!ui_wide()) {
         /* The way out to the menu is a tab on the left rim, where the way back is on every other screen. */
         ui_rim_tab(true, &foil_icon_bars, ACT(A_GO, S_PAUSE));
         if (l->view.w) {
@@ -256,7 +257,7 @@ static void side_keys(const foil_play_layout_t *l)
             ui_rim_tab(false, &foil_icon_view, ACT(A_PAD, 0));
         }
     }
-    if (l->start.w && !ui.wide) {
+    if (l->start.w && !ui_wide()) {
         /* Their names while there is room; from the larger picture on, a mark each. */
         keys.start = east_key(&l->start, "START", foil_settings.big ? &foil_icon_begin : NULL);
         keys.select = east_key(&l->select, "SELECT", foil_settings.big ? &foil_icon_pick : NULL);
@@ -329,20 +330,20 @@ void ui_play_screen(void)
     if (!e) return;
     ui_play_layout(e, l);
     if (!strcmp(e->id, "app")) return;
-    if (!ui.wide) shell(l);
+    if (!ui_wide()) shell(l);
     if (!l->dpad.w) {
-        if (ui.wide) lv_obj_set_style_bg_color(ui.root, C(NIGHT), 0);
+        if (ui_wide()) lv_obj_set_style_bg_color(ui.root, C(NIGHT), 0);
         side_keys(l);
         charge_draw(l);
         return;
     }
-    if (ui.wide) {
+    if (ui_wide()) {
         const int edge = P(14);
         const foil_rect_t window = {(int16_t) (l->picture.x - edge), (int16_t) (l->picture.y - edge),
                                     (int16_t) (l->picture.w + edge * 2), (int16_t) (l->picture.h + edge + P(6))};
         raw(&window, WINDOW, P(R_LARGE));
     }
-    if (ui.wide && l->picture.y - ui.y > P(26)) {
+    if (ui_wide() && l->picture.y - ui.y > P(26)) {
         const foil_rect_t stripe = {(int16_t) (l->picture.x + l->picture.w / 2 - P(50)), (int16_t) (l->picture.y - P(16)),
                                     (int16_t) P(100), (int16_t) P(3)};
         raw(&stripe, BUTTER, 2);

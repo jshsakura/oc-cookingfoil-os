@@ -14,6 +14,7 @@
 #include "app.h"
 #include "port.h"
 #include "rom.h"
+#include "solo.h"
 
 #define MAX_SKIP 3
 #define STILL_MAX 30
@@ -133,6 +134,7 @@ static bool open_game(void)
     if (!picture || !engine->open(game_path, save_path)) return false;
     keep_first_spot();
     if (want_resume) engine->resume();
+    foil_solo_quiet();
     if (!port_audio_open()) {
         engine->close();
         foil_engine_fail("소리를 켜지 못했습니다");

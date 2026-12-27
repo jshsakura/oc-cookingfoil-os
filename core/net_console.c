@@ -38,6 +38,10 @@ bool foil_net_command(const char *line, char *reply, int size)
     }
     if (!strncmp(line, "hub ", 4)) foil_hub_set_address(line + 4);
     else if (!strcmp(line, "pair")) foil_hub_pair_begin();
+#ifdef FOIL_TABLET
+    else if (!strcmp(line, "look")) foil_wifi_look();
+    else if (!strcmp(line, "seen")) printf("SEEN state=%d count=%d\n", (int) foil_wifi_looking(), foil_wifi_seen_count()); /* no names: they tell where one lives */
+#endif
     else if (!strcmp(line, "setup")) foil_wifi_setup_begin();
     else if (!strcmp(line, "setup off")) foil_wifi_setup_end();
     else if (!strcmp(line, "store")) foil_store_refresh();

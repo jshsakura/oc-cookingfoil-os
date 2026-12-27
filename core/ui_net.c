@@ -113,9 +113,15 @@ void ui_wifi_screen(const char *head)
         ringed(&foil_icon_signal, 88, ui.T->quiet);
         ui_line(166, 320, foil_wifi_state() == FOIL_WIFI_FAILED ? "와이파이를 연결하지 못했습니다" : "와이파이 연결이 필요합니다",
                 &foil_bold_25, ui.T->ink);
+#ifdef FOIL_TABLET
+        ui_words(208, 300, foil_wifi_state() == FOIL_WIFI_FAILED ? "비밀번호가 맞는지 확인해 주세요" : "목록에서 골라 연결합니다", ui.T->quiet);
+        ui_lead(&foil_icon_net);
+        ui_button(108, 300, 250, 60, "와이파이 선택", ACT(A_WIFI_SETUP, 0));
+#else
         ui_words(208, 300, "휴대폰으로 이 기기를\n집 와이파이에 연결합니다", ui.T->quiet);
         ui_lead(&foil_icon_phone);
         ui_button(108, 300, 250, 60, "휴대폰으로 설정", ACT(A_WIFI_SETUP, 0));
+#endif
         ui_words(376, 260, "저장된 게임은\n와이파이 없이도 할 수 있습니다", ui.T->quiet);
         break;
     }
@@ -220,14 +226,22 @@ void ui_hub_screen(void)
         title("허브");
         if (!foil_hub_address()[0]) {
             ui_line(160, 320, "허브 주소가 없습니다", &foil_bold_25, ui.T->ink);
+#ifdef FOIL_TABLET
+            ui_words(202, 300, "쿠킹호일 서버의 주소를 입력합니다", ui.T->quiet);
+            ui_button(108, 300, 250, 60, "주소 입력", ACT(A_WIFI_SETUP, 1));
+#else
             ui_words(202, 300, "휴대폰 설정 화면에서\n허브 주소를 입력합니다", ui.T->quiet);
             ui_button(108, 300, 250, 60, "휴대폰으로 설정", ACT(A_WIFI_SETUP, 0));
+#endif
             break;
         }
         ui_line(160, 320, "이 기기를 허브에 연결합니다", &foil_bold_25, ui.T->ink);
         lv_obj_align(ui_chip(ui.root, foil_hub_address(), ui.T->card, ui.T->quiet), LV_ALIGN_TOP_MID, 0, ui.y + P(208));
         ui_lead(&foil_icon_link);
         ui_button(128, 300, 210, 60, "기기 연결", ACT(A_PAIR, 0));
+#ifdef FOIL_TABLET
+        ui_link(376, "주소 바꾸기", ACT(A_WIFI_SETUP, 1));
+#endif
         break;
     default:
         title("허브");
@@ -236,7 +250,11 @@ void ui_hub_screen(void)
         ui_words(202, 300, foil_hub_error(), ui.T->quiet);
         ui_lead(&foil_icon_again);
         ui_button(128, 300, 210, 60, "다시 시도", ACT(A_PAIR, 0));
+#ifdef FOIL_TABLET
+        ui_link(376, "주소 바꾸기", ACT(A_WIFI_SETUP, 1));
+#else
         ui_words(376, 260, "저장된 게임은 계속할 수 있습니다", ui.T->quiet);
+#endif
         break;
     }
 }
@@ -574,6 +592,8 @@ void ui_net_tick(void)
     if (foil_store_arrivals() != arrivals) {
         arrivals = foil_store_arrivals();
         foil_library_scan();
+        /* The covers on the page stand for places in the list, and those have moved. */
+        if (ui_wide() && ui_now() == S_HOME) ui_again();
     }
     /* Games were packed, or a picture was found in one. */
     static int packed;
@@ -595,5 +615,6 @@ void ui_net_tick(void)
         return;
     }
     if (rim && foil_store_getting() >= 0) ui_rim_set(rim, foil_store_progress());
-    if ((s == S_SHOP || s == S_STORE) && foil_art_arrivals() != art_seen) ui_again();
+    /* The tablet lays a poster that lands on its own tile. */
+    if (!ui_wide() && (s == S_SHOP || s == S_STORE) && foil_art_arrivals() != art_seen) ui_again();
 }

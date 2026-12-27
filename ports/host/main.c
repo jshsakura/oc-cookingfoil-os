@@ -36,7 +36,12 @@ static struct {
 } window;
 
 const char *port_data_dir(void) { return data_dir; }
-void port_storage_usage(uint64_t *total, uint64_t *free_bytes) { *total = 18u << 20; *free_bytes = 15u << 20; }
+void port_storage_usage(uint64_t *total, uint64_t *free_bytes)
+{
+    *total = 18u << 20;
+    *free_bytes = 15u << 20;
+    if (getenv("FOIL_FAKE_CARD")) *total = 60ull << 30, *free_bytes = 4ull << 30;
+}
 
 const uint8_t *port_asset(const char *name, size_t *size)
 {
@@ -83,16 +88,23 @@ void port_game_present(const uint16_t *fb)
 
 /* A speaker that plays at exactly 32 kHz and holds a twentieth of a second. */
 static int64_t speaker_empty_at;
-bool port_audio_open(void) { speaker_empty_at = 0; return true; }
+static int speaker_rate = FOIL_RATE;
+bool port_audio_open_at(int rate) { speaker_empty_at = 0; speaker_rate = rate; return true; }
+bool port_audio_open(void) { return port_audio_open_at(FOIL_RATE); }
 void port_audio_write(const int16_t *stereo, int frames)
 {
     (void) stereo;
     const int64_t now = port_us();
     if (speaker_empty_at < now) speaker_empty_at = now;
-    speaker_empty_at += frames * 1000000LL / FOIL_RATE;
+    speaker_empty_at += frames * 1000000LL / speaker_rate;
     if (speaker_empty_at - now > 50000) usleep((useconds_t) (speaker_empty_at - now - 50000));
 }
 void port_audio_close(void) {}
+void port_reveal(int x, int y, int side, bool closing) { (void) x, (void) y, (void) side, (void) closing; }
+bool port_revealing(void) { return false; }
+uint16_t *port_glass_hold(int x, int y) { return (void) x, (void) y, NULL; }
+void port_glass_free(int y, int h) { (void) y, (void) h; }
+void port_both(void (*work)(void *), void *ctx) { work(ctx); }
 
 /* The PC hears a file: raw 16 kHz mono samples named by FOIL_MIC, then silence. */
 static FILE *mic;

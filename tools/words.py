@@ -1,4 +1,4 @@
-"""Fails when a Korean phrase in core/ has no translation, or one changes its %-fields.
+"""Fails when a Korean phrase in core/ or rust/tablet/ has no translation, or one changes its %-fields.
 
 usage: python3 tools/words.py   (from anywhere)
 """
@@ -20,11 +20,15 @@ def hangul(s):
 
 pairs = dict(re.findall(r'\{("(?:[^"\\]|\\.)*"), ("(?:[^"\\]|\\.)*")\}', open(TABLE, encoding="utf-8").read()))
 bad = 0
-for path in sorted(glob.glob(os.path.join(ROOT, "core", "*.c"))):
+for path in sorted(glob.glob(os.path.join(ROOT, "core", "*.c")) + glob.glob(os.path.join(ROOT, "rust", "tablet", "src", "*.rs"))):
     if path.endswith("ui_words.c"):
         continue
     for n, line in enumerate(open(path, encoding="utf-8"), 1):
-        code = line.split("/*")[0]
+        code = line.split("/*")[0].split("//")[0]
+        if path.endswith(".rs") and "mod tests" in code:  # its own tests, to the end of the file
+            break
+        if path.endswith(".rs") and "as_bytes()" in code:
+            continue
         for lit in LITERAL.findall(code):
             if hangul(lit) and lit not in pairs and lit not in OWN:
                 print(f"{os.path.relpath(path, ROOT)}:{n}: no translation for {lit}")

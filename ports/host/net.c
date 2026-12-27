@@ -29,6 +29,15 @@ bool port_net_spawn(void *(*run)(void *))
 const char *port_wifi_fixed_name(void) { return "PC"; }
 void port_wifi_join(const char *name, const char *password) { (void) name, (void) password; }
 void port_wifi_leave(void) {}
+#ifdef FOIL_TABLET
+int port_wifi_look(port_wifi_seen_t *out, int max)
+{
+    if (max < 2) return -1;
+    out[0] = (port_wifi_seen_t) {.name = "home", .strength = 3, .locked = true};
+    out[1] = (port_wifi_seen_t) {.name = "cafe", .strength = 1};
+    return 2;
+}
+#endif
 port_wifi_state_t port_wifi_state(void) { return PORT_WIFI_UP; }
 bool port_setup_begin(const char *hub) { (void) hub; return true; }
 void port_setup_end(void) {}
@@ -49,7 +58,8 @@ static size_t on_body(char *data, size_t size, size_t count, void *ctx)
     long status = 0;
     curl_easy_getinfo(t->curl, CURLINFO_RESPONSE_CODE, &status);
     const size_t n = size * count;
-    if (status != 200 || !t->request->sink) return n;
+    t->response->status = (int) status;
+    if ((status != 200 && status != 206) || !t->request->sink) return n;
     if (t->request->stop && t->request->stop(t->request->ctx)) return 0;
     return t->request->sink(t->request->ctx, (const uint8_t *) data, n) ? n : 0;
 }
@@ -58,11 +68,16 @@ static size_t on_header(char *data, size_t size, size_t count, void *ctx)
 {
     transfer_t *t = ctx;
     const size_t n = size * count;
-    const struct { const char *name; char *out; size_t size; } take[2] = {
-        {"date:", t->response->date, sizeof t->response->date}, {"etag:", t->response->etag, sizeof t->response->etag}};
-    for (int i = 0; i < 2; i++) {
-        if (n <= 6 || strncasecmp(data, take[i].name, 5)) continue;
-        size_t from = 5, to = n;
+    const struct { const char *name; char *out; size_t size; } take[] = {
+        {"date:", t->response->date, sizeof t->response->date}, {"etag:", t->response->etag, sizeof t->response->etag},
+#ifdef FOIL_TABLET
+        {"location:", t->response->location, sizeof t->response->location},
+#endif
+    };
+    for (size_t i = 0; i < sizeof take / sizeof *take; i++) {
+        const size_t name = strlen(take[i].name);
+        if (n <= name || strncasecmp(data, take[i].name, name)) continue;
+        size_t from = name, to = n;
         while (from < to && data[from] == ' ') from++;
         while (to > from && (data[to - 1] == '\r' || data[to - 1] == '\n')) to--;
         if (to - from >= take[i].size) continue;

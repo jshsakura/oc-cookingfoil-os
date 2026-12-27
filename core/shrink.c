@@ -267,6 +267,7 @@ static bool next(char *name, struct stat *st)
         if (length >= NAME || is_seen(n)) continue;
         if (seen_count == SEEN) break;
         if (length > strlen(SUFFIX) && !strcmp(e->d_name + length - strlen(SUFFIX), SUFFIX)) {
+            if (port_on_card()) continue;
             /* The folder has changed: it is gone through again from the start. */
             mend(e->d_name);
             closedir(d);
@@ -280,6 +281,7 @@ static bool next(char *name, struct stat *st)
             take_icon(e->d_name); /* it is packed as it comes */
             continue;
         }
+        if (port_on_card()) continue;
         snprintf(name, NAME, "%s", e->d_name);
         char game[600];
         game_path(name, "", game, sizeof game);

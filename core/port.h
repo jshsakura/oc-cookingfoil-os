@@ -25,6 +25,16 @@ typedef struct {
 
 /* Folder for games, saves and settings. No trailing slash. */
 const char *port_data_dir(void);
+/* The folder whose `config` holds the settings. On a board with a card that is never the card: it can be taken
+   out, and what gets one onto the Wi-Fi does not belong on it. */
+#if defined FOIL_TABLET && FOIL_TABLET == 2
+const char *port_home_dir(void);
+/* True while games are kept on a card. What is there was put there by someone, for other devices too, so it stays as it is. */
+bool port_on_card(void);
+#else
+static inline bool port_on_card(void) { return false; }
+static inline const char *port_home_dir(void) { return port_data_dir(); }
+#endif
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes);
 
 /* A file that ships inside the firmware. */
@@ -42,8 +52,23 @@ enum { FOIL_ZOOM = 20 };
 void port_game_window(int x, int y, int src_w, int src_h, int zoom);
 void port_game_present(const uint16_t *fb);
 
+/* The next picture of the interface is drawn unseen and then opens over the one before, from (x, y) on;
+   `closing` turns it round: the old one draws together there. What is left of `side` changes at once.
+   Only a tablet has it, as all that follows. */
+void port_reveal(int x, int y, int side, bool closing);
+bool port_revealing(void);
+/* The panel's own memory at our pixel (x, y), for a picture that is drawn too often to go through LVGL.
+   The pixels to the right lie before it, the next row too. NULL where there is none; else it is given back
+   with the rows that were drawn. */
+uint16_t *port_glass_hold(int x, int y);
+void port_glass_free(int y, int h);
+/* Runs it on both cores at once and returns when both are done. */
+void port_both(void (*work)(void *), void *ctx);
+
 /* 32 kHz stereo. The write waits while the speaker is still busy, which paces the game. */
 bool port_audio_open(void);
+/* The same at another rate, for music. Only a tablet has it. */
+bool port_audio_open_at(int rate);
 void port_audio_write(const int16_t *stereo, int frames);
 void port_audio_close(void);
 

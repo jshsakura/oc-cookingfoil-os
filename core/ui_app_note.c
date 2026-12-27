@@ -174,7 +174,7 @@ static FOIL_FAR struct {
     bool read;
 } todo;
 
-static void todo_path(char *out, size_t size) { snprintf(out, size, "%s/config/todo.txt", port_data_dir()); }
+static void todo_path(char *out, size_t size) { snprintf(out, size, "%s/config/todo.txt", port_home_dir()); }
 
 static void todo_load(void)
 {
@@ -258,5 +258,40 @@ static void todo_screen(void)
     if (todo.count && done == todo.count) ui_app_trash(T_SWEEP);
     else ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, T_ADD));
 }
+
+#ifdef FOIL_TABLET
+const char *ui_note_latest(void)
+{
+    static FOIL_FAR char text[LONG];
+    char path[200];
+    if (!notes.read) notes.open = -1, look();
+    if (!notes.count) return "";
+    note_path(notes.name[0], path, sizeof path);
+    load(path, text, sizeof text);
+    return text;
+}
+
+int ui_todo_count(int *done)
+{
+    if (!todo.read) todo_load();
+    *done = 0;
+    for (int i = 0; i < todo.count; i++) *done += todo.item[i].done;
+    return todo.count;
+}
+
+const char *ui_todo_item(int index, bool *done)
+{
+    if (index < 0 || index >= todo.count) return NULL;
+    *done = todo.item[index].done;
+    return todo.item[index].text;
+}
+
+void ui_todo_tick(int index)
+{
+    if (index < 0 || index >= todo.count) return;
+    todo.item[index].done = !todo.item[index].done;
+    todo_save();
+}
+#endif
 
 const ui_app_t ui_app_todo = {&foil_icon_todo, "할 일", todo_screen, todo_key, NULL, NULL, NULL, NULL};

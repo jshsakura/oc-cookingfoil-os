@@ -95,4 +95,21 @@ static void world_tick(bool showing)
     if (showing && ui_time().tm_min != minute) ui_again();
 }
 
+#ifdef FOIL_TABLET
+int ui_world_minute(int zone, const char **name)
+{
+    struct tm here = ui_time();
+    const struct tm there = foil_zone_time(zone, mktime(&here));
+    *name = foil_zone_name(zone);
+    return there.tm_hour * 60 + there.tm_min;
+}
+
+int ui_month(int *days)
+{
+    const struct tm now = ui_time();
+    *days = foil_month_days(now.tm_year + 1900, now.tm_mon);
+    return foil_weekday(now.tm_year + 1900, now.tm_mon, 1);
+}
+#endif
+
 const ui_app_t ui_app_world = {&foil_icon_world, "세계 시계", world_screen, NULL, world_tick, NULL, NULL, NULL};

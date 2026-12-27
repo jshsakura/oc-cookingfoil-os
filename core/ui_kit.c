@@ -6,6 +6,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 ui_t ui;
 
@@ -65,9 +66,15 @@ void ui_kit_start(void)
     lv_style_transition_dsc_init(&sink, moved, lv_anim_path_ease_out, SINK_MS, 0, NULL);
     lv_style_transition_dsc_init(&spring, moved, lv_anim_path_overshoot, SPRING_MS, 0, NULL);
     lv_style_init(&held);
+#ifdef FOIL_TABLET
+    lv_style_set_transform_width(&held, -P(7));
+    lv_style_set_transform_height(&held, -P(5));
+    lv_style_set_translate_y(&held, P(4));
+#else
     lv_style_set_transform_width(&held, -P(5));
     lv_style_set_transform_height(&held, -P(3));
     lv_style_set_translate_y(&held, P(2));
+#endif
     lv_style_set_transition(&held, &sink);
     lv_style_init(&sunk);
     lv_style_set_translate_y(&sunk, P(CAP_LIFT - 1));
@@ -76,12 +83,18 @@ void ui_kit_start(void)
 
 lv_font_t *ui_font(int size)
 {
+#ifdef FOIL_TABLET
+    enum { MADE = 48 }; /* its screens stand on stages of three sizes */
+    static FOIL_FAR struct {
+#else
+    enum { MADE = 24 };
     static struct {
+#endif
         int size;
         lv_font_t *font, more, world;
-    } made[24];
+    } made[MADE];
     size = P(size);
-    for (int i = 0; i < 24; i++) {
+    for (int i = 0; i < MADE; i++) {
         if (made[i].font && made[i].size == size) return made[i].font;
         if (!made[i].font) {
             size_t n = 0;
@@ -145,7 +158,7 @@ static void one_line(lv_obj_t *l, int width, const lv_font_t *font)
 lv_obj_t *ui_line(int y, int width, const char *words, const lv_font_t *font, uint32_t color)
 {
     lv_obj_t *l = ui_text(ui.root, words, font, color);
-    if (!ui.wide) {
+    if (!ui_wide()) {
         /* On the round glass a long line runs from rim to rim, not inside a box in the
            middle: as wide as the circle is at the line's narrower edge. */
         const int tall = lv_font_get_line_height(font) * BASE / ui.stage, r = BASE / 2;
@@ -342,6 +355,11 @@ uint32_t ui_tile_color(const char *name)
 {
     uint32_t h = 0;
     for (const char *p = name; *p; p++) h = h * 31 + (uint8_t) *p;
+#ifdef FOIL_TABLET
+    /* The sleeves of SOLO: a colour, not a shade of paper. */
+    static const uint32_t SLEEVES[7] = {0xb9c8f0, 0xffc23d, 0x9fd3c7, 0xf4b6c2, 0xcdbdf2, 0xd6e9a8, 0xf6c9a0};
+    if (ui_wide()) return SLEEVES[h % 7];
+#endif
     return TILES[h % 4];
 }
 
@@ -353,7 +371,7 @@ lv_obj_t *ui_tile(lv_obj_t *parent, const foil_game_t *game, int x, int y, int s
     const int bytes = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
     memcpy(first, game->name, (size_t) bytes);
     lv_obj_t *t = ui_box(parent, x, y, size, size, ui_tile_color(game->name), size / 6);
-    lv_obj_center(ui_text(t, first, letter <= 25 ? &foil_bold_25 : ui_font(letter), 0x55555e));
+    lv_obj_center(ui_text(t, first, letter <= 25 ? &foil_bold_25 : ui_font(letter), ui_wide() ? INK : 0x55555e));
     return t;
 }
 
@@ -593,7 +611,7 @@ void ui_rim_set(lv_obj_t *rim, int percent)
 }
 
 /* As low as a title can be and still fit across the glass. */
-enum { HEAD = 54 };
+enum { HEAD = 54, WIDE_HEAD = 72 };
 
 lv_obj_t *ui_list(const char *heading)
 {
@@ -605,6 +623,12 @@ lv_obj_t *ui_list(const char *heading)
     lv_obj_set_style_pad_top(l, P(HEAD + 14), 0);
     lv_obj_set_style_pad_bottom(l, P(120), 0);
     lv_obj_set_style_pad_row(l, P(8), 0);
+    if (ui_wide()) {
+        lv_obj_set_pos(l, 20, 0);
+        lv_obj_set_size(l, ui.page_w - 40, ui.stage);
+        lv_obj_set_style_pad_top(l, WIDE_HEAD + 4, 0);
+        lv_obj_set_style_pad_bottom(l, 20, 0);
+    }
     lv_obj_set_scroll_dir(l, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(l, LV_SCROLLBAR_MODE_OFF);
     ui_head(heading);
@@ -621,6 +645,15 @@ uint32_t ui_frame_mark(void) { return dark_paper() ? ui.T->ink : ui.T->pill_text
    that ends where the page begins. Whatever scrolls passes under it. */
 void ui_head(const char *heading)
 {
+    if (ui_wide()) {
+        /* As on the Switch: large, at the left of the page. What scrolls passes under its paper. */
+        lv_obj_t *band = ui_box(ui.root, 0, 0, 1, 1, ui.T->paper, 0);
+        lv_obj_set_pos(band, 0, 0);
+        lv_obj_set_size(band, ui.page_w, WIDE_HEAD);
+        lv_obj_t *t = ui_text(band, heading, &foil_bold_25, ui.T->ink);
+        lv_obj_align(t, LV_ALIGN_LEFT_MID, ui.top ? 22 : 78, 0);
+        return;
+    }
     lv_obj_t *head = ui_box(ui.root, 0, 0, BASE, HEAD, ui_frame_tone(), 0);
     lv_obj_t *h = ui_text(head, heading, &foil_bold_25, ui_frame_mark());
     lv_obj_set_height(h, lv_font_get_line_height(&foil_bold_25));
@@ -630,7 +663,7 @@ void ui_head(const char *heading)
     if (size.x <= P(176)) return;
     /* A longer one slides through the whole band and leaves where the glass ends, not at the sides of a box.
        The spaces let it set off where the round glass already shows its first letter. */
-    if (ui.wide) {
+    if (ui_wide()) {
         lv_obj_set_width(h, P(176));
     } else {
         const int space = lv_font_get_glyph_width(&foil_bold_25, ' ', ' ');
@@ -641,7 +674,15 @@ void ui_head(const char *heading)
 }
 
 /* The ground under what is pressed at the bottom of a page, from `top` down: the heading's twin. */
-void ui_foot(int top) { ui_box(ui.root, 0, top, BASE, BASE - top, ui_frame_tone(), 0); }
+void ui_foot(int top)
+{
+    if (!ui_wide()) {
+        ui_box(ui.root, 0, top, BASE, BASE - top, ui_frame_tone(), 0);
+        return;
+    }
+    /* No rim for it to run into: a plate around what stands on it. */
+    ui_box(ui.root, 83, top, BASE - 166, 74, ui_frame_tone(), R_PILL);
+}
 
 void ui_section(lv_obj_t *list, const char *words)
 {
@@ -683,7 +724,7 @@ static lv_obj_t *row_card(lv_obj_t *list, const char *title, void *action, int r
         lead_game = NULL;
     }
     lv_obj_t *t = ui_text(front, title, &foil_bold_25, ui.T->ink);
-    one_line(t, P(342 - 36 - 10 - room - taken), &foil_bold_25);
+    one_line(t, ui_wide() ? ui.page_w - 40 - P(36 + 10 + room + taken) : P(342 - 36 - 10 - room - taken), &foil_bold_25);
     return r;
 }
 
@@ -696,7 +737,8 @@ lv_obj_t *ui_row(lv_obj_t *list, const char *title, const char *value, void *act
         lv_point_t size;
         lv_text_get_size(&size, value, &foil_text_20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         room = size.x * BASE / ui.stage;
-        if (room > 150) room = 150;
+        const int most = ui_wide() ? 330 : 150;
+        if (room > most) room = most;
     }
     lv_obj_t *r = row_card(list, title, action, room);
     if (has) {
@@ -751,6 +793,17 @@ const char *ui_system_words(const foil_game_t *game)
    Butter only while held; a rim of the page's own colour cuts it out of what it lies on. */
 lv_obj_t *ui_rim_tab(bool left, const lv_image_dsc_t *icon, void *action)
 {
+    if (ui_wide()) {
+        /* No rim to hang on: a key at the top of the page, the way back before the title. The menu needs none. */
+        enum { KEY = 44 };
+        lv_obj_t *k = ui_box(ui.root, 0, 0, 1, 1, ui.T->card, R_PILL);
+        lv_obj_set_size(k, KEY, KEY);
+        lv_obj_set_pos(k, left ? 20 : ui.page_w - 20 - KEY, 14);
+        ui_press(k, BUTTER, action);
+        lv_obj_center(ui_icon(k, icon, ui.T->ink));
+        if (left && ui.top) lv_obj_add_flag(k, LV_OBJ_FLAG_HIDDEN);
+        return k;
+    }
     const uint32_t ground = ui_frame_tone(), mark = ui_frame_mark();
     lv_obj_t *tab = ui_box(ui.root, left ? -34 : BASE - 46, 195, 80, 76, ground, R_PILL);
     ui_press(tab, BUTTER, action);
@@ -764,3 +817,111 @@ lv_obj_t *ui_rim_tab(bool left, const lv_image_dsc_t *icon, void *action)
     lv_obj_align(sign, LV_ALIGN_CENTER, P(left ? 14 : -14), 0);
     return tab;
 }
+
+#ifdef FOIL_TABLET
+static void slide_to(void *o, int32_t y) { lv_obj_set_y(o, y); }
+
+void ui_slide(lv_obj_t *o, int from, int to, int ms)
+{
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_exec_cb(&a, slide_to);
+    lv_anim_set_values(&a, from, to);
+    lv_anim_set_duration(&a, ms);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
+}
+
+void ui_letter(uint16_t *pixels, int side, const char *name, uint32_t color, uint32_t ink)
+{
+    char first[5] = {0};
+    const uint8_t lead = (uint8_t) name[0];
+    const int bytes = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+    for (int i = 0; i < bytes && name[i]; i++) first[i] = name[i];
+    if (first[0] >= 'a' && first[0] <= 'z') first[0] -= 32;
+    lv_obj_t *canvas = lv_canvas_create(lv_layer_top());
+    lv_obj_add_flag(canvas, LV_OBJ_FLAG_HIDDEN);
+    lv_canvas_set_buffer(canvas, pixels, side, side, LV_COLOR_FORMAT_RGB565);
+    lv_canvas_fill_bg(canvas, C(color), LV_OPA_COVER);
+    lv_layer_t layer;
+    lv_canvas_init_layer(canvas, &layer);
+    lv_draw_label_dsc_t d;
+    lv_draw_label_dsc_init(&d);
+    d.color = C(ink);
+    d.font = ui_font(side * 46 / 100);
+    d.align = LV_TEXT_ALIGN_CENTER;
+    d.text = first;
+    d.text_local = 1;
+    const int tall = lv_font_get_line_height(d.font);
+    const lv_area_t at = {0, (side - tall) / 2, side - 1, (side + tall) / 2};
+    lv_draw_label(&layer, &d, &at);
+    lv_canvas_finish_layer(canvas, &layer);
+    lv_obj_delete(canvas);
+}
+
+int ui_text_width(const char *text, const lv_font_t *font)
+{
+    lv_point_t size;
+    lv_text_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return size.x;
+}
+
+static void free_head(lv_event_t *e)
+{
+    lv_image_cache_drop(lv_event_get_user_data(e));
+    lv_free(lv_event_get_user_data(e));
+}
+
+lv_obj_t *ui_canvas(lv_obj_t *parent, const uint16_t *pixels, int w, int h)
+{
+    lv_image_dsc_t *image = lv_malloc(sizeof *image);
+    *image = (lv_image_dsc_t) {.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = (uint32_t) w, .h = (uint32_t) h,
+        .stride = (uint32_t) w * 2}, .data_size = (uint32_t) (w * h * 2), .data = (const uint8_t *) pixels};
+    lv_image_cache_drop(image);
+    lv_obj_t *o = lv_image_create(parent);
+    lv_image_set_src(o, image);
+    lv_obj_add_event_cb(o, free_head, LV_EVENT_DELETE, image);
+    return o;
+}
+
+static void free_sheet(lv_event_t *e) { foil_big_free(lv_event_get_user_data(e)); }
+
+lv_obj_t *ui_sheet(lv_obj_t *parent, int w, int h, uint16_t **pixels)
+{
+    *pixels = foil_big_alloc((size_t) w * (size_t) h * 2);
+    if (!*pixels) return NULL;
+    lv_obj_t *o = ui_canvas(parent, *pixels, w, h);
+    lv_obj_add_event_cb(o, free_sheet, LV_EVENT_DELETE, *pixels);
+    return o;
+}
+
+const uint16_t *ui_image_pixels(const lv_image_dsc_t *image) { return image ? (const uint16_t *) image->data : NULL; }
+
+lv_obj_t *ui_code(lv_obj_t *parent, const char *data, int size)
+{
+    lv_obj_t *card = ui_box(parent, 0, 0, size, size, 0xffffff, R_MID);
+    lv_obj_t *code = lv_qrcode_create(card);
+    lv_qrcode_set_size(code, size - 20);
+    lv_qrcode_set_dark_color(code, C(INK));
+    lv_qrcode_set_light_color(code, C(0xffffff));
+    lv_qrcode_update(code, data, (uint32_t) strlen(data));
+    lv_obj_center(code);
+    return card;
+}
+
+void ui_since(int64_t when, char *out, size_t size)
+{
+    struct tm now = ui_time();
+    out[0] = 0;
+    if (!when) return;
+    const int64_t minutes = now.tm_year > 124 ? (mktime(&now) - when) / 60 : -1;
+    if (minutes >= 0 && minutes < 60) snprintf(out, size, ui_word("%d분 전"), minutes ? (int) minutes : 1);
+    else if (minutes >= 0 && minutes < 24 * 60) snprintf(out, size, ui_word("%d시간 전"), (int) (minutes / 60));
+    else {
+        const time_t t = (time_t) when;
+        localtime_r(&t, &now);
+        snprintf(out, size, "%d.%02d.%02d", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday);
+    }
+}
+#endif

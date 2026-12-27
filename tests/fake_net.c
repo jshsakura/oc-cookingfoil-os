@@ -1,3 +1,4 @@
+#include "lvgl.h"
 /* Stands in for the network while the screens are drawn: FOIL_FAKE_NET picks the state.
  * On the web page it is a paired hub that has the four games the page carries, and canned answers. */
 #include <stdlib.h>
@@ -77,6 +78,22 @@ const char *foil_wifi_setup_name(void) { return "CookingFoil-1A2B"; }
 const char *foil_wifi_setup_key(void) { return "48213370"; }
 const char *foil_wifi_setup_page(void) { return "http://192.168.4.1"; } /* the chip default, privacy-ok */
 void foil_wifi_forget(void) {}
+#ifdef FOIL_TABLET
+static uint32_t look_began;
+void foil_wifi_look(void) { look_began = lv_tick_get(); }
+foil_look_t foil_wifi_looking(void) { return !look_began ? FOIL_LOOK_IDLE : lv_tick_elaps(look_began) < 700 ? FOIL_LOOK_BUSY : FOIL_LOOK_DONE; }
+int foil_wifi_seen_count(void) { return foil_wifi_looking() == FOIL_LOOK_DONE ? 5 : 0; }
+bool foil_wifi_seen(int i, char name[33], int *strength, bool *locked)
+{
+    static const char *const NAMES[] = {"우리집 와이파이", "home-5G", "Upstairs", "cafe-guest", "printer"};
+    if (i < 0 || i >= foil_wifi_seen_count()) return false;
+    snprintf(name, 33, "%s", NAMES[i]);
+    *strength = 3 - i / 2;
+    *locked = i != 3;
+    return true;
+}
+void foil_net_join(const char *name, const char *password) { printf("JOIN %s %s\n", name, password); }
+#endif
 foil_hub_state_t foil_hub_state(void) { const int m = mode(); return m <= 3 ? FOIL_HUB_NONE : m == 4 ? FOIL_HUB_WAITING : m == 5 ? FOIL_HUB_UNREACHABLE : FOIL_HUB_READY; }
 const char *foil_hub_address(void) { return mode() >= 3 ? "hub.example.com" : ""; }
 void foil_hub_set_address(const char *a) { (void) a; }
@@ -157,3 +174,8 @@ int foil_voice_level(void) { static const int L[] = {20, 65, 90, 40, 75, 30, 100
 int foil_voice_used(void) { return voice_at / 15; }
 const char *foil_voice_words(void) { return "어제 하던 게임 뭐였지?"; }
 void foil_voice_taken(void) { voice = FOIL_VOICE_IDLE; }
+
+/* No newer firmware is ever offered here. */
+void foil_update_check(void) {}
+void foil_update_state(foil_update_t *out) { *out = (foil_update_t) {0}; }
+bool foil_update_start(void) { return false; }

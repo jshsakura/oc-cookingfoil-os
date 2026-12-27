@@ -1,0 +1,8 @@
+[package]
+name = "paint"
+version = "0.1.0"
+edition = "2021"
+description = "The pictures the tablet draws pixel by pixel. Apart from its screens because these are built to be fast, not small"
+
+[lib]
+crate-type = ["rlib"]

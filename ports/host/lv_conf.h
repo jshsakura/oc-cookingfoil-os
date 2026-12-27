@@ -7,6 +7,7 @@
 #define LV_USE_STDLIB_SPRINTF LV_STDLIB_CLIB
 #define LV_DEF_REFR_PERIOD 16
 /* Not used, so not built; the device leaves out the same. */
+#define LV_USE_TJPGD 1 /* covers of songs, core/solo.c */
 #define LV_USE_ANIMIMG 0
 #define LV_USE_ARCLABEL 0
 #define LV_USE_BAR 0

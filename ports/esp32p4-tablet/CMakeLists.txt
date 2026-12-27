@@ -22,7 +22,13 @@ fast(foil ${ROOT}/third_party/gnuboy/*.c ${ROOT}/third_party/nofrendo/*.c ${ROOT
   ${ROOT}/core/play.c ${ROOT}/core/engine*.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/ink.c ${ROOT}/core/wasm_host.c)
 fast(main board.c)
 fast(lvgl__lvgl src/draw/sw/*.c src/draw/lv_draw*.c src/core/lv_refr.c src/core/lv_obj_style.c src/core/lv_obj_pos.c src/core/lv_obj_tree.c
-  src/misc/lv_area.c src/misc/lv_color*.c src/misc/lv_text.c src/misc/lv_circle_buf.c src/font/*.c src/libs/tiny_ttf/*.c src/stdlib/*.c)
+  src/misc/lv_area.c src/misc/lv_color*.c src/misc/lv_text.c src/misc/lv_circle_buf.c src/misc/lv_event.c src/misc/lv_array.c src/misc/lv_ll.c src/misc/lv_style.c src/core/lv_obj.c src/core/lv_obj_event.c src/font/*.c src/libs/tiny_ttf/*.c src/stdlib/*.c)
+
+# FOIL_BUILD in the environment, such as 12.27-19:54, is shown beside the version.
+if(DEFINED ENV{FOIL_BUILD})
+  idf_component_get_property(foil_lib foil COMPONENT_LIB)
+  set_property(SOURCE ${CMAKE_CURRENT_LIST_DIR}/../../core/ui.c TARGET_DIRECTORY ${foil_lib} APPEND PROPERTY COMPILE_DEFINITIONS "FOIL_BUILD=\"$ENV{FOIL_BUILD}\"")
+endif()
 
 # The WebAssembly runtime names memory that code can be written to, which this chip keeps shut.
 # It asks for some only for compiled cartridges, and ours are interpreted.

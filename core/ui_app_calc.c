@@ -94,6 +94,8 @@ static void calc_screen(void)
                     {{"C", K_CLEAR}, {"0", 0}, {".", K_DOT}, {"+", K_ADD}}};
     const bool dark = (ui.T->paper >> 8 & 255) < 128;
     ui_head("계산기");
+    /* On the tablet the answer is a key of the pad, as tall as the pad is. */
+    const int left = ui_wide() ? 82 : 113;
     calc.show = ui_line(74, 330, "", ui_font(42), ui.T->ink);
     calc.note = ui_line(126, 300, "", &foil_text_20, ui.T->quiet);
     for (int row = 0; row < 4; row++) {
@@ -102,10 +104,17 @@ static void calc_screen(void)
             const bool sign = key >= K_ADD, clear = key == K_CLEAR;
             const uint32_t ground = sign ? (dark ? ui.T->line : ui.T->pill) : ui.T->card;
             const uint32_t ink = clear ? ALERT : sign && !dark ? ui.T->pill_text : ui.T->ink;
-            lv_obj_t *k = ui_box(ui.root, 113 + col * 62, 156 + row * 62, 54, 54, ground, R_PILL);
+            lv_obj_t *k = ui_box(ui.root, left + col * 62, 156 + row * 62, 54, 54, ground, R_PILL);
             ui_press(k, sign && !dark ? ui_shade(ground, 80) + 0x141418 : ui.T->line, ACT(A_TOOL, key));
             lv_obj_center(ui_text(k, KEYS[row][col].mark, ui_font(28), ink));
         }
+    }
+    if (ui_wide()) {
+        lv_obj_t *equals = ui_box(ui.root, left + 4 * 62, 156, 54, 3 * 62 + 54, BUTTER, R_PILL);
+        ui_press(equals, BUTTER_DOWN, ACT(A_TOOL, K_EQUALS));
+        lv_obj_center(ui_text(equals, "=", ui_font(28), INK));
+        calc_show();
+        return;
     }
     /* The answer is asked for on the right rim, across from the way back. */
     lv_obj_t *equals = ui_box(ui.root, BASE - 50, 191, 84, 84, BUTTER, R_PILL);

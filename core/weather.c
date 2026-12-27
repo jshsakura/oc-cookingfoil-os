@@ -24,7 +24,7 @@ static struct {
     int seen;
 } sky = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
-static void kept_path(char *out, size_t size) { snprintf(out, size, "%s/config/weather.json", port_data_dir()); }
+static void kept_path(char *out, size_t size) { snprintf(out, size, "%s/config/weather.json", port_home_dir()); }
 
 static int whole(const char *value)
 {

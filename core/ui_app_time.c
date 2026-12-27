@@ -199,6 +199,17 @@ static void timer_tick(bool showing)
 
 static int64_t timer_due(void) { return timer.running ? timer.until : 0; }
 
+#ifdef FOIL_TABLET
+int ui_timer_left(int *whole, bool *running)
+{
+    *whole = (int) (timer.whole / 1000);
+    *running = timer.running;
+    return (int) (span_left(&timer) / 1000);
+}
+
+void ui_timer_toggle(void) { span_toggle(&timer); }
+#endif
+
 const ui_app_t ui_app_timer = {&foil_icon_timer, "타이머", timer_screen, timer_key, timer_tick, timer_due, NULL, NULL};
 
 /* ------------------------------------------------------------------ the pomodoro */

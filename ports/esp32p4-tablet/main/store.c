@@ -6,13 +6,16 @@
  * erases is refused before it reaches the wire.
  */
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
 #include "board.h"
 #include "driver/sdmmc_host.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "port.h"
@@ -99,6 +102,76 @@ void store_card_print(void)
            (unsigned) (total >> 20), (unsigned) (free_bytes >> 20));
 }
 
+static bool copy_file(const char *from, const char *to)
+{
+    enum { PIECE = 16384 };
+    FILE *in = fopen(from, "rb"), *out = in ? fopen(to, "wb") : NULL;
+    char *piece = out ? malloc(PIECE) : NULL;
+    bool good = piece != NULL;
+    for (size_t n; good && (n = fread(piece, 1, PIECE, in)) > 0;) good = fwrite(piece, 1, n, out) == n;
+    if (in) good = good && !ferror(in), fclose(in);
+    if (out) good = fclose(out) == 0 && good;
+    free(piece);
+    if (out && !good) remove(to);
+    return good;
+}
+
+/* What is kept on a card. A card without these cannot be used. */
+static const char *const KEPT[] = {"games", "saves", "config", "notes", "chats", "rec", "art", "info"};
+enum { KINDS = sizeof KEPT / sizeof *KEPT };
+#define SHARED CARD_HOME "/config/shared"
+
+/* The first time a card is used it gets what the device holds, which keeps its own. What the card has
+ * already is left as it is. Cut short, it is gone on with at the next start. */
+static void share_with_card(void)
+{
+    char from[300], to[300], temp[310];
+    struct stat st;
+    bool all = true;
+    if (stat(SHARED, &st) == 0) return;
+    for (size_t i = 0; i < KINDS; i++) {
+        if (!strcmp(KEPT[i], "config")) continue; /* never leaves the device */
+        snprintf(from, sizeof from, FLASH "/%s", KEPT[i]);
+        DIR *d = opendir(from);
+        for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
+            snprintf(from, sizeof from, FLASH "/%s/%.250s", KEPT[i], e->d_name);
+            snprintf(to, sizeof to, CARD_HOME "/%s/%.250s", KEPT[i], e->d_name);
+            snprintf(temp, sizeof temp, "%s.foilnew", to);
+            if (stat(from, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+            if (stat(to, &st) == 0) continue;
+            /* Any other trouble than "not there" is no leave to write. */
+            if (errno == ENOENT && copy_file(from, temp) && rename(temp, to) == 0) continue;
+            ESP_LOGW(TAG, "a file did not reach the card");
+            all = false;
+        }
+        if (d) closedir(d);
+    }
+    FILE *f = all ? fopen(SHARED, "wb") : NULL;
+    if (f) fclose(f);
+}
+
+/* Has it our folders, and does it take a file and give it back? */
+static bool is_usable(void)
+{
+    static const char TRY[] = CARD_HOME "/config/try";
+    char path[64], back[4] = "";
+    mkdir(CARD_HOME, 0775);
+    for (size_t i = 0; i < KINDS; i++) {
+        snprintf(path, sizeof path, CARD_HOME "/%s", KEPT[i]);
+        mkdir(path, 0775);
+        struct stat st;
+        if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+    }
+    FILE *f = fopen(TRY, "wb");
+    bool good = f && fwrite("foil", 1, 4, f) == 4;
+    if (f) good = fclose(f) == 0 && good;
+    f = good ? fopen(TRY, "rb") : NULL;
+    good = f && fread(back, 1, 4, f) == 4 && !memcmp(back, "foil", 4);
+    if (f) fclose(f);
+    remove(TRY);
+    return good;
+}
+
 static void folders(const char *home)
 {
     static const char *const names[] = {"", "/games", "/saves", "/config"};
@@ -116,33 +189,43 @@ void store_start(void)
 #if CONFIG_FOIL_SD_CARD
     on_card = store_card_mount();
 #endif
-    folders(port_data_dir());
+    folders(FLASH);
+    if (on_card && !is_usable()) {
+        ESP_LOGW(TAG, "the card takes no files, so the device keeps its own");
+        on_card = false;
+    }
+    if (on_card) share_with_card();
 }
 
 bool store_on_card(void) { return on_card; }
+bool port_on_card(void) { return on_card; }
+const char *port_home_dir(void) { return FLASH; }
 const char *port_data_dir(void) { return on_card ? CARD_HOME : FLASH; }
 
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes)
 {
     *total = *free_bytes = 0;
-    if (!on_card || card) esp_vfs_fat_info(on_card ? CARD : FLASH, total, free_bytes);
+    esp_vfs_fat_info(on_card ? CARD : FLASH, total, free_bytes);
 }
 
+/* A card that is gone is not unmounted: another thread may be in the middle of a file on it, and all it gets is
+ * an error. When a card is in again the device starts anew, for the one that comes may be another, or have
+ * been written to elsewhere. */
 bool store_card_lost(void)
 {
     static int64_t asked_at;
     static int silent;
+    static bool is_lost;
     const int64_t now = esp_timer_get_time();
     if (!on_card || now - asked_at < ASK_EVERY_US) return false;
     asked_at = now;
-    if (!card) {
-        if (store_card_mount()) ESP_LOGW(TAG, "the card is back");
+    if (is_lost) {
+        static sdmmc_card_t probe;
+        if (sdmmc_card_init(&card->host, &probe) == ESP_OK) esp_restart();
         return false;
     }
     silent = sdmmc_get_status(card) == ESP_OK ? 0 : silent + 1;
     if (silent < 2) return false;
-    silent = 0;
-    esp_vfs_fat_sdcard_unmount(CARD, card);
-    card = NULL;
+    is_lost = true;
     return true;
 }

@@ -320,6 +320,21 @@ static struct {
 } fake;
 static port_point_t seen[FINGERS];
 static int seen_count;
+/* A tap is over sooner than a large picture is drawn, and the chip says "nobody" now and then in the
+ * middle of a press: a finger stays for at least so long, and is gone only when it has been for a while. */
+enum { STAYS_US = 90000, GONE_US = 30000 };
+/* The last presses as the chip told them, for the serial line. */
+static struct {
+    int16_t raw_x, raw_y, x, y;
+    int ms;
+} presses[8];
+static unsigned press_count;
+/* A second finger came down elsewhere while the first was still held for show: whoever asks next is told
+ * "nobody" once, or two taps would look like one that jumped. */
+static bool owes_release;
+static int64_t came;
+enum { ELSEWHERE = 48 };
+static bool is_elsewhere(port_point_t a, port_point_t b) { return abs(a.x - b.x) > ELSEWHERE || abs(a.y - b.y) > ELSEWHERE; }
 static _Atomic int trim_x = 1000, trim_dx, trim_y = 1000, trim_dy;
 
 void port_touch_trim(const int trim[4])
@@ -340,6 +355,8 @@ static int16_t trimmed(int v, int stretch, int shift, int size)
 static void touch_task(void *unused)
 {
     (void) unused;
+    int64_t left = 0;
+    bool gap = false;
     for (;;) {
         esp_lcd_touch_point_data_t data[FINGERS];
         uint8_t n = 0;
@@ -347,9 +364,20 @@ static void touch_task(void *unused)
         if (esp_lcd_touch_read_data(touch) == ESP_OK) {
             if (esp_lcd_touch_get_data(touch, data, &n, FINGERS) != ESP_OK) n = 0;
             xSemaphoreTake(touch_lock, portMAX_DELAY);
+            const port_point_t was = seen[0];
             for (int i = 0; i < n; i++)
                 seen[i] = (port_point_t){trimmed(data[i].x, trim_x, trim_dx, WIDTH), trimmed(data[i].y, trim_y, trim_dy, HEIGHT)};
-            seen_count = n;
+            const int64_t at = esp_timer_get_time();
+            const bool is_other = n && seen_count && gap && is_elsewhere(was, seen[0]);
+            owes_release |= is_other;
+            gap = !n;
+            if (n && (!seen_count || is_other)) {
+                came = at;
+                presses[press_count++ % 8] = (typeof(presses[0])){(int16_t) data[0].x, (int16_t) data[0].y, seen[0].x, seen[0].y, 0};
+            }
+            if (n) left = at;
+            else if (seen_count) presses[(press_count - 1) % 8].ms = (int) ((left - came) / 1000);
+            if (n || (!owes_release && at - left > GONE_US && at - came > STAYS_US)) seen_count = n;
             if (n) fake.on = false;
             xSemaphoreGive(touch_lock);
         }
@@ -380,6 +408,12 @@ static void touch_start(void)
     xTaskCreatePinnedToCore(touch_task, "touch", 4096, NULL, 6, NULL, 0);
 }
 
+void board_touch_print(void)
+{
+    for (unsigned i = press_count > 8 ? press_count - 8 : 0; i < press_count; i++)
+        printf("PRESS %u raw=%d,%d at=%d,%d ms=%d\n", i, presses[i % 8].raw_x, presses[i % 8].raw_y, presses[i % 8].x, presses[i % 8].y, presses[i % 8].ms);
+}
+
 void board_fake_touch(int x, int y, bool down)
 {
     xSemaphoreTake(touch_lock, portMAX_DELAY);
@@ -395,6 +429,9 @@ int port_touch(port_point_t *points, int max)
     xSemaphoreTake(touch_lock, portMAX_DELAY);
     if (fake.on) {
         if (fake.down && max > 0) points[n++] = fake.at;
+    } else if (owes_release) {
+        owes_release = false;
+        came = esp_timer_get_time();
     } else {
         for (; n < seen_count && n < max; n++) points[n] = seen[n];
     }
@@ -404,18 +441,145 @@ int port_touch(port_point_t *points, int max)
 
 /* ------------------------------------------------------------------- interface */
 
+/* rust/tablet/src/reveal.rs */
+typedef void paint_t(void *ctx, int x, int y, int w, int h);
+size_t foil_reveal_size(void);
+void foil_reveal_begin(void *reveal, int x, int y, int side, bool closing);
+bool foil_reveal_step(void *reveal, uint32_t ms, paint_t *paint, void *ctx);
+void foil_reveal_open(const void *reveal, int x1, int y1, int x2, int y2, paint_t *paint, void *ctx);
+
+/* One screen opening over another: LVGL draws into `next`, laid out like the glass, and the glass gets it bit by bit. */
+static struct {
+    enum { STILL, DRAWING, OPENING } state;
+    void *shape;
+    uint16_t *next;
+    int64_t began;
+    int steps, worst_us;
+} reveal;
+
+/* With the panel held. */
+static void uncover(void *ctx, int x, int y, int w, int h)
+{
+    (void) ctx;
+    for (int row = y; row < y + h; row++) {
+        uint16_t *to = spot(x + w - 1, row);
+        memcpy(to, reveal.next + (to - glass), (size_t) w * 2);
+    }
+}
+
+static bool open_further(uint32_t ms)
+{
+    xSemaphoreTake(panel_lock, portMAX_DELAY);
+    const bool more = foil_reveal_step(reveal.shape, ms, uncover, NULL);
+    sync_rows(0, HEIGHT);
+    window.stale = true;
+    xSemaphoreGive(panel_lock);
+    return more;
+}
+
+/* The other core's share of a picture. */
+static struct {
+    TaskHandle_t task, asked;
+    void (*work)(void *);
+    void *ctx;
+} other;
+
+static void other_task(void *ctx)
+{
+    (void) ctx;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        other.work(other.ctx);
+        xTaskNotifyGive(other.asked);
+    }
+}
+
+void port_both(void (*work)(void *), void *ctx)
+{
+    if (!other.task) xTaskCreatePinnedToCore(other_task, "draw", 6144, NULL, uxTaskPriorityGet(NULL), &other.task, !xPortGetCoreID());
+    if (!other.task) return work(ctx);
+    other.asked = xTaskGetCurrentTaskHandle();
+    other.work = work;
+    other.ctx = ctx;
+    xTaskNotifyGive(other.task);
+    work(ctx);
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+}
+
+static struct { int64_t began; int frames, all_us, worst_us; } live;
+
+bool port_revealing(void) { return reveal.state != STILL; }
+
+uint16_t *port_glass_hold(int x, int y)
+{
+    live.began = esp_timer_get_time();
+    xSemaphoreTake(panel_lock, portMAX_DELAY);
+    return spot(x, y);
+}
+
+void port_glass_free(int y, int h)
+{
+    sync_rows(y, h);
+    window.stale = true;
+    xSemaphoreGive(panel_lock);
+    if (h < 200) return; /* only whole pictures are counted */
+    const int took = (int) (esp_timer_get_time() - live.began);
+    live.frames++;
+    live.all_us += took;
+    if (took > live.worst_us) live.worst_us = took;
+}
+
+/* How long the pictures drawn on the glass itself took since it was asked last. */
+void board_live_stat(int *frames, int *mean_us, int *worst_us)
+{
+    *frames = live.frames, *mean_us = live.frames ? live.all_us / live.frames : 0, *worst_us = live.worst_us;
+    live.frames = live.all_us = live.worst_us = 0;
+}
+
+void port_reveal(int x, int y, int side, bool closing)
+{
+    if (reveal.state != STILL) open_further(UINT32_MAX);
+    reveal.state = STILL;
+    if (!reveal.next) reveal.next = heap_caps_malloc(WIDTH * HEIGHT * 2, MALLOC_CAP_SPIRAM);
+    if (!reveal.shape) reveal.shape = heap_caps_calloc(1, foil_reveal_size(), MALLOC_CAP_SPIRAM);
+    if (!reveal.next || !reveal.shape) return;
+    foil_reveal_begin(reveal.shape, x, y, side, closing);
+    reveal.state = DRAWING;
+    reveal.began = esp_timer_get_time();
+    reveal.steps = reveal.worst_us = 0;
+}
+
+bool board_reveal(void)
+{
+    if (reveal.state == STILL) return false;
+    const int64_t now = esp_timer_get_time();
+    if (reveal.state == DRAWING && now - reveal.began < 1000000) return true;
+    if (!open_further(reveal.state == DRAWING ? UINT32_MAX : (uint32_t) ((now - reveal.began) / 1000))) reveal.state = STILL;
+    const int took = (int) (esp_timer_get_time() - now);
+    reveal.steps++;
+    if (took > reveal.worst_us) reveal.worst_us = took;
+    return true;
+}
+
+void board_reveal_stat(int *steps, int *worst_us) { *steps = reveal.steps, *worst_us = reveal.worst_us; }
+
+static int64_t flush_us; /* of the picture being drawn, the part spent handing it to the panel */
+
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
+    const int64_t began = esp_timer_get_time();
     const int w = lv_area_get_width(area), h = lv_area_get_height(area);
     const uint16_t *from = (const uint16_t *) pixels;
     xSemaphoreTake(panel_lock, portMAX_DELAY);
     for (int y = 0; y < h; y++, from += w) {
-        uint16_t *to = spot(area->x2, area->y1 + y);
+        uint16_t *to = (reveal.state == STILL ? glass : reveal.next) + (spot(area->x2, area->y1 + y) - glass);
         for (int x = 0; x < w; x++) to[x] = from[w - 1 - x];
     }
+    if (reveal.state == OPENING) foil_reveal_open(reveal.shape, area->x1, area->y1, area->x2, area->y2, uncover, NULL);
     sync_rows(area->y1, h);
     game_covered(area);
     xSemaphoreGive(panel_lock);
+    flush_us += esp_timer_get_time() - began;
     lv_display_flush_ready(display);
 }
 
@@ -435,18 +599,23 @@ static void read_pointer(lv_indev_t *indev, lv_indev_data_t *data)
 }
 
 /* How long the interface took to draw its last picture, and the longest so far. */
-static int render_ms, render_worst_ms;
+static int render_ms, render_worst_ms, flush_ms;
 static int64_t render_began;
 
 static void on_render(lv_event_t *e)
 {
     if (lv_event_get_code(e) == LV_EVENT_RENDER_START) {
         render_began = esp_timer_get_time();
+        flush_us = 0;
         return;
     }
+    if (reveal.state == DRAWING) reveal.state = OPENING, reveal.began = esp_timer_get_time();
     render_ms = (int) ((esp_timer_get_time() - render_began) / 1000);
+    flush_ms = (int) (flush_us / 1000);
     if (render_ms > render_worst_ms) render_worst_ms = render_ms;
 }
+
+int board_flush_ms(void) { return flush_ms; }
 
 int board_render_ms(bool worst)
 {
@@ -458,11 +627,9 @@ int board_render_ms(bool worst)
 void board_display(void)
 {
     /* Drawn in the near memory, which is far faster than drawing on the glass's own. */
-    const size_t bytes = WIDTH * UI_LINES * 2;
-    void *buffer = heap_caps_aligned_alloc(64, bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    assert(buffer);
+    static uint8_t buffer[WIDTH * UI_LINES * 2] __attribute__((aligned(64))); /* set aside at link time: the radio's driver starts first */
     lv_display_t *display = lv_display_create(WIDTH, HEIGHT);
-    lv_display_set_buffers(display, buffer, NULL, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_buffers(display, buffer, NULL, sizeof buffer, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, flush);
     lv_display_add_event_cb(display, on_render, LV_EVENT_RENDER_START, NULL);
     lv_display_add_event_cb(display, on_render, LV_EVENT_RENDER_READY, NULL);
@@ -511,9 +678,11 @@ static void sound_start(void)
     if (!speaker) ESP_LOGE(TAG, "sound chip did not answer");
 }
 
-bool port_audio_open(void)
+bool port_audio_open(void) { return port_audio_open_at(32000); }
+
+bool port_audio_open_at(int rate)
 {
-    esp_codec_dev_sample_info_t format = {.bits_per_sample = 16, .channel = 2, .sample_rate = 32000};
+    esp_codec_dev_sample_info_t format = {.bits_per_sample = 16, .channel = 2, .sample_rate = (uint32_t) rate};
     if (!speaker || esp_codec_dev_open(speaker, &format) != ESP_CODEC_DEV_OK) return false;
     esp_codec_dev_set_out_vol(speaker, 70);
     return true;

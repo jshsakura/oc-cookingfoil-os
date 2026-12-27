@@ -62,6 +62,15 @@ const char *foil_wifi_setup_key(void);
 /* The address of the page, for a phone that does not open it by itself. */
 const char *foil_wifi_setup_page(void);
 void foil_wifi_forget(void);
+#ifdef FOIL_TABLET
+/* Looks for networks, to pick one on the device itself. */
+typedef enum { FOIL_LOOK_IDLE, FOIL_LOOK_BUSY, FOIL_LOOK_DONE, FOIL_LOOK_FAILED } foil_look_t;
+void foil_wifi_look(void);
+foil_look_t foil_wifi_looking(void);
+int foil_wifi_seen_count(void);
+/* False when there is no such one. */
+bool foil_wifi_seen(int index, char name[33], int *strength, bool *locked);
+#endif
 
 foil_hub_state_t foil_hub_state(void);
 /* The hub's address as the person typed it; "" when none. */

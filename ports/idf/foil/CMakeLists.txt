@@ -68,5 +68,10 @@ set_source_files_properties(${GB} ${W4} ${NES} ${WAMR} ${ASSETS} PROPERTIES COMP
 set_source_files_properties(${ROOT}/core/engine_nes.c ${NES} PROPERTIES INCLUDE_DIRECTORIES ${ROOT}/third_party/nofrendo)
 
 include(${ROOT}/ports/rust.cmake)
-foil_rust(rust)
+if(CONFIG_IDF_TARGET_ESP32P4)
+  foil_rust(rust TABLET)
+  target_compile_definitions(${COMPONENT_LIB} PUBLIC FOIL_TABLET=2)
+else()
+  foil_rust(rust)
+endif()
 target_link_libraries(${COMPONENT_LIB} INTERFACE foil_rust)

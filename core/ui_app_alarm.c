@@ -25,7 +25,7 @@ static struct {
     lv_obj_t *hour, *minute;
 } alarms = {.open = -1};
 
-static void path_of(char *out, size_t size) { snprintf(out, size, "%s/config/alarms.txt", port_data_dir()); }
+static void path_of(char *out, size_t size) { snprintf(out, size, "%s/config/alarms.txt", port_home_dir()); }
 
 static bool clock_known(void) { return ui_time().tm_year > 124; }
 

@@ -123,11 +123,13 @@ static void owned(lv_obj_t *list, int index, bool armed, bool saved)
 bool ui_game_stale(void)
 {
     const screen_t s = ui_now();
+    if (ui_wide()) return (s == S_DETAIL || s == S_ITEM) && ui_tab_game_stale();
     return (s == S_DETAIL || s == S_ITEM) && (foil_about_seen() != seen || (s == S_ITEM && foil_art_arrivals() != art_seen));
 }
 
 void ui_detail_screen(int index, int armed)
 {
+    if (ui_wide()) return ui_tab_game(index, -1, armed);
     if (index < 0 || index >= foil_game_count) return ui_go(S_HOME);
     const foil_game_t *g = &foil_games[index];
     const bool saved = foil_game_has_save(g);
@@ -144,6 +146,7 @@ void ui_item_pick(int index) { item_at = index; }
 
 void ui_item_screen(int armed)
 {
+    if (ui_wide()) return ui_tab_game(-1, item_at, armed);
     art_seen = foil_art_arrivals();
     seen = foil_about_seen();
     const foil_store_item_t *item = foil_store_state() == FOIL_STORE_READY && item_at >= 0 ? foil_store_item(item_at) : NULL;

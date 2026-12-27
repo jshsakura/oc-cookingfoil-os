@@ -18,7 +18,12 @@
 
 #define STORE_MAX 256
 #define PAGE_SIZE 200 /* the most the hub gives at once: each call is a handshake of its own */
-#define SHELF 9 /* the games a shelf holds */
+/* The games a shelf holds. */
+#ifdef FOIL_TABLET
+#define SHELF 24 /* two pages of its store */
+#else
+#define SHELF 9
+#endif
 #define SPARE_BYTES (256 * 1024)
 #define APP_MAX (256 * 1024) /* what the hub takes a cartridge up to */
 
@@ -198,7 +203,7 @@ typedef struct {
 
 static void kept_path(char *out, size_t size, const char *system, foil_order_t order)
 {
-    snprintf(out, size, "%s/config/shop-%s-%d.bin", port_data_dir(), strcmp(system, "*") ? system : "all", (int) order);
+    snprintf(out, size, "%s/config/shop-%s-%d.bin", port_home_dir(), strcmp(system, "*") ? system : "all", (int) order);
 }
 
 static int64_t clock_now(void) { return time(NULL) >= CLOCK_SET ? time(NULL) : 0; }
@@ -694,6 +699,45 @@ static void open_list(const char *system, const char *query, foil_order_t order)
     free(kept);
 }
 
+#ifdef FOIL_TABLET
+int hub_games(const char *json, foil_store_item_t *out, int most)
+{
+    struct foil_entry *entries = calloc(STORE_MAX, sizeof *entries);
+    int count = 0;
+    if (!entries) return 0;
+    add_games(json, entries, &count);
+    if (count > most) count = most;
+    for (int i = 0; i < count; i++) out[i] = entries[i].item;
+    free(entries);
+    return count;
+}
+
+bool hub_store_lay(const foil_store_item_t *items, int count)
+{
+    struct foil_entry *entries = calloc((size_t) count, sizeof *entries);
+    if (!entries) return false;
+    for (int i = 0; i < count; i++) entries[i].item = items[i];
+    lock();
+    const bool good = net.getting < 0;
+    if (good) {
+        drop_newer();
+        free(net.entries);
+        net.entries = entries;
+        net.count = net.total = count;
+        net.store = FOIL_STORE_READY;
+        net.list_wanted = net.look_wanted = false;
+        net.error[0] = 0;
+        entries = NULL;
+        /* No system is chosen by it, so the store itself starts from its first page again. */
+        net.shop_system[0] = net.shop_query[0] = 0;
+        net.shop_order = FOIL_BY_NAME;
+    }
+    unlock();
+    free(entries);
+    return good;
+}
+#endif
+
 bool foil_store_repair(void)
 {
     lock();
@@ -920,7 +964,7 @@ bool foil_update_start(void)
     while (hlen > 0 && hub[hlen - 1] == '/') hub[--hlen] = 0;
 
     char path[200], body[512];
-    snprintf(path, sizeof path, "%s/config/update.conf", port_data_dir());
+    snprintf(path, sizeof path, "%s/config/update.conf", port_home_dir());
     const int n = snprintf(body, sizeof body, "url=%s/api/homebrew/%s/download\ntoken=%s\nsha256=%s\n", hub, id, token, sha);
     if (n <= 0 || (size_t) n >= sizeof body || !foil_write_file(path, body, (size_t) n)) return false;
 

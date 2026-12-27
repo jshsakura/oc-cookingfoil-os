@@ -7,6 +7,7 @@
 #include "app.h"
 #include "engine.h"
 #include "port.h"
+#include "solo.h"
 
 enum {
     RATE = 16000,
@@ -319,6 +320,7 @@ static void *run(void *ctx)
 static bool start(const char *path, foil_rec_state_t as)
 {
     foil_rec_stop(false);
+    foil_solo_quiet();
     if (snprintf(rec.path, sizeof rec.path, "%s", path) >= (int) sizeof rec.path) return false;
     rec.stop = rec.drop = rec.last = rec.full = false;
     rec.blocks = rec.level = 0;

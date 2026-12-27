@@ -55,6 +55,8 @@ const lv_image_dsc_t *foil_art(const char *key);
  */
 const lv_image_dsc_t *foil_art_cut(const char *key, int side, int radius);
 int foil_art_cut_room(int side);
+/* How many bytes the cut posters of one size may take; for a board with more memory. */
+void foil_art_cut_budget(int bytes);
 
 /* Is there a poster on disk? Looks at the folder and reads nothing. Safe from any thread. */
 bool foil_art_has(const char *key);

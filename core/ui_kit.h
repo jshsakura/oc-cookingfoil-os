@@ -44,8 +44,8 @@ typedef enum {
 /* What a press asks for, packed with a number into the pointer LVGL hands back. */
 enum {
     A_GO, A_PICK, A_DETAIL, A_PLAY, A_DELETE, A_THEME, A_PAD, A_BRIGHT, A_VOLUME, A_QUIT, A_REST, A_LANG, A_RING, A_WIFI_SETUP,
-    A_WIFI_FORGET, A_PAIR, A_HUB_FORGET, A_GET, A_CANCEL, A_REFRESH, A_TRIM, A_BACK, A_APP, A_TOOL, A_SHOP, A_FIND, A_KEY, A_PAGE, A_SHOW, A_ITEM, A_ERASE, A_SHELF, A_PALETTE, A_LOCK, A_FACE, A_MARK,
-    A_TICK, A_CLEAN, A_SWEEP, A_BLUE, A_OTA_CHECK, A_OTA_GO,
+    A_WIFI_FORGET, A_PAIR, A_HUB_FORGET, A_GET, A_CANCEL, A_REFRESH, A_TRIM, A_BACK, A_APP, A_TOOL, A_SHOP, A_FIND, A_KEY, A_PAGE, A_SHOW, A_ITEM, A_ERASE, A_SHELF, A_PALETTE, A_LOCK, A_FACE, A_CLOCK, A_MARK,
+    A_TICK, A_CLEAN, A_SWEEP, A_BLUE, A_OTA_CHECK, A_OTA_GO, A_DASH,
 };
 #define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
 
@@ -53,6 +53,9 @@ typedef struct {
     const theme_t *T;
     int stage, x, y; /* the square all screens are drawn in */
     bool wide;
+    /* The tablet (rust/tablet): the page above the menu, and whether the screen is one of the menu's. */
+    int page_x, page_w, page_h; /* page_x: where it begins on the glass. What is put on `root` counts from there */
+    bool top;
     lv_obj_t *root;
 } ui_t;
 extern ui_t ui;
@@ -177,6 +180,7 @@ LV_IMAGE_DECLARE(foil_icon_dice);
 LV_IMAGE_DECLARE(foil_spot_dice);
 LV_IMAGE_DECLARE(foil_icon_plus);
 LV_IMAGE_DECLARE(foil_icon_moon);
+LV_IMAGE_DECLARE(foil_icon_shop);
 LV_IMAGE_DECLARE(foil_icon_open);
 LV_IMAGE_DECLARE(foil_icon_warm);
 LV_IMAGE_DECLARE(foil_icon_rain);
@@ -276,12 +280,20 @@ const char *ui_system_words(const foil_game_t *game);
 
 /* ---- moving around (ui.c) */
 void ui_go(screen_t s);
+void ui_do(void *action); /* as if a key with it had been pressed */
+void ui_sleep(void); /* the light goes out until the next touch */
 /* Draws the screen that is showing again, keeping a list where it was. */
 void ui_again(void);
 void ui_fail(const char *why);
 void ui_on_action(lv_event_t *e);
 screen_t ui_now(void);
 struct tm ui_time(void);
+/* The same for the Rust screens: struct tm differs from one C library to the next. */
+typedef struct {
+    bool set; /* false until the clock has been set */
+    uint8_t month, day, weekday, hour, minute;
+} ui_moment_t;
+void ui_moment(ui_moment_t *out);
 int ui_battery_now(bool *charging);
 bool ui_frozen(void);
 
@@ -350,6 +362,8 @@ void ui_back(void);
 void ui_keys_begin(const char *title, const char *initial, void (*done)(const char *text));
 /* The same with room for a note instead of a line. */
 void ui_keys_begin_long(const char *title, const char *initial, void (*done)(const char *text));
+/* After either: what is typed is an address or a password. */
+void ui_keys_english(void);
 void ui_keys_screen(void);
 void ui_keys_key(int n);
 /* The heading says which page asked: the store shows this when it has no network to use. */
@@ -362,6 +376,72 @@ void ui_blue_act(int which);
 const char *ui_blue_word(void);
 void ui_touch_screen(void);
 /* The apps that come with the system (ui_apps.c). */
+/* The tablet's screens (rust/tablet). A board without them is built with no trace of them. */
+#if defined FOIL_TABLET && FOIL_TABLET == 2 /* a tablet and nothing else: what only round glass needs is left out */
+#define ui_wide() true
+#elif defined FOIL_TABLET
+#define ui_wide() (ui.wide)
+#else
+#define ui_wide() false
+#endif
+void ui_tab_start(void);
+void ui_tab_frame(screen_t s); /* before a screen is drawn: the stage it stands on */
+/* Moves something up or down to where it belongs, softly. */
+void ui_slide(lv_obj_t *o, int from, int to, int ms);
+/* The first letter of a name, as large as SOLO sets it, on a square of colour. */
+void ui_letter(uint16_t *pixels, int side, const char *name, uint32_t color, uint32_t ink);
+int ui_text_width(const char *text, const lv_font_t *font);
+/* Starts a game, or goes on with the one that waits; and opens its page. */
+void ui_play_game(int index, bool waits);
+void ui_show_game(int index);
+/* Pixels the caller goes on drawing in, as an object. They must outlive it. */
+lv_obj_t *ui_canvas(lv_obj_t *parent, const uint16_t *pixels, int w, int h);
+/* The colours of a picture that has them in memory; NULL for none. */
+const uint16_t *ui_image_pixels(const lv_image_dsc_t *image);
+/* A square code a phone reads, `size` pixels across with its white edge. */
+lv_obj_t *ui_code(lv_obj_t *parent, const char *data, int size);
+/* What the tablet's home shows of the apps. The first line and the rest of the newest note, "" when there is none. */
+const char *ui_note_latest(void);
+/* The things to do: how many there are and are done, one of them, and a tick set or taken away. */
+int ui_todo_count(int *done);
+const char *ui_todo_item(int index, bool *done);
+void ui_todo_tick(int index);
+/* What is left on the timer in milliseconds, and out of how much. */
+int ui_timer_left(int *whole, bool *running);
+void ui_timer_toggle(void);
+/* What time it is there: minutes since midnight. */
+int ui_world_minute(int zone, const char **name);
+/* The day of the week the month begins on, 0 for Sunday, and how many days it has. */
+int ui_month(int *days);
+/* "3시간 전", or the date when it is longer ago. */
+void ui_since(int64_t when, char *out, size_t size);
+void ui_turn(void); /* the same screen again, showing something else: it opens like another one */
+void ui_tab_shell(screen_t s); /* after it: the rail */
+void ui_tab_home(void);
+void ui_tab_games(void);
+void ui_tab_store(void);
+void ui_tab_game(int index, int item, int armed);
+bool ui_tab_game_stale(void);
+void ui_tab_act(int n);
+bool ui_tab_back(void);
+/* A picture of w x h to draw on, put in *pixels. It is freed with its object. NULL when there is no room. */
+lv_obj_t *ui_sheet(lv_obj_t *parent, int w, int h, uint16_t **pixels);
+const char *ui_home_dir(void);
+int ui_year(void);
+int ui_second(void);
+void ui_tab_tick(screen_t now);
+void ui_tab_solo(void);
+void ui_tab_solo_key(int n);
+void ui_tab_solo_tick(bool showing);
+bool ui_tab_solo_back(void);
+void ui_tab_news(void);
+void ui_tab_news_key(int n);
+void ui_tab_news_tick(bool showing);
+bool ui_tab_news_back(void);
+/* Is the app that is open the talk? It has a row of its own in the tablet's menu. */
+bool ui_app_talking(void);
+/* Is one conversation on the glass, rather than the list of them? */
+bool ui_chat_open(void);
 void ui_apps_screen(void);
 void ui_app_screen(void);
 void ui_apps_pick(int which);
@@ -396,7 +476,14 @@ void ui_app_empty(const lv_image_dsc_t *image, const char *words);
 void ui_app_call(void);
 bool ui_app_back(void);
 bool ui_app_turn(int by);
-extern const ui_app_t ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice;
+extern const ui_app_t ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_solo, ui_app_news;
+#ifdef FOIL_TABLET
+/* Opens the clock to be set by hand. */
+void ui_clock_ask(void);
+/* Picks a network, or types the hub's address, on the device itself. */
+void ui_wifi_ask(void);
+void ui_hub_ask(void);
+#endif
 void ui_apps_tick(bool showing);
 void ui_app_key(int n);
 /* The earliest moment any app needs the device awake, or 0. */
@@ -410,6 +497,7 @@ void ui_span_words(int64_t us, char *out, int size);
 /* How bright the glass should be now. */
 int ui_lit(void);
 void ui_touch_begin(void);
+bool ui_touch_unfitted(void);   /* nobody has matched fingers to this glass yet */
 void ui_touch_leave(void);
 void ui_touch_press(void);
 void ui_net_tick(void);

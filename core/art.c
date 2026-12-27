@@ -421,9 +421,12 @@ void foil_art_cut_pixels(const uint16_t *from, int side, int radius, uint8_t *ou
 }
 
 /* Two pages of the smaller sizes, and a home screen on its way out beside one coming in. */
+static int cut_budget = 200 * 1024;
+void foil_art_cut_budget(int bytes) { cut_budget = bytes; }
+
 int foil_art_cut_room(int side)
 {
-    const int room = 200 * 1024 / (side * side * 3);
+    const int room = cut_budget / (side * side * 3);
     return room < 3 ? 3 : room > 12 ? 12 : room;
 }
 

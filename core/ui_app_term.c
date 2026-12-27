@@ -27,7 +27,7 @@ static struct {
     bool loaded;
 } t;
 
-static void where(char *out, size_t size) { snprintf(out, size, "%s/shell/last", port_data_dir()); }
+static void where(char *out, size_t size) { snprintf(out, size, "%s/shell/last", port_home_dir()); }
 
 /* The machine and the name are kept; the password is not written anywhere and is asked again after a restart. */
 static void load(void)
