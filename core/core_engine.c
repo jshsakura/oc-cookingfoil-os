@@ -66,12 +66,9 @@ static void close_game(void)
 
 static void *on_even(uint8_t *p) { return (void *) (((uintptr_t) p + ROOM - 1) & ~(uintptr_t) (ROOM - 1)); }
 
-static bool open_game(const char *path, const char *save)
+static bool open_with(const foil_core_t *core, const char *path, const char *save)
 {
     close_game();
-    const foil_engine_t *mine = foil_core_engine_for(path);
-    if (!mine) return stopped("This file cannot run");
-    const foil_core_t *core = cores[mine - engines];
     const char *dot = strrchr(path, '.');
     for (size_t i = 0; dot[1 + i] && i + 1 < sizeof now.extension; i++) now.extension[i] = (char) tolower((unsigned char) dot[1 + i]);
     snprintf(now.save, sizeof now.save, "%s", save);
@@ -103,6 +100,15 @@ static bool open_game(const char *path, const char *save)
     foil_battery_load(&now.battery, now.save, now.kept, now.kept_size);
     return true;
 }
+
+static bool open_game(const char *path, const char *save)
+{
+    const foil_engine_t *mine = foil_core_engine_for(path);
+    return mine ? open_with(cores[mine - engines], path, save) : stopped("This file cannot run");
+}
+
+static const foil_core_t *guest;
+static bool open_guest(const char *path, const char *save) { return open_with(guest, path, save); }
 
 static int run_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
 {
@@ -149,14 +155,28 @@ static bool is_good(const foil_core_t *c)
         && c->quick <= QUICK_MOST && c->big <= BIG_MOST && c->start && c->frame && c->battery && c->save && c->load;
 }
 
+static foil_engine_t as_engine(const foil_core_t *c, bool (*open)(const char *, const char *))
+{
+    return (foil_engine_t) {.id = c->id, .label = c->label, .extensions = c->extensions, .width = c->width, .height = c->height,
+        .frame_us = (int) c->frame_us, .keys = c->keys, .open = open, .frame = run_frame, .changed = is_new, .store = store_game,
+        .resume = resume_game, .close = close_game};
+}
+
 bool foil_core_plug(const foil_core_t *c)
 {
     if (count == KINDS || !is_good(c)) return false;
     cores[count] = c;
-    engines[count++] = (foil_engine_t) {.id = c->id, .label = c->label, .extensions = c->extensions, .width = c->width, .height = c->height,
-        .frame_us = (int) c->frame_us, .keys = c->keys, .open = open_game, .frame = run_frame, .changed = is_new, .store = store_game,
-        .resume = resume_game, .close = close_game};
+    engines[count++] = as_engine(c, open_game);
     return true;
+}
+
+const foil_engine_t *foil_core_engine(const foil_core_t *c)
+{
+    static foil_engine_t engine;
+    if (!c || !is_good(c)) return NULL;
+    guest = c;
+    engine = as_engine(c, open_guest);
+    return &engine;
 }
 
 #ifdef FOIL_PLUGGED

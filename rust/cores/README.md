@@ -28,6 +28,9 @@ A core may live in a repository of its own. It then asks for the crate like this
 2. In `rust/inkpress/src/lib.rs`: `#[cfg(feature = "core-gb")] extern crate gb_core as _;`.
 3. Build with it: `FOIL_CORES_PLUGGED="gb" idf.py reconfigure build`. To keep it, name it in `foil_rust(... CORES gb)`.
 
+Or as a file, which costs the firmware nothing and is in memory only while it plays (the tablet; docs/PLUGINS.md):
+`FOIL_CORES_FILED="gb" idf.py reconfigure build` makes `build/cores/gb.core`.
+
 A core that is plugged in goes before the one built in for the same files. On a device it is said to be refused,
 `CORE refused foil_core_gb`, when its contract, its picture or its memory does not fit.
 

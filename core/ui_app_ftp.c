@@ -62,7 +62,7 @@ static bool is_private(const char *name)
 {
     size_t n = strlen(name);
     while (n && (name[n - 1] == '.' || name[n - 1] == ' ')) n--;
-    return n == 6 && !strncasecmp(name, "config", 6);
+    return (n == 6 && !strncasecmp(name, "config", 6)) || (n == 5 && !strncasecmp(name, "cores", 5)); /* programs come from the hub alone */
 }
 
 /* Normalizes a virtual FTP path under "/" so ".." can never escape port_data_dir(). */

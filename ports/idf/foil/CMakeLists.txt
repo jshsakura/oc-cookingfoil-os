@@ -49,19 +49,18 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
       ${PLATFORM_SHARED_DIR}/../include ${IWASM_COMMON_DIR})
 endif()
 
-# The larger consoles' engines, for the board that has room for them.
+# What only the tablet draws. Its larger consoles are files: ports/idf/foil_cores.
 idf_build_get_property(target IDF_TARGET)
 if(target STREQUAL "esp32p4")
-  set(CORES foil_cores)
   set(OWN "${PACKED}/icons_sys.bin.lz;")
 endif()
 
 idf_component_register(
-  SRCS assets_idf.c update_idf.c ${CORE} ${ASSETS} ${GB} ${W4} ${NES} ${WAMR} ${LIBWEBP_SRC}
+  SRCS assets_idf.c update_idf.c code_idf.c ${CORE} ${ASSETS} ${GB} ${W4} ${NES} ${WAMR} ${LIBWEBP_SRC}
   INCLUDE_DIRS ${ROOT}/core
   PRIV_INCLUDE_DIRS ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4 ${wamr_includes}
   REQUIRES lvgl pthread esp_timer lwip
-  PRIV_REQUIRES app_update bootloader_support esp_partition esp_netif ${CORES})
+  PRIV_REQUIRES app_update bootloader_support esp_partition esp_netif esp_mm)
 
 # They go behind the finished image, whatever board it is for.
 idf_build_set_property(FOIL_TAIL "${ROOT}/tools/tail.py;${PACKED}/foil_bold.otf.lz;${PACKED}/foil_more.ttf.lz;${PACKED}/icons.bin.lz;${OWN}${ROOT}/ui/assets/world.ink")
@@ -82,7 +81,7 @@ include(${ROOT}/ports/rust.cmake)
 if(CONFIG_IDF_TARGET_ESP32P4)
   foil_rust(rust TABLET)
   # By these it knows its own firmware on the hub: another board's would not start here.
-  target_compile_definitions(${COMPONENT_LIB} PRIVATE FOIL_CORES=1)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE FOIL_CORE_FILES=1)
   target_compile_definitions(${COMPONENT_LIB} PUBLIC FOIL_TABLET=2 FOIL_BOARD="ws-p4-lcd-7b" FOIL_CHIP="esp32p4")
 else()
   foil_rust(rust)
@@ -91,6 +90,14 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE foil_rust)
 if(rust_plugged)
   set_source_files_properties(${ROOT}/core/core_engine.c PROPERTIES COMPILE_DEFINITIONS "FOIL_PLUGGED=${rust_plugged}")
 endif()
+# The ones in Rust that become files, beside those of ports/idf/foil_cores.
+foreach(core ${rust_filed})
+  file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/cores)
+  add_custom_target(foil_core_file_${core} ALL
+    COMMAND python3 ${ROOT}/tools/core_file.py ${CMAKE_BINARY_DIR}/cores/${core}.core --chip ${target} --cc ${CMAKE_C_COMPILER}
+      "--flags=-mabi=ilp32f -march=rv32imafc_zicsr_zifencei_zaamo_zalrsc" --kind core --names foil_core_${core} ${rust}
+    DEPENDS foil_rust_build VERBATIM)
+endforeach()
 # The tablet's screens use what nothing in C does (the banner), so C is looked through again after them.
 if(CONFIG_IDF_TARGET_ESP32P4)
   target_link_libraries(foil_rust INTERFACE ${COMPONENT_LIB})

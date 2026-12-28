@@ -2,9 +2,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "core_engine.h"
+#include "core_file.h"
 
 const char *port_data_dir(void) { return "."; }
 
@@ -43,6 +45,54 @@ static bool c_load(foil_core_run_t *run, const void *data, uint32_t bytes) { ret
 static void c_stop(foil_core_run_t *run) { (void) run, stops++; }
 static foil_core_t odd = {.abi = FOIL_CORE_ABI, .size = sizeof odd, .id = "odd", .label = "Odd", .extensions = "odd", .width = 8, .height = 8, .frame_us = 20000,
     .rom_most = 100, .quick = 100, .big = 100, .start = c_start, .frame = c_frame, .battery = c_battery, .save = c_save, .load = c_load, .stop = c_stop};
+
+/* A console in a file: what its head says is believed only when it can be. */
+static void files(const char *save)
+{
+    static struct __attribute__((packed)) {
+        uint8_t magic[8];
+        uint16_t version, chip;
+        uint32_t host, image, room, fixes, slots, slots_at, list_at, crc, packed;
+        uint16_t kind, engines;
+        struct {
+            char id[8], label[24], extensions[32];
+            uint16_t width, height, keys, zero;
+            uint32_t frame_us, more[3];
+        } about[2];
+        uint8_t rest[40];
+    } good = {{'F', 'O', 'I', 'L', 'C', 'O', 'R', 'E'}, 1, 18, 1, 64, 80, 1, 4, 16, 0, 0, 40, 0, 2,
+              {{"one", "One", "aa bb", 160, 144, 0, 0, 16667, {0}}, {"two", "Two", "cc", 256, 192, 64, 0, 16667, {0}}}, {0}}, bad;
+    _Static_assert(sizeof good == 52 + 2 * 88 + 40, "as tools/core_file.py writes it");
+    mkdir("cores", 0777);
+    foil_core_files_look();
+    CHECK(!foil_engine_for("x.aa"), "none yet");
+    put("cores/good.core", &good, sizeof good);
+    foil_core_files_look();
+    const foil_engine_t *e = foil_engine_for("x.CC");
+    CHECK(e && !strcmp(e->label, "Two") && e->keys == 64 && foil_engine_for("x.bb") && foil_core_file_count() == 2, "a file is known by its head");
+    CHECK(e && !e->open("x.cc", save) && !strcmp(foil_engine_error(), "The console could not be started") && e->frame(NULL, NULL, sound) == -1, "made for another chip, it does not run");
+    e->close();
+#define BAD(words, change) bad = good, change, put("cores/good.core", &bad, sizeof bad), foil_core_files_look(), CHECK(!foil_core_file_count(), words)
+    BAD("no such version", bad.version = 2);
+    BAD("made for another system", bad.host = 99);
+    BAD("the table lies outside", bad.slots_at = 64);
+    BAD("the table reaches out", bad.slots = 13);
+    BAD("the table is too long to count", bad.slots = 0x40000001);
+    BAD("the list lies outside", bad.list_at = 60);
+    BAD("more in the image than there is room", bad.image = 84);
+    BAD("no end of memory", bad.room = 0xfffffff0);
+    BAD("more places than the image has", bad.fixes = 33);
+    BAD("too many consoles", bad.engines = 5);
+    BAD("a name without an end", memset(bad.about[0].label, 'x', 24));
+    BAD("a picture too large", bad.about[0].width = 467);
+    BAD("a frame of no time", bad.about[0].frame_us = 0);
+    put("cores/good.core", &good, 60);
+    foil_core_files_look();
+    CHECK(!foil_core_file_count(), "half a head");
+    remove("cores/good.core");
+    foil_core_files_look();
+    CHECK(!foil_engine_for("x.cc"), "gone with its file");
+}
 
 int main(void)
 {
@@ -101,6 +151,7 @@ int main(void)
     e->close();
     e->close();
     CHECK(starts == 1 && stops == 1, "stopped once");
+    files(save);
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;
 }
