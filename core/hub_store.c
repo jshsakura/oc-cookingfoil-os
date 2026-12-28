@@ -15,7 +15,12 @@
 
 #define STORE_MAX 256
 #define PAGE_SIZE 200 /* the most the hub gives at once: each call is a handshake of its own */
-#define SHELF 9 /* the games a shelf holds */
+/* The games a shelf holds. */
+#ifdef FOIL_TABLET
+#define SHELF 24 /* two pages of its store */
+#else
+#define SHELF 9
+#endif
 #define SPARE_BYTES (256 * 1024)
 #define APP_MAX (256 * 1024) /* what the hub takes a cartridge up to */
 
@@ -101,7 +106,7 @@ static void scan_firmware(const char *json, bool fetching)
         if (strcmp(text, "firmware")) continue;
         foil_json_string(foil_json_member(g, "board"), board, sizeof board);
         foil_json_string(foil_json_member(g, "chip"), chip, sizeof chip);
-        if (board[0] ? strcmp(board, FOIL_BOARD) != 0 : strcmp(chip, "esp32s3") != 0) continue;
+        if (board[0] ? strcmp(board, FOIL_BOARD) != 0 : strcmp(chip, FOIL_CHIP) != 0) continue;
         foil_json_string(foil_json_member(g, "id"), found.id, sizeof found.id);
         foil_json_string(foil_json_member(g, "version"), found.version, sizeof found.version);
         foil_json_string(foil_json_member(g, "hash"), found.sha, sizeof found.sha);
@@ -197,7 +202,7 @@ typedef struct {
 
 static void kept_path(char *out, size_t size, const char *system, foil_order_t order)
 {
-    snprintf(out, size, "%s/config/shop-%s-%d.bin", port_data_dir(), strcmp(system, "*") ? system : "all", (int) order);
+    snprintf(out, size, "%s/config/shop-%s-%d.bin", port_home_dir(), strcmp(system, "*") ? system : "all", (int) order);
 }
 
 static int64_t clock_now(void) { return time(NULL) >= CLOCK_SET ? time(NULL) : 0; }
@@ -321,7 +326,7 @@ static void drop_newer(void)
 
 void forget_lists(void)
 {
-    static const char *const ALL[] = {"gb", "gbc", "nes", "w4", "*"};
+    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", "w4", "*"};
     char path[200];
     drop_newer();
     net.look_wanted = false;
@@ -730,6 +735,45 @@ static void open_list(const char *system, const char *query, foil_order_t order)
     free(kept);
 }
 
+#ifdef FOIL_TABLET
+int hub_games(const char *json, foil_store_item_t *out, int most)
+{
+    struct foil_entry *entries = calloc(STORE_MAX, sizeof *entries);
+    int count = 0;
+    if (!entries) return 0;
+    add_games(json, entries, &count);
+    if (count > most) count = most;
+    for (int i = 0; i < count; i++) out[i] = entries[i].item;
+    free(entries);
+    return count;
+}
+
+bool hub_store_lay(const foil_store_item_t *items, int count)
+{
+    struct foil_entry *entries = calloc((size_t) count, sizeof *entries);
+    if (!entries) return false;
+    for (int i = 0; i < count; i++) entries[i].item = items[i];
+    lock();
+    const bool good = net.getting < 0;
+    if (good) {
+        drop_newer();
+        free(net.entries);
+        net.entries = entries;
+        net.count = net.total = count;
+        net.store = FOIL_STORE_READY;
+        net.list_wanted = net.look_wanted = false;
+        net.error[0] = 0;
+        entries = NULL;
+        /* No system is chosen by it, so the store itself starts from its first page again. */
+        net.shop_system[0] = net.shop_query[0] = 0;
+        net.shop_order = FOIL_BY_NAME;
+    }
+    unlock();
+    free(entries);
+    return good;
+}
+#endif
+
 bool foil_store_repair(void)
 {
     lock();
@@ -996,8 +1040,13 @@ static const char *fetch_update(bool *again)
     if (!mine) return "This device cannot\nbe updated here";
     if (!u.size || strlen(u.sha) != 64) return "The hub's update\nis not complete";
     if (room < (uint64_t) u.size + UPDATE_SPARE) return "Not enough room.\nMake 5 MB free";
+#ifdef FOIL_TABLET
+    /* The new one goes into the other half of the flash and this one stays in its own: no copy is needed. */
+    const bool both = false;
+#else
     /* A small board may not have room for both. Then a new version that does not start is mended over USB. */
     const bool both = room >= (uint64_t) u.size + mine + UPDATE_SPARE;
+#endif
 
     update_path("", path, sizeof path);
     mkdir(path, 0777);
@@ -1021,6 +1070,9 @@ static const char *fetch_update(bool *again)
     if (strcasecmp(sum, u.sha)) return "The file came\nbroken";
     *again = false;
 
+#ifdef FOIL_TABLET
+    if (!port_update_place(path, keep_progress)) return "The new version could\nnot be installed";
+#endif
     update_path("old.bin", path, sizeof path);
     const int64_t copying = port_us();
     if (both && !port_update_keep(path, digest, keep_progress)) return "This version could\nnot be kept aside";
@@ -1028,8 +1080,13 @@ static const char *fetch_update(bool *again)
     hex(digest, old);
     if (!both) old[0] = 0;
     /* The first updater knew only an address and fetched from it; the lines for it stay. */
+#ifdef FOIL_TABLET
+    /* No updater reads this: it is for whichever system starts, to tell which of the two it is. */
+    const int n = snprintf(body, sizeof body, "step=trying\nversion=%s\n", u.version);
+#else
     const int n = snprintf(body, sizeof body, "step=install\nnew=%s\nold=%s\nurl=%s%s\ntoken=%s\nsha256=%s\n", sum, old, hub, call, token, sum);
-    snprintf(path, sizeof path, "%s/config/update.conf", port_data_dir());
+#endif
+    snprintf(path, sizeof path, "%s/config/update.conf", port_home_dir());
     if (n <= 0 || (size_t) n >= sizeof body || !foil_write_file(path, body, (size_t) n)) return "Could not write\nto the storage";
     return NULL;
 }
@@ -1123,16 +1180,17 @@ bool foil_update_start(void)
 
 bool foil_update_go(void) { return port_update_go(); }
 
-static bool conf_step(char *step, size_t size)
+/* What update.conf says of `name`, such as "step=". */
+static bool conf_line(const char *name, char *out, size_t size)
 {
     char path[200], line[340];
     bool found = false;
-    snprintf(path, sizeof path, "%s/config/update.conf", port_data_dir());
+    snprintf(path, sizeof path, "%s/config/update.conf", port_home_dir());
     FILE *f = fopen(path, "r");
     while (f && !found && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
-        found = !strncmp(line, "step=", 5);
-        if (found) snprintf(step, size, "%.*s", (int) size - 1, line + 5);
+        found = !strncmp(line, name, strlen(name));
+        if (found) snprintf(out, size, "%.*s", (int) size - 1, line + strlen(name));
     }
     if (f) fclose(f);
     return found;
@@ -1140,14 +1198,16 @@ static bool conf_step(char *step, size_t size)
 
 const char *foil_update_settle(void)
 {
-    char step[16] = "", path[200];
+    char step[16] = "", version[32] = "", path[200];
     port_update_good();
     lock();
     upd.staged = false;
     unlock();
-    if (!conf_step(step, sizeof step)) return NULL;
+    if (!conf_line("step=", step, sizeof step)) return NULL;
+    /* The boot loader went back to this one by itself: the other never got as far as saying that it works. */
+    if (conf_line("version=", version, sizeof version) && strcmp(version, FOIL_VERSION)) snprintf(step, sizeof step, "restored");
     drop_update();
-    snprintf(path, sizeof path, "%s/config/update.conf", port_data_dir());
+    snprintf(path, sizeof path, "%s/config/update.conf", port_home_dir());
     remove(path);
     if (!strcmp(step, "trying")) return "The update is in";
     if (!strcmp(step, "restored")) return "The new version did\nnot start, so the old\none is back";

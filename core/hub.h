@@ -70,6 +70,16 @@ const char *foil_wifi_setup_key(void);
 const char *foil_wifi_setup_page(void);
 /* Forgets the one that foil_wifi_name() tells. */
 void foil_wifi_forget(void);
+#ifdef FOIL_TABLET
+/* Looks for networks, to pick one on the device itself. */
+typedef enum { FOIL_LOOK_IDLE, FOIL_LOOK_BUSY, FOIL_LOOK_DONE, FOIL_LOOK_FAILED } foil_look_t;
+void foil_wifi_look(void);
+foil_look_t foil_wifi_looking(void);
+int foil_wifi_seen_count(void);
+/* False when there is no such one. */
+bool foil_wifi_seen(int index, char name[33], int *strength, bool *locked);
+#endif
+
 /* Up to this many networks are kept, home and a phone's hotspot for one, and whichever can be joined is.
  * The first is the one in use or being tried. foil_net_join() adds one, or picks one that is kept: then the
  * password may be "". A sixth takes the place of the one longest at the end. */

@@ -7,8 +7,15 @@
 #include "engine.h"
 
 #define FOIL_VERSION "0.2.4" /* every release moves the last number by one; the others move only when the owner says so */
+/* What a person is shown: a build of one's own also says when it was made, or two of them look the same. */
+#ifdef FOIL_BUILD
+#define FOIL_VERSION_WORDS FOIL_VERSION " (" FOIL_BUILD ")"
+#else
+#define FOIL_VERSION_WORDS FOIL_VERSION
+#endif
 #ifndef FOIL_BOARD
 #define FOIL_BOARD "ws-amoled-175c"
+#define FOIL_CHIP "esp32s3"
 #endif
 #define FOIL_MAX_GAMES 96
 #define FOIL_THEMES 8
@@ -30,6 +37,7 @@ typedef struct {
     int volume;      /* 0..100 */
     bool effects;    /* the system's own sounds: see chime.h */
     bool rest_clock; /* left alone, the device shows its lock screen instead of going dark */
+    int dark;        /* on the tablet, which has no lock screen: minutes until the light goes out, 0 for never */
     int lock;        /* which lock screen, 0..FOIL_LOCKS-1; see ui_face.c */
     bool ampm, date; /* on every lock screen: hours to twelve with AM or PM on a label, and the date */
     bool sky;        /* the weather, on the lock screens that are not about it */
@@ -38,6 +46,7 @@ typedef struct {
     int lang;        /* 0 Korean, 1 English */
     int touch[4];    /* a finger is at x * [0] / 1000 + [1] and y * [2] / 1000 + [3] of what the chip says */
     int wifi;        /* FOIL_WIFI_SAVES, _STAYS or _NEVER: see foil_net_use() */
+    bool tall;       /* the tablet stands on its short side */
     int place;       /* where games go: 0 not asked yet, 1 inside the device, 2 the memory card */
     char last[112];  /* file of the game played last */
 } foil_settings_t;
@@ -50,12 +59,14 @@ void foil_settings_save(void);
 /* ---- games on this device */
 extern foil_game_t foil_games[FOIL_MAX_GAMES];
 extern int foil_game_count;
+/* Another number each time the list was read. */
+extern int foil_library_turn;
 void foil_library_scan(void);
 /* What was fetched along with it goes too; its saves only when asked. */
 bool foil_library_remove(int index, bool saves);
 /* What fills the device, in bytes. */
 typedef struct {
-    uint64_t gb, nes, brew, saves, art;
+    uint64_t gb, nes, more, brew, saves, art; /* more: the systems of core/engines */
 } foil_usage_t;
 void foil_library_usage(foil_usage_t *out);
 void foil_game_path(const foil_game_t *game, char *out, int size);
@@ -74,6 +85,7 @@ typedef struct {
     foil_rect_t picture;
     int zoom; /* in FOIL_ZOOM ths */
     foil_rect_t dpad, a, b, start, select;
+    foil_rect_t l, r, x, y; /* only on the tablet, for the systems that have them */
     bool bare;  /* the picture is all there is on the glass, so the battery goes on it */
     bool glass; /* the picture itself is the cross, and its middle the A key; see glass.h */
     foil_rect_t view; /* changes how the picture is shown; the interface reads it, not the game */
@@ -106,6 +118,8 @@ int foil_play_engine_us(void);
 
 /* ---- the interface */
 typedef enum { FOIL_KEY_HOME, FOIL_KEY_POWER } foil_key_t;
+/* The tablet on its short side, or back on its long one. */
+void foil_ui_turn(void);
 void foil_ui_start(void);
 /* Call from the thread that runs LVGL. */
 void foil_ui_key(foil_key_t key, bool long_press);

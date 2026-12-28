@@ -16,8 +16,13 @@
 
 static struct {
     foil_play_layout_t at;
-    lv_obj_t *a, *b, *start, *select, *arm[4]; /* arms: left, right, up, down */
+    lv_obj_t *a, *b, *l, *r, *x, *y, *start, *select, *arm[4]; /* arms: left, right, up, down */
 } keys;
+
+/* The corner of the wide screen: its one key, and what the picture leaves free on either side for it. */
+enum { WIDE_AT = FOIL_KEY_AT, WIDE_MENU = FOIL_KEY_SIDE, WIDE_SIDE = FOIL_KEY_ROOM,
+    /* and for the keys to stay as large as a thumb, however broad the picture */
+    WIDE_KEYS = 190, WIDE_FOUR = 204 };
 
 /* The battery beside the picture: looked at every two seconds, so that a cable shows at once, and drawn again only when it changed. */
 #define CHARGE_EVERY 2000
@@ -33,14 +38,32 @@ static foil_rect_t rect(int x, int y, int w, int h)
     return (foil_rect_t){(int16_t) (ui.x + P(x)), (int16_t) (ui.y + P(y)), (int16_t) P(w), (int16_t) P(h)};
 }
 
+/* X above, A at the right, B below, Y at the left, in a square of `side`. */
+static void four_keys(foil_play_layout_t *out, int x, int y, int side)
+{
+    const int16_t key = (int16_t) (side / 3 + 4), mid = (int16_t) ((side - key) / 2), far = (int16_t) (side - key);
+    out->x = (foil_rect_t){(int16_t) (x + mid), (int16_t) y, key, key};
+    out->a = (foil_rect_t){(int16_t) (x + far), (int16_t) (y + mid), key, key};
+    out->b = (foil_rect_t){(int16_t) (x + mid), (int16_t) (y + far), key, key};
+    out->y = (foil_rect_t){(int16_t) x, (int16_t) (y + mid), key, key};
+}
+
 /* Where the picture and the controls go for this engine and this way of playing. */
 void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out)
 {
     memset(out, 0, sizeof *out);
+    if (ui_wide()) ui_tab_frame(S_PLAY); /* asked before the screen changes: a game has the whole glass */
     const lv_display_t *d = lv_display_get_default();
     const int dw = lv_display_get_horizontal_resolution(d), dh = lv_display_get_vertical_resolution(d);
-    const bool small_keys = strcmp(e->id, "gb") == 0 || strcmp(e->id, "nes") == 0;
+    const bool small_keys = e->keys & FOIL_PAD_START, shoulders = e->keys & FOIL_PAD_L, four = e->keys & FOIL_PAD_X;
     int zoom;
+    if (e->fit) {
+        /* It takes the glass as it is, whatever way it stands. */
+        out->zoom = FOIL_ZOOM;
+        out->picture = (foil_rect_t){0, 0, (int16_t) dw, (int16_t) dh};
+        out->bare = true;
+        return;
+    }
     if (!strcmp(e->id, "app")) {
         /* The program is the whole glass and reads the fingers itself. The lower key is the way out. */
         out->zoom = ui.stage * FOIL_ZOOM / e->height;
@@ -50,8 +73,35 @@ void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out)
         out->bare = true;
         return;
     }
-    if (ui.wide) {
+    if (ui_tall()) {
+        /* As the first of them was held: the picture above, the keys under it. */
+        zoom = dw * FOIL_ZOOM / e->width;
+        const int most = dh - WIDE_SIDE - (foil_settings.pad ? 16 : 330);
+        if (e->height * zoom / FOIL_ZOOM > most) zoom = most * FOIL_ZOOM / e->height;
+        out->picture = (foil_rect_t){0, WIDE_SIDE, (int16_t) (e->width * zoom / FOIL_ZOOM), (int16_t) (e->height * zoom / FOIL_ZOOM)};
+        out->picture.x = (int16_t) ((dw - out->picture.w) / 2);
+        if (!foil_settings.pad) {
+            const int foot = out->picture.y + out->picture.h, over = shoulders ? 64 : 0;
+            const int middle = foot + over + (dh - foot - over - (small_keys ? 60 : 0)) / 2;
+            out->dpad = (foil_rect_t){34, (int16_t) (middle - 110), 220, 220};
+            out->a = (foil_rect_t){(int16_t) (dw - 34 - 108), (int16_t) (middle - 112), 108, 108};
+            out->b = (foil_rect_t){(int16_t) (dw - 34 - 108 - 116), (int16_t) (middle - 8), 108, 108};
+            if (four) four_keys(out, dw - 34 - 230, middle - 115, 230);
+            if (shoulders) {
+                out->l = (foil_rect_t){34, (int16_t) (middle - 115 - 62), 150, 50};
+                out->r = (foil_rect_t){(int16_t) (dw - 34 - 150), out->l.y, 150, 50};
+            }
+            if (small_keys) {
+                out->select = (foil_rect_t){(int16_t) (dw / 2 - 118), (int16_t) (dh - 66), 104, 44};
+                out->start = (foil_rect_t){(int16_t) (dw / 2 + 14), (int16_t) (dh - 66), 104, 44};
+            }
+        }
+    } else if (ui_wide()) {
         zoom = (dh - 24) * FOIL_ZOOM / e->height;
+        /* However broad the picture, the way out stands beside it. */
+        const int beside = foil_settings.pad ? WIDE_SIDE : four ? WIDE_FOUR : WIDE_KEYS;
+        const int broad = (dw - 2 * beside) * FOIL_ZOOM / e->width;
+        if (zoom > broad) zoom = broad;
         out->picture = (foil_rect_t){0, 0, (int16_t) (e->width * zoom / FOIL_ZOOM), (int16_t) (e->height * zoom / FOIL_ZOOM)};
         out->picture.x = (int16_t) ((dw - out->picture.w) / 2);
         out->picture.y = (int16_t) ((dh - out->picture.h) / 2);
@@ -60,6 +110,11 @@ void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out)
             out->dpad = (foil_rect_t){(int16_t) ((side - pad) / 2), (int16_t) (dh - pad - 40), (int16_t) pad, (int16_t) pad};
             out->a = (foil_rect_t){(int16_t) (dw - key - 24), (int16_t) (dh - key * 2 - 60), (int16_t) key, (int16_t) key};
             out->b = (foil_rect_t){(int16_t) (dw - side + 24), (int16_t) (dh - key - 40), (int16_t) key, (int16_t) key};
+            if (four) four_keys(out, dw - side + 22, dh - 40 - (side - 30), side - 30);
+            if (shoulders) {
+                out->l = (foil_rect_t){24, (int16_t) (dh / 2 - 70), (int16_t) (side - 48), 56};
+                out->r = (foil_rect_t){(int16_t) (dw - side + 24), out->l.y, (int16_t) (side - 48), 56};
+            }
             if (small_keys) {
                 out->select = (foil_rect_t){(int16_t) (dw - side + 24), 40, (int16_t) (side / 3), 44};
                 out->start = (foil_rect_t){(int16_t) (dw - side / 2), 40, (int16_t) (side / 3), 44};
@@ -99,8 +154,9 @@ void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out)
             out->select = rect(east, 259, 466 - east, 34);
         }
     }
+    if (!(e->keys & FOIL_PAD_SELECT)) memset(&out->select, 0, sizeof out->select);
     /* Whole device pixels: the picture is copied, never resampled by the interface. */
-    if (!ui.wide) zoom = zoom * ui.stage / BASE;
+    if (!ui_wide()) zoom = zoom * ui.stage / BASE;
     if (zoom < FOIL_ZOOM) zoom = FOIL_ZOOM;
     out->zoom = zoom;
     out->picture.w = (int16_t) (e->width * zoom / FOIL_ZOOM);
@@ -216,10 +272,10 @@ static void charge_draw(const foil_play_layout_t *l)
     charge.at = lv_tick_get();
     foil_glass_charge(charge.percent, charge.charging);
     if (charge.percent < 0 || l->bare) return;
-    const bool dark = (ui.T->paper >> 8 & 255) < 128, bare = ui.wide && !l->dpad.w;
-    if (ui.wide && l->picture.x < P(60)) return;
+    const bool dark = (ui.T->paper >> 8 & 255) < 128, bare = ui_wide() && !l->dpad.w;
     charge.mark = ui_battery(ui.root, charge.percent, charge.charging, bare ? 0x8e8e96 : dark ? ui.T->quiet : ui_shade(ui.T->paper, 45));
-    if (ui.wide) lv_obj_align(charge.mark, LV_ALIGN_TOP_LEFT, P(20), P(20));
+    if (ui_tall()) lv_obj_align(charge.mark, LV_ALIGN_TOP_LEFT, WIDE_SIDE + 4, WIDE_AT + 17);
+    else if (ui_wide()) lv_obj_align(charge.mark, LV_ALIGN_TOP_LEFT, WIDE_AT + 4, WIDE_AT + WIDE_MENU + 10); /* under the way out */
     else if (!l->dpad.w) lv_obj_align(charge.mark, LV_ALIGN_TOP_MID, 0, ui.y + P(20));
     else if (foil_settings.big) lv_obj_align(charge.mark, LV_ALIGN_TOP_MID, P(46), ui.y + P(346)); /* over the B key */
     else lv_obj_align(charge.mark, LV_ALIGN_TOP_MID, 0, ui.y + P(13));
@@ -252,10 +308,25 @@ static lv_obj_t *round_key(const foil_rect_t *r, const char *name)
     return o;
 }
 
+/* On the tablet the way out is one key in the corner of every game and program, whatever draws the picture. */
+static void wide_menu(void)
+{
+    const theme_t *t = ui_page_theme();
+    foil_glass_key_look(t->card, t->line, t->ink);
+    const foil_rect_t r = {WIDE_AT, WIDE_AT, WIDE_MENU, WIDE_MENU};
+    lv_obj_t *k = raw(&r, t->card, WIDE_KEY_ROUND);
+    lv_obj_set_style_border_width(k, 2, 0);
+    lv_obj_set_style_border_color(k, C(t->line), 0);
+    ui_press(k, BUTTER, ACT(A_GO, S_PAUSE));
+    lv_obj_set_ext_click_area(k, WIDE_AT);
+    lv_obj_center(ui_icon(k, &foil_icon_bars, t->ink));
+}
+
 /* The menu tab and the small keys: they stand beside the picture however the game is played. */
 static void side_keys(const foil_play_layout_t *l)
 {
-    if (!ui.wide && foil_settings.pad) {
+    if (ui_wide()) wide_menu();
+    if (!ui_wide() && foil_settings.pad) {
         /* The picture covers both rims here, so the keys stand over and under it: marks alone, and
          * only the two that are played with are filled. */
         const foil_rect_t top = rect(142, 9, 48, 40);
@@ -271,11 +342,11 @@ static void side_keys(const foil_play_layout_t *l)
         keys.a = round_key(&l->a, "A");
         if (l->start.w) {
             keys.start = bare_key(&l->start, &foil_icon_begin);
-            keys.select = bare_key(&l->select, &foil_icon_pick);
+            if (l->select.w) keys.select = bare_key(&l->select, &foil_icon_pick);
         }
         return;
     }
-    if (!ui.wide) {
+    if (!ui_wide()) {
         /* The way out to the menu is a tab on the left rim, where the way back is on every other screen. */
         ui_rim_tab(true, &foil_icon_bars, ACT(A_GO, S_PAUSE));
         if (l->view.w) {
@@ -286,13 +357,13 @@ static void side_keys(const foil_play_layout_t *l)
             ui_rim_tab(false, &foil_icon_view, ACT(A_PAD, 0));
         }
     }
-    if (l->start.w && !ui.wide) {
+    if (l->start.w && !ui_wide()) {
         /* Their names while there is room; from the larger picture on, a mark each. */
         keys.start = east_key(&l->start, "START", foil_settings.big ? &foil_icon_begin : NULL);
-        keys.select = east_key(&l->select, "SELECT", foil_settings.big ? &foil_icon_pick : NULL);
+        if (l->select.w) keys.select = east_key(&l->select, "SELECT", foil_settings.big ? &foil_icon_pick : NULL);
     } else if (l->start.w) {
         keys.start = key(deck(l->start, 2), &l->start, &l->start, ui.T->pill, "START", ui_font(12), ui.T->pill_text);
-        keys.select = key(deck(l->select, 2), &l->select, &l->select, ui.T->pill, "SELECT", ui_font(12), ui.T->pill_text);
+        if (l->select.w) keys.select = key(deck(l->select, 2), &l->select, &l->select, ui.T->pill, "SELECT", ui_font(12), ui.T->pill_text);
     }
 }
 
@@ -341,7 +412,8 @@ static void shell(const foil_play_layout_t *l)
                                (int16_t) (l->picture.h + rim * 2)};
     raw(&bezel, dark ? ui.T->card : NIGHT, P(9));
     if (l->picture.y - ui.y >= P(56)) {
-        lv_obj_t *name = ui_text(ui.root, foil_games[foil_ui_picked()].name, ui_font(16), dark ? ui.T->quiet : ui_shade(tint, 45));
+        lv_obj_t *name;
+        UI_AS_IS(name = ui_text(ui.root, foil_games[foil_ui_picked()].name, ui_font(16), dark ? ui.T->quiet : ui_shade(tint, 45)));
         lv_obj_set_width(name, P(170));
         lv_obj_set_height(name, lv_font_get_line_height(ui_font(16)));
         lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
@@ -359,23 +431,27 @@ void ui_play_screen(void)
     if (!e) return;
     ui_play_layout(e, l);
     if (l->bare) {
+        if (ui_wide()) {
+            lv_obj_set_style_bg_color(ui.root, C(NIGHT), 0);
+            wide_menu();
+        }
         charge_draw(l);
         return;
     }
-    if (!ui.wide) shell(l);
+    if (!ui_wide()) shell(l);
     if (!l->dpad.w) {
-        if (ui.wide) lv_obj_set_style_bg_color(ui.root, C(NIGHT), 0);
+        if (ui_wide()) lv_obj_set_style_bg_color(ui.root, C(NIGHT), 0);
         side_keys(l);
         charge_draw(l);
         return;
     }
-    if (ui.wide) {
+    if (ui_wide()) {
         const int edge = P(14);
         const foil_rect_t window = {(int16_t) (l->picture.x - edge), (int16_t) (l->picture.y - edge),
                                     (int16_t) (l->picture.w + edge * 2), (int16_t) (l->picture.h + edge + P(6))};
         raw(&window, WINDOW, P(R_LARGE));
     }
-    if (ui.wide && l->picture.y - ui.y > P(26)) {
+    if (ui_wide() && l->picture.y - ui.y > P(26)) {
         const foil_rect_t stripe = {(int16_t) (l->picture.x + l->picture.w / 2 - P(50)), (int16_t) (l->picture.y - P(16)),
                                     (int16_t) P(100), (int16_t) P(3)};
         raw(&stripe, BUTTER, 2);
@@ -384,10 +460,23 @@ void ui_play_screen(void)
     raw(&glass, NIGHT, 0);
 
     cross(&l->dpad);
-    const foil_rect_t pair = around(&l->a, &l->b);
+    foil_rect_t pair = around(&l->a, &l->b);
+    if (l->x.w) {
+        const foil_rect_t other = around(&l->x, &l->y);
+        pair = around(&pair, &other);
+    }
     lv_obj_t *d = deck(pair, 1);
-    keys.b = key(d, &pair, &l->b, BUTTER, "B", ui_font(28), INK);
-    keys.a = key(d, &pair, &l->a, BUTTER, "A", ui_font(28), INK);
+    const lv_font_t *font = ui_font(l->x.w ? 20 : 28);
+    keys.b = key(d, &pair, &l->b, BUTTER, "B", font, INK);
+    keys.a = key(d, &pair, &l->a, BUTTER, "A", font, INK);
+    if (l->x.w) {
+        keys.x = key(d, &pair, &l->x, ui.T->pill, "X", font, ui.T->pill_text);
+        keys.y = key(d, &pair, &l->y, ui.T->pill, "Y", font, ui.T->pill_text);
+    }
+    if (l->l.w) {
+        keys.l = key(deck(l->l, 0), &l->l, &l->l, ui.T->pill, "L", ui_font(20), ui.T->pill_text);
+        keys.r = key(deck(l->r, 1), &l->r, &l->r, ui.T->pill, "R", ui_font(20), ui.T->pill_text);
+    }
     side_keys(l);
     charge_draw(l);
 }
@@ -438,7 +527,7 @@ void ui_play_tick(void)
 {
     const foil_play_layout_t *l = &keys.at;
     port_point_t points[5];
-    bool a = false, b = false, start = false, select = false, arm[4] = {false};
+    bool a = false, b = false, x = false, y = false, left = false, right = false, start = false, select = false, arm[4] = {false};
     const int n = port_touch(points, 5);
     twice(l, points, n);
     charge_tick();
@@ -454,6 +543,10 @@ void ui_play_tick(void)
         const port_point_t *p = &points[i];
         a |= within(&l->a, p, KEY_REACH);
         b |= within(&l->b, p, KEY_REACH);
+        x |= within(&l->x, p, KEY_REACH);
+        y |= within(&l->y, p, KEY_REACH);
+        left |= within(&l->l, p, KEY_REACH);
+        right |= within(&l->r, p, KEY_REACH);
         start |= within(&l->start, p, SMALL_REACH);
         select |= within(&l->select, p, SMALL_REACH);
         if (!within(&l->dpad, p, DPAD_REACH)) continue;
@@ -466,6 +559,10 @@ void ui_play_tick(void)
     }
     hold(keys.a, a);
     hold(keys.b, b);
+    hold(keys.x, x);
+    hold(keys.y, y);
+    hold(keys.l, left);
+    hold(keys.r, right);
     hold(keys.start, start);
     hold(keys.select, select);
     for (int i = 0; i < 4; i++) hold(keys.arm[i], arm[i]);
@@ -473,8 +570,10 @@ void ui_play_tick(void)
 
 void ui_pause_screen(void)
 {
-    lv_obj_t *l = ui_list(foil_games[foil_ui_picked()].name);
+    lv_obj_t *l;
+    UI_AS_IS(l = ui_list(foil_games[foil_ui_picked()].name));
     lv_obj_t *slot = ui_box(l, 0, 0, 342, 64 + CAP_LIFT, ui.T->paper, 0);
+    if (ui_wide()) lv_obj_set_style_margin_left(slot, (ui_list_width() - P(342)) / 2, 0); /* the rows are as wide as the page */
     ui_lead(&foil_icon_play);
     ui_button_in(slot, 41, 0, 260, 64, "Keep playing", ACT(A_GO, S_PLAY));
     const bool program = foil_play_engine() && !strcmp(foil_play_engine()->id, "app");
@@ -489,10 +588,10 @@ void ui_pause_screen(void)
         ui_lead(&foil_icon_paint);
         ui_row(l, "Colors", TINTS[foil_settings.palette], ACT(A_PALETTE, (foil_settings.palette + 1) % FOIL_GB_PALETTES));
     }
-    ui_lead(&foil_icon_leave);
-    ui_row(l, "Save and leave", "", ACT(A_QUIT, 0));
+    ui_lead(ui_wide() ? &foil_icon_save : &foil_icon_leave);
+    ui_row(l, ui_wide() ? "Save and finish" : "Save and leave", "", ACT(A_QUIT, 0));
     /* A program keeps what it wants as it goes, so there is no sitting to throw away. */
     if (program) return;
     ui_lead(&foil_icon_stop);
-    ui_row(l, "Leave without saving", "", ACT(A_QUIT, 1));
+    ui_row(l, ui_wide() ? "Finish without saving" : "Leave without saving", "", ACT(A_QUIT, 1));
 }

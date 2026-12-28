@@ -28,6 +28,7 @@ name = "inkpress"
 version = "0.1.0"
 dependencies = [
  "kurbo",
+ "tablet",
 ]
 
 [[package]]
@@ -43,6 +44,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "nanomp3-core"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63fa2238e662d3d3c1a71168b3278f23422cf9bf76f6943ee6b1c2581d74eb5c"
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -50,6 +57,10 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
 ]
+
+[[package]]
+name = "paint"
+version = "0.1.0"
 
 [[package]]
 name = "polycool"
@@ -65,3 +76,11 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
+name = "tablet"
+version = "0.1.0"
+dependencies = [
+ "nanomp3-core",
+ "paint",
+]

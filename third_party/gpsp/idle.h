@@ -1,0 +1,50 @@
+/* Where a game waits for the next frame, so the rest of the frame need not be run: measured by
+ * running each game (game-and-watch-retro-go-sd, Core/Src/porting/gba/gba_idle_loop.c). What is
+ * here goes before gba_over.h, whose addresses are wrong for some games and for translations.
+ * An odd address is a poll that is skipped only while its branch loops (IDLE_COND_WHEN_NE). */
+static const struct {
+  char code[5];
+  u32 pc;
+} idle_loops[] = {
+  { "BCLE", 0x8006ee8 }, { "AYPP", 0x3005d18 }, { "ADKP", 0x8002f30 }, { "BCKE", 0x80a0922 },
+  { "AXME", 0x8007f74 }, { "AINJ", 0x8000400 }, { "ASHJ", 0x80130a8 }, { "AGKJ", 0x8072f52 },
+  { "AGXE", 0x8000332 }, { "AM7J", 0x8000598 }, { "ZMDE", 0x20314a6 }, { "A3CE", 0x8016234 },
+  { "AGXJ", 0x8000332 }, { "AYPE", 0x3005d18 }, { "ADSJ", 0x80006c4 }, { "BCKP", 0x80a08ca },
+  { "A2DJ", 0x8001b0e }, { "ASBJ", 0x8000252 }, { "AKOJ", 0x8000332 }, { "BKCS", 0x80006b8 },
+  { "BTME", 0x80138a0 }, { "ABTP", 0x805964a }, { "ABTE", 0x80596ce }, { "A3JJ", 0x80003f0 },
+  { "APHE", 0x801e40e }, { "AWSE", 0x80027f4 }, { "ASWE", 0x80001da }, { "AQ2J", 0x8000c14 },
+  { "AK3E", 0x801169c }, { "BEXE", 0x803b188 }, { "AUTJ", 0x800f272 }, { "AN8P", 0x8055a5c },
+  { "AGBJ", 0x8001d2e }, { "B4ZP", 0x8000914 }, { "A3GJ", 0x8000262 }, { "BDTE", 0x800065a },
+  { "BATE", 0x80879f8 }, { "AR6P", 0x8005b36 }, { "B4ZJ", 0x8000914 }, { "AKRJ", 0x8000422 },
+  { "AKRP", 0x8000422 }, { "AYWJ", 0x80896f2 }, { "ABDP", 0x805f274 }, { "AY6J", 0x807928e },
+  { "A7KJ", 0x8000f92 }, { "AVLE", 0x80065a8 }, { "AFZJ", 0x8000c2e }, { "BHRJ", 0x8013f60 },
+  { "AMQE", 0x80052a2 }, { "AJKJ", 0x80003d8 }, { "ATOJ", 0x8000590 }, { "ACJJ", 0x8000522 },
+  { "ABPE", 0x8047038 }, { "V49P", 0x80006d2 }, { "A3AP", 0x8002c48 }, { "BFZJ", 0x8000c32 },
+  { "BFZE", 0x8000c32 }, { "APDE", 0x8000300 }, { "AIDJ", 0x802cea4 }, { "BMGE", 0x8014e0a },
+  { "AR6E", 0x8005b36 }, { "A7KP", 0x8000fae }, { "A9SJ", 0x8000234 }, { "BC2S", 0x8000934 },
+  { "A29J", 0x8006a9e }, { "AX4P", 0x8000732 }, { "A7KE", 0x8000fae }, { "APLP", 0x80075a6 },
+  { "AW2P", 0x80371a0 }, { "AKYJ", 0x80042dc }, { "B2DJ", 0x80003d4 }, { "B2DE", 0x80003d4 },
+  { "V49J", 0x80006c2 }, { "BTMJ", 0x8013888 }, { "BPGE", 0x80008c6 }, { "AJZJ", 0x8002226 },
+  { "BPRE", 0x80008c6 }, { "AFZC", 0x8000c82 }, { "AFZE", 0x8000c2e }, { "BM5J", 0x80355b8 },
+  { "BPGF", 0x80008ae }, { "BPEE", 0x80008ce }, { "BPEK", 0x80008ce }, { "AFFP", 0x800b420 },
+  { "BDSE", 0x8010eb0 }, { "BU6J", 0x801da38 }, { "BRIJ", 0x80013d4 }, { "A2WE", 0x801601e },
+  { "BRIK", 0x8001964 }, { "BDBE", 0x814cf8e }, { "AFFJ", 0x8005e08 }, { "AZ2J", 0x8060834 },
+  { "BKCJ", 0x80006b8 }, { "AG9J", 0x8064694 }, { "ARZJ", 0x80004f6 }, { "ADNE", 0x8000470 },
+  { "BM5E", 0x8033eec }, { "AVDJ", 0x800097e }, { "BC2J", 0x8000934 }, { "AZCE", 0x80004f6 },
+  { "BM3J", 0x80028fc }, { "U32J", 0x8229e94 }, { "BM5P", 0x8033f92 }, { "BNJJ", 0x803622c },
+  { "AMZE", 0x8001cfc }, { "BFCJ", 0x80006b4 }, { "AMAE", 0x8001cfc }, { "AGFJ", 0x8013542 },
+  { "AVRJ", 0x80abc64 }, { "BSME", 0x8000298 }, { "ABUE", 0x8004cbe }, { "BSMP", 0x8000298 },
+  { "AVRP", 0x80aa920 }, { "AXBJ", 0x8000372 }, { "BPYP", 0x80900f2 }, { "A5DE", 0x8000434 },
+  { "A62P", 0x800066c }, { "AREJ", 0x8000338 }, { "BHGP", 0x8000854 }, { "BY6J", 0x80f4c4e },
+  { "BY3J", 0x80831da }, { "ANCJ", 0x8007ee8 }, { "AFXJ", 0x8000428 }, { "AKWE", 0x8000422 },
+  { "AKWJ", 0x8000422 }, { "BGXJ", 0x8000852 }, { "BYIJ", 0x8118882 }, { "BH2J", 0x801d84c },
+  { "AGOJ", 0x802a7da }, { "AAME", 0x80057d4 }, { "A6DP", 0x8000424 }, { "A6DE", 0x8000424 },
+  { "AAMJ", 0x80003ce }, { "AFXP", 0x800045c }, { "ATKJ", 0x800074a }, { "ASRJ", 0x80003ec },
+  { "A9TJ", 0x80671e0 }, { "AZ8P", 0x8002b5e }, { "AEMJ", 0x8002df2 }, { "BZ3P", 0x80019c4 },
+  { "AEMP", 0x80031b6 }, { "BSMJ", 0x8000298 }, { "B3MJ", 0x8000a20 }, { "ATKE", 0x800074a },
+  { "AA2C", 0x80005ec }, { "BZ3J", 0x80019c4 }, { "AX4J", 0x8000732 }, { "A62J", 0x800066c },
+  { "AZWJ", 0x8000f5e }, { "AZWP", 0x8000faa }, { "AVZE", 0x8013cb4 }, { "AZ8E", 0x8002b5e },
+  { "AWRP", 0x8038c7c }, { "BSAJ", 0x8003540 }, { "BMAJ", 0x80007fc }, { "A3AJ", 0x8002ba4 },
+  { "BDQE", 0x80003a8 }, { "BDQJ", 0x80003a8 }, { "BUWE", 0x8003afc }, { "AGAE", 0x8013844 },
+  { "A6SJ", 0x8932178 | 1 }, { "ATIJ", 0x858f088 | 1 },
+};

@@ -10,6 +10,8 @@
 const char *foil_json_member(const char *object, const char *key);
 const char *foil_json_first(const char *array);
 const char *foil_json_next(const char *element);
+/* The bytes of the value as it stands in the text, 0 when it does not end. */
+size_t foil_json_size(const char *value);
 /* False, and "" in out, when the value is not a string. A long one is cut between characters. */
 bool foil_json_string(const char *value, char *out, size_t size);
 long long foil_json_number(const char *value);

@@ -14,6 +14,8 @@ required-features = ["tool"]
 
 [features]
 tool = ["dep:kurbo"]
+# The tablet's screens, in the same library: two of them would each carry Rust's own core.
+tablet = ["dep:tablet"]
 
 [profile.release]
 opt-level = 3
@@ -21,8 +23,13 @@ lto = true
 codegen-units = 1
 panic = "abort"
 
+# Screens are drawn once in a while; what they need is to be small.
+[profile.release.package.tablet]
+opt-level = "s"
+
 [profile.dev]
 panic = "abort"
 
 [dependencies]
 kurbo = { version = "0.13.2", optional = true }
+tablet = { path = "../tablet", optional = true }

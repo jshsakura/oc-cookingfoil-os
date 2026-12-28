@@ -86,10 +86,41 @@ static uint64_t weight(int what)
     return sum + weight(FOIL_CLEAN_TEMP) + weight(FOIL_CLEAN_ART) + weight(FOIL_CLEAN_SAVES);
 }
 
+#ifdef FOIL_TABLET
+void ui_tab_piece(lv_obj_t *on, int ring, int thick, int from, int to, uint32_t color)
+{
+    lv_obj_t *a = lv_arc_create(on);
+    lv_obj_remove_style_all(a);
+    lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(a, ring, ring);
+    lv_arc_set_rotation(a, 270);
+    lv_arc_set_bg_angles(a, (lv_value_precise_t) from, (lv_value_precise_t) to);
+    lv_obj_set_style_arc_width(a, thick, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(a, C(color), LV_PART_MAIN);
+}
+
+_Static_assert((int) WHATS == (int) UI_DISK_WHATS && (int) KINDS == (int) UI_DISK_KINDS, "ui_kit.h");
+static void wide_storage(const ui_disk_part_t *kinds, uint64_t all, uint64_t left)
+{
+    static FOIL_FAR ui_disk_t d;
+    memset(&d, 0, sizeof d);
+    d.all = all, d.left = left, d.freed = freed, d.games = foil_game_count;
+    d.card = port_card();
+    d.on_card = foil_settings.place == 2;
+    if (d.card == PORT_CARD_IN) port_card_usage(&d.card_all, &d.card_left);
+    memcpy(d.kind, kinds, sizeof d.kind);
+    for (int i = 0; i < WHATS; i++) {
+        if (i != PICKED) d.clean[i] = (ui_disk_part_t) {WHAT[i].name, weight(i), 0};
+    }
+    ui_tab_disk(&d);
+    if (!ui_frozen()) freed = 0;
+}
+#endif
+
 static void say(lv_obj_t *list, const char *words, uint32_t color)
 {
     lv_obj_t *t = ui_text(list, words, &foil_text_20, color);
-    lv_obj_set_width(t, P(342));
+    lv_obj_set_width(t, ui_wide() ? lv_pct(100) : P(342));
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_pad_bottom(t, P(10), 0);
 }
@@ -99,16 +130,15 @@ void ui_storage_screen(void)
     char words[64];
     uint64_t all = 0, left = 0;
     foil_usage_t u;
-    lv_obj_t *l = ui_list("Storage");
     ui_storage_now(&all, &left);
     foil_library_usage(&u);
-    const uint64_t used = all - left, known = u.gb + u.nes + u.brew + u.saves + u.art;
-    const struct {
-        const char *name;
-        uint64_t size;
-        uint32_t color;
-    } kinds[KINDS] = {{"Game Boy", u.gb, BUTTER}, {"NES", u.nes, 0xf0705c}, {"Homebrew", u.brew, 0x5ab0ff}, {"Saves", u.saves, 0x4cc38a},
+    const uint64_t used = all - left, known = u.gb + u.nes + u.more + u.brew + u.saves + u.art;
+    const ui_disk_part_t kinds[KINDS] = {{"Game Boy", u.gb, GOLD}, {"NES", u.nes, 0xf0705c}, {u.more ? "Other games" : "Homebrew", u.more + u.brew, 0x5ab0ff}, {"Saves", u.saves, 0x4cc38a},
                       {"Posters and details", u.art, 0xb18cff}, {"System", used > known ? used - known : 0, 0x8d95a5}};
+#ifdef FOIL_TABLET
+    if (ui_wide()) return wide_storage(kinds, all, left);
+#endif
+    lv_obj_t *l = ui_list("Storage");
 
     lv_obj_t *top = ui_box(l, 0, 0, 342, RING + 12, ui.T->paper, 0);
     piece(top, 0, 360, ui.T->line);
@@ -233,7 +263,7 @@ void ui_picks_screen(void)
     for (int i = 0; i < foil_game_count; i++) {
         const foil_game_t *g = &foil_games[order[i]];
         ui_lead_game(g);
-        ui_row_switch(l, g->name, picked_at(order[i]) >= 0, ACT(A_TICK, order[i]));
+        UI_AS_IS(ui_row_switch(l, g->name, picked_at(order[i]) >= 0, ACT(A_TICK, order[i])));
     }
 }
 

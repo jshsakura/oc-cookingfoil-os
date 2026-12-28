@@ -9,6 +9,10 @@
 #define FOIL_ICON_ROOM __attribute__((aligned(4))) FOIL_FAR
 extern uint8_t foil_icon_px[];
 extern const size_t foil_icon_px_size;
+#ifdef FOIL_TABLET
+extern uint8_t foil_sys_px[]; /* ui/assets/icons_sys.c: the systems only the tablet runs */
+extern const size_t foil_sys_px_size;
+#endif
 
 /* Fills foil_icon_px. Before the first screen. */
 void foil_icons_start(void);

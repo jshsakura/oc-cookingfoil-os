@@ -9,7 +9,11 @@
 //! in 4096ths.
 #![cfg_attr(not(any(test, feature = "tool")), no_std)]
 
+#[cfg(feature = "tablet")]
+extern crate tablet as _;
+
 pub mod game;
+pub mod guard;
 pub mod lzma;
 pub mod outline;
 

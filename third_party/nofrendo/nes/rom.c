@@ -144,30 +144,6 @@ rom_t *rom_loadmem(uint8 *data, size_t size)
             MESSAGE_WARN("ROM: mirroring mismatch! (DB: %d, ROM: %d)\n", entry->mirror, rom.mirroring);
             rom.mirroring = entry->mirror;
          }
-
-         if (entry->prg_rom != rom.prg_rom_banks)
-         {
-            MESSAGE_WARN("ROM: prg_rom_banks mismatch! (DB: %d, ROM: %d)\n", entry->prg_rom, rom.prg_rom_banks);
-            // rom.prg_rom_banks = entry->prg_rom;
-         }
-
-         if (entry->prg_ram != rom.prg_ram_banks)
-         {
-            MESSAGE_WARN("ROM: prg_ram_banks mismatch! (DB: %d, ROM: %d)\n", entry->prg_ram, rom.prg_ram_banks);
-            // rom.prg_ram_banks = entry->prg_ram;
-         }
-
-         if (entry->chr_rom > -1 && entry->chr_rom != rom.chr_rom_banks)
-         {
-            MESSAGE_WARN("ROM: chr_rom_banks mismatch! (DB: %d, ROM: %d)\n", entry->chr_rom, rom.chr_rom_banks);
-            // rom.chr_rom_banks = entry->chr_rom;
-         }
-
-         if (entry->chr_ram > -1 && entry->chr_ram != rom.chr_ram_banks)
-         {
-            MESSAGE_WARN("ROM: chr_ram_banks mismatch! (DB: %d, ROM: %d)\n", entry->chr_ram, rom.chr_ram_banks);
-            // rom.chr_ram_banks = entry->chr_ram;
-         }
       }
       else
       {

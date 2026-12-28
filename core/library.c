@@ -12,18 +12,26 @@
 #include "port.h"
 #include "rom.h"
 #include "weather.h"
+#include "widget_conf.h"
 
 /* A new device speaks English; Korean is one press away in the settings. */
-foil_settings_t foil_settings = {.theme = 1, .brightness = 0, .volume = 70, .effects = true, .rest_clock = true, .date = true, .sky = true, .lang = 1,
+foil_settings_t foil_settings = {.theme = 1, .brightness = 0, .volume = 70, .effects = true, .rest_clock = true, .dark = 5, .date = true, .sky = true, .lang = 1,
                                 .touch = {1000, 0, 1000, 0}};
 /* The list is read a few times a second at most, so on the device it lives in the far
  * memory and leaves the near memory, which is short, to the radio and the picture. */
 FOIL_FAR foil_game_t foil_games[FOIL_MAX_GAMES];
-int foil_game_count;
+int foil_game_count, foil_library_turn;
 
-static void conf_path(char *out, int size) { snprintf(out, (size_t) size, "%s/config/foil.conf", port_data_dir()); }
+static void conf_path(char *out, int size) { snprintf(out, (size_t) size, "%s/config/foil.conf", port_home_dir()); }
 
 static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* A stretch below zero counts from the other edge, so its shift is about the size of the glass. */
+static bool is_trim(int stretch, int shift)
+{
+    if (stretch >= 800 && stretch <= 1250) return shift > -100 && shift < 100;
+    return stretch >= -1250 && stretch <= -800 && shift > 300 && shift < 1500;
+}
 
 void foil_settings_load(void)
 {
@@ -43,6 +51,8 @@ void foil_settings_load(void)
         else if (!strcmp(line, "volume")) foil_settings.volume = clamp(atoi(eq), 0, 100);
         else if (!strcmp(line, "effects")) foil_settings.effects = atoi(eq) != 0;
         else if (!strcmp(line, "clock")) foil_settings.rest_clock = atoi(eq) != 0;
+        else if (!strcmp(line, "tall")) foil_settings.tall = atoi(eq) != 0;
+        else if (!strcmp(line, "dark")) foil_settings.dark = clamp(atoi(eq), 0, 60);
         else if (!strcmp(line, "lock")) {
             /* For a while two clocks came a second time, as 8 and 9, with AM or PM on them. */
             const int lock = atoi(eq);
@@ -59,8 +69,7 @@ void foil_settings_load(void)
         else if (!strcmp(line, "place")) foil_settings.place = clamp(atoi(eq), 0, 2);
         else if (!strcmp(line, "touch")) {
             int t[4];
-            if (sscanf(eq, "%d,%d,%d,%d", &t[0], &t[1], &t[2], &t[3]) == 4 && t[0] >= 800 && t[0] <= 1250 && t[2] >= 800 &&
-                t[2] <= 1250 && t[1] > -100 && t[1] < 100 && t[3] > -100 && t[3] < 100)
+            if (sscanf(eq, "%d,%d,%d,%d", &t[0], &t[1], &t[2], &t[3]) == 4 && is_trim(t[0], t[1]) && is_trim(t[2], t[3]))
                 memcpy(foil_settings.touch, t, sizeof t);
         }
         else if (!strcmp(line, "last")) snprintf(foil_settings.last, sizeof foil_settings.last, "%s", eq);
@@ -73,9 +82,9 @@ void foil_settings_save(void)
 {
     char path[200], text[440];
     conf_path(path, sizeof path);
-    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\neffects=%d\nclock=%d\nlock=%d\nampm=%d\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\nradio=%d\nplace=%d\ntouch=%d,%d,%d,%d\nlast=%s\n",
+    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\neffects=%d\nclock=%d\ndark=%d\nlock=%d\nampm=%d\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\nradio=%d\ntall=%d\nplace=%d\ntouch=%d,%d,%d,%d\nlast=%s\n",
                            foil_settings.theme, foil_settings.pad, foil_settings.big, foil_settings.brightness,
-                           foil_settings.volume, foil_settings.effects, foil_settings.rest_clock, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.place, foil_settings.touch[0], foil_settings.touch[1],
+                           foil_settings.volume, foil_settings.effects, foil_settings.rest_clock, foil_settings.dark, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.tall, foil_settings.place, foil_settings.touch[0], foil_settings.touch[1],
                            foil_settings.touch[2], foil_settings.touch[3], foil_settings.last);
     foil_write_file(path, text, (size_t) n);
 }
@@ -168,6 +177,7 @@ void foil_library_scan(void)
     scan(false);
     scan(true);
     qsort(foil_games, (size_t) foil_game_count, sizeof *foil_games, by_name);
+    foil_library_turn++;
     foil_shrink_look();
 }
 
@@ -183,6 +193,7 @@ bool foil_library_remove(int index, bool saves)
     snprintf(side, sizeof side, "%s/info/%s.json", port_data_dir(), foil_games[index].file);
     remove(side);
     const bool ok = remove(path) == 0;
+    if (ok) foil_conf_forget(foil_games[index].file);
     foil_save_path(&foil_games[index], path, sizeof path);
     for (int i = 0; i < 4 && saves; i++) {
         snprintf(side, sizeof side, "%s%s", path, kept[i]);
@@ -214,7 +225,8 @@ void foil_library_usage(foil_usage_t *out)
     for (int i = 0; i < foil_game_count; i++) {
         const foil_game_t *g = &foil_games[i];
         if (g->card) continue; /* this is about the device */
-        *(!strcmp(g->system, "gb") ? &out->gb : !strcmp(g->system, "nes") ? &out->nes : &out->brew) += g->size;
+        const bool brew = !strcmp(g->system, "w4") || !strcmp(g->system, "app");
+        *(!strcmp(g->system, "gb") ? &out->gb : !strcmp(g->system, "nes") ? &out->nes : brew ? &out->brew : &out->more) += g->size;
     }
     out->saves = folder_size("saves");
     out->art = folder_size("art") + folder_size("info");

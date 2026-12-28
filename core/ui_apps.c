@@ -3,18 +3,29 @@
  * other screen. Each is a ui_app_t in a file of its own, and a row in APPS here.
  */
 #include <stdio.h>
+#include <string.h>
 
 #include "chime.h"
 #include "recorder.h"
 #include "ui_kit.h"
+#include "music.h"
+#ifdef FOIL_TABLET
+#include "../ui/assets/icons_big.h"
+#endif
 
 /* A place on the ring is one app, or several ways of using one that change over on its foot. */
 enum { WAYS = 4, APP_SLOTS = 8 };
+/* The tablet has two more, which no ring shows. */
+#ifdef FOIL_TABLET
+enum { PLACES = APP_SLOTS + 2 };
+#else
+enum { PLACES = APP_SLOTS };
+#endif
 static const struct {
     const char *name; /* NULL for the app's own */
     const lv_image_dsc_t *image;
     const ui_app_t *way[WAYS];
-} RING[APP_SLOTS] = {
+} RING[PLACES] = {
     {"Notes", &foil_icon_note, {&ui_app_note, &ui_app_rec, &ui_app_todo}},
     {"Clock", &foil_icon_alarm, {&ui_app_alarm, &ui_app_days, &ui_app_world}},
     {"Timer", &foil_icon_timer, {&ui_app_timer, &ui_app_watch, &ui_app_pomo, &ui_app_count}},
@@ -23,8 +34,39 @@ static const struct {
     {.way = {&ui_app_ftp}},
     {.way = {&ui_app_term}},
     {.way = {&ui_app_utils}},
+#ifdef FOIL_TABLET
+    {.way = {&ui_app_music}},
+    {.way = {&ui_app_news}},
+#endif
 };
-static uint8_t used[APP_SLOTS]; /* the way each was used last */
+#ifdef FOIL_TABLET
+enum { K_WIDE = 100 }; /* A_APP from here on is a place in WIDE */
+#define APP(app, picture) {&ui_app_##app, &foil_big_##picture, &foil_bigspot_##picture}
+static const struct {
+    const ui_app_t *app;
+    const lv_image_dsc_t *ink, *spot;
+} WIDE[] = {
+    APP(note, note),
+    APP(rec, wave),
+    APP(todo, todo),
+    APP(alarm, alarm),
+    APP(days, cal),
+    APP(world, world),
+    APP(timer, timer),
+    APP(watch, watch),
+    APP(pomo, tomato),
+    APP(count, count),
+    APP(weather, sky),
+    APP(calc, calc),
+    APP(news, news),
+    APP(ftp, files),
+    APP(term, term),
+    APP(dice, dice),
+    APP(light, light),
+};
+#undef APP
+#endif
+static uint8_t used[PLACES]; /* the way each was used last */
 
 static const ui_app_t *shown = &ui_app_note;
 enum { K_WAY = 2000 };
@@ -34,7 +76,7 @@ static const lv_image_dsc_t *image_of(int i) { return RING[i].image ? RING[i].im
 /* The place on the ring `app` is in, or -1 for the talk, which has its own on the hub. */
 static int place_of(const ui_app_t *app)
 {
-    for (int i = 0; i < APP_SLOTS; i++) {
+    for (int i = 0; i < PLACES; i++) {
         for (int w = 0; w < WAYS; w++) {
             if (RING[i].way[w] == app) return i;
         }
@@ -53,13 +95,19 @@ static void show(const ui_app_t *app)
 
 void ui_apps_pick(int which)
 {
-    if (which < 0 || which >= APP_SLOTS) which = 0;
+#ifdef FOIL_TABLET
+    if (which >= K_WIDE && which < K_WIDE + (int) (sizeof WIDE / sizeof *WIDE)) return show(WIDE[which - K_WIDE].app);
+#endif
+    if (which < 0 || which >= PLACES) which = 0;
     show(RING[which].way[used[which]]);
 }
 
 void ui_app_show(const ui_app_t *app)
 {
     show(app);
+#ifdef FOIL_TABLET
+    if (ui_wide() && ui_now() == S_APP) return ui_turn();
+#endif
     if (ui_now() == S_APP) ui_again();
     else ui_go(S_APP);
 }
@@ -79,14 +127,14 @@ void ui_apps_step(int by)
 /* True when the press picked one and there is nothing to open yet. */
 bool ui_apps_choose(int which)
 {
-    if (which == at || which < 0 || which >= APP_SLOTS) return false;
+    if (ui_wide() || which == at || which < 0 || which >= APP_SLOTS) return false;
     at = which;
     ui_again();
     return true;
 }
 
 /* In the order of the ring. */
-static const char *const ABOUT[APP_SLOTS] = {
+static const char *const ABOUT[PLACES] = {
     "Notes, voice memos\nand to-do list",
     "Alarms, calendar\nand world clocks",
     "Timer, stopwatch,\npomodoro, counter",
@@ -95,14 +143,65 @@ static const char *const ABOUT[APP_SLOTS] = {
     "Transfer files over\nWi-Fi FTP",
     "Sign in to\nanother computer",
     "Dice and flashlight",
+#ifdef FOIL_TABLET
+    "Play and make songs\non your own server",
+    "Reads what is new\nin your RSS feeds",
+#endif
 };
+
+/* On the tablet every app has a card of its own: its picture large on it, its name under it. */
+#ifdef FOIL_TABLET
+enum { WIDE_GAP = 14, WIDE_TOP = 14, NAMED = 48 /* the name under a card and the air under that */ };
+/* The card of the n-th app and its name; the picture is put on it by who calls. */
+static lv_obj_t *app_card(lv_obj_t *shelf, int n, const char *name, void *action)
+{
+    /* Three rows fill the glass, or five of one that stands. */
+    const int across = ui_tall() ? 4 : 6, step = (ui.page_h - 2 * WIDE_TOP) / (ui_tall() ? 5 : 3), high = step - NAMED;
+    const int width = (ui.page_w - 40 - WIDE_GAP * (across - 1)) / across;
+    const int x = n % across * (width + WIDE_GAP), y = n / across * step;
+    lv_obj_t *b = ui_box(shelf, 0, 0, 1, 1, ui.T->card, 0);
+    lv_obj_set_style_radius(b, 18, 0);
+    lv_obj_set_size(b, width, high);
+    lv_obj_set_pos(b, x, y);
+    ui_press(b, ui.T->line, action);
+    lv_obj_t *t = ui_text(shelf, name, &foil_text_20, ui.T->ink);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_size(t, width, lv_font_get_line_height(&foil_text_20));
+    lv_obj_set_pos(t, x, y + high + 8);
+    return b;
+}
+
+static void apps_wide(void)
+{
+    /* There may be more of them than fit: they are pushed up and down. */
+    lv_obj_t *shelf = lv_obj_create(ui.root);
+    lv_obj_remove_style_all(shelf);
+    lv_obj_set_size(shelf, ui.page_w - 40, ui.page_h - WIDE_TOP);
+    lv_obj_set_pos(shelf, 20, WIDE_TOP);
+    lv_obj_set_scroll_dir(shelf, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(shelf, LV_SCROLLBAR_MODE_OFF);
+    int n = 0;
+    /* The tools of the device. What the store brings, homebrew and programs too, stands with the games. */
+    for (int i = 0; i < (int) (sizeof WIDE / sizeof *WIDE); i++) {
+        lv_obj_t *ink = ui_icon(app_card(shelf, n++, WIDE[i].app->name, ACT(A_APP, K_WIDE + i)), WIDE[i].ink, ui.T->ink);
+        lv_obj_center(ink);
+        lv_obj_center(ui_icon(ink, WIDE[i].spot, BUTTER));
+    }
+}
+#endif
 
 void ui_apps_screen(void)
 {
+#ifdef FOIL_TABLET
+    if (ui_wide()) return apps_wide();
+#endif
     for (int i = 0; i < APP_SLOTS; i++) ui_ring_disc(i, i == at, image_of(i), ACT(A_APP, i));
     const ui_ring_item_t it = {.image = image_of(at), .name = RING[at].name ? RING[at].name : RING[at].way[0]->name, .value = "", .hint = "Open", .about = ABOUT[at], .action = ACT(A_APP, at)};
-    ui_ring_lens(&it);
+    ui_ring_lens(&it, false);
 }
+
+static lv_obj_t *modes;
 
 void ui_app_modes(void)
 {
@@ -110,6 +209,20 @@ void ui_app_modes(void)
     const int place = place_of(shown);
     int ways = 0;
     while (ways < WAYS && RING[place].way[ways]) ways++;
+#ifdef FOIL_TABLET
+    if (ui_wide()) {
+        const lv_image_dsc_t *images[WAYS];
+        const char *names[WAYS];
+        int on = 0;
+        for (int w = 0; w < ways; w++) {
+            images[w] = RING[place].way[w]->image;
+            names[w] = RING[place].way[w]->name;
+            on = RING[place].way[w] == shown ? w : on;
+        }
+        modes = ui_tab_modes(images, names, ways, on, K_WAY);
+        return;
+    }
+#endif
     ui_foot(FOOT);
     for (int w = 0; w < ways; w++) {
         const ui_app_t *app = RING[place].way[w];
@@ -146,12 +259,15 @@ void ui_app_trash(int key)
 
 void ui_app_empty(const lv_image_dsc_t *image, const char *words)
 {
+    ui_page_card();
     lv_obj_t *badge = ui_box(ui.root, 193, 152, 80, 80, ui.T->card, R_PILL);
     lv_obj_center(ui_icon_duo(badge, image));
     ui_words(262, 300, words, ui.T->quiet);
 }
 
 bool ui_app_back(void) { return armed = false, shown->back && shown->back(); }
+
+bool ui_app_loose(void) { return shown != &ui_app_chat && place_of(shown) < 0; }
 
 bool ui_app_turn(int by)
 {
@@ -160,12 +276,26 @@ bool ui_app_turn(int by)
     return true;
 }
 
-void ui_app_screen(void) { shown->screen(); }
+bool ui_app_talking(void) { return shown == &ui_app_chat; }
+#ifdef FOIL_TABLET
+bool ui_app_playing(void) { return shown == &ui_app_music; }
+#endif
+
+void ui_app_screen(void)
+{
+    modes = NULL;
+    shown->screen();
+    /* On the wide screen the ways are always in the corner, so that they stay in place from one to the next. */
+    if (modes && ui_wide_key()) lv_obj_align_to(ui_wide_key(), modes, LV_ALIGN_OUT_LEFT_MID, -10, 0);
+}
 
 void ui_app_key(int n)
 {
     if (n >= K_WAY) {
         show(RING[place_of(shown)].way[n - K_WAY]);
+#ifdef FOIL_TABLET
+        if (ui_wide()) return ui_turn();
+#endif
         ui_again();
     } else if (shown->key) {
         shown->key(n);
@@ -177,7 +307,7 @@ static int64_t first; /* the earliest anything wants the device awake */
 /* Every app there is, on the ring or not. */
 static void each(void (*visit)(const ui_app_t *app, bool showing), bool showing)
 {
-    for (int i = 0; i < APP_SLOTS * WAYS; i++) {
+    for (int i = 0; i < PLACES * WAYS; i++) {
         const ui_app_t *app = RING[i / WAYS].way[i % WAYS];
         if (app) visit(app, showing && app == shown);
     }
@@ -185,6 +315,8 @@ static void each(void (*visit)(const ui_app_t *app, bool showing), bool showing)
     visit(&ui_app_light, showing && shown == &ui_app_light);
     visit(&ui_app_dice, showing && shown == &ui_app_dice);
     visit(&ui_app_chat, showing && shown == &ui_app_chat);
+    /* A page of the settings that is made like an app, while it is open. */
+    if (showing && shown != &ui_app_chat && shown != &ui_app_light && shown != &ui_app_dice && place_of(shown) < 0) visit(shown, true);
 }
 
 static void tick(const ui_app_t *app, bool showing)
@@ -219,6 +351,7 @@ int64_t ui_apps_due(void)
 void ui_app_call(void)
 {
     foil_rec_stop(false);
+    foil_music_quiet();
     foil_chime(CHIME_CALL);
 }
 
@@ -226,6 +359,9 @@ void ui_app_ring(const ui_app_t *app)
 {
     show(app);
     lv_display_trigger_activity(NULL);
+#ifdef FOIL_TABLET
+    if (ui_wide() && ui_now() == S_APP) return ui_turn();
+#endif
     if (ui_now() == S_APP) ui_again();
     else ui_go(S_APP);
     ui_app_call();

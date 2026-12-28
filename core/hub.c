@@ -16,6 +16,7 @@
 #include "hub_internal.h"
 #include "net_console.h"
 #include "rom.h"
+#include "widget_net.h"
 
 #ifndef FOIL_PAIR_POLL_MS
 #define FOIL_PAIR_POLL_MS 3000
@@ -39,7 +40,7 @@
 
 /* ------------------------------------------------------------------ what is saved */
 
-static void conf_path(char *out, size_t size) { snprintf(out, size, "%s/config/net.conf", port_data_dir()); }
+static void conf_path(char *out, size_t size) { snprintf(out, size, "%s/config/net.conf", port_home_dir()); }
 
 /* One line per value, so a value can hold anything but a line break. */
 void keep(char *out, size_t size, const char *value)
@@ -515,6 +516,71 @@ static void step_wifi(int64_t now, bool blue)
     if (again && wifi[0]) port_wifi_join(wifi, password);
 }
 
+#ifdef FOIL_TABLET
+enum { SEEN_MAX = 20 };
+static struct {
+    foil_look_t state;
+    bool wanted;
+    int count;
+    port_wifi_seen_t seen[SEEN_MAX];
+} look; /* under the net's lock */
+
+static void step_look(void)
+{
+    static port_wifi_seen_t seen[SEEN_MAX]; /* only the net's thread */
+    lock();
+    const bool wanted = look.wanted && !net.setup_wanted && !net.setup_open && !net.resting;
+    if (wanted) look.wanted = false;
+    unlock();
+    if (!wanted) return;
+    const bool was_up = port_wifi_state() == PORT_WIFI_UP;
+    const int count = port_wifi_look(seen, SEEN_MAX);
+    lock();
+    look.state = count < 0 ? FOIL_LOOK_FAILED : FOIL_LOOK_DONE;
+    look.count = count < 0 ? 0 : count;
+    memcpy(look.seen, seen, sizeof seen);
+    if (!was_up && net.saved.wifi[0]) net.rejoin = true;
+    unlock();
+}
+
+void foil_wifi_look(void)
+{
+    lock();
+    look.wanted = true;
+    look.state = FOIL_LOOK_BUSY;
+    unlock();
+}
+
+foil_look_t foil_wifi_looking(void)
+{
+    lock();
+    const foil_look_t state = look.state;
+    unlock();
+    return state;
+}
+
+int foil_wifi_seen_count(void)
+{
+    lock();
+    const int count = look.count;
+    unlock();
+    return count;
+}
+
+bool foil_wifi_seen(int index, char name[33], int *strength, bool *locked)
+{
+    lock();
+    const bool there = index >= 0 && index < look.count;
+    if (there) {
+        keep(name, 33, look.seen[index].name);
+        *strength = look.seen[index].strength;
+        *locked = look.seen[index].locked;
+    }
+    unlock();
+    return there;
+}
+#endif
+
 #define COMING_US 15000000LL
 #define SPOT_US 6000000LL /* and for each other network that may have to be tried first */
 
@@ -572,6 +638,9 @@ static void *work(void *unused)
     for (;;) {
         const bool blue = blue_wants_radio(port_us());
         step_wifi(port_us(), blue);
+#ifdef FOIL_TABLET
+        step_look();
+#endif
         if (blue) step_blue(port_us());
         save_if_changed();
         step_hub(port_us());
@@ -582,6 +651,10 @@ static void *work(void *unused)
         step_voice();
         step_chat();
         if (foil_store_getting() < 0) step_weather();
+#ifdef FOIL_TABLET
+        if (foil_store_getting() < 0) step_rows();
+        if (foil_store_getting() < 0) step_feed();
+#endif
         /* Posters come last and one at a time, so they never hold up anything asked for. */
         if (foil_store_getting() < 0) step_art();
         /* And packing only fills the time nobody wants. */
@@ -600,6 +673,7 @@ void foil_net_start(void)
         return;
     }
     net.started = true;
+    foil_widget_net_start();
     load(&net.saved);
     /* A key the hub may know as something else is of no use for pairing again. */
     if (strlen(net.saved.device) != 64 || (!net.saved.token[0] && !net.saved.platform[0])) make_key(net.saved.device), net.unsaved = true;

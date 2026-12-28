@@ -202,6 +202,7 @@ const foil_engine_t foil_engine_nes = {
     .width = NES_SCREEN_WIDTH,
     .height = NES_SCREEN_HEIGHT,
     .frame_us = 16639,
+    .keys = FOIL_PAD_START | FOIL_PAD_SELECT,
     .open = nes_open,
     .frame = nes_frame,
     .store = nes_store,

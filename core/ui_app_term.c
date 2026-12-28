@@ -27,7 +27,7 @@ static struct {
     bool loaded;
 } t;
 
-static void where(char *out, size_t size) { snprintf(out, size, "%s/shell/last", port_data_dir()); }
+static void where(char *out, size_t size) { snprintf(out, size, "%s/shell/last", port_home_dir()); }
 
 /* The machine and the name are kept; the password is not written anywhere and is asked again after a restart. */
 static void load(void)
@@ -211,10 +211,11 @@ static void pump(bool showing)
 
 static void field(int y, const lv_image_dsc_t *image, const char *name, const char *value, int key)
 {
-    lv_obj_t *row = ui_box(ui.root, 72, y, 322, 58, ui.T->card, R_PILL);
+    lv_obj_t *row = ui_box(ui.root, 72, y, 322, 58, ui.T->card, KEY_ROUND);
     ui_press(row, ui.T->line, ACT(A_TOOL, key));
     lv_obj_align(ui_icon(row, image, ui.T->quiet), LV_ALIGN_LEFT_MID, P(18), 0);
-    lv_obj_t *words = ui_text(row, value[0] ? value : ui_word(name), &foil_text_20, value[0] ? ui.T->ink : ui.T->quiet);
+    lv_obj_t *words;
+    UI_AS_IS(words = ui_text(row, value[0] ? value : ui_word(name), &foil_text_20, value[0] ? ui.T->ink : ui.T->quiet));
     lv_obj_set_style_max_width(words, P(240), 0);
     lv_label_set_long_mode(words, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_height(words, lv_font_get_line_height(&foil_text_20));
@@ -277,7 +278,7 @@ static void session(bool open)
     } KEYS[5] = {{"Tab", NULL, K_TAB, 62}, {"^C", NULL, K_STOP, 56}, {NULL, &foil_icon_up, K_UP, 52}, {NULL, &foil_icon_low, K_DOWN, 52}, {"Enter", NULL, K_ENTER, 78}};
     char head[112];
     snprintf(head, sizeof head, "%s@%s", t.user, t.host);
-    ui_head(head);
+    UI_AS_IS(ui_head(head));
     t.grid = ui_box(ui.root, PANEL_X, PANEL_Y, COLS * CELL_W + PAD * 2, ROWS * CELL_H + PAD * 2, PANEL, R_SMALL);
     lv_obj_add_event_cb(t.grid, grid_draw, LV_EVENT_DRAW_MAIN_END, NULL);
     if (!open) {
@@ -287,13 +288,13 @@ static void session(bool open)
     }
     int x = PANEL_X + 4;
     for (int i = 0; i < 5; i++) {
-        lv_obj_t *k = ui_box(ui.root, x, 334, KEYS[i].w, 46, ui.T->card, R_PILL);
+        lv_obj_t *k = ui_box(ui.root, x, 334, KEYS[i].w, 46, ui.T->card, KEY_ROUND);
         ui_press(k, ui.T->line, ACT(A_TOOL, KEYS[i].key));
         if (KEYS[i].image) lv_obj_center(ui_icon(k, KEYS[i].image, ui.T->ink));
         else lv_obj_center(ui_text(k, KEYS[i].mark, &foil_text_20, ui.T->ink));
         x += KEYS[i].w + 6;
     }
-    ui_lead(&foil_icon_leave);
+    ui_lead(ui_wide() ? &foil_icon_stop : &foil_icon_leave);
     ui_link(390, "Disconnect", ACT(A_TOOL, K_CLOSE));
     /* The right rim opens the keyboard for a line. */
     lv_obj_t *type = ui_rim_tab(false, &foil_icon_bars, ACT(A_TOOL, K_TYPE));

@@ -43,7 +43,7 @@ static _Atomic int charge_percent = -1;
 static _Atomic bool charge_coming;
 static uint16_t *battery_under;
 static bool battery_on, battery_dark;
-static int battery_x;
+static int battery_x, battery_y;
 static struct {
     bool on;
     int x, y;
@@ -211,16 +211,19 @@ static uint16_t mix(uint16_t c, uint32_t to, int part)
 }
 
 /* The shape and the colours of ui_battery(), light or dark as the picture under it asks. */
-void foil_glass_battery(uint16_t *fb, int w, int h)
+void foil_glass_battery(uint16_t *fb, int w, int h, bool corner)
 {
-    const int percent = charge_percent, x0 = (w - (charge_coming ? BATTERY_W : 39)) / 2;
+    const int percent = charge_percent;
+    /* With the key in the corner it stands beside that: under it, or after it on a glass that stands. */
+    const int x0 = !corner ? (w - (charge_coming ? BATTERY_W : 39)) / 2 : w > h ? FOIL_KEY_AT + 4 : FOIL_KEY_ROOM + 4;
+    const int y0 = !corner ? BATTERY_TOP : w > h ? FOIL_KEY_AT + FOIL_KEY_SIDE + 10 : FOIL_KEY_AT + 17;
     const bool coming = charge_coming;
     battery_on = false;
     if (percent < 0 || w < 200 || h < 200) return;
     if (!battery_under && !(battery_under = foil_big_alloc(BATTERY_W * BATTERY_H * 2))) return;
     int light = 0;
     for (int y = 0; y < BATTERY_H; y++) {
-        const uint16_t *row = fb + (BATTERY_TOP + y) * w + x0;
+        const uint16_t *row = fb + (y0 + y) * w + x0;
         memcpy(battery_under + y * BATTERY_W, row, BATTERY_W * 2);
         for (int x = 0; x < BATTERY_W; x++) light += (row[x] >> 11) * 2 + (row[x] >> 5 & 63) * 2 + (row[x] & 31); /* of 219 */
     }
@@ -231,7 +234,7 @@ void foil_glass_battery(uint16_t *fb, int w, int h)
     const uint32_t fill = coming ? 0x43c46f : percent <= 15 ? 0xd9534f : percent <= 30 ? 0xff7a1a : ink;
     const int wide = 26 * (percent > 100 ? 100 : percent) / 100, full = wide < 4 ? 4 : wide;
     for (int y = 0; y < BATTERY_H; y++) {
-        uint16_t *row = fb + (BATTERY_TOP + y) * w + x0;
+        uint16_t *row = fb + (y0 + y) * w + x0;
         for (int x = 0; x < BATTERY_W; x++) {
             const float fx = x + .5f, fy = y + .5f - 9, body = off_box(fx - 17, fy, 17, 9, 6);
             const float rim = fmaxf(body, -body - 2), nub = off_box(fx - 37.5f, fy, 1.5f, 4, 1.5f);
@@ -248,12 +251,53 @@ void foil_glass_battery(uint16_t *fb, int w, int h)
         }
     }
     battery_x = x0;
+    battery_y = y0;
     battery_on = true;
 }
 
 void foil_glass_battery_lift(uint16_t *fb, int w)
 {
     if (!battery_on) return;
-    for (int y = 0; y < BATTERY_H; y++) memcpy(fb + (BATTERY_TOP + y) * w + battery_x, battery_under + y * BATTERY_W, BATTERY_W * 2);
+    for (int y = 0; y < BATTERY_H; y++) memcpy(fb + (battery_y + y) * w + battery_x, battery_under + y * BATTERY_W, BATTERY_W * 2);
     battery_on = false;
+}
+
+/* ---- the key of the system in the corner */
+
+static struct {
+    uint16_t face[FOIL_KEY_SIDE * FOIL_KEY_SIDE], under[FOIL_KEY_SIDE * FOIL_KEY_SIDE];
+    uint8_t cover[FOIL_KEY_SIDE * FOIL_KEY_SIDE];
+} *way_out;
+
+void foil_glass_key_look(uint32_t card, uint32_t line, uint32_t ink)
+{
+    if (!way_out && !(way_out = foil_big_alloc(sizeof *way_out))) return;
+    for (int i = 0; i < FOIL_KEY_SIDE * FOIL_KEY_SIDE; i++) {
+        const float x = (float) (i % FOIL_KEY_SIDE) + .5f - FOIL_KEY_SIDE / 2.f, y = (float) (i / FOIL_KEY_SIDE) + .5f - FOIL_KEY_SIDE / 2.f;
+        const float out = off_box(x, y, FOIL_KEY_SIDE / 2.f, FOIL_KEY_SIDE / 2.f, FOIL_KEY_ROUND);
+        const float bar = fminf(off_box(x, y, 9, 1.25f, 1.25f), fminf(off_box(x, y - 6, 9, 1.25f, 1.25f), off_box(x, y + 6, 9, 1.25f, 1.25f)));
+        way_out->face[i] = mix(mix(mix(0, card, 255), line, covered(out + 2.5f)), ink, covered(.5f - bar));
+        way_out->cover[i] = covered(.5f - out);
+    }
+}
+
+void foil_glass_key(uint16_t *fb, int w)
+{
+    if (!way_out) return;
+    for (int y = 0; y < FOIL_KEY_SIDE; y++) {
+        uint16_t *row = fb + (FOIL_KEY_AT + y) * w + FOIL_KEY_AT;
+        const uint16_t *face = way_out->face + y * FOIL_KEY_SIDE;
+        const uint8_t *cover = way_out->cover + y * FOIL_KEY_SIDE;
+        memcpy(way_out->under + y * FOIL_KEY_SIDE, row, FOIL_KEY_SIDE * 2);
+        for (int x = 0; x < FOIL_KEY_SIDE; x++) {
+            const uint16_t c = face[x];
+            if (cover[x]) row[x] = cover[x] == 255 ? c : mix(row[x], (uint32_t) (c >> 11) << 19 | (uint32_t) (c >> 5 & 63) << 10 | (uint32_t) (c & 31) << 3, cover[x]);
+        }
+    }
+}
+
+void foil_glass_key_lift(uint16_t *fb, int w)
+{
+    if (!way_out) return;
+    for (int y = 0; y < FOIL_KEY_SIDE; y++) memcpy(fb + (FOIL_KEY_AT + y) * w + FOIL_KEY_AT, way_out->under + y * FOIL_KEY_SIDE, FOIL_KEY_SIDE * 2);
 }

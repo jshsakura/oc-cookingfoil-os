@@ -86,7 +86,7 @@ static void queue_free(queue_t *q)
 
 static void known_path(char *out, size_t size, bool folder)
 {
-    snprintf(out, size, folder ? "%s/shell" : "%s/shell/known", port_data_dir());
+    snprintf(out, size, folder ? "%s/shell" : "%s/shell/known", port_home_dir());
 }
 
 /* The whole file as text, "" when there is none. The caller frees it. */

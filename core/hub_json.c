@@ -79,6 +79,12 @@ const char *foil_json_next(const char *element)
     return *p == ',' ? space(p + 1) : NULL;
 }
 
+size_t foil_json_size(const char *value)
+{
+    const char *end = value ? past_value(value) : NULL;
+    return end ? (size_t) (end - value) : 0;
+}
+
 bool foil_json_string(const char *value, char *out, size_t size)
 {
     out[0] = 0;

@@ -8,6 +8,8 @@ The folder holds foil.json:
   pictures  {name: {file, cell: [w, h], count, colors}}          a sheet cut left to right, top to bottom
   pieces    {name: file}   as they are: a wave (16 kHz mono IMA ADPCM), a .tpr.z, any data
 Paths are from the folder. ~ works.
+What the system and the hub read goes into the pack as app.json: api id kind version name summary views shapes
+refresh_sec permissions allowed_hosts config_schema. Nothing else of foil.json does.
 
 A pack:     "FOILAPP1", u16 pieces, u16 0, then per piece char name[20], u32 at, u32 packed, u32 size.
             packed == size is stored as it is, else zlib. Little endian.
@@ -123,11 +125,36 @@ def pictures(folder, spec):
     return struct.pack("<4s4H2hI", b"TPR2", count, w, h, len(solid) + 1, *foot, at + len(body)) + head + table + body
 
 
+ABOUT = ("api", "id", "kind", "version", "name", "summary", "views", "shapes", "refresh_sec", "permissions", "allowed_hosts", "config_schema")
+ABOUT_MAX = 16 * 1024
+API = 2
+
+
+def about(spec):
+    """What of foil.json the system reads, or None for a game that says nothing."""
+    said = {k: spec[k] for k in ABOUT if k in spec}
+    if not said:
+        return None
+    if said.get("api", 1) not in range(1, API + 1):
+        sys.exit(f"api {said['api']}: this builder knows up to {API}")
+    if said.get("api", 1) < 2 and {"views", "shapes", "refresh_sec"} & said.keys():
+        sys.exit('views, shapes and refresh_sec need "api": 2')
+    for key, known in (("views", {"compact", "full"}), ("shapes", {"round", "rect"})):
+        if not set(said.get(key, [])) <= known:
+            sys.exit(f"{key}: only {', '.join(sorted(known))}")
+    data = json.dumps(said, ensure_ascii=False, separators=(",", ":")).encode()
+    if len(data) > ABOUT_MAX:
+        sys.exit(f"app.json would be {len(data)} bytes; at most {ABOUT_MAX}")
+    return data
+
+
 def main(folder, out):
     folder = Path(folder).resolve()
     spec = json.loads((folder / "foil.json").read_text())
     sources = [path(folder, s).read_text() for s in spec["sources"]]
-    pieces = {"app.wasm": program(folder, spec)}
+    # First, where the system looks for it without reading through a large pack.
+    pieces = {"app.json": data} if (data := about(spec)) else {}
+    pieces["app.wasm"] = program(folder, spec)
     for name, s in spec.get("letters", {}).items():
         pieces[name] = letters(folder, s, sources)
     for name, s in spec.get("pictures", {}).items():

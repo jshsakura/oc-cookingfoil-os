@@ -17,6 +17,7 @@ P = {
  'bolt': '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
  'power': '<path d="M12 3v9M6.5 7a8 8 0 1 0 11 0"/>',
  'store': '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+ 'shop': '<path d="M5 8h14l1 12.500H4zM8.500 10.500V7a3.500 3.500 0 0 1 7 0v3.500"/>',
  'net': '<path d="M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0M12 20h.01"/>',
  'paint': '<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-2 0-1.4 1-2 2-2h2a3 3 0 0 0 3-3c0-6-4-11-9-11z"/><path d="M7.5 12h.01M10 7.5h.01M15 7.5h.01"/>',
  'sun': '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -29,6 +30,8 @@ P = {
  'aim': '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/>',
  'blue': '<path d="M6.500 7.500l11 9-5.500 4.500V3l5.500 4.500-11 9"/>',
  'info': '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+ 'large': '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+ 'media': '<path d="M9 18V6l11-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>',
  'play': '<path d="M7 4l13 8-13 8z" fill="#000"/>',
  'trash': '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
  'leave': '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M9 12h12M17 8l4 4-4 4"/>',
@@ -78,12 +81,14 @@ P.update({
  'wind': '<path d="M3 9h11a2.750 2.750 0 1 0-2.600-3.700M3 13.500h15.500a2.750 2.750 0 1 1-2.600 3.700M3 18h7.500"/>',
 })
 P['mic'] = P['talk']
-SIZES = {'warm': [22], 'rain': [22], 'drop': [22], 'wind': [22], 'note': [30], 'wave': [30], 'todo': [30], 'cal': [30], 'alarm': [30], 'world': [30], 'dice': [30], 'plus': [28], 'cut': [30], 'moon': [28], 'open': [28], 'sky': [30], 'star': [24], 'search': [36], 'chat': [40], 'timer': [30], 'tomato': [30], 'count': [30], 'light': [30], 'term': [30], 'home': [40], 'apps': [40], 'calc': [30], 'watch': [30], 'games': [40], 'grid': [40], 'save': [40], 'slide': [40], 'power': [40], 'signal': [40], 'talk': [40], 'keys': [28], 'mic': [28], 'back': [36],
+SIZES = {'warm': [22], 'rain': [22], 'drop': [22], 'wind': [22], 'note': [30], 'wave': [30], 'todo': [30], 'cal': [30], 'alarm': [30], 'world': [30], 'dice': [30], 'plus': [28], 'cut': [30], 'moon': [28], 'open': [28], 'sky': [30], 'star': [24], 'search': [36], 'chat': [40], 'timer': [30], 'tomato': [30], 'count': [30], 'light': [30], 'term': [30], 'home': [40], 'apps': [40], 'calc': [30], 'watch': [30], 'games': [40], 'media': [40], 'large': [18], 'grid': [40], 'save': [40], 'slide': [40], 'power': [40], 'signal': [40], 'talk': [40], 'keys': [28], 'mic': [28], 'back': [36],
          'next': [28], 'down': [28], 'check': [28], 'wifi': [22], 'bolt': [18], 'up': [28], 'low': [28],
-         'store': [28], 'net': [30], 'paint': [30], 'sun': [30], 'clock': [30], 'pad': [30], 'sound': [30], 'link': [30], 'box': [30], 'aim': [30], 'blue': [30], 'info': [30], 'play': [28], 'trash': [28], 'leave': [28], 'phone': [28], 'again': [28], 'stop': [28], 'tap': [28], 'bars': [24], 'ring': [28], 'pick': [24], 'view': [24], 'begin': [24], 'globe': [30], 'weave': [24]}
+         'store': [28], 'shop': [40], 'net': [30], 'paint': [30], 'sun': [30], 'clock': [30], 'pad': [30], 'sound': [30], 'link': [30], 'box': [30], 'aim': [30], 'blue': [30], 'info': [30], 'play': [28], 'trash': [28], 'leave': [28], 'phone': [28], 'again': [28], 'stop': [28], 'tap': [28], 'bars': [24], 'ring': [28], 'pick': [24], 'view': [24], 'begin': [24], 'globe': [30], 'weave': [24]}
 
 # The butter half of a two-tone icon: laid over the ink one, part for part, a hair wider so no ink shows at its edge.
 SPOTS = {
+ 'home': '<path stroke-width="2.4" d="M9 20.500v-6h6v6"/>',
+ 'shop': '<path stroke-width="2.4" d="M8.500 10.500V7a3.500 3.500 0 0 1 7 0v3.500"/>',
  'paint': '<path stroke-width="3.4" d="M7.5 12h.01M10 7.5h.01M15 7.5h.01"/>',
  'sun': '<circle cx="12" cy="12" r="4" fill="#000"/>',
  'globe': '<path stroke-width="2.4" d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
@@ -108,6 +113,7 @@ SPOTS = {
  'grid': '<rect x="14" y="3" width="7" height="7" rx="1.5" fill="#000"/>',
  'games': '<path stroke-width="3.2" d="M15.5 12h.01M18.5 12h.01"/><path d="M7 10v4M5 12h4"/>',
  'slide': '<path stroke-width="2.6" d="M1 14h6M9 8h6M17 16h6"/>',
+ 'media': '<circle cx="6.500" cy="18" r="2.500" fill="#000"/><circle cx="17.500" cy="16" r="2.500" fill="#000"/>',
  'apps': '<path stroke-width="3.6" d="M19 5h.01M12 12h.01M5 19h.01"/>',
  'timer': '<path d="M9.5 6.5h5L12 9.5zM9.5 18.5L12 15.5l2.5 3z" fill="#000" stroke-width="1"/>',
  'tomato': '<path stroke-width="2.4" d="M12 6.5V3M12 6.5l-3-2M12 6.5l3-2"/>',
@@ -199,6 +205,42 @@ def coloured(name, svg, side):
 for name, shape in SYSTEMS.items():
     coloured(f'foil_sys_{name}', f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">{shape}</svg>', 52)
 
+# The systems of the larger engines, for the tablet alone and so in a file of their own. As large as they are shown.
+def machine(shape): return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">{shape}</svg>'
+
+
+CROSS = lambda x, y, r, c: f'<path d="M{x} {y - r}v{2 * r}M{x - r} {y}h{2 * r}" stroke="{c}" stroke-width="{r * .95:.1f}" stroke-linecap="round"/>'
+DOT = lambda x, y, r, c: f'<circle cx="{x}" cy="{y}" r="{r}" fill="{c}"/>'
+MORE = {
+ 'gba': f'<path d="M12 15h40l8 7v18a10 10 0 0 1-10 9H14A10 10 0 0 1 4 40V22z" fill="#6D5BD0" {O}/><rect x="18" y="20" width="28" height="22" rx="2.500" fill="#16161A"/>'
+        '<rect x="21" y="23" width="22" height="16" rx="1" fill="#7DD3FC"/><path d="M21 39v-5l6-5 5 4 4-3 7 6v3z" fill="#22C55E"/>' + CROSS(11.5, 31, 3.6, '#F2F1EE') + DOT(54, 29, 2.7, '#FFC23D') + DOT(50.5, 35, 2.7, '#FFC23D'),
+ 'snes': f'<path d="M18 17h28a15 15 0 1 1-11 25H29A15 15 0 1 1 18 17z" fill="#D9D7E0" {O}/><circle cx="46" cy="32" r="10.500" fill="#B4B0C4"/>'
+         + CROSS(18, 32, 5.5, '#3A3A44') + DOT(46, 25.5, 3.2, '#3B82F6') + DOT(52.5, 32, 3.2, '#E5484D') + DOT(46, 38.5, 3.2, '#FFC23D') + DOT(39.5, 32, 3.2, '#22A55E'),
+ 'sms': f'<rect x="4" y="17" width="56" height="30" rx="3" fill="#6B7180" {O}/><path d="M5.500 26h53" stroke="#E5484D" stroke-width="3.400"/><rect x="25" y="30" width="26" height="11" rx="1.500" fill="#E5484D"/>'
+        '<path d="M29 35.500h18" stroke="#F2F1EE" stroke-width="2.600" stroke-linecap="round"/>' + CROSS(14.5, 36.5, 4, '#F2F1EE'),
+ 'gg': f'<path d="M12 14h40a9 9 0 0 1 9 9v18a9 9 0 0 1-9 9H12a9 9 0 0 1-9-9V23a9 9 0 0 1 9-9z" fill="#565E70" {O}/><rect x="18" y="19" width="28" height="24" rx="3" fill="#5AB0FF"/><path d="M18 43v-7l8-6 7 6 5-4 8 6v5z" fill="#1D6FD1"/>'
+       + CROSS(10.8, 32, 3.6, '#F2F1EE') + DOT(54, 28.5, 2.7, '#E5484D') + DOT(51.5, 35.5, 2.7, '#E5484D'),
+ 'pce': f'<rect x="9" y="10" width="46" height="44" rx="4" fill="#F4F1EA" {O}/><path d="M9 21h46" stroke="#16161A" stroke-width="2"/><rect x="17" y="26" width="30" height="9" rx="2" fill="#16161A"/>'
+        '<path d="M21 30.500h22" stroke="#FF8A3D" stroke-width="2.800" stroke-linecap="round"/><rect x="15" y="41" width="12" height="6" rx="2" fill="#E5484D"/>' + DOT(47, 44, 3.4, '#8D95A5'),
+ 'lynx': f'<rect x="3" y="17" width="58" height="30" rx="9" fill="#4A4E59" {O}/><rect x="18" y="22" width="28" height="20" rx="2" fill="#16161A"/><rect x="20.500" y="24.500" width="23" height="15" rx="1" fill="#FFC23D"/>'
+         '<path d="M20.500 39.500l7-8 5 5 4-4 7 7z" fill="#C2500F"/>' + CROSS(10.8, 32, 3.8, '#F2F1EE') + DOT(53.5, 26, 2.6, '#E5484D') + DOT(53.5, 38, 2.6, '#E5484D'),
+}
+own = bytearray()
+heads = []
+for name, shape in MORE.items():
+    im = draw(machine(shape), 36, 36)
+    pixels = list(im.getdata())
+    heads.append(f'const lv_image_dsc_t foil_sys_{name} = {{.header = {{.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565A8, .w = 36, .h = 36, .stride = 72}}, '
+                 f'.data_size = {36 * 36 * 3}, .data = foil_sys_px + {len(own)}}};')
+    for r, g, b, a in pixels:
+        v = ((r >> 3) << 11 | (g >> 2) << 5 | b >> 3) if a else 0
+        own += bytes((v & 255, v >> 8))
+    own += bytes(px[3] for px in pixels)
+Path(__file__, '../../ui/assets/icons_sys.c').resolve().write_text(
+    '/* Generated by tools/icons.py. Filled by foil_icons_start(). */\n#ifdef FOIL_TABLET\n#include "lvgl.h"\n#include "../../core/assets.h"\n'
+    + '\n'.join(heads) + f'\nuint8_t foil_sys_px[{len(own)}] FOIL_ICON_ROOM;\nconst size_t foil_sys_px_size = sizeof foil_sys_px;\n#endif\n')
+Path(__file__, '../../ui/assets/icons_sys.bin').resolve().write_bytes(own)
+
 # ---- the sky, large for the weather and small for a line of words
 CLOUD = '<path d="M17 47a11 11 0 0 1-1-22 16 16 0 0 1 30-3 12.500 12.500 0 0 1 2 25z" fill="#E8EBF0"/>'
 LOW = '<path d="M17 40a10 10 0 0 1-1-20 15 15 0 0 1 28-3 11.500 11.500 0 0 1 3 23z" fill="#C3C9D4"/>'
@@ -245,3 +287,26 @@ for wear, icons in CLOTHES.items():
 # One size for the array and the file.
 print(f'/* Filled by foil_icons_start(). */\nuint8_t foil_icon_px[{len(DOTS)}] FOIL_ICON_ROOM;\nconst size_t foil_icon_px_size = sizeof foil_icon_px;')
 Path(__file__, '../../ui/assets/icons.bin').resolve().write_bytes(DOTS)
+
+# ---- the apps on their cards, for the wide screen alone and so in a file of their own
+BIG = 46
+OWN = {
+ 'news': ('<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2h-1"/>', '<path stroke-width="2.4" d="M7.500 9h6M7.500 12.500h6M7.500 16h3.500"/>'),
+ 'files': ('<path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', '<path stroke-width="2.4" d="M12 16v-5M9.800 13l2.200-2.200 2.200 2.200"/>'),
+}
+APPS = ['note', 'wave', 'todo', 'alarm', 'cal', 'world', 'timer', 'watch', 'tomato', 'count', 'sky', 'calc', 'news', 'files', 'term', 'dice', 'light']
+lines, dots = [], bytearray()
+for name in APPS:
+    for part, shape, wide in zip(('big', 'bigspot'), OWN.get(name) or (P[name], SPOTS[name]), (1.8, 2.1)):
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="{wide}" '
+               f'stroke-linecap="round" stroke-linejoin="round">{shape}</svg>')
+        lines.append(f'const lv_image_dsc_t foil_{part}_{name} = {{.header = {{.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .w = {BIG}, .h = {BIG}, '
+                     f'.stride = {BIG}}}, .data_size = {BIG * BIG}, .data = px + {len(dots)}}};')
+        dots += draw(svg, BIG, BIG).getchannel('A').tobytes()
+rows = '\n'.join(','.join(map(str, dots[i:i + 46])) + ',' for i in range(0, len(dots), 46))
+Path(__file__, '../../ui/assets/icons_big.c').resolve().write_text(
+    '/* Generated by tools/icons.py. */\n#ifdef FOIL_TABLET\n#include "lvgl.h"\n#include "icons_big.h"\n'
+    f'static const uint8_t px[{len(dots)}] = {{\n{rows}\n}};\n' + '\n'.join(lines) + '\n#endif\n')
+Path(__file__, '../../ui/assets/icons_big.h').resolve().write_text(
+    '/* Generated by tools/icons.py: the ink of every app\'s picture, and the butter laid over it. */\n#pragma once\n'
+    + '\n'.join(f'extern const lv_image_dsc_t foil_big_{n}, foil_bigspot_{n};' for n in APPS) + '\n')

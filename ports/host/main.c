@@ -47,6 +47,7 @@ const char *port_card_dir(void) { return port_card() == PORT_CARD_IN ? getenv("F
 void port_card_usage(uint64_t *total, uint64_t *free_bytes) { *total = 59ull << 30; *free_bytes = 58ull << 30; }
 uint32_t port_update_size(void) { return 0; } /* a PC and a page have nothing to update */
 bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent)) { (void) path, (void) sum, (void) progress; return false; }
+bool port_update_place(const char *path, void (*progress)(int percent)) { (void) path, (void) progress; return false; }
 bool port_update_go(void) { return false; }
 void port_update_good(void) {}
 
@@ -95,16 +96,43 @@ void port_game_present(const uint16_t *fb)
 
 /* A speaker that plays at exactly 32 kHz and holds a twentieth of a second. */
 static int64_t speaker_empty_at;
-bool port_audio_open(void) { speaker_empty_at = 0; return true; }
+static int speaker_rate = FOIL_RATE;
+bool port_audio_open_at(int rate) { speaker_empty_at = 0; speaker_rate = rate; return true; }
+bool port_audio_open(void) { return port_audio_open_at(FOIL_RATE); }
 void port_audio_write(const int16_t *stereo, int frames)
 {
     (void) stereo;
     const int64_t now = port_us();
     if (speaker_empty_at < now) speaker_empty_at = now;
-    speaker_empty_at += frames * 1000000LL / FOIL_RATE;
+    speaker_empty_at += frames * 1000000LL / speaker_rate;
     if (speaker_empty_at - now > 50000) usleep((useconds_t) (speaker_empty_at - now - 50000));
 }
 void port_audio_close(void) {}
+void port_reveal(const port_box_t *from, const port_box_t *to, bool closing) { (void) from, (void) to, (void) closing; }
+bool port_revealing(void) { return false; }
+void port_turn(bool tall)
+{
+    lv_display_t *d = lv_display_get_default();
+    if ((H > W) == tall) return;
+    const int w = H;
+    H = W, W = w;
+    window.zoom = 0;
+    memset(frame, 0, (size_t) W * H * 2);
+    lv_display_set_resolution(d, W, H);
+    lv_display_set_buffers(d, frame, NULL, (uint32_t) W * H * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
+}
+uint16_t *port_glass_hold(int x, int y) { return (void) x, (void) y, NULL; }
+void port_glass_free(int y, int h) { (void) y, (void) h; }
+bool port_glass_shift(int x, int y, int w, int h, int by)
+{
+    if (getenv("FOIL_NO_SHIFT")) return false; /* to compare with */
+    for (int i = 0; i < h - abs(by); i++) {
+        const int to = by > 0 ? y + h - 1 - i : y + i;
+        memcpy(frame + to * W + x, frame + (to - by) * W + x, (size_t) w * 2);
+    }
+    return true;
+}
+void port_both(void (*work)(void *), void *ctx) { work(ctx); }
 
 /* The PC hears a file: raw 16 kHz mono samples named by FOIL_MIC, then silence. */
 static FILE *mic;
@@ -240,7 +268,7 @@ static void expect_play(const char *name, int ms)
 }
 
 /* Takes the lines a device takes on its serial port, so one script can drive both:
- *   go N (a screen by its number, on the PC alone)
+ *   go N (a screen by its number), pad (the keys a game is held by), both on the PC alone
  *   home | hold | power | tap X Y | down X Y | up | freeze H M B C | wait MS | save FILE
  * and the network commands of core/net_console.h.
  * `save` writes the picture as it stands: width, height, then the colours, two bytes each. */
@@ -283,6 +311,7 @@ static int follow_commands(void)
         else if (sscanf(line, "freeze %d %d %d %d", &x, &y, &battery, &charging) == 4) foil_ui_freeze(x, y, battery, charging != 0);
         else if (sscanf(line, "go %d", &x) == 1) ui_go((screen_t) x);
         else if (sscanf(line, "wait %d", &x) == 1) run(x);
+        else if (!strcmp(line, "pad")) printf("pad %03x\n", (unsigned) foil_play_pressed()); /* the FOIL_PAD_* the game was last given */
         else if (sscanf(line, "save %299s", name) == 1) {
             FILE *f = fopen(name, "wb");
             const uint16_t size[2] = {(uint16_t) W, (uint16_t) H};

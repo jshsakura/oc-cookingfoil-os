@@ -28,6 +28,7 @@
 #include "app.h"
 #include "board.h"
 #include "hub.h"
+#include "port_net.h"
 #include "hub_chat.h"
 #include "hub_voice.h"
 #include "weather.h"
@@ -137,13 +138,17 @@ static void serial_task(void *unused)
 static void print_stat(void)
 {
     int fps = 0, drawn = 0, work = 0;
+    int steps = 0, worst = 0;
     bool charging = false;
+    board_reveal_stat(&steps, &worst);
+    int frames, mean, slowest;
+    board_live_stat(&frames, &mean, &slowest);
     foil_play_stats(&fps, &drawn, &work);
     const int battery = port_battery(&charging);
-    printf("STAT screen=%s picked=%d game=%s fps=%d drawn=%d work_us=%d engine_us=%d push_us=%d ui_ms=%d ui_worst_ms=%d ram=%u psram=%u battery=%d card=%d refreshes=%u games=%d store=%d\n",
-           foil_ui_screen(), foil_ui_picked(), foil_settings.last, fps, drawn, work, foil_play_engine_us(), board_present_us(), board_render_ms(false), board_render_ms(true),
+    printf("STAT screen=%s picked=%d game=%s fps=%d drawn=%d work_us=%d engine_us=%d push_us=%d ui_ms=%d ui_flush_ms=%d ui_worst_ms=%d ram=%u psram=%u battery=%d card=%d refreshes=%u games=%d store=%d reveal=%d/%dus live=%d/%d/%dus\n",
+           foil_ui_screen(), foil_ui_picked(), foil_settings.last, fps, drawn, work, foil_play_engine_us(), board_present_us(), board_render_ms(false), board_flush_ms(), board_render_ms(true),
            (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-           battery, store_on_card(), board_refreshes(), foil_game_count, (int) foil_store_state());
+           battery, store_on_card(), board_refreshes(), foil_game_count, (int) foil_store_state(), steps, worst, frames, mean, slowest);
 }
 
 /* How fast the chip itself runs, apart from any game: a plain loop, then memory far away. */
@@ -169,6 +174,38 @@ static void bench(void)
 
 static int64_t fake_up_at;
 
+/* It waits for the network, which nobody on the glass should have to. */
+/* An update without a hub: this system, copied out as if it had been fetched, goes into the other half and is
+   started from there. All but the download is what core/hub_store.c does. */
+static void renew_progress(int percent)
+{
+    if (percent % 20 == 0) printf("RENEW %d%%\n", percent);
+}
+static void renew_task(void *arg)
+{
+    (void) arg;
+    char path[200], conf[200], body[80];
+    uint8_t sum[32];
+    snprintf(path, sizeof path, "%s/update", port_data_dir());
+    mkdir(path, 0777);
+    snprintf(path, sizeof path, "%s/update/new.bin", port_data_dir());
+    snprintf(conf, sizeof conf, "%s/config/update.conf", port_home_dir());
+    const int n = snprintf(body, sizeof body, "step=trying\nversion=%s\n", FOIL_VERSION);
+    const bool kept = port_update_keep(path, sum, renew_progress), placed = kept && port_update_place(path, renew_progress);
+    printf("RENEW size=%u kept=%d placed=%d\n", (unsigned) port_update_size(), kept, placed);
+    if (placed && foil_write_file(conf, body, (size_t) n)) port_update_go();
+    remove(path);
+    printf("RENEW failed\n");
+    vTaskDelete(NULL);
+}
+
+static void reach_task(void *unused)
+{
+    (void) unused;
+    port_net_reach();
+    vTaskDelete(NULL);
+}
+
 static void command(const char *line)
 {
     int x = 0, y = 0, battery = 0, charging = 0;
@@ -183,6 +220,8 @@ static void command(const char *line)
     else if (!strncmp(line, "time ", 5)) port_clock_set(atoll(line + 5));
     else if (!strcmp(line, "stat")) print_stat();
     else if (!strcmp(line, "bench")) bench();
+    else if (!strcmp(line, "touch")) board_touch_print();
+    else if (!strcmp(line, "reach")) xTaskCreate(reach_task, "reach", 6144, NULL, 2, NULL);
     else if (!strcmp(line, "files")) print_files();
     else if (!strcmp(line, "scan")) foil_library_scan();
     else if (!strncmp(line, "drop ", 5)) {
@@ -194,6 +233,11 @@ static void command(const char *line)
         }
     }
     else if (!strcmp(line, "i2c")) board_i2c_scan();
+    else if (!strcmp(line, "battery")) {
+        int least, mean, most;
+        board_battery_mv(&least, &mean, &most);
+        printf("BATTERY mv=%d..%d..%d\n", least, mean, most);
+    }
     else if (!strncmp(line, "ask ", 4)) printf("ASK taken=%d\n", foil_chat_ask(line + 4, (unsigned char) line[4] >= 0x80, NULL, 0));
     else if (!strcmp(line, "hear")) printf("HEAR taken=%d\n", foil_voice_begin(foil_settings.lang == 0));
     else if (!strcmp(line, "heard")) {
@@ -212,6 +256,7 @@ static void command(const char *line)
     } else if (sscanf(line, "freeze %d %d %d %d", &x, &y, &battery, &charging) == 4) {
         foil_ui_freeze(x, y, battery, charging != 0);
     }
+    else if (!strcmp(line, "renew")) xTaskCreate(renew_task, "renew", 8192, NULL, 2, NULL);
     else if (!strcmp(line, "up")) board_fake_touch(0, 0, false);
     else if (sscanf(line, "tap %d %d", &x, &y) == 2) {
         board_fake_touch(x, y, true);
@@ -265,6 +310,7 @@ void app_main(void)
     for (;;) {
         const uint32_t wait = lv_timer_handler();
         foil_ui_tick();
+        const bool opening = board_reveal();
         if (store_card_lost()) card_gone();
         switch (board_key()) {
         case BOARD_KEY_HOME: foil_ui_key(FOIL_KEY_HOME, false); break;
@@ -276,6 +322,6 @@ void app_main(void)
             fake_up_at = 0;
         }
         while (xQueueReceive(lines, line, 0) == pdTRUE) command(line);
-        vTaskDelay(pdMS_TO_TICKS(wait < 5 ? 5 : wait > 10 ? 10 : wait));
+        vTaskDelay(pdMS_TO_TICKS(opening ? 2 : wait < 5 ? 5 : wait > 10 ? 10 : wait));
     }
 }

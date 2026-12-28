@@ -25,6 +25,16 @@ typedef struct {
 
 /* Folder for games, saves and settings. No trailing slash. */
 const char *port_data_dir(void);
+/* The folder whose `config` holds the settings. On a board with a card that is never the card: it can be taken
+   out, and what gets one onto the Wi-Fi does not belong on it. */
+#if defined FOIL_TABLET && FOIL_TABLET == 2
+const char *port_home_dir(void);
+/* True while games are kept on a card. What is there was put there by someone, for other devices too, so it stays as it is. */
+bool port_on_card(void);
+#else
+static inline bool port_on_card(void) { return false; }
+static inline const char *port_home_dir(void) { return port_data_dir(); }
+#endif
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes);
 
 /* A memory card for games. core/card.c answers for a board that has no slot. */
@@ -42,7 +52,10 @@ unsigned port_card_error(void);
 uint32_t port_update_size(void);
 /* A copy of the running system, read back once written; `sum` is its SHA-256. */
 bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent));
-/* Restarts into the updater. Returns only when that failed. */
+/* On a board that holds two systems side by side (the tablet): the new one goes where this one is not, read back once
+   written. Nothing running is touched, and what starts next is still this one until port_update_go(). */
+bool port_update_place(const char *path, void (*progress)(int percent));
+/* Restarts into the updater, or into the system just placed. Returns only when that failed. */
 bool port_update_go(void);
 /* The running system works: the boot loader stops being ready to go back. */
 void port_update_good(void);
@@ -62,8 +75,30 @@ enum { FOIL_ZOOM = 20 };
 void port_game_window(int x, int y, int src_w, int src_h, int zoom);
 void port_game_present(const uint16_t *fb);
 
+/* The next picture of the interface is drawn unseen and then grows over the one before, out of the box `from`
+   until it fills `to`; `closing` turns it round: the old one draws together there. What lies outside `to` changes
+   at once. Only a tablet has it, as all that follows. */
+typedef struct { int x1, y1, x2, y2; } port_box_t;
+void port_reveal(const port_box_t *from, const port_box_t *to, bool closing);
+bool port_revealing(void);
+/* The glass stands on its short side from here on, or lies again: LVGL's display, the fingers and all that is said
+   here in pixels change with it. Whatever was shown is lost. */
+void port_turn(bool tall);
+/* The panel's own memory at our pixel (x, y), for a picture that is drawn too often to go through LVGL.
+   The pixels to the right lie before it, the next row too. NULL where there is none; else it is given back
+   with the rows that were drawn. */
+uint16_t *port_glass_hold(int x, int y);
+void port_glass_free(int y, int h);
+/* Moves what the glass shows in this box down by `by` rows, up when it is less than nothing. What comes into
+ * sight is left as it was. False when it cannot be done now. A board with the tablet's screens has it. */
+bool port_glass_shift(int x, int y, int w, int h, int by);
+/* Runs it on both cores at once and returns when both are done. */
+void port_both(void (*work)(void *), void *ctx);
+
 /* 32 kHz stereo. The write waits while the speaker is still busy, which paces the game. */
 bool port_audio_open(void);
+/* The same at another rate, for music. Only a tablet has it. */
+bool port_audio_open_at(int rate);
 void port_audio_write(const int16_t *stereo, int frames);
 void port_audio_close(void);
 

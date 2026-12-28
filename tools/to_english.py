@@ -33,7 +33,6 @@ ADDED = {
 # had two lines and only the first counted: what each Korean is in English from now on.
 ENGLISH = {
     "불러오는 중": "Loading...",
-    "알림 지우기": "Remove alert",
     "세기": "Tally",
     "조명": "Lamp",
     "손전등": "Flashlight",

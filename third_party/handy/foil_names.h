@@ -1,0 +1,35 @@
+/* Made by tools/core_names.py: this core's own names, so that no two cores share one. */
+#pragma once
+#pragma redefine_extname gAudioBuffer lynx_gAudioBuffer
+#pragma redefine_extname gAudioBufferPointer lynx_gAudioBufferPointer
+#pragma redefine_extname gAudioEnabled lynx_gAudioEnabled
+#pragma redefine_extname gAudioLastUpdateCycle lynx_gAudioLastUpdateCycle
+#pragma redefine_extname gCPUBootAddress lynx_gCPUBootAddress
+#pragma redefine_extname gCPUWakeupTime lynx_gCPUWakeupTime
+#pragma redefine_extname gIRQEntryCycle lynx_gIRQEntryCycle
+#pragma redefine_extname gNextTimerEvent lynx_gNextTimerEvent
+#pragma redefine_extname gPrimaryFrameBuffer lynx_gPrimaryFrameBuffer
+#pragma redefine_extname gSystemCPUSleep lynx_gSystemCPUSleep
+#pragma redefine_extname gSystemCPUSleep_Saved lynx_gSystemCPUSleep_Saved
+#pragma redefine_extname gSystemCycleCount lynx_gSystemCycleCount
+#pragma redefine_extname gSystemHalt lynx_gSystemHalt
+#pragma redefine_extname gSystemIRQ lynx_gSystemIRQ
+#pragma redefine_extname gSystemNMI lynx_gSystemNMI
+#pragma redefine_extname gTimerCount lynx_gTimerCount
+/* Defined without a declaration. */
+#define gAudioBuffer lynx_gAudioBuffer
+#define gAudioBufferPointer lynx_gAudioBufferPointer
+#define gAudioEnabled lynx_gAudioEnabled
+#define gAudioLastUpdateCycle lynx_gAudioLastUpdateCycle
+#define gCPUBootAddress lynx_gCPUBootAddress
+#define gCPUWakeupTime lynx_gCPUWakeupTime
+#define gIRQEntryCycle lynx_gIRQEntryCycle
+#define gNextTimerEvent lynx_gNextTimerEvent
+#define gPrimaryFrameBuffer lynx_gPrimaryFrameBuffer
+#define gSystemCPUSleep lynx_gSystemCPUSleep
+#define gSystemCPUSleep_Saved lynx_gSystemCPUSleep_Saved
+#define gSystemCycleCount lynx_gSystemCycleCount
+#define gSystemHalt lynx_gSystemHalt
+#define gSystemIRQ lynx_gSystemIRQ
+#define gSystemNMI lynx_gSystemNMI
+#define gTimerCount lynx_gTimerCount

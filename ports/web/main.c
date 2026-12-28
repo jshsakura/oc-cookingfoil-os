@@ -15,12 +15,16 @@
 #include "lvgl.h"
 #include "port.h"
 
+/* The round device, or with the argument "tablet" the wide one: the page asks for either. */
 #define SIDE 466
+#define WIDE_W 1024
+#define WIDE_H 600
 #define MOST_FINGERS 5
 #define SOUND_FRAMES 8192 /* a power of two: about a quarter of a second */
 
-static uint16_t frame[SIDE * SIDE];
-static uint8_t canvas[SIDE * SIDE * 4];
+static int W = SIDE, H = SIDE;
+static uint16_t frame[WIDE_W * WIDE_H];
+static uint8_t canvas[WIDE_W * WIDE_H * 4];
 static pthread_mutex_t finger_lock = PTHREAD_MUTEX_INITIALIZER;
 static port_point_t fingers[MOST_FINGERS];
 static int finger_count;
@@ -36,6 +40,7 @@ const char *port_data_dir(void) { return "/data"; }
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes) { *total = 22u << 20; *free_bytes = 18u << 20; }
 uint32_t port_update_size(void) { return 0; } /* a PC and a page have nothing to update */
 bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent)) { (void) path, (void) sum, (void) progress; return false; }
+bool port_update_place(const char *path, void (*progress)(int percent)) { (void) path, (void) progress; return false; }
 bool port_update_go(void) { return false; }
 void port_update_good(void) {}
 const uint8_t *port_asset(const char *name, size_t *size)
@@ -72,31 +77,104 @@ void port_game_present(const uint16_t *fb)
     if (!window.zoom) return;
     const int w = window.w * window.zoom / FOIL_ZOOM, h = window.h * window.zoom / FOIL_ZOOM;
     for (int y = 0; y < h; y++) {
-        if (window.y + y < 0 || window.y + y >= SIDE) continue;
+        if (window.y + y < 0 || window.y + y >= H) continue;
         const uint16_t *src = fb + (y * FOIL_ZOOM / window.zoom) * window.w;
-        uint16_t *dst = frame + (window.y + y) * SIDE + window.x;
+        uint16_t *dst = frame + (window.y + y) * W + window.x;
         for (int x = 0; x < w; x++) {
-            if (window.x + x >= 0 && window.x + x < SIDE) dst[x] = src[x * FOIL_ZOOM / window.zoom];
+            if (window.x + x >= 0 && window.x + x < W) dst[x] = src[x * FOIL_ZOOM / window.zoom];
         }
     }
 }
 
 /* The game is paced as if by a speaker that plays at exactly 32 kHz; the page takes the
  * same sound from a ring whenever its own speaker asks. */
-bool port_audio_open(void) { speaker_empty_at = 0; return true; }
+static int speaker_rate = FOIL_RATE;
+static uint32_t speaker_step; /* how far into the next frame the last write ended, in 1/FOIL_RATE of one */
+bool port_audio_open_at(int rate) { speaker_empty_at = 0; speaker_rate = rate; speaker_step = 0; return true; }
+bool port_audio_open(void) { return port_audio_open_at(FOIL_RATE); }
 void port_audio_write(const int16_t *stereo, int frames)
 {
+    /* The page's speaker always runs at FOIL_RATE, so other rates repeat or drop frames. */
     for (int i = 0; i < frames; i++) {
-        const unsigned at = sound_in++ % SOUND_FRAMES;
-        sound[at * 2] = stereo[i * 2];
-        sound[at * 2 + 1] = stereo[i * 2 + 1];
+        for (speaker_step += FOIL_RATE; speaker_step >= (uint32_t) speaker_rate; speaker_step -= (uint32_t) speaker_rate) {
+            const unsigned at = sound_in++ % SOUND_FRAMES;
+            sound[at * 2] = stereo[i * 2];
+            sound[at * 2 + 1] = stereo[i * 2 + 1];
+        }
     }
     const int64_t now = port_us();
     if (speaker_empty_at < now) speaker_empty_at = now;
-    speaker_empty_at += frames * 1000000LL / FOIL_RATE;
+    speaker_empty_at += frames * 1000000LL / speaker_rate;
     if (speaker_empty_at - now > 50000) usleep((useconds_t) (speaker_empty_at - now - 50000));
 }
 void port_audio_close(void) {}
+
+/* rust/tablet/src/reveal.rs. The interface draws into `frame`; while one screen grows over another the page
+ * shows `glass`, which gets the new one bit by bit. */
+typedef void paint_t(void *ctx, int x, int y, int w, int h);
+size_t foil_reveal_size(void);
+void foil_reveal_begin(void *reveal, const port_box_t *from, const port_box_t *to, bool closing);
+bool foil_reveal_step(void *reveal, uint32_t ms, paint_t *paint, void *ctx);
+void foil_reveal_open(const void *reveal, int x1, int y1, int x2, int y2, paint_t *paint, void *ctx);
+static uint16_t glass[WIDE_W * WIDE_H];
+static struct {
+    enum { STILL, DRAWING, OPENING } state;
+    void *shape;
+    int64_t began;
+} reveal;
+
+static void nothing(void *ctx, int x, int y, int w, int h) { (void) ctx, (void) x, (void) y, (void) w, (void) h; }
+static void uncover(void *ctx, int x, int y, int w, int h)
+{
+    (void) ctx;
+    for (int row = y; row < y + h; row++) memcpy(glass + row * W + x, frame + row * W + x, (size_t) w * 2);
+}
+
+void port_reveal(const port_box_t *from, const port_box_t *to, bool closing)
+{
+    if (!reveal.shape && !(reveal.shape = calloc(1, foil_reveal_size()))) return;
+    if (reveal.state == STILL) memcpy(glass, frame, sizeof glass);
+    foil_reveal_begin(reveal.shape, from, to, closing);
+    reveal.state = DRAWING;
+}
+bool port_revealing(void) { return reveal.state != STILL; }
+
+void port_turn(bool tall)
+{
+    lv_display_t *d = lv_display_get_default();
+    if ((H > W) == tall) return;
+    const int w = H;
+    H = W, W = w;
+    window.zoom = 0;
+    reveal.state = STILL;
+    memset(frame, 0, sizeof frame);
+    lv_display_set_resolution(d, W, H);
+    lv_display_set_buffers(d, frame, NULL, (uint32_t) (W * H) * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
+}
+EMSCRIPTEN_KEEPALIVE void web_turn(void) { foil_ui_turn(); }
+
+static const uint16_t *shown(void)
+{
+    if (reveal.state != OPENING) return reveal.state == STILL ? frame : glass;
+    const bool more = foil_reveal_step(reveal.shape, (uint32_t) ((port_us() - reveal.began) / 1000), nothing, NULL);
+    /* What moves on the new screen meanwhile is brought along. */
+    foil_reveal_open(reveal.shape, 0, 0, W - 1, H - 1, uncover, NULL);
+    if (more) return glass;
+    reveal.state = STILL;
+    return frame;
+}
+uint16_t *port_glass_hold(int x, int y) { return (void) x, (void) y, NULL; }
+void port_glass_free(int y, int h) { (void) y, (void) h; }
+bool port_glass_shift(int x, int y, int w, int h, int by)
+{
+    if (reveal.state != STILL) return false;
+    for (int i = 0; i < h - abs(by); i++) {
+        const int to = by > 0 ? y + h - 1 - i : y + i;
+        memcpy(frame + to * W + x, frame + (to - by) * W + x, (size_t) w * 2);
+    }
+    return true;
+}
+void port_both(void (*work)(void *), void *ctx) { work(ctx); }
 bool port_mic_open(void) { return false; }
 int port_mic_read(int16_t *mono, int frames) { (void) mono, (void) frames; return 0; }
 void port_mic_close(void) {}
@@ -136,7 +214,12 @@ int64_t port_us(void)
 }
 
 static uint32_t tick(void) { return (uint32_t) (port_us() / 1000); }
-static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) { (void) a, (void) px; lv_display_flush_ready(d); }
+static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    (void) a, (void) px;
+    if (reveal.state == DRAWING && lv_display_flush_is_last(d)) reveal.state = OPENING, reveal.began = port_us();
+    lv_display_flush_ready(d);
+}
 
 static void read_finger(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -180,25 +263,30 @@ static void step(void)
     lv_timer_handler();
     foil_ui_tick();
     if (dark && wake_at && port_us() >= wake_at) dark = false;
-    for (int i = 0; i < SIDE * SIDE; i++) {
-        const uint16_t p = dark ? 0 : frame[i];
+    const uint16_t *from = shown();
+    for (int i = 0; i < W * H; i++) {
+        const uint16_t p = dark ? 0 : from[i];
         canvas[i * 4] = (uint8_t) ((p >> 11) * 255 / 31);
         canvas[i * 4 + 1] = (uint8_t) (((p >> 5) & 63) * 255 / 63);
         canvas[i * 4 + 2] = (uint8_t) ((p & 31) * 255 / 31);
         canvas[i * 4 + 3] = 255;
     }
-    EM_ASM({ Module.show($0, $1); }, canvas, SIDE);
+    EM_ASM({ Module.show($0, $1, $2); }, canvas, W, H);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "tablet")) W = WIDE_W, H = WIDE_H;
+        if (!strcmp(argv[i], "ko")) foil_settings.lang = 0; /* the page speaks the visitor's language, and so does the device on it */
+    }
     static const char *const folders[] = {"/data", "/data/games", "/data/saves", "/data/config"};
     for (int i = 0; i < 4; i++) mkdir(folders[i], 0700);
     lv_init();
     lv_tick_set_cb(tick);
-    lv_display_t *display = lv_display_create(SIDE, SIDE);
+    lv_display_t *display = lv_display_create(W, H);
     lv_display_set_flush_cb(display, flush);
-    lv_display_set_buffers(display, frame, NULL, sizeof frame, LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_buffers(display, frame, NULL, (uint32_t) (W * H) * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_indev_t *pointer = lv_indev_create();
     lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(pointer, read_finger);

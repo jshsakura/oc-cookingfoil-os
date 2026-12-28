@@ -105,7 +105,7 @@ typedef struct {
 #define HOMEBREW "w4"
 static inline bool is_homebrew(const char *id) { return (!strncmp(id, "m-", 2) && strlen(id) == 14) || (!strncmp(id, "gh-", 3) && strlen(id) == 15); }
 /* The hub's last answer about homebrew, whole: the pages of the apps are read from it. */
-static inline void homebrew_path(char *out, size_t size) { snprintf(out, size, "%s/config/homebrew.json", port_data_dir()); }
+static inline void homebrew_path(char *out, size_t size) { snprintf(out, size, "%s/config/homebrew.json", port_home_dir()); }
 
 #define SAY_UNREACHABLE "Cannot reach the hub. Check its address and the network."
 #define SAY_DENIED "The hub refused this device. Check its state on the hub."
@@ -157,5 +157,15 @@ void step_store(void);
 void step_update(void);
 /* The kept lists belong to one hub and go with it. */
 void forget_lists(void);
+#ifdef FOIL_TABLET
+/* The games of an answer this device can run. How many there were, `most` at the most. */
+int hub_games(const char *json, foil_store_item_t *out, int most);
+/* Makes `items` the store's list. False while a game is on its way: the list must not move under it. */
+bool hub_store_lay(const foil_store_item_t *items, int count);
+
+/* In hub_feed.c and hub_rows.c. */
+void step_feed(void);
+void step_rows(void);
+#endif
 /* Lock held. Whatever is being fetched for the old state gives up. */
 void interrupt(void);

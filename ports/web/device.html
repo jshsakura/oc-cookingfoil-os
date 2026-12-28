@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>CookingFoil OS</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+    background: transparent; color: #a9a8a3; font: 14px/1.5 system-ui, sans-serif;
+    -webkit-user-select: none; user-select: none; touch-action: none; overflow: hidden;
+  }
+  .device { position: relative; width: min(92vmin, 100%); aspect-ratio: 1; }
+  .case { position: absolute; inset: 0; border-radius: 50%; background: #0c0c10; box-shadow: 0 0 0 2px #303037, 0 8px 16px rgba(0, 0, 0, 0.4); }
+  canvas { position: absolute; inset: 5.5%; width: 89%; height: 89%; border-radius: 50%; background: #000; }
+  .key {
+    position: absolute; right: -3.4%; width: 4.2%; height: 13%; padding: 0; border: 0; border-radius: 10px;
+    background: #41414a; cursor: pointer; transition: transform 0.16s ease, background 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .key:active, .key.held { transform: translateX(-28%); background: #ffc23d; }
+  #power { top: 27%; transform-origin: left; rotate: -18deg; right: -1%; }
+  #home { top: 60%; transform-origin: left; rotate: 18deg; right: -1%; }
+  body.tablet .device { width: min(100vw, 100vh * 1080 / 656); aspect-ratio: 1080 / 656; }
+  body.tablet .case { border-radius: 4.2% / 7%; }
+  body.tablet canvas { inset: auto; left: 2.6%; top: 4.27%; width: 94.8%; height: 91.46%; border-radius: 6px; }
+  body.tablet .key { display: none; }
+  body.tall .device { width: min(100vw, 100vh * 656 / 1080); aspect-ratio: 656 / 1080; }
+  body.tall .case { border-radius: 7% / 4.2%; }
+  body.tall canvas { left: 4.27%; top: 2.6%; width: 91.46%; height: 94.8%; }
+  #wait { position: absolute; inset: 0; display: grid; place-items: center; color: #f2f1ee; }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="case"></div>
+  <canvas id="screen" width="466" height="466"></canvas>
+  <div id="wait">Loading</div>
+  <button class="key" id="power" aria-label="Top key"></button>
+  <button class="key" id="home" aria-label="Bottom key"></button>
+</div>
+<script>
+/* Korean for a browser set to Korean; English for everyone else. */
+if ((navigator.language || '').startsWith('ko')) {
+  document.documentElement.lang = 'ko';
+  document.getElementById('wait').textContent = '불러오고 있습니다';
+  document.getElementById('power').setAttribute('aria-label', '위 버튼');
+  document.getElementById('home').setAttribute('aria-label', '아래 버튼');
+}
+</script>
+<script>
+const LONG_MS = 600;
+const isTablet = location.search === '?tablet';
+let WIDTH = isTablet ? 1024 : 466, HEIGHT = isTablet ? 600 : 466;
+document.body.classList.toggle('tablet', isTablet);
+const screen = document.getElementById('screen');
+screen.width = WIDTH;
+screen.height = HEIGHT;
+const context = screen.getContext('2d');
+let picture = null, speaker = null, soundAt = 0, fingerAt = 0;
+const fingers = new Map();
+
+var Module = {
+  arguments: [...(isTablet ? ['tablet'] : []), ...((navigator.language || '').startsWith('ko') ? ['ko'] : [])],
+  show(at, width, height) {
+    if (!picture) document.getElementById('wait').remove();
+    if (!picture || picture.width !== width) {
+      /* The device says which way it stands: it can also be turned in its settings. */
+      screen.width = WIDTH = width;
+      screen.height = HEIGHT = height;
+      document.body.classList.toggle('tall', height > width);
+      if (parent !== window) parent.postMessage({ tall: height > width }, location.origin);
+      picture = context.createImageData(width, height);
+    }
+    picture.data.set(Module.HEAPU8.subarray(at, at + width * height * 4));
+    context.putImageData(picture, 0, 0);
+  },
+  onRuntimeInitialized() { fingerAt = Module._malloc(20); soundAt = Module._malloc(4096 * 4); },
+};
+
+function place(event) {
+  const box = screen.getBoundingClientRect();
+  return [Math.round((event.clientX - box.left) * WIDTH / box.width), Math.round((event.clientY - box.top) * HEIGHT / box.height)];
+}
+function sendFingers() {
+  if (!fingerAt) return;
+  const all = [...fingers.values()].slice(0, 5);
+  all.forEach((xy, i) => { Module.HEAP16[(fingerAt >> 1) + i * 2] = xy[0]; Module.HEAP16[(fingerAt >> 1) + i * 2 + 1] = xy[1]; });
+  Module._web_fingers(all.length, fingerAt);
+}
+screen.addEventListener('pointerdown', (e) => { screen.setPointerCapture(e.pointerId); fingers.set(e.pointerId, place(e)); sendFingers(); startSound(); });
+screen.addEventListener('pointermove', (e) => { if (fingers.has(e.pointerId)) { fingers.set(e.pointerId, place(e)); sendFingers(); } });
+for (const name of ['pointerup', 'pointercancel']) screen.addEventListener(name, (e) => { fingers.delete(e.pointerId); sendFingers(); });
+
+/* A side key held past LONG_MS is a long press; it acts when it is let go or when the time is up. */
+function sideKey(element, key) {
+  let timer = 0, done = false;
+  const down = () => { done = false; element.classList.add('held'); timer = setTimeout(() => { done = true; Module._web_key(key, 1); }, LONG_MS); startSound(); };
+  const up = () => { if (!element.classList.contains('held')) return; element.classList.remove('held'); clearTimeout(timer); if (!done) Module._web_key(key, 0); };
+  element.addEventListener('pointerdown', down);
+  element.addEventListener('pointerup', up);
+  element.addEventListener('pointerleave', up);
+  return { down, up };
+}
+/* The page around this one has the key for it. */
+function turnDevice() { if (picture) Module._web_turn(); }
+const home = sideKey(document.getElementById('home'), 0);
+const power = sideKey(document.getElementById('power'), 1);
+
+const PAD = { ArrowUp: 1, ArrowDown: 2, ArrowLeft: 4, ArrowRight: 8, x: 16, X: 16, z: 32, Z: 32, Enter: 64, Shift: 128 };
+let pad = 0;
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  if (e.key === 'Escape') home.down();
+  else if (e.key === 'p' || e.key === 'P') power.down();
+  else if (PAD[e.key]) { pad |= PAD[e.key]; Module._web_pad(pad); e.preventDefault(); }
+  startSound();
+});
+addEventListener('keyup', (e) => {
+  if (e.key === 'Escape') home.up();
+  else if (e.key === 'p' || e.key === 'P') power.up();
+  else if (PAD[e.key]) { pad &= ~PAD[e.key]; Module._web_pad(pad); }
+});
+
+/* A browser lets a page make sound only after the person has touched it. */
+function startSound() {
+  if (speaker || !soundAt) return;
+  speaker = new AudioContext({ sampleRate: 32000 });
+  const node = speaker.createScriptProcessor(1024, 0, 2);
+  node.onaudioprocess = (e) => {
+    const left = e.outputBuffer.getChannelData(0), right = e.outputBuffer.getChannelData(1);
+    const got = Module._web_sound(soundAt, left.length);
+    for (let i = 0; i < left.length; i++) {
+      left[i] = i < got ? Module.HEAP16[(soundAt >> 1) + i * 2] / 32768 : 0;
+      right[i] = i < got ? Module.HEAP16[(soundAt >> 1) + i * 2 + 1] / 32768 : 0;
+    }
+  };
+  node.connect(speaker.destination);
+}
+</script>
+<script src="foil.js"></script>
+</body>
+</html>

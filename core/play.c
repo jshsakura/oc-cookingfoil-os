@@ -17,6 +17,7 @@
 #include "glass.h"
 #include "port.h"
 #include "rom.h"
+#include "music.h"
 
 #define MAX_SKIP 3
 #define STILL_MAX 30
@@ -53,6 +54,18 @@ static bool inside(const foil_rect_t *r, const port_point_t *p, int slack)
         && p->y < r->y + r->h + slack;
 }
 
+/* Of four keys in a square on its corner one thumb holds two at once, by lying between them. */
+static bool four_keys(const foil_play_layout_t *l, const port_point_t *p, uint32_t *pad)
+{
+    uint32_t held = 0;
+    if (inside(&l->a, p, 10)) held |= FOIL_PAD_A;
+    if (inside(&l->b, p, 10)) held |= FOIL_PAD_B;
+    if (inside(&l->x, p, 10)) held |= FOIL_PAD_X;
+    if (inside(&l->y, p, 10)) held |= FOIL_PAD_Y;
+    *pad |= held;
+    return held != 0;
+}
+
 /* Fingers to buttons. The cross is read by direction from its centre, so a thumb can
    slide between directions and hold a diagonal. */
 static void read_touch(foil_input_t *in)
@@ -60,6 +73,15 @@ static void read_touch(foil_input_t *in)
     port_point_t points[4];
     const int n = port_touch(points, 4);
     in->x = in->y = -1;
+    if (engine->fit) {
+        /* It has all of the glass but the corner with the key of the system. */
+        for (int i = 0; i < n && in->x < 0; i++) {
+            if (points[i].x < FOIL_KEY_ROOM && points[i].y < FOIL_KEY_ROOM) continue;
+            in->x = (int16_t) points[i].x;
+            in->y = (int16_t) points[i].y;
+        }
+        return;
+    }
     if (layout.glass) {
         in->pad |= foil_glass_read(&layout, points, n);
         return;
@@ -73,6 +95,12 @@ static void read_touch(foil_input_t *in)
             const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
             if (ax > dead && ax * 2 > ay) in->pad |= dx < 0 ? FOIL_PAD_LEFT : FOIL_PAD_RIGHT;
             if (ay > dead && ay * 2 > ax) in->pad |= dy < 0 ? FOIL_PAD_UP : FOIL_PAD_DOWN;
+        } else if (inside(&layout.l, p, 10)) {
+            in->pad |= FOIL_PAD_L;
+        } else if (inside(&layout.r, p, 10)) {
+            in->pad |= FOIL_PAD_R;
+        } else if (layout.x.w && four_keys(&layout, p, &in->pad)) {
+            continue;
         } else if (inside(&layout.a, p, 10)) {
             in->pad |= FOIL_PAD_A;
         } else if (inside(&layout.b, p, 10)) {
@@ -134,26 +162,44 @@ static void drop_this_sitting(void)
 static bool speaker(bool on)
 {
     static bool held_now;
-    if (on && !held_now) held_now = foil_speaker_open();
-    else if (!on && held_now) foil_speaker_close(), held_now = false;
+    if (on && !held_now) {
+        foil_music_quiet();
+        held_now = foil_speaker_open();
+    } else if (!on && held_now) {
+        foil_speaker_close();
+        held_now = false;
+    }
     return held_now;
 }
 
-static bool open_game(void)
+/* A picture over the whole glass takes 434 KB and more, so each game gets only what it shows. */
+static bool fit_picture(void)
 {
-    engine = foil_engine_for(game_path);
-    if (!engine) {
-        foil_engine_fail("This file cannot run");
-        return false;
-    }
-    /* A picture over the whole glass takes 434 KB, so each game gets only what it shows. */
+    if (engine->fit) engine->fit(layout.picture.w, layout.picture.h);
     const size_t need = (size_t) engine->width * (size_t) engine->height * sizeof *picture;
     if (picture_size != need) {
         foil_big_free(picture);
         picture = foil_big_alloc(need);
         picture_size = picture ? need : 0;
     }
-    if (!picture || !engine->open(game_path, save_path)) return false;
+    return picture != NULL;
+}
+
+/* The glass may have been turned since the game last ran. */
+static void turn_picture(void)
+{
+    if (!engine || !engine->fit || (engine->width == layout.picture.w && engine->height == layout.picture.h)) return;
+    if (fit_picture()) memset(picture, 0, picture_size); /* its rows are of another length now */
+}
+
+static bool open_game(void)
+{
+    engine = foil_engine_of(game_path);
+    if (!engine) {
+        foil_engine_fail("This file cannot run");
+        return false;
+    }
+    if (!fit_picture() || !engine->open(game_path, save_path)) return false;
     owed = stored = false;
     keep_first_spot();
     if (want_resume) engine->resume();
@@ -249,6 +295,7 @@ static void *run(void *unused)
             continue;
         case CMD_CONTINUE:
             if (state == FOIL_PLAY_PAUSED && speaker(true)) {
+                turn_picture();
                 held = true;
                 owed = false;
                 finish_command(FOIL_PLAY_RUNNING);
@@ -258,6 +305,7 @@ static void *run(void *unused)
             continue;
         case CMD_MOVE:
             port_game_window(0, 0, 0, 0, 0);
+            turn_picture();
             held = true;
             finish_command(state);
             continue;
@@ -308,8 +356,10 @@ static void *run(void *unused)
              * left alone is only sent now and then: the interface may have drawn over it. */
             if (!engine->changed || engine->changed() || still >= STILL_MAX) {
                 if (layout.glass) foil_glass_stamp(picture, engine->width, engine->height, in.pad);
-                if (layout.bare) foil_glass_battery(picture, engine->width, engine->height);
+                if (layout.bare) foil_glass_battery(picture, engine->width, engine->height, engine->fit != NULL);
+                if (engine->fit) foil_glass_key(picture, engine->width);
                 port_game_present(picture);
+                if (engine->fit) foil_glass_key_lift(picture, engine->width);
                 if (layout.bare) foil_glass_battery_lift(picture, engine->width);
                 if (layout.glass) foil_glass_lift(picture, engine->width);
                 still = 0;

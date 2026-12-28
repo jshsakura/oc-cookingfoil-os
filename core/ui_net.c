@@ -85,7 +85,7 @@ static void done(const char *heading, const char *name, const char *words)
     title(heading);
     lv_obj_t *mark = ui_box(ui.root, 193, 112, 80, 80, BUTTER, R_PILL);
     lv_obj_center(ui_icon(mark, &foil_icon_check, INK));
-    ui_line(206, 300, name, ui_font(29), ui.T->ink);
+    UI_AS_IS(ui_line(206, 300, name, ui_font(29), ui.T->ink)); /* an address or a radio's name */
     ui_words(248, 300, words, ui.T->quiet);
 }
 
@@ -93,10 +93,10 @@ static void done(const char *heading, const char *name, const char *words)
 static void radio_modes(int y)
 {
     static const char *const NAMES[FOIL_WIFI_MODES] = {"Auto", "Always", "Turn off"};
-    lv_obj_t *all = ui_box(ui.root, 73, y, 320, 56, ui.T->card, R_PILL);
+    lv_obj_t *all = ui_box(ui.root, 73, y, 320, 56, ui.T->card, KEY_ROUND);
     for (int i = 0; i < FOIL_WIFI_MODES; i++) {
         const bool on = i == foil_settings.wifi;
-        lv_obj_t *one = ui_box(all, 4 + i * 104, 4, 104, 48, on ? BUTTER : ui.T->card, R_PILL);
+        lv_obj_t *one = ui_box(all, 4 + i * 104, 4, 104, 48, on ? BUTTER : ui.T->card, KEY_ROUND);
         if (!on) ui_press(one, ui.T->line, ACT(A_RADIO, i));
         lv_obj_center(ui_text(one, NAMES[i], &foil_text_20, on ? INK : ui.T->ink));
     }
@@ -109,7 +109,7 @@ static void saved_network(foil_wifi_state_t wifi)
     title("Wi-Fi");
     lv_obj_t *mark = ui_box(ui.root, 201, 92, 64, 64, wifi == FOIL_WIFI_UP ? BUTTER : ui.T->card, R_PILL);
     lv_obj_center(ui_icon(mark, wifi == FOIL_WIFI_OFF ? &foil_icon_cut : &foil_icon_net, wifi == FOIL_WIFI_UP ? INK : ui.T->quiet));
-    ui_line(168, 300, foil_wifi_name(), ui_font(29), ui.T->ink);
+    UI_AS_IS(ui_line(168, 300, foil_wifi_name(), ui_font(29), ui.T->ink));
     ui_words(208, 300, wifi == FOIL_WIFI_UP ? "Connected." : wifi == FOIL_WIFI_ASLEEP ? "Asleep" : "Off", ui.T->quiet);
     radio_modes(244);
     static char missed[60]; /* what was asked for by hand did not work, and this one was taken instead */
@@ -170,8 +170,7 @@ void ui_wifi_screen(const char *head)
         snprintf(how, sizeof how, ui_word("Scan with the phone's own camera\nIf nothing opens, go to %s"), !strncmp(page, "http://", 7) ? page + 7 : page);
         ui_words(290, 330, how, ui.T->quiet);
         lv_obj_t *names = ui_group(ui.root, 6);
-        ui_chip(names, foil_wifi_setup_name(), ui.T->card, ui.T->ink);
-        ui_chip(names, foil_wifi_setup_key(), ui.T->card, ui.T->quiet);
+        UI_AS_IS(ui_chip(names, foil_wifi_setup_name(), ui.T->card, ui.T->ink), ui_chip(names, foil_wifi_setup_key(), ui.T->card, ui.T->quiet));
         lv_obj_set_flex_flow(names, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(names, P(4), 0);
         lv_obj_align(names, LV_ALIGN_TOP_MID, 0, ui.y + P(366));
@@ -183,9 +182,15 @@ void ui_wifi_screen(const char *head)
         ringed(&foil_icon_signal, 88, ui.T->quiet);
         ui_line(166, 320, foil_wifi_state() == FOIL_WIFI_FAILED ? "Could not join Wi-Fi" : "Wi-Fi is needed",
                 &foil_bold_25, ui.T->ink);
+#ifdef FOIL_TABLET
+        ui_words(208, 300, foil_wifi_state() == FOIL_WIFI_FAILED ? "Check the password" : "Pick one from the list", ui.T->quiet);
+        ui_lead(&foil_icon_net);
+        ui_button(108, 300, 250, 60, "Choose Wi-Fi", ACT(A_WIFI_SETUP, 0));
+#else
         ui_words(208, 300, "Use your phone to put this\ndevice on your Wi-Fi", ui.T->quiet);
         ui_lead(&foil_icon_phone);
         ui_button(108, 300, 250, 60, "Set up by phone", ACT(A_WIFI_SETUP, 0));
+#endif
         if (foil_wifi_spots()) {
             ui_lead(&foil_icon_net);
             ui_link(378, "Saved Wi-Fi", ACT(A_GO, S_SPOTS));
@@ -234,7 +239,7 @@ void ui_blue_screen(void)
         title("Pair by Bluetooth");
         ringed(&foil_icon_blue, 104, ui.T->ink);
         ui_spinner(BASE / 2 - 46, 90, 92);
-        ui_line(200, 340, foil_blue_name(), &foil_bold_25, ui.T->ink);
+        UI_AS_IS(ui_line(200, 340, foil_blue_name(), &foil_bold_25, ui.T->ink));
         ui_words(244, 340, "Open Bluetooth in the phone's\nSettings and tap this name", ui.T->quiet);
         ui_words(312, 300, "Allow pairing\nwhen it asks", ui.T->quiet);
         ui_lead(&foil_icon_stop);
@@ -311,8 +316,11 @@ void ui_hub_screen(void)
             ui_words(202, 300, "Type the address of the hub\nyour games come from", ui.T->quiet);
             ui_lead(&foil_icon_keys);
             ui_button(118, 300, 230, 60, "Type address", ACT(A_HUB_ADDRESS, 0));
-            ui_lead(&foil_icon_phone);
-            ui_link(372, "Set up by phone", ACT(A_WIFI_SETUP, 0));
+            /* The tablet types everything itself. */
+            if (!ui_wide()) {
+                ui_lead(&foil_icon_phone);
+                ui_link(372, "Set up by phone", ACT(A_WIFI_SETUP, 0));
+            }
             break;
         }
         ui_line(160, 320, "Connect this device to the hub", &foil_bold_25, ui.T->ink);
@@ -461,7 +469,8 @@ static void shelf_game(int slot, int x)
         lv_obj_add_flag(here, LV_OBJ_FLAG_EVENT_BUBBLE);
         lv_obj_center(ui_icon(here, &foil_icon_check, ui.T->good));
     }
-    lv_obj_t *name = ui_text(ui.root, g.name, &foil_text_20, ui.T->ink);
+    lv_obj_t *name;
+    UI_AS_IS(name = ui_text(ui.root, g.name, &foil_text_20, ui.T->ink));
     lv_obj_set_pos(name, ui.x + P(x), ui.y + P(252 + SHELF_SIDE + 6));
     lv_obj_set_size(name, P(SHELF_SIDE), lv_font_get_line_height(&foil_text_20));
     lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
@@ -579,7 +588,8 @@ static void card(int slot, int i, int getting)
     lv_obj_center(ui_icon(mark, mine ? &foil_icon_stop : shown ? &foil_icon_info : item->have ? &foil_icon_check : &foil_icon_down,
                           mine || free_now ? INK : shown ? ui.T->ink : item->have ? ui.T->good : ui.T->quiet));
     /* One line under the poster; a name too long for it travels. */
-    lv_obj_t *name = ui_text(r, item->name, &foil_text_20, ui.T->ink);
+    lv_obj_t *name;
+    UI_AS_IS(name = ui_text(r, item->name, &foil_text_20, ui.T->ink));
     lv_obj_set_pos(name, P(10), P(8 + POSTER + 6));
     lv_obj_set_size(name, P(CELL_W - 20), lv_font_get_line_height(&foil_text_20));
     lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
@@ -593,13 +603,17 @@ void ui_shop_screen(void)
     /* Read first: a poster that lands while the cards are built must still bring a redraw. */
     art_seen = foil_art_arrivals();
 
-    const char *head = foil_store_query()[0] ? foil_store_query() : shop < 0 ? "Store" : SYSTEMS[shop].name;
+    /* A search heads the page with what was typed, which is shown as it is. */
+    const int searched = foil_store_query()[0] != 0;
+    const char *head = searched ? foil_store_query() : shop < 0 ? "Store" : SYSTEMS[shop].name;
     if (!can_browse()) {
         if (foil_wifi_state() != FOIL_WIFI_UP) return ui_wifi_screen("Store");
         if (foil_hub_state() != FOIL_HUB_READY) return ui_hub_screen();
     }
     if (repair(shop)) {
+        ui_as_is(searched);
         title(head);
+        ui_as_is(-searched);
         ui_line(160, 320, "Homebrew", &foil_bold_25, ui.T->ink);
         ui_words(202, 300, "Pair with the hub once more\nto get homebrew", ui.T->quiet);
         ui_lead(&foil_icon_link);
@@ -610,9 +624,15 @@ void ui_shop_screen(void)
     case FOIL_STORE_IDLE:
         foil_store_refresh();
         /* fall through */
-    case FOIL_STORE_LOADING: waiting(head, "Getting the list"); return;
+    case FOIL_STORE_LOADING:
+        ui_as_is(searched);
+        waiting(head, ui_word("Getting the list"));
+        ui_as_is(-searched);
+        return;
     case FOIL_STORE_FAILED:
+        ui_as_is(searched);
         title(head);
+        ui_as_is(-searched);
         ui_line(160, 320, "The list did not arrive", &foil_bold_25, ui.T->ink);
         ui_words(202, 300, foil_hub_error(), ui.T->quiet);
         ui_lead(&foil_icon_again);
@@ -666,6 +686,8 @@ void ui_net_tick(void)
     if (foil_store_arrivals() != arrivals) {
         arrivals = foil_store_arrivals();
         foil_library_scan();
+        /* The covers on the page stand for places in the list, and those have moved. */
+        if (ui_wide() && ui_now() == S_HOME) ui_again();
         char file[112];
         foil_store_arrived(file);
         for (int i = 0; i < foil_game_count; i++) {
@@ -692,5 +714,6 @@ void ui_net_tick(void)
         return;
     }
     if (rim && foil_store_getting() >= 0) ui_rim_set(rim, foil_store_progress());
-    if ((s == S_SHOP || s == S_STORE) && foil_art_arrivals() != art_seen) ui_again();
+    /* The tablet lays a poster that lands on its own tile. */
+    if (!ui_wide() && (s == S_SHOP || s == S_STORE) && foil_art_arrivals() != art_seen) ui_again();
 }

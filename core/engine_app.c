@@ -1,5 +1,5 @@
 /*
- * Programs made for the whole round glass: one .foil file with the program (WebAssembly)
+ * Programs that draw all of their place: one .foil file with the program (WebAssembly)
  * and everything it shows and plays (docs/FOIL.md, tools/foil).
  *
  * The program only decides; the system draws, unpacks and mixes, so a slow interpreter is
@@ -10,14 +10,28 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <pthread.h>
+#include <unistd.h>
 
 #include "canvas.h"
 #include "engine.h"
+#include "foil_app.h"
+#include "hub_json.h"
 #include "sounds.h"
 #include "squeeze.h"
 #include "wasm_host.h"
+#include "widget_conf.h"
 
 #define SIDE 466
+#define SAFE_RADIUS 210
+/* The key of the system in the corner of a glass that has corners. */
+#define KEY_SIDE 80 /* FOIL_KEY_ROOM in glass.h */
+#define CARD_US 10000000
+#define CARD_FRAME_US 33333
+#define CARD_DRAWS 8 /* a card that waits for something is drawn again after so many steps */
+/* One call of a program ends after so many instructions, where the runtime counts them: some seconds. */
+#define INSTRUCTIONS_MAX 150000000
+#define ABOUT_AMONG 8 /* app.json is one of the first pieces: a large game is not read through for it */
 #define MODULE "foil"
 /* A game of hundreds of creatures has a piece for each of their moves. Only this index stays in memory. */
 #define PIECES_MAX 16384
@@ -29,46 +43,81 @@
 #define LETTERS 6
 /* What is kept goes to the disk this often even when nobody leaves the game. */
 #define KEEP_EVERY 1800
+#define FETCHES 2
+#define URL_MAX 1024
+#define LINES_MAX 1024
+#define BODY_MAX (16 * 1024)
 
 typedef struct {
     char name[20];
     uint32_t at, packed, size; /* packed == size: stored as it is */
 } piece_t;
 
-static FILE *file;
-static piece_t *pieces;
-static int piece_count;
-static uint8_t *program;
-static wasm_module_t module;
-static wasm_module_inst_t instance;
-static wasm_exec_env_t exec;
-static wasm_function_inst_t f_update, f_draw;
-static foil_canvas_t canvas;
-static foil_picture_t *pictures[PICTURES];
-static foil_letters_t *letters[LETTERS];
-static foil_input_t input;
-static char kept_path[280];
-static uint8_t *kept;
-static uint32_t kept_size;
-static bool kept_dirty;
-static uint32_t ticks;
-static bool drew;
+typedef struct {
+    FILE *file;
+    piece_t *pieces;
+    int piece_count;
+    uint8_t *program;
+    wasm_module_t module;
+    wasm_module_inst_t instance;
+    wasm_exec_env_t exec;
+    wasm_function_inst_t f_update, f_draw, f_resized;
+    foil_canvas_t canvas;
+    foil_picture_t *pictures[PICTURES];
+    foil_letters_t *letters[LETTERS];
+    foil_input_t input;
+    foil_slot_t slot;
+    char kept_path[280];
+    uint8_t *kept;
+    uint32_t kept_size;
+    bool kept_dirty;
+    uint32_t ticks;
+    bool drew;
+    bool moved;        /* its place is another size than when it last heard */
+    bool is_card;      /* a card on the home: no sounds, nothing written to the disk */
+    bool done;         /* it said so */
+    int after_sec;     /* it asked for that */
+    int64_t until;     /* a card has no time after this, or 0 */
+    const _Atomic bool *give_up;
+    char name[128];    /* of its file */
+    foil_conf_t *conf; /* once it asked for something of it */
+    foil_fetch_t *fetches[FETCHES];
+    char why[160];
+} app_t;
 
-/* ------------------------------------------------------------------------ pieces */
+/* The one on the glass. */
+static app_t front;
 
-static const piece_t *find(const char *name)
+static int64_t now_us(void)
 {
-    for (int i = 0; i < piece_count; i++) if (!strncmp(pieces[i].name, name, sizeof pieces[i].name)) return &pieces[i];
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t) t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+/* Whose program is calling. A card that is out of time ends at its next call. */
+static app_t *of(wasm_exec_env_t e)
+{
+    app_t *a = wasm_runtime_get_user_data(e);
+    if (a->until && (now_us() > a->until || (a->give_up && *a->give_up))) wasm_runtime_set_exception(a->instance, "out of time");
+    return a;
+}
+
+/* ------------------------------------------------------------------------ a->pieces */
+
+static const piece_t *find(const app_t *a, const char *name)
+{
+    for (int i = 0; i < a->piece_count; i++) if (!strncmp(a->pieces[i].name, name, sizeof a->pieces[i].name)) return &a->pieces[i];
     return NULL;
 }
 
 /* The whole piece, unpacked, in large memory. */
-static uint8_t *take(const piece_t *p)
+static uint8_t *take(const app_t *a, const piece_t *p)
 {
     uint8_t *out = p ? foil_big_alloc(p->size) : NULL, *in = out;
     if (!out) return NULL;
     if (p->packed != p->size) in = foil_big_alloc(p->packed);
-    bool good = in && !fseek(file, (long) p->at, SEEK_SET) && fread(in, 1, p->packed, file) == p->packed;
+    bool good = in && !fseek(a->file, (long) p->at, SEEK_SET) && fread(in, 1, p->packed, a->file) == p->packed;
     if (in != out) {
         good = good && foil_inflate(in, p->packed, out, p->size) == p->size;
         foil_big_free(in);
@@ -78,146 +127,146 @@ static uint8_t *take(const piece_t *p)
     return NULL;
 }
 
-static bool open_pack(const char *path)
+static bool open_pack(app_t *a, const char *path)
 {
     uint8_t head[12];
     uint16_t count;
-    file = fopen(path, "rb");
-    if (!file || fseek(file, 0, SEEK_END)) return false;
-    const long size = ftell(file);
-    if (size < 12 || fseek(file, 0, SEEK_SET) || fread(head, 1, 12, file) != 12 || memcmp(head, "FOILAPP1", 8)) return false;
+    a->file = fopen(path, "rb");
+    if (!a->file || fseek(a->file, 0, SEEK_END)) return false;
+    const long size = ftell(a->file);
+    if (size < 12 || fseek(a->file, 0, SEEK_SET) || fread(head, 1, 12, a->file) != 12 || memcmp(head, "FOILAPP1", 8)) return false;
     memcpy(&count, head + 8, 2);
-    if (!count || count > PIECES_MAX || !(pieces = foil_big_alloc(count * sizeof *pieces)) || fread(pieces, sizeof *pieces, count, file) != count) return false;
+    if (!count || count > PIECES_MAX || !(a->pieces = foil_big_alloc(count * sizeof *a->pieces)) || fread(a->pieces, sizeof *a->pieces, count, a->file) != count) return false;
     for (int i = 0; i < count; i++) {
-        const piece_t *p = &pieces[i];
+        const piece_t *p = &a->pieces[i];
         if (!p->size || p->size > PIECE_MAX * (p->packed == p->size ? 16 : 1) || p->packed > p->size || p->at > (uint32_t) size || p->packed > (uint32_t) size - p->at) return false;
     }
-    piece_count = count;
+    a->piece_count = count;
     return true;
 }
 
 /* --------------------------------------------------------- what a program may call */
 
-static void n_clip(wasm_exec_env_t e, int x, int y, int w, int h) { (void) e; foil_canvas_clip(&canvas, x, y, w, h); }
+static void n_clip(wasm_exec_env_t e, int x, int y, int w, int h) { app_t *a = of(e); foil_canvas_clip(&a->canvas, x, y, w, h); }
 static void n_box(wasm_exec_env_t e, int x, int y, int w, int h, int r, int color, int alpha)
 {
-    (void) e;
-    drew = true;
-    foil_canvas_box(&canvas, x, y, w, h, r, (uint16_t) color, alpha);
+    app_t *a = of(e);
+    a->drew = true;
+    foil_canvas_box(&a->canvas, x, y, w, h, r, (uint16_t) color, alpha);
 }
 static void n_frame(wasm_exec_env_t e, int x, int y, int w, int h, int r, int t, int color)
 {
-    (void) e;
-    drew = true;
-    foil_canvas_frame(&canvas, x, y, w, h, r, t, (uint16_t) color);
+    app_t *a = of(e);
+    a->drew = true;
+    foil_canvas_frame(&a->canvas, x, y, w, h, r, t, (uint16_t) color);
 }
-static void n_triangle(wasm_exec_env_t e, int a, int b, int c, int d, int g, int h, int color)
+static void n_triangle(wasm_exec_env_t e, int x0, int y0, int x1, int y1, int x2, int y2, int color)
 {
-    (void) e;
-    drew = true;
-    foil_canvas_triangle(&canvas, a, b, c, d, g, h, (uint16_t) color);
+    app_t *a = of(e);
+    a->drew = true;
+    foil_canvas_triangle(&a->canvas, x0, y0, x1, y1, x2, y2, (uint16_t) color);
 }
-static void n_line(wasm_exec_env_t e, int a, int b, int c, int d, int t, int color)
+static void n_line(wasm_exec_env_t e, int x0, int y0, int x1, int y1, int t, int color)
 {
-    (void) e;
-    drew = true;
-    foil_canvas_line(&canvas, a, b, c, d, t, (uint16_t) color);
+    app_t *a = of(e);
+    a->drew = true;
+    foil_canvas_line(&a->canvas, x0, y0, x1, y1, t, (uint16_t) color);
 }
 
-static foil_picture_t *picture(int h) { return h >= 1 && h <= PICTURES ? pictures[h - 1] : NULL; }
-static foil_letters_t *font(int h) { return h >= 1 && h <= LETTERS ? letters[h - 1] : NULL; }
+static foil_picture_t *picture(const app_t *a, int h) { return h >= 1 && h <= PICTURES ? a->pictures[h - 1] : NULL; }
+static foil_letters_t *font(const app_t *a, int h) { return h >= 1 && h <= LETTERS ? a->letters[h - 1] : NULL; }
 
 /* A handle, or 0 when there is no such picture or no room for it. */
 static int n_picture_open(wasm_exec_env_t e, const char *name)
 {
-    (void) e;
-    const piece_t *p = find(name);
+    app_t *a = of(e);
+    const piece_t *p = find(a, name);
     for (int i = 0; p && i < PICTURES; i++) {
-        if (pictures[i]) continue;
-        uint8_t *data = take(p);
-        pictures[i] = data ? foil_picture_open(data, p->size) : NULL;
-        return pictures[i] ? i + 1 : 0;
+        if (a->pictures[i]) continue;
+        uint8_t *data = take(a, p);
+        a->pictures[i] = data ? foil_picture_open(data, p->size) : NULL;
+        return a->pictures[i] ? i + 1 : 0;
     }
     return 0;
 }
 static void n_picture_close(wasm_exec_env_t e, int h)
 {
-    (void) e;
-    foil_picture_close(picture(h));
-    if (picture(h)) pictures[h - 1] = NULL;
+    app_t *a = of(e);
+    foil_picture_close(picture(a, h));
+    if (picture(a, h)) a->pictures[h - 1] = NULL;
 }
-static int n_picture_frames(wasm_exec_env_t e, int h) { (void) e; return picture(h) ? foil_picture_frames(picture(h)) : 0; }
+static int n_picture_frames(wasm_exec_env_t e, int h) { app_t *a = of(e); return picture(a, h) ? foil_picture_frames(picture(a, h)) : 0; }
 static int n_picture_size(wasm_exec_env_t e, int h)
 {
-    (void) e;
+    app_t *a = of(e);
     int w = 0, high = 0;
-    if (picture(h)) foil_picture_size(picture(h), &w, &high);
+    if (picture(a, h)) foil_picture_size(picture(a, h), &w, &high);
     return high << 16 | w;
 }
 static void n_picture(wasm_exec_env_t e, int h, int frame, int x, int y, int scale, int flip, int tint)
 {
-    (void) e;
-    drew = true;
-    foil_canvas_picture(&canvas, picture(h), frame, x, y, scale, flip != 0, tint);
+    app_t *a = of(e);
+    a->drew = true;
+    foil_canvas_picture(&a->canvas, picture(a, h), frame, x, y, scale, flip != 0, tint);
 }
 
 static int n_letters_open(wasm_exec_env_t e, const char *name)
 {
-    (void) e;
-    const piece_t *p = find(name);
+    app_t *a = of(e);
+    const piece_t *p = find(a, name);
     for (int i = 0; p && i < LETTERS; i++) {
-        if (letters[i]) continue;
-        uint8_t *data = take(p);
-        letters[i] = data ? foil_letters_open(data, p->size) : NULL;
-        return letters[i] ? i + 1 : 0;
+        if (a->letters[i]) continue;
+        uint8_t *data = take(a, p);
+        a->letters[i] = data ? foil_letters_open(data, p->size) : NULL;
+        return a->letters[i] ? i + 1 : 0;
     }
     return 0;
 }
-static int n_letters_height(wasm_exec_env_t e, int h) { (void) e; return font(h) ? foil_letters_height(font(h)) : 0; }
-static int n_letters_width(wasm_exec_env_t e, int h, const char *text, int scale) { (void) e; return font(h) ? foil_letters_width(font(h), text, scale) : 0; }
+static int n_letters_height(wasm_exec_env_t e, int h) { app_t *a = of(e); return font(a, h) ? foil_letters_height(font(a, h)) : 0; }
+static int n_letters_width(wasm_exec_env_t e, int h, const char *text, int scale) { app_t *a = of(e); return font(a, h) ? foil_letters_width(font(a, h), text, scale) : 0; }
 static void n_text(wasm_exec_env_t e, int h, const char *text, int x, int y, int scale, int color)
 {
-    (void) e;
-    drew = true;
-    foil_canvas_text(&canvas, font(h), text, x, y, scale, (uint16_t) color);
+    app_t *a = of(e);
+    a->drew = true;
+    foil_canvas_text(&a->canvas, font(a, h), text, x, y, scale, (uint16_t) color);
 }
 
 static int n_data_size(wasm_exec_env_t e, const char *name)
 {
-    (void) e;
-    const piece_t *p = find(name);
+    app_t *a = of(e);
+    const piece_t *p = find(a, name);
     return p ? (int) p->size : 0;
 }
 /* The number of bytes copied: all of the piece, or none when it does not fit. */
 static int n_data(wasm_exec_env_t e, const char *name, uint8_t *out, uint32_t max)
 {
-    (void) e;
-    const piece_t *p = find(name);
+    app_t *a = of(e);
+    const piece_t *p = find(a, name);
     if (!p || p->size > max) return 0;
-    uint8_t *data = take(p);
+    uint8_t *data = take(a, p);
     if (data) memcpy(out, data, p->size);
     foil_big_free(data);
     return data ? (int) p->size : 0;
 }
 
-static void n_tone(wasm_exec_env_t e, int hertz, int ms, int volume, int shape) { (void) e; foil_sounds_tone(hertz, ms, volume, shape); }
+static void n_tone(wasm_exec_env_t e, int hertz, int ms, int volume, int shape) { if (!of(e)->is_card) foil_sounds_tone(hertz, ms, volume, shape); }
 static int n_sound(wasm_exec_env_t e, int which, const char *name, int volume, int again)
 {
-    (void) e;
-    const piece_t *p = find(name);
-    return p && p->packed == p->size && foil_sounds_play(which, file, p->at, p->size, volume, again != 0);
+    app_t *a = of(e);
+    const piece_t *p = find(a, name);
+    return p && !a->is_card && p->packed == p->size && foil_sounds_play(which, a->file, p->at, p->size, volume, again != 0);
 }
-static void n_sound_stop(wasm_exec_env_t e, int which) { (void) e; foil_sounds_stop(which); }
-static int n_sound_on(wasm_exec_env_t e, int which) { (void) e; return foil_sounds_playing(which); }
+static void n_sound_stop(wasm_exec_env_t e, int which) { if (!of(e)->is_card) foil_sounds_stop(which); }
+static int n_sound_on(wasm_exec_env_t e, int which) { return !of(e)->is_card && foil_sounds_playing(which); }
 
 /* y << 16 | x, or -1 with no finger on the glass. */
-static int n_touch(wasm_exec_env_t e) { (void) e; return input.x < 0 || input.y < 0 ? -1 : input.y << 16 | input.x; }
-static int n_pad(wasm_exec_env_t e) { (void) e; return (int) input.pad; }
+static int n_touch(wasm_exec_env_t e) { app_t *a = of(e); return a->input.x < 0 || a->input.y < 0 ? -1 : a->input.y << 16 | a->input.x; }
+static int n_pad(wasm_exec_env_t e) { app_t *a = of(e); return (int) a->input.pad; }
 
 /* The clock on the wall, in seconds: midnight is a whole number of days. */
 static int64_t n_now(wasm_exec_env_t e)
 {
-    (void) e;
+    of(e);
     const time_t t = time(NULL);
     struct tm tm;
     localtime_r(&t, &tm);
@@ -228,11 +277,11 @@ static int64_t n_now(wasm_exec_env_t e)
     return days * 86400 + tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
 }
 /* Time as the program lives it: it stands still while the game is paused. */
-static int n_ms(wasm_exec_env_t e) { (void) e; return (int) ((uint64_t) ticks * 100 / 3); }
+static int n_ms(wasm_exec_env_t e) { app_t *a = of(e); return (int) ((uint64_t) a->ticks * 100 / 3); }
 static int n_random(wasm_exec_env_t e)
 {
     static uint32_t s;
-    (void) e;
+    of(e);
     if (!s) s = (uint32_t) time(NULL) * 2654435761u | 1;
     s ^= s << 13, s ^= s >> 17, s ^= s << 5;
     return (int) (s >> 1);
@@ -240,21 +289,109 @@ static int n_random(wasm_exec_env_t e)
 
 static int n_keep(wasm_exec_env_t e, const uint8_t *data, uint32_t size)
 {
-    (void) e;
-    if (size > KEPT_MAX || (!kept && !(kept = foil_big_alloc(KEPT_MAX)))) return 0;
-    if (size == kept_size && !memcmp(kept, data, size)) return 1;
-    memcpy(kept, data, size);
-    kept_size = size;
-    return kept_dirty = true;
+    app_t *a = of(e);
+    if (size > KEPT_MAX || (!a->kept && !(a->kept = foil_big_alloc(KEPT_MAX)))) return 0;
+    if (size == a->kept_size && !memcmp(a->kept, data, size)) return 1;
+    memcpy(a->kept, data, size);
+    a->kept_size = size;
+    return a->kept_dirty = true;
 }
 static int n_kept(wasm_exec_env_t e, uint8_t *out, uint32_t max)
 {
-    (void) e;
-    if (!kept || kept_size > max) return 0;
-    memcpy(out, kept, kept_size);
-    return (int) kept_size;
+    app_t *a = of(e);
+    if (!a->kept || a->kept_size > max) return 0;
+    memcpy(out, a->kept, a->kept_size);
+    return (int) a->kept_size;
 }
-static void n_note(wasm_exec_env_t e, const char *text) { (void) e; printf("app: %.200s\n", text); }
+static void n_note(wasm_exec_env_t e, const char *text) { of(e); printf("app: %.200s\n", text); }
+
+/* How many bytes were written: a program built for a later system asks for more than there is. */
+static int n_slot_info(wasm_exec_env_t e, uint8_t *out, uint32_t size)
+{
+    const app_t *a = of(e);
+    if (size > sizeof a->slot) size = sizeof a->slot;
+    memcpy(out, &a->slot, size);
+    return (int) size;
+}
+static void n_done(wasm_exec_env_t e) { of(e)->done = true; }
+static void n_request_refresh(wasm_exec_env_t e, int after_sec) { of(e)->after_sec = after_sec > 0 ? after_sec : 0; }
+
+/* ---- the owner's answers and the network */
+
+static const foil_app_net_t *net;
+void foil_app_net(const foil_app_net_t *n) { net = n; }
+
+static foil_conf_t *conf_of(app_t *a)
+{
+    const piece_t *p = a->conf ? NULL : find(a, "app.json");
+    if (!p || p->size > FOIL_ABOUT_MAX) return a->conf;
+    uint8_t *data = take(a, p);
+    char *text = data ? foil_big_alloc(p->size + 1) : NULL;
+    if (text) {
+        memcpy(text, data, p->size);
+        text[p->size] = 0;
+        a->conf = foil_conf_open(a->name, text);
+    }
+    foil_big_free(text);
+    foil_big_free(data);
+    return a->conf;
+}
+
+static int n_config_get(wasm_exec_env_t e, const char *key, char *out, uint32_t max)
+{
+    const foil_conf_t *c = conf_of(of(e));
+    return c ? foil_conf_get(c, key, out, max) : -1;
+}
+static int n_config_has_auth(wasm_exec_env_t e, const char *key)
+{
+    const foil_conf_t *c = conf_of(of(e));
+    return c && foil_conf_has_auth(c, key);
+}
+
+static int n_http_start(wasm_exec_env_t e, const char *method, const char *url, const char *auth, const char *lines, const uint8_t *body, uint32_t size)
+{
+    static const char *const METHODS[] = {"GET", "POST", "PUT", "PATCH", "DELETE"};
+    app_t *a = of(e);
+    const foil_conf_t *c = conf_of(a);
+    char line[700];
+    bool known = false;
+    for (size_t i = 0; i < sizeof METHODS / sizeof *METHODS; i++) known |= !strcmp(method, METHODS[i]);
+    if (!c || !known || strlen(url) > URL_MAX || strlen(lines) > LINES_MAX || size > BODY_MAX || !foil_conf_may(c, url, auth, lines, line, sizeof line)) return FOIL_HTTP_DENIED;
+    int h = 0;
+    for (int i = 0; net && i < FETCHES && !h; i++) if (!a->fetches[i] && (a->fetches[i] = net->start(method, url, lines, line, body, size))) h = i + 1;
+    memset(line, 0, sizeof line);
+    return h;
+}
+static foil_fetch_t *fetch(const app_t *a, int h) { return h >= 1 && h <= FETCHES ? a->fetches[h - 1] : NULL; }
+static int n_http_poll(wasm_exec_env_t e, int h, uint8_t *res, uint32_t res_size, uint8_t *body, uint32_t max)
+{
+    foil_fetch_t *f = fetch(of(e), h);
+    foil_http_res_t out = {.state = FOIL_HTTP_ERROR};
+    if (f) net->look(f, &out, body, max);
+    memcpy(res, &out, res_size < sizeof out ? res_size : sizeof out);
+    return out.state;
+}
+static void n_http_close(wasm_exec_env_t e, int h)
+{
+    app_t *a = of(e);
+    foil_fetch_t *f = fetch(a, h);
+    if (f) net->end(f), a->fetches[h - 1] = NULL;
+}
+
+/* "AA:BB:CC:DD:EE:FF" */
+static int n_wol(wasm_exec_env_t e, const char *text)
+{
+    const foil_conf_t *c = conf_of(of(e));
+    uint8_t mac[6];
+    if (!c || !net || !foil_conf_permits(c, "net.wol") || strlen(text) != 17) return 0;
+    for (int i = 0; i < 17; i++) {
+        const char ch = text[i];
+        const int v = ch >= '0' && ch <= '9' ? ch - '0' : (ch | 32) >= 'a' && (ch | 32) <= 'f' ? (ch | 32) - 'a' + 10 : -1;
+        if (i % 3 == 2 ? ch != ':' : v < 0) return 0;
+        if (i % 3 != 2) mac[i / 3] = (uint8_t) (i % 3 ? mac[i / 3] << 4 | v : v);
+    }
+    return net->wake(mac);
+}
 
 #define NATIVE(name, function, signature) {name, (void *) function, signature, NULL}
 static NativeSymbol natives[] = {
@@ -286,100 +423,196 @@ static NativeSymbol natives[] = {
     NATIVE("keep", n_keep, "(*~)i"),
     NATIVE("kept", n_kept, "(*~)i"),
     NATIVE("note", n_note, "($)"),
+    NATIVE("slot_info", n_slot_info, "(*~)i"),
+    NATIVE("done", n_done, "()"),
+    NATIVE("request_refresh", n_request_refresh, "(i)"),
+    NATIVE("config_get", n_config_get, "($*~)i"),
+    NATIVE("config_has_auth", n_config_has_auth, "($)i"),
+    NATIVE("http_start", n_http_start, "($$$$*~)i"),
+    NATIVE("http_poll", n_http_poll, "(i*~*~)i"),
+    NATIVE("http_close", n_http_close, "(i)"),
+    NATIVE("wol", n_wol, "($)i"),
 };
 
-/* ------------------------------------------------------------------------ engine */
+/* ----------------------------------------------------------------------- app.json */
 
-static void app_close(void)
+static bool lists(const char *array, const char *word)
 {
-    if (exec) wasm_runtime_destroy_exec_env(exec);
-    if (instance) wasm_runtime_deinstantiate(instance);
-    if (module) wasm_runtime_unload(module);
-    exec = NULL, instance = NULL, module = NULL, f_update = f_draw = NULL;
-    foil_sounds_reset();
-    for (int i = 0; i < PICTURES; i++) foil_picture_close(pictures[i]), pictures[i] = NULL;
-    for (int i = 0; i < LETTERS; i++) foil_letters_close(letters[i]), letters[i] = NULL;
-    foil_big_free(program);
-    foil_big_free(pieces);
-    foil_big_free(kept);
-    program = NULL, pieces = NULL, kept = NULL;
-    piece_count = 0, kept_size = 0, kept_dirty = false;
-    if (file) fclose(file);
-    file = NULL;
-    canvas.px = NULL;
-}
-
-static bool run(wasm_function_inst_t f)
-{
-    if (!f) return true;
-    if (wasm_runtime_call_wasm(exec, f, 0, NULL)) return true;
-    foil_engine_fail("The game stopped: %s", wasm_runtime_get_exception(instance));
+    char text[16];
+    for (const char *v = foil_json_first(array); v; v = foil_json_next(v)) if (foil_json_string(v, text, sizeof text) && !strcmp(text, word)) return true;
     return false;
 }
 
-static wasm_function_inst_t export(const char *name)
+bool foil_app_about(const char *path, foil_about_app_t *out)
 {
-    wasm_function_inst_t f = wasm_runtime_lookup_function(instance, name);
-    return f && !wasm_func_get_param_count(f, instance) && !wasm_func_get_result_count(f, instance) ? f : NULL;
+    uint8_t head[12];
+    uint16_t count = 0;
+    piece_t p;
+    memset(out, 0, sizeof *out);
+    out->api = 1;
+    FILE *f = fopen(path, "rb");
+    const bool good = f && fread(head, 1, 12, f) == 12 && !memcmp(head, "FOILAPP1", 8);
+    if (good) memcpy(&count, head + 8, 2);
+    for (int i = 0; i < count && i < ABOUT_AMONG && fread(&p, sizeof p, 1, f) == 1; i++) {
+        if (strncmp(p.name, "app.json", sizeof p.name)) continue;
+        if (!p.size || p.size > FOIL_ABOUT_MAX || p.packed > p.size) break;
+        const app_t a = {.file = f};
+        uint8_t *data = take(&a, &p);
+        char *text = foil_big_alloc(p.size + 1), word[16] = "";
+        if (data && text) {
+            memcpy(text, data, p.size);
+            out->api = (int) foil_json_number(foil_json_member(text, "api"));
+            foil_json_string(foil_json_member(text, "kind"), word, sizeof word);
+            out->widget = !strcmp(word, "widget");
+            out->compact = lists(foil_json_member(text, "views"), "compact");
+            out->rect = lists(foil_json_member(text, "shapes"), "rect");
+            const long long every = foil_json_number(foil_json_member(text, "refresh_sec"));
+            out->refresh_sec = every < 0 ? 0 : every > 86400 ? 86400 : (int) every;
+            const char *name = foil_json_member(text, "name");
+            if (!foil_json_string(name, out->name[0], sizeof out->name[0])) {
+                foil_json_string(foil_json_member(name, "ko"), out->name[0], sizeof out->name[0]);
+                foil_json_string(foil_json_member(name, "en"), out->name[1], sizeof out->name[1]);
+            }
+            for (int k = 0; k < 2; k++) if (!out->name[k][0]) memcpy(out->name[k], out->name[!k], sizeof out->name[k]);
+        }
+        foil_big_free(data);
+        foil_big_free(text);
+        break;
+    }
+    if (f) fclose(f);
+    return good;
+}
+
+/* ----------------------------------------------------------------------- one program */
+
+static void shut(app_t *a)
+{
+    if (a->exec) wasm_runtime_destroy_exec_env(a->exec);
+    if (a->instance) wasm_runtime_deinstantiate(a->instance);
+    if (a->module) wasm_runtime_unload(a->module);
+    /* It reads from the file that is closed here. */
+    if (!a->is_card) foil_sounds_reset();
+    for (int i = 0; i < PICTURES; i++) foil_picture_close(a->pictures[i]);
+    for (int i = 0; i < LETTERS; i++) foil_letters_close(a->letters[i]);
+    foil_big_free(a->program);
+    foil_big_free(a->pieces);
+    foil_big_free(a->kept);
+    for (int i = 0; i < FETCHES; i++) if (a->fetches[i]) net->end(a->fetches[i]);
+    foil_conf_close(a->conf);
+    if (a->file) fclose(a->file);
+    const foil_slot_t slot = a->slot;
+    memset(a, 0, sizeof *a);
+    a->slot = slot;
+}
+
+static bool run(app_t *a, wasm_function_inst_t f)
+{
+    if (!f) return true;
+#if WASM_ENABLE_INSTRUCTION_METERING != 0
+    wasm_runtime_set_instruction_count_limit(a->exec, INSTRUCTIONS_MAX);
+#endif
+    if (wasm_runtime_call_wasm(a->exec, f, 0, NULL)) return true;
+    snprintf(a->why, sizeof a->why, "%s", wasm_runtime_get_exception(a->instance));
+    return false;
+}
+
+static wasm_function_inst_t export(const app_t *a, const char *name)
+{
+    wasm_function_inst_t f = wasm_runtime_lookup_function(a->instance, name);
+    return f && !wasm_func_get_param_count(f, a->instance) && !wasm_func_get_result_count(f, a->instance) ? f : NULL;
+}
+
+static bool know_natives(void)
+{
+    static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER;
+    static bool known;
+    pthread_mutex_lock(&once);
+    const bool good = known || (known = foil_wasm_natives(MODULE, natives, sizeof natives / sizeof *natives));
+    pthread_mutex_unlock(&once);
+    return good;
+}
+
+/* The rest of `a` says how. On failure the reason is in why. */
+static bool begin(app_t *a, const char *path)
+{
+    foil_about_app_t about;
+    const char *name = strrchr(path, '/');
+    a->why[0] = 0;
+    snprintf(a->name, sizeof a->name, "%s", name ? name + 1 : path);
+    if (!foil_wasm_up() || !know_natives()) return snprintf(a->why, sizeof a->why, "Out of memory"), false;
+    if (!foil_app_about(path, &about) || !open_pack(a, path)) return snprintf(a->why, sizeof a->why, "The game file could not be read"), false;
+    if (about.api > FOIL_API) return snprintf(a->why, sizeof a->why, "This needs a newer system"), false;
+
+    char why[128] = "";
+    const piece_t *p = find(a, "app.wasm");
+    if (p && p->size <= PROGRAM_MAX) a->program = take(a, p);
+    if (a->program) a->module = wasm_runtime_load(a->program, p->size, why, sizeof why);
+    if (a->module && foil_wasm_imports_only(a->module, MODULE)) a->instance = wasm_runtime_instantiate(a->module, WASM_STACK, 0, why, sizeof why);
+    if (a->instance) a->exec = wasm_runtime_create_exec_env(a->instance, WASM_STACK);
+    if (!a->exec || !(a->f_update = export(a, "update")) || !(a->f_draw = export(a, "draw"))) {
+        (void) snprintf(a->why, sizeof a->why, "This game cannot run%s%s", why[0] ? ": " : "", why);
+        return false;
+    }
+    a->f_resized = export(a, "resized");
+    wasm_runtime_set_user_data(a->exec, a);
+    return run(a, export(a, "_initialize")) && run(a, export(a, "start"));
+}
+
+/* ------------------------------------------------------------------------ the glass */
+
+static void app_close(void) { shut(&front); }
+
+static bool fail(void)
+{
+    if (front.instance && wasm_runtime_get_exception(front.instance)) foil_engine_fail("The game stopped: %s", front.why);
+    else foil_engine_fail("%s", front.why);
+    return false;
+}
+
+static bool open_front(const char *path, const char *save)
+{
+    foil_sounds_reset();
+    snprintf(front.kept_path, sizeof front.kept_path, "%s.disk", save);
+    size_t size = 0;
+    uint8_t *saved = foil_read_file(front.kept_path, KEPT_MAX, &size);
+    if (saved && (front.kept = foil_big_alloc(KEPT_MAX)) != NULL) {
+        memcpy(front.kept, saved, size);
+        front.kept_size = (uint32_t) size;
+    }
+    foil_big_free(saved);
+    if (begin(&front, path)) return true;
+    fail();
+    app_close();
+    return false;
 }
 
 static bool app_open(const char *path, const char *save)
 {
-    static bool known;
-    char why[128] = "";
-    if (!foil_wasm_up()) return false;
-    if (!known) known = wasm_runtime_register_natives(MODULE, natives, sizeof natives / sizeof *natives);
-    foil_sounds_reset();
-    ticks = 0;
-    if (!known || !open_pack(path)) {
-        foil_engine_fail("The game file could not be read");
-        app_close();
-        return false;
-    }
-    snprintf(kept_path, sizeof kept_path, "%s.disk", save);
-    size_t size = 0;
-    uint8_t *saved = foil_read_file(kept_path, KEPT_MAX, &size);
-    if (saved && (kept = foil_big_alloc(KEPT_MAX)) != NULL) {
-        memcpy(kept, saved, size);
-        kept_size = (uint32_t) size;
-    }
-    foil_big_free(saved);
-
-    const piece_t *p = find("app.wasm");
-    if (p && p->size <= PROGRAM_MAX) program = take(p);
-    if (program) module = wasm_runtime_load(program, p->size, why, sizeof why);
-    if (module && foil_wasm_imports_only(module, MODULE)) instance = wasm_runtime_instantiate(module, WASM_STACK, 0, why, sizeof why);
-    if (instance) exec = wasm_runtime_create_exec_env(instance, WASM_STACK);
-    if (!exec || !(f_update = export("update")) || !(f_draw = export("draw"))) {
-        foil_engine_fail("This game cannot run%s%s", why[0] ? ": " : "", why);
-        app_close();
-        return false;
-    }
-    if (!run(export("_initialize")) || !run(export("start"))) {
-        app_close();
-        return false;
-    }
-    return true;
+    front.slot = (foil_slot_t){.width = SIDE, .height = SIDE, .shape = FOIL_SHAPE_ROUND, .view = FOIL_VIEW_FULL, .safe_radius = SAFE_RADIUS};
+    return open_front(path, save);
 }
 
 static bool app_store(bool spot);
 
 static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
 {
-    if (!instance) return -1;
-    input = *in;
-    ticks++;
-    if (!run(f_update)) return -1;
-    drew = false;
+    app_t *a = &front;
+    if (!a->instance) return -1;
+    a->input = *in;
+    a->ticks++;
+    if (a->moved && !run(a, a->f_resized)) return fail(), -1;
+    a->moved = false;
+    if (!run(a, a->f_update)) return fail(), -1;
+    a->drew = false;
     if (fb) {
-        canvas = (foil_canvas_t){fb, SIDE, SIDE, 0, 0, SIDE, SIDE};
-        const bool good = run(f_draw);
-        canvas.px = NULL;
-        if (!good) return -1;
+        a->canvas = (foil_canvas_t){fb, a->slot.width, a->slot.height, 0, 0, a->slot.width, a->slot.height};
+        const bool good = run(a, a->f_draw);
+        a->canvas.px = NULL;
+        if (!good) return fail(), -1;
     }
-    if (kept_dirty && ticks % KEEP_EVERY == 0) app_store(false);
+    if (a->kept_dirty && a->ticks % KEEP_EVERY == 0) app_store(false);
     /* 32000 / 30 is not whole. */
-    const int frames = ticks % 3 ? 1067 : 1066;
+    const int frames = a->ticks % 3 ? 1067 : 1066;
     foil_sounds_mix(audio, frames);
     return frames;
 }
@@ -387,29 +620,110 @@ static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
 /* The program is asked to keep() what it wants before it is left. */
 static bool app_store(bool spot)
 {
-    if (!instance) return false;
-    if (spot && !run(export("leave"))) return false;
-    if (!kept_dirty) return true;
-    if (!foil_write_file(kept_path, kept, kept_size)) return false;
-    kept_dirty = false;
+    app_t *a = &front;
+    if (!a->instance) return false;
+    if (spot && !run(a, export(a, "leave"))) return fail();
+    if (!a->kept_dirty) return true;
+    if (!foil_write_file(a->kept_path, a->kept, a->kept_size)) return false;
+    a->kept_dirty = false;
     return true;
 }
 
-static bool app_changed(void) { return drew; }
+static bool app_changed(void) { return front.drew; }
 static bool app_resume(void) { return false; }
 
-const foil_engine_t foil_engine_app = {
-    .id = "app",
-    .label = "Homebrew",
-    .extensions = "foil",
-    .width = SIDE,
-    .height = SIDE,
-    .frame_us = 33333,
-    .uses_touch = true,
-    .open = app_open,
-    .frame = app_frame,
-    .changed = app_changed,
-    .store = app_store,
-    .resume = app_resume,
-    .close = app_close,
-};
+#define ENGINE \
+    .id = "app", .label = "Homebrew", .extensions = "foil", .frame_us = 33333, .uses_touch = true, .frame = app_frame, .changed = app_changed, \
+    .store = app_store, .resume = app_resume, .close = app_close
+const foil_engine_t foil_engine_app = {ENGINE, .width = SIDE, .height = SIDE, .open = app_open};
+
+/* The same over a whole glass with corners, whatever way that stands. */
+static void glass_fit(int w, int h);
+static bool glass_open(const char *path, const char *save) { return open_front(path, save); }
+static foil_engine_t glass = {ENGINE, .width = 1024, .height = 600, .open = glass_open, .fit = glass_fit};
+
+static void glass_fit(int w, int h)
+{
+    if (front.slot.width == w && front.slot.height == h && front.slot.shape == FOIL_SHAPE_RECT) return;
+    glass.width = w;
+    glass.height = h;
+    /* A program lies beside the key or under it, as it likes; this keeps it clear of both. */
+    front.slot = (foil_slot_t){.width = w, .height = h, .shape = FOIL_SHAPE_RECT, .view = FOIL_VIEW_FULL,
+                               .safe_left = w > h ? KEY_SIDE : 0, .safe_top = w > h ? 0 : KEY_SIDE};
+    front.moved = front.instance != NULL;
+}
+
+static bool has_corners;
+void foil_app_has_corners(bool corners) { has_corners = corners; }
+
+const foil_engine_t *foil_engine_of(const char *path)
+{
+    const foil_engine_t *e = foil_engine_for(path);
+    foil_about_app_t about;
+    if (e != &foil_engine_app) return e;
+    return has_corners && foil_app_about(path, &about) && about.rect ? &glass : e;
+}
+
+/* ------------------------------------------------------------------- a card on the home */
+
+static bool draw_card(app_t *a, uint16_t *px)
+{
+    a->canvas = (foil_canvas_t){px, a->slot.width, a->slot.height, 0, 0, a->slot.width, a->slot.height};
+    const bool good = run(a, a->f_draw);
+    a->canvas.px = NULL;
+    return good;
+}
+
+bool foil_app_card(const char *path, const char *save, int w, int h, uint16_t *px, foil_card_state_t *state,
+                   foil_card_answer_t *out, const _Atomic bool *give_up)
+{
+    app_t *a = foil_big_alloc(sizeof *a);
+    memset(out, 0, sizeof *out);
+    if (!a) return false;
+    a->is_card = true;
+    a->input.x = a->input.y = -1;
+    a->slot = (foil_slot_t){.width = w, .height = h, .shape = FOIL_SHAPE_RECT, .view = FOIL_VIEW_COMPACT};
+    if (!state->kept) {
+        /* The first one begins with what the program kept when it had the glass. */
+        size_t size = 0;
+        snprintf(a->kept_path, sizeof a->kept_path, "%s.disk", save);
+        uint8_t *saved = foil_read_file(a->kept_path, KEPT_MAX, &size);
+        if (saved && (state->kept = foil_big_alloc(KEPT_MAX)) != NULL) {
+            memcpy(state->kept, saved, size);
+            state->kept_size = (uint32_t) size;
+        }
+        foil_big_free(saved);
+    }
+    a->kept = state->kept;
+    a->kept_size = state->kept_size;
+    a->give_up = give_up;
+    const int64_t began = now_us();
+    a->until = began + CARD_US;
+    bool good = begin(a, path), shown = false;
+    while (good) {
+        a->ticks++;
+        if (!(good = run(a, a->f_update))) break;
+        if (a->done || a->ticks % CARD_DRAWS == 1) {
+            shown = good = draw_card(a, px); /* half a picture is none */
+            if (!good) break;
+        }
+        const int64_t now = now_us(), next = began + (int64_t) a->ticks * CARD_FRAME_US;
+        if (a->done || now > a->until || *give_up) break;
+        if (next > now) usleep((useconds_t) (next - now));
+    }
+    /* Out of time is no fault: what it drew by then stands. */
+    const bool late = now_us() > a->until;
+    if (good) {
+        a->until = now_us() + 1000000;
+        run(a, export(a, "leave"));
+    } else {
+        snprintf(out->why, sizeof out->why, "%s", a->why);
+    }
+    out->after_sec = a->after_sec;
+    state->kept = a->kept;
+    state->kept_size = a->kept_size;
+    a->kept = NULL;
+    shut(a);
+    foil_big_free(a);
+    return shown && (good || late) && !*give_up;
+}

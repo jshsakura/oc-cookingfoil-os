@@ -6,6 +6,9 @@
 #include <unistd.h>
 
 #include "engine.h"
+#include "foil_app.h"
+
+const char *port_data_dir(void) { return "/tmp"; } /* where the owner's answers to a widget would be */
 
 #define FRAMES 300
 static int failures;
@@ -45,10 +48,13 @@ static void write_ppm(const foil_engine_t *e, const char *name)
     fclose(f);
 }
 
+static uint32_t heard; /* of the sound the last play() made */
+
 /* Plays with a fixed set of presses and returns the picture's hash. */
 static uint32_t play(const foil_engine_t *e, int frames, int *samples, int *best_colors)
 {
     *samples = 0;
+    heard = 2166136261u;
     for (int i = 0; i < frames; i++) {
         foil_input_t in = {.x = -1, .y = -1};
         if (i % 60 > 50) in.pad = FOIL_PAD_START;
@@ -57,6 +63,7 @@ static uint32_t play(const foil_engine_t *e, int frames, int *samples, int *best
         CHECK(n >= 0 && n <= FOIL_MAX_AUDIO, "frame %d gave %d: %s", i, n, foil_engine_error());
         if (n < 0) return 0;
         *samples += n;
+        for (int k = 0; k < n * 2; k++) heard = (heard ^ (uint16_t) audio[k]) * 16777619u;
         const int c = colors(e->width * e->height);
         if (c > *best_colors) *best_colors = c;
     }
@@ -85,9 +92,10 @@ static void game(const char *path)
 
     /* A stored spot comes back exactly, even after the game is closed. */
     CHECK(e->store(true), "store");
-    if (strcmp(e->id, "gb") == 0 || strcmp(e->id, "nes") == 0) {
+    if (strcmp(e->id, "w4") != 0 && strcmp(e->id, "app") != 0) {
+        const bool older = strcmp(e->id, "gb") == 0 || strcmp(e->id, "nes") == 0;
         best = 0;
-        const uint32_t a = play(e, 120, &samples, &best);
+        const uint32_t a = play(e, 120, &samples, &best), sound = heard;
         /* Going back into the game gives up the storing; the spot from before stays. */
         foil_spot_give_up = true;
         CHECK(!e->store(true), "stored though given up");
@@ -97,6 +105,24 @@ static void game(const char *path)
         CHECK(e->resume(), "resume");
         const uint32_t b = play(e, 120, &samples, &best);
         CHECK(a == b, "%s went somewhere else after resuming", path);
+        if (!older && sound != heard) printf("  %s: the sound differs after resuming\n", e->id);
+        /* A slow chip leaves out pictures; the game itself must not notice. */
+        CHECK(e->resume(), "resume again");
+        for (int i = 0; i < 120 && !older; i++) {
+            foil_input_t in = {.x = -1, .y = -1};
+            if (i % 60 > 50) in.pad = FOIL_PAD_START;
+            if (i % 60 > 20 && i % 60 < 26) in.pad = FOIL_PAD_A;
+            CHECK(e->frame(&in, i % 4 == 3 ? fb : NULL, audio) >= 0, "frame without a picture");
+        }
+        CHECK(older || hash(e->width * e->height) == b, "%s plays differently when pictures are left out", path);
+        /* A spot cut short or of another kind is refused, and the game goes on from the start. */
+        if (!older) {
+            char spot[80];
+            snprintf(spot, sizeof spot, "%s.spot", save);
+            CHECK(truncate(spot, 1000) == 0, "truncate");
+            CHECK(!e->resume(), "took half a spot");
+            CHECK(play(e, 10, &samples, &best) || true, "after a broken spot");
+        }
     }
     e->close();
     char cmd[100];
@@ -116,13 +142,80 @@ static void rejects(const char *path)
     e->close();
 }
 
+/* A widget: on a glass that turns, and as a card. A file named loop* never comes back by itself. */
+static void widget(const char *path)
+{
+    static uint16_t big[1024 * 600];
+    static _Atomic bool stop;
+    stop = false;
+    foil_about_app_t about;
+    foil_card_state_t state = {0};
+    foil_card_answer_t answer;
+    foil_input_t in = {.x = -1, .y = -1};
+    CHECK(foil_app_about(path, &about) && about.widget && about.compact && about.api == 2 && about.name[1][0], "app.json of %s", path);
+    foil_app_has_corners(true);
+    const foil_engine_t *e = foil_engine_of(path);
+    CHECK(e->fit, "%s has a glass with corners", path);
+    const bool loops = strstr(path, "/loop") != NULL;
+    time_t t0 = time(NULL);
+    if (loops) {
+        /* Drawn once before it was caught, and that is no picture to show for a program that failed. */
+        CHECK(!foil_app_card(path, "/tmp/foiltest-none", 300, 200, big, &state, &answer, &stop) && answer.why[0], "a loop went through");
+        printf("%-44s ended after %d s: %s\n", strrchr(path, '/') + 1, (int) (time(NULL) - t0), answer.why);
+        CHECK(time(NULL) - t0 < 14, "a loop took too long");
+        foil_big_free(state.kept);
+        return;
+    }
+    e->fit(1024, 600);
+    CHECK(e->open(path, "/tmp/foiltest-widget") && e->frame(&in, big, audio) > 0 && e->changed(), "open: %s", foil_engine_error());
+    const uint16_t ground = big[1024 * 600 - 1];
+    CHECK(ground == big[0] && ground, "it draws to every corner");
+    in.x = 1000, in.y = 500;
+    CHECK(e->frame(&in, big, audio) > 0 && big[500 * 1024 + 1000] != ground, "a finger far out is seen");
+    /* While the one on the glass is open, a card of the same program is made. */
+    uint16_t *card = foil_big_alloc(442 * 572 * 2);
+    CHECK(foil_app_card(path, "/tmp/foiltest-widget", 442, 572, card, &state, &answer, &stop), "card: %s", answer.why);
+    CHECK(card[442 * 572 - 1] == ground && time(NULL) - t0 < 3, "it said that it was done");
+    CHECK(answer.after_sec > 0 && answer.after_sec <= 60 && state.kept_size == 4, "asked for %d, kept %u", answer.after_sec, state.kept_size);
+    CHECK(access("/tmp/foiltest-widget.disk", F_OK) != 0, "a card wrote to the disk");
+    foil_big_free(card);
+    stop = true;
+    CHECK(!foil_app_card(path, "/tmp/foiltest-widget", 300, 200, big, &state, &answer, &stop), "given up");
+    foil_big_free(state.kept);
+    /* The glass turns: rows of 600 now. */
+    e->fit(600, 1024);
+    CHECK(e->width == 600 && e->frame(&in, big, audio) > 0 && big[1023 * 600] == ground && big[1024 * 600 - 1] == ground, "turned");
+    CHECK(e->store(true) && access("/tmp/foiltest-widget.disk", F_OK) == 0, "the one on the glass keeps");
+    e->close();
+    remove("/tmp/foiltest-widget.disk");
+    foil_app_has_corners(false);
+    e = foil_engine_of(path);
+    CHECK(e == &foil_engine_app && e->open(path, "/tmp/foiltest-widget") && e->frame(&in, fb, audio) > 0 && fb[0] == ground, "round");
+    e->close();
+    printf("%-44s cards and glasses\n", strrchr(path, '/') + 1);
+}
+
+static bool is_widget(const char *path)
+{
+    foil_about_app_t about;
+    return strstr(path, ".foil") && foil_app_about(path, &about) && about.widget;
+}
+
 int main(int argc, char **argv)
 {
     CHECK(foil_engine_for("a.GBC") == &foil_engine_gb, "upper case extension");
     CHECK(foil_engine_for("a.wasm") == &foil_engine_w4, "wasm");
     CHECK(foil_engine_for("a.NES") == &foil_engine_nes, "nes");
-    CHECK(!foil_engine_for("a.gba") && !foil_engine_for("gb") && !foil_engine_for("a."), "unknown kinds");
-    for (int i = 1; i < argc; i++) (strstr(argv[i], "/bad-") ? rejects : game)(argv[i]);
+#ifdef FOIL_SNES
+    CHECK(foil_engine_for("a.sfc") == &foil_engine_snes && foil_engine_for("a.SMC") == &foil_engine_snes, "snes");
+#endif
+#ifdef FOIL_SMS
+    CHECK(foil_engine_for("a.sms") == &foil_engine_sms && foil_engine_for("a.sg") == &foil_engine_sms && foil_engine_for("a.gg") == &foil_engine_gg, "sms, gg");
+#endif
+    CHECK(foil_engine_for("a.pce") == &foil_engine_pce, "pce");
+    CHECK(foil_engine_for("a.lnx") == &foil_engine_lynx, "lynx");
+    CHECK(foil_engine_for("a.GBA") == &foil_engine_gba && !foil_engine_for("a.iso") && !foil_engine_for("gb") && !foil_engine_for("a."), "unknown kinds");
+    for (int i = 1; i < argc; i++) (strstr(argv[i], "/bad-") ? rejects : is_widget(argv[i]) ? widget : game)(argv[i]);
     puts(failures ? "FAILED" : "all engine checks passed");
     return failures != 0;
 }

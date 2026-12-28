@@ -10,7 +10,16 @@
 #include <stdint.h>
 
 typedef enum { SKY_CLEAR, SKY_NIGHT, SKY_PARTLY, SKY_CLOUDY, SKY_FOG, SKY_RAIN, SKY_SNOW, SKY_STORM } foil_sky_t;
-enum { FOIL_HOURS = 4, FOIL_CITIES = 12 };
+enum { FOIL_HOURS = 4, FOIL_CITIES = 12, FOIL_DAY_HOURS = 24, FOIL_DAYS = 7 };
+
+typedef struct {
+    int hour, temp, rain;
+    foil_sky_t sky;
+} foil_weather_hour_t;
+typedef struct {
+    int weekday, high, low, rain; /* 0 is Sunday */
+    foil_sky_t sky;
+} foil_weather_day_t;
 
 typedef struct {
     int temp, feels, humidity, wind, high, low, rain; /* degrees C, percent, km/h, and the day's chance of rain */
@@ -19,6 +28,11 @@ typedef struct {
         int hour, temp;
         foil_sky_t sky;
     } next[FOIL_HOURS]; /* three hours apart */
+    /* Hour by hour from now, and day by day from today. An old answer that was kept may not have them: then none. */
+    int hours, days;
+    foil_weather_hour_t hour[FOIL_DAY_HOURS];
+    foil_weather_day_t day[FOIL_DAYS];
+    int sunrise, sunset; /* today's, in minutes since midnight; 0 when not known */
 } foil_weather_t;
 
 typedef struct {

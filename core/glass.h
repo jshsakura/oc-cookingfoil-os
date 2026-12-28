@@ -19,5 +19,12 @@ void foil_glass_lift(uint16_t *fb, int w);
 /* The battery on a game that takes the whole glass, so that no game has to draw its own.
  * The interface tells it now and then; below zero there is none. */
 void foil_glass_charge(int percent, bool charging);
-void foil_glass_battery(uint16_t *fb, int w, int h);
+void foil_glass_battery(uint16_t *fb, int w, int h, bool corner);
 void foil_glass_battery_lift(uint16_t *fb, int w);
+
+/* The key in the corner of the tablet's glass, the way out of whatever is played. The interface draws and
+ * presses it; a picture that lies over all of the glass is given the same one, so that it is seen. */
+enum { FOIL_KEY_AT = 14, FOIL_KEY_SIDE = 52, FOIL_KEY_ROOM = FOIL_KEY_AT * 2 + FOIL_KEY_SIDE, FOIL_KEY_ROUND = 14 };
+void foil_glass_key_look(uint32_t card, uint32_t line, uint32_t ink);
+void foil_glass_key(uint16_t *fb, int w);
+void foil_glass_key_lift(uint16_t *fb, int w);

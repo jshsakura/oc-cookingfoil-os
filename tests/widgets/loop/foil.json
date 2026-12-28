@@ -1,0 +1,1 @@
+{"api": 2, "id": "loop-test", "kind": "widget", "version": "0.1.0", "name": "끝없는 시험", "views": ["compact"], "shapes": ["rect"], "sources": ["main.c"]}
