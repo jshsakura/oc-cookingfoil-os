@@ -1,0 +1,23 @@
+{
+ "api": 1,
+ "id": "orbs",
+ "version": "1.0.0",
+ "name": {
+  "ko": "구슬 레이더",
+  "en": "Orb Radar"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ }
+}

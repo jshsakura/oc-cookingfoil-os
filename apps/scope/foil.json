@@ -1,0 +1,23 @@
+{
+ "api": 1,
+ "id": "scope",
+ "version": "1.0.0",
+ "name": {
+  "ko": "추적 조준경",
+  "en": "Tracking Scope"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ }
+}

@@ -10,6 +10,7 @@
 #include "cat_picture.h"
 #include "hub.h"
 #include "hub_blue.h"
+#include "ui_face_art.h"
 #include "ui_kit.h"
 #include "weather.h"
 
@@ -20,8 +21,9 @@
 #define KEY_DOWN 0x4a4a54
 
 /* Kept by number in the settings. */
-enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR };
-static const char *const NAMES[FOIL_LOCKS] = {"Digits", "hiphop", "Hands", "Weather clock", "Tall digits", "Orbit", "Hourly sky", "Air"};
+enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR, F_ART };
+static const char *const NAMES[FOIL_LOCKS] = {"Digits", "hiphop", "Hands", "Weather clock", "Tall digits", "Orbit", "Hourly sky", "Air",
+    "Orb radar", "Light core", "Energy cells", "Sonar", "Old radar", "Ancient stone", "Toy capsule", "Cockpit", "Compass", "Tracking scope", "Mini map", "Cassette", "Turntable"};
 static const char *const DAYS[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
 /* What changes with the minute. Whatever a face does not have stays NULL. */
@@ -354,6 +356,27 @@ static void face_air(void)
     day_row(-34, &foil_text_20, BUTTER, INK, QUIET);
 }
 
+/* The drawn ones: where the time and the date go on each, and in what colour. */
+static void face_art(int kind)
+{
+    static const struct { int16_t size, y, day; uint32_t ink, second, quiet; } ON[ART_COUNT] = {
+        [ART_ORBS] = {84, 74, 136, 0xffffff, 0xffe27a, 0xe4f4d8}, [ART_CORE] = {74, -8, 46, 0x08406e, 0x0a5c9c, 0x08406e},
+        [ART_CELLS] = {112, 2, -70, 0xffa028, 0xffa028, 0xffa028}, [ART_SONAR] = {74, -8, 48, PALE, 0x6cf4d8, 0x9fd8d8},
+        [ART_GLOW] = {96, -8, 60, 0x7dffa0, 0x7dffa0, 0x5fd880}, [ART_STONE] = {96, -10, 62, 0xe8fbff, 0x74dcff, 0xb4e4f0},
+        [ART_CAPSULE] = {74, 0, 118, INK, INK, 0x55555c}, [ART_PLANE] = {84, -78, 126, 0xffffff, 0xffe27a, 0xffffff},
+        [ART_COMPASS] = {40, 92, 134, PALE, 0xffd98a, 0xd8c8a0}, [ART_SCOPE] = {84, 84, 146, PALE, 0xffbe4a, QUIET},
+        [ART_MAP] = {62, 100, 144, PALE, 0x7cc4ff, QUIET}, [ART_TAPE] = {74, -72, 174, 0x32323c, 0xd8583c, PALE},
+        [ART_RECORD] = {62, -10, 38, 0x32323c, 0xc86a10, 0x55555c}};
+    if (!ui_art_begin(f.all, kind, f.resting)) return face_digits();
+    at(time_row(ON[kind].size, ON[kind].ink, ON[kind].second), 0, ON[kind].y);
+    const bool narrow = kind == ART_CORE || kind == ART_SONAR || kind == ART_RECORD;
+    if (narrow) {
+        /* Inside a disc there is no room for both side by side. */
+        if (foil_settings.ampm) f.half = lv_obj_get_child(at(ui_chip(f.all, "AM", ON[kind].second, kind == ART_SONAR ? INK : PALE), 0, -64), 0);
+        if (foil_settings.date) f.date = at(ui_text(f.all, "", &foil_text_20, ON[kind].quiet), 0, ON[kind].day);
+    } else day_row(ON[kind].day, &foil_text_20, ON[kind].second, kind == ART_CAPSULE || kind == ART_TAPE ? PALE : INK, ON[kind].quiet);
+}
+
 /* -------------------------------------------------------------------------------- the minute */
 
 static void say(lv_obj_t *label, const char *words)
@@ -382,6 +405,7 @@ void ui_face_tick(void)
     const struct tm tm = ui_time();
     if (tm.tm_min == f.shown) return;
     f.shown = tm.tm_min;
+    if (f.kind >= F_ART) ui_art_minute();
     char words[48];
     const bool set = tm.tm_year > 124;
     snprintf(words, sizeof words, set ? (f.kind == F_TOWER ? "%02d" : "%d") : "--", foil_settings.ampm ? (tm.tm_hour + 11) % 12 + 1 : tm.tm_hour);
@@ -410,7 +434,7 @@ void ui_face_tick(void)
 /* A lock screen opens upwards: a short bar at its foot says so, and a touch makes it start to go. */
 static void handle(void)
 {
-    const int y = f.kind == F_HANDS ? 164 : f.kind == F_ORBIT ? 194 : 220;
+    const int y = f.kind == F_HANDS ? 164 : f.kind == F_ORBIT ? 194 : f.kind == F_ART + ART_PLANE ? 176 : 220;
     at(ui_box(f.all, 0, 0, 52, 5, 0x8a8a90, R_PILL), 0, y);
 }
 
@@ -451,7 +475,8 @@ static void marks(int kind)
 static void chooser(int kind)
 {
     /* The keys lie on a ground of their own, and the clock moves up so that its date stays in sight. */
-    static const uint8_t UP[FOIL_LOCKS] = {[F_DIGITS] = 22, [F_HANDS] = 24, [F_WEATHER] = 50, [F_TOWER] = 52, [F_ORBIT] = 62, [F_HOURS] = 59, [F_AIR] = 44};
+    static const uint8_t UP[FOIL_LOCKS] = {[F_DIGITS] = 22, [F_HANDS] = 24, [F_WEATHER] = 50, [F_TOWER] = 52, [F_ORBIT] = 62, [F_HOURS] = 59, [F_AIR] = 44,
+        [F_ART + ART_ORBS] = 44, [F_ART + ART_CAPSULE] = 28, [F_ART + ART_PLANE] = 36, [F_ART + ART_TAPE] = 84, [F_ART + ART_SCOPE] = 70, [F_ART + ART_MAP] = 60, [F_ART + ART_COMPASS] = 60};
     if (kind >= 0) lv_obj_set_y(f.all, -P(UP[kind]));
     ui_box(ui.root, 0, 352, BASE, BASE - 352, TRACK, 0);
     for (int side = 0; side < 2; side++) {
@@ -492,7 +517,10 @@ void ui_face_screen(bool resting, bool choosing, void *action)
     case F_AIR: face_air(); break;
     case F_WEATHER: face_weather(); break;
     case F_TOWER: face_tower(); break;
-    default: face_digits(); break;
+    default:
+        if (f.kind >= F_ART) face_art(f.kind - F_ART);
+        else face_digits();
+        break;
     }
     lv_obj_add_flag(ui.root, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(ui.root, ui_on_action, LV_EVENT_CLICKED, action);

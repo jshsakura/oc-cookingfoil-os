@@ -1,0 +1,23 @@
+{
+ "api": 1,
+ "id": "pixelpal",
+ "version": "1.0.0",
+ "name": {
+  "ko": "도트 친구",
+  "en": "Pixel Pal"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ }
+}

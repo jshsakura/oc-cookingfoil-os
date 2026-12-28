@@ -1,0 +1,23 @@
+{
+ "api": 1,
+ "id": "wasteland",
+ "version": "1.0.0",
+ "name": {
+  "ko": "황무지 레이더",
+  "en": "Wasteland Radar"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ }
+}

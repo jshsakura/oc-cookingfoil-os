@@ -1,0 +1,41 @@
+{
+ "api": 1,
+ "id": "count",
+ "version": "1.0.0",
+ "name": {
+  "ko": "몇 개일까",
+  "en": "How Many"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  },
+  "huge": {
+   "size": 76
+  }
+ },
+ "pieces": {
+  "again": "voice/again.wav",
+  "good": "voice/good.wav",
+  "howmany": "voice/howmany.wav",
+  "n1": "voice/n1.wav",
+  "n10": "voice/n10.wav",
+  "n2": "voice/n2.wav",
+  "n3": "voice/n3.wav",
+  "n4": "voice/n4.wav",
+  "n5": "voice/n5.wav",
+  "n6": "voice/n6.wav",
+  "n7": "voice/n7.wav",
+  "n8": "voice/n8.wav",
+  "n9": "voice/n9.wav"
+ }
+}

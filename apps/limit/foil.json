@@ -1,0 +1,26 @@
+{
+ "api": 1,
+ "id": "limit",
+ "version": "1.0.0",
+ "name": {
+  "ko": "한계 타이머",
+  "en": "Limit Timer"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  },
+  "huge": {
+   "size": 92
+  }
+ }
+}

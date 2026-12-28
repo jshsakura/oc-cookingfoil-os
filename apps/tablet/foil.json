@@ -1,0 +1,23 @@
+{
+ "api": 1,
+ "id": "tablet",
+ "version": "1.0.0",
+ "name": {
+  "ko": "고대 석판",
+  "en": "Ancient Tablet"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ }
+}

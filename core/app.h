@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.2.21" /* every release moves the last number by one; the others move only when the owner says so */
+#define FOIL_VERSION "0.2.22" /* every release moves the last number by one; the others move only when the owner says so */
 /* What a person is shown: a build of one's own also says when it was made, or two of them look the same. */
 #ifdef FOIL_BUILD
 #define FOIL_VERSION_WORDS FOIL_VERSION " (" FOIL_BUILD ")"
@@ -19,7 +19,7 @@
 #endif
 #define FOIL_MAX_GAMES 96
 #define FOIL_THEMES 8
-#define FOIL_LOCKS 8
+#define FOIL_LOCKS 21
 enum { FOIL_MENU = 5, FOIL_APPS = 9 }; /* the places on the round menu and on the ring of the apps */
 
 typedef struct {

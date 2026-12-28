@@ -1,0 +1,23 @@
+{
+ "api": 1,
+ "id": "cockpit",
+ "version": "1.0.0",
+ "name": {
+  "ko": "비행 계기판",
+  "en": "Cockpit"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ }
+}

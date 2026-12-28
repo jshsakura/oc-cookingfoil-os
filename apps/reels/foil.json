@@ -1,0 +1,23 @@
+{
+ "api": 1,
+ "id": "reels",
+ "version": "1.0.0",
+ "name": {
+  "ko": "테이프와 LP",
+  "en": "Tape and Record"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ }
+}
