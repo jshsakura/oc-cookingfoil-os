@@ -71,3 +71,14 @@ typedef struct {
     /* Before the memory is taken back. May be NULL. */
     void (*stop)(foil_core_run_t *run);
 } foil_core_t;
+
+/* The same numbers stand in rust/foilcore/src/abi.rs: the two cannot drift apart unseen. */
+#ifdef __cplusplus
+#define FOIL_CORE_IS static_assert
+#else
+#define FOIL_CORE_IS _Static_assert
+#endif
+FOIL_CORE_IS(sizeof(foil_core_t) == (sizeof(void *) == 8 ? 112 : 72), "foil_core_t has another shape");
+FOIL_CORE_IS(sizeof(foil_core_run_t) == (sizeof(void *) == 8 ? 64 : 36), "foil_core_run_t has another shape");
+FOIL_CORE_IS(offsetof(foil_core_t, start) == (sizeof(void *) == 8 ? 64 : 48), "foil_core_t has another shape");
+#undef FOIL_CORE_IS

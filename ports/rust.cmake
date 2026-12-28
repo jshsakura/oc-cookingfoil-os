@@ -1,8 +1,14 @@
-# The parts written in Rust, as one static library: foil_rust(<name of the variable for its path> [TABLET])
+# The parts written in Rust, as one static library: foil_rust(<name of the variable for its path> [TABLET] [CORES <folder in rust/cores>...])
 # TABLET adds the tablet's screens; the sources that call them are then built with FOIL_TABLET.
+# CORES plugs in consoles written against core/foil_core.h. Who builds may name more in FOIL_CORES_PLUGGED, "gb nes".
+# <variable>_plugged is then what core/core_engine.c is to be built with. The page for the web has none yet.
 # Set FOIL_RUST (or the environment) to a toolchain that knows the chip: Xtensa needs Espressif's own,
 # https://github.com/esp-rs/rust-build. Everything else builds with the ordinary one.
 function(foil_rust out)
+  cmake_parse_arguments(PARSE_ARGV 1 with "TABLET" "" "CORES")
+  set(cores ${with_CORES} $ENV{FOIL_CORES_PLUGGED})
+  separate_arguments(cores)
+  list(REMOVE_DUPLICATES cores)
   set(crate ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../rust/inkpress)
   set(work ${CMAKE_CURRENT_BINARY_DIR}/rust)
   set(run ${CMAKE_COMMAND} -E env CARGO_TARGET_DIR=${work})
@@ -32,7 +38,16 @@ function(foil_rust out)
   endif()
   set(lib ${work}/${target}/release/libinkpress.a)
   file(GLOB sources CONFIGURE_DEPENDS ${crate}/src/*.rs ${crate}/src/*/*.rs ${crate}/Cargo.toml)
-  if("TABLET" IN_LIST ARGN)
+  set(plugged)
+  foreach(core ${cores})
+    list(APPEND run --features core-${core})
+    file(GLOB own CONFIGURE_DEPENDS ${crate}/../cores/${core}/src/*.rs ${crate}/../cores/${core}/src/*/*.rs ${crate}/../cores/${core}/Cargo.toml
+      ${crate}/../foilcore/src/*.rs ${crate}/../foilcore/Cargo.toml)
+    list(APPEND sources ${own})
+    string(APPEND plugged "X(foil_core_${core}) ")
+  endforeach()
+  set(${out}_plugged ${plugged} PARENT_SCOPE)
+  if(with_TABLET)
     list(APPEND run --features tablet)
     file(GLOB screens CONFIGURE_DEPENDS ${crate}/../tablet/src/*.rs ${crate}/../tablet/Cargo.toml
       ${crate}/../paint/src/*.rs ${crate}/../paint/Cargo.toml)

@@ -11,6 +11,8 @@
 
 #[cfg(feature = "tablet")]
 extern crate tablet as _;
+#[cfg(feature = "core-demo")]
+extern crate demo_core as _;
 
 pub mod game;
 pub mod guard;

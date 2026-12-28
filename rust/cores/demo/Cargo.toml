@@ -1,0 +1,14 @@
+[package]
+name = "demo-core"
+version = "0.1.0"
+edition = "2021"
+description = "The smallest console there is, to begin a core from and to try the plug with"
+
+[dependencies]
+foilcore = { path = "../../foilcore" }
+
+[dev-dependencies]
+foilcore = { path = "../../foilcore", features = ["run"] }
+
+[profile.dev]
+opt-level = 1

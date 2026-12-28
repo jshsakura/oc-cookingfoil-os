@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "core_engine.h"
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -43,14 +44,21 @@ static bool has_word(const char *list, const char *word)
     return false;
 }
 
-const foil_engine_t *foil_engine_for(const char *path)
+bool foil_engine_reads(const foil_engine_t *engine, const char *path)
 {
     const char *dot = path ? strrchr(path, '.') : NULL;
     char ext[8] = {0};
-    if (!dot || !dot[1] || strlen(dot + 1) >= sizeof ext) return NULL;
+    if (!dot || !dot[1] || strlen(dot + 1) >= sizeof ext) return false;
     for (int i = 0; dot[1 + i]; i++) ext[i] = (char) tolower((unsigned char) dot[1 + i]);
+    return has_word(engine->extensions, ext);
+}
+
+const foil_engine_t *foil_engine_for(const char *path)
+{
+    const foil_engine_t *plugged = foil_core_engine_for(path);
+    if (plugged) return plugged;
     for (size_t i = 0; i < sizeof engines / sizeof *engines; i++) {
-        if (has_word(engines[i]->extensions, ext)) return engines[i];
+        if (foil_engine_reads(engines[i], path)) return engines[i];
     }
     return NULL;
 }

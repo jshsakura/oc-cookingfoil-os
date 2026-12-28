@@ -44,21 +44,25 @@ file(GLOB NES ${ROOT}/third_party/nofrendo/*.c ${ROOT}/third_party/nofrendo/nes/
 # Only these files see nofrendo's folder: its config.h shares a name with the runtime's.
 set_source_files_properties(${ROOT}/core/engine_nes.c ${NES} PROPERTIES INCLUDE_DIRECTORIES ${ROOT}/third_party/nofrendo)
 include(${ROOT}/ports/rust.cmake)
-foil_rust(rust TABLET)
+foil_rust(rust TABLET CORES demo)
 # The tests that have no screens leave out the tablet's, and with them the calls into LVGL.
 add_link_options(-Wl,--gc-sections)
 
 include(${ROOT}/ports/cores.cmake)
 foil_cores(CORES)
-add_library(engines STATIC ${ROOT}/core/engine.c ${ROOT}/core/engine_gb.c ${ROOT}/core/engine_w4.c
+add_library(engines STATIC ${ROOT}/core/engine.c ${ROOT}/core/core_engine.c ${ROOT}/core/keep.c ${ROOT}/core/engine_gb.c ${ROOT}/core/engine_w4.c
   ${ROOT}/core/engine_nes.c ${ROOT}/core/engine_app.c ${ROOT}/core/hub_json.c ${ROOT}/core/widget_conf.c ${ROOT}/core/sha256.c ${ROOT}/core/wasm_host.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/squeeze.c ${ROOT}/core/rom.c ${GB} ${W4} ${NES} ${CORES})
 target_include_directories(engines PUBLIC ${ROOT}/core
   PRIVATE ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4)
 target_compile_definitions(engines PRIVATE RETRO_GO=1 SAMPLE_RATE=32000 FOIL_CORES=1)
+set_source_files_properties(${ROOT}/core/core_engine.c PROPERTIES COMPILE_DEFINITIONS "FOIL_PLUGGED=${rust_plugged}")
 target_compile_options(engines PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions$<SEMICOLON>-fno-rtti>)
 find_package(ZLIB REQUIRED)
 target_link_libraries(engines PUBLIC wamr ZLIB::ZLIB foil_rust)
 
+add_executable(core_test ${ROOT}/tests/core_test.c)
+target_link_libraries(core_test engines)
+target_compile_options(core_test PRIVATE -Wall -Wextra)
 add_executable(engine_test ${ROOT}/tests/engine_test.c)
 target_link_libraries(engine_test engines)
 

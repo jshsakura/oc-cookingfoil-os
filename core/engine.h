@@ -69,6 +69,8 @@ typedef struct {
     void (*close)(void);
 } foil_engine_t;
 
+/* Whether it reads files that end so. */
+bool foil_engine_reads(const foil_engine_t *engine, const char *path);
 /* NULL when no engine reads this kind of file. */
 const foil_engine_t *foil_engine_for(const char *path);
 
