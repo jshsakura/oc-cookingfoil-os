@@ -4,6 +4,8 @@
  * running in as they come. The
  * conversations are kept on the device (chats.h): first comes the list of them, where nothing
  * can be asked, and a press opens one with its last turns.
+ * On the tablet the list stands beside the conversation, or before it when the glass stands, and
+ * both writing and speaking happen in the line under it: what was said stays in sight.
  * A question that was spoken has its answer read out loud, and so has any answer that is pressed.
  */
 #include <stdio.h>
@@ -18,7 +20,7 @@
 #include "hub_voice.h"
 #include "ui_kit.h"
 
-enum { TURNS = 20, K_TYPE = 1000, K_CLEAR, K_SPEAK, K_SEND, K_DROP, K_NEW, K_HUSH, K_READY, K_HEAR = K_READY + 10 }; /* below 1000, a conversation */
+enum { TURNS = 20, K_TYPE = 1000, K_CLEAR, K_SPEAK, K_SEND, K_DROP, K_NEW, K_HUSH, K_READY, K_HEAR = K_READY + 10, K_FOLD = K_HEAR + TURNS, K_ERASE = 1200 /* and which */ }; /* below 1000, a conversation */
 
 /* Questions to start from. A press only writes one into the keyboard: nothing goes out by a stray touch. */
 static const char *const READY[] = {"What should I play today?", "What did I play last?", "Any new games?", "Find games in Korean"};
@@ -48,6 +50,8 @@ static FOIL_FAR struct {
     /* While a question is spoken instead of typed. */
     foil_voice_state_t heard;
     lv_obj_t *bars[5], *rim;
+    bool typing; /* the keys are up under the conversation (tablet) */
+    int dropping; /* the conversation whose bin was pressed once */
 } talk = {.keep = -1};
 
 static void add(bool mine, bool failed, const char *text)
@@ -97,13 +101,17 @@ static void ask(const char *text)
 static void asked(const char *text)
 {
     ask(text);
-    ui_back();
+    if (!ui_wide()) return ui_back();
+    talk.typing = false;
+    ui_again();
 }
 
 static void write(const char *start)
 {
     ui_keys_begin_long("Ask", start, asked);
-    ui_go(S_KEYS);
+    if (!ui_wide()) return ui_go(S_KEYS);
+    talk.typing = true;
+    ui_again();
 }
 
 /* Reads one answer out, or stops when it is being read. */
@@ -126,6 +134,19 @@ static void chat_key(int key)
         if (talk.asked == talk.id) talk.asked = -1;
         talk.listed = true;
     }
+    if (key >= K_ERASE && key - K_ERASE < foil_chats_count()) {
+        const int id = foil_chats_id(key - K_ERASE);
+        const bool again = talk.dropping == id;
+        talk.dropping = id;
+        if (!again && ui_app_armed()) return ui_again();
+        if (!ui_app_sure()) return;
+        talk.dropping = 0;
+        foil_chats_drop(id);
+        if (talk.asked == id) talk.asked = -1;
+        if (talk.id == id) open_one(0), talk.listed = ui_tall();
+        return ui_again();
+    }
+    if (key == K_NEW || key < K_TYPE || key == K_SPEAK || key == K_FOLD) talk.typing = false;
     if (key == K_NEW) open_one(0);
     if (key >= 0 && key < K_TYPE && key < foil_chats_count()) open_one(foil_chats_id(key));
     if (key == K_HUSH) foil_speak_stop();
@@ -174,29 +195,39 @@ static lv_obj_t *plain(lv_obj_t *parent)
 #define BADGE 42 /* the hub's mark */
 #define TAIL 12 /* how far a tail reaches out of its bubble */
 
+/* Where the conversation is on a tablet, in its pixels: beside the list, or all of a glass that stands. */
+enum { IN = 34, SIDE = 250, BAR = 54, PAGE_TOP = 78, PAGE_FOOT = 26, KEY_GAP = 6 };
+static bool has_side(void) { return !ui_tall() && foil_chats_count() > 0; }
+static int thread_x(void) { return !has_side() ? IN : IN + SIDE + 18; }
+static int thread_w(void) { return ui.page_w - IN - thread_x(); }
+static int bubble_most(void)
+{
+    const int room = thread_w() - P(BADGE + 4 + TAIL) - 2 * P(16) - 24;
+    return room < 470 ? room : 470;
+}
+
 /* `text` NULL is the hub thinking. The label with the words, or NULL. */
 static lv_obj_t *bubble(lv_obj_t *list, bool mine, bool failed, const char *text)
 {
-    const bool wide = ui_wide(); /* one voice: no face beside every bubble */
     const uint32_t ground = mine ? BUTTER : ui.T->card;
     lv_obj_t *row = plain(list);
     lv_obj_set_width(row, lv_pct(100));
-    if (!mine && !wide) {
+    if (!mine) {
         lv_obj_t *badge = ui_box(row, 0, 0, BADGE, BADGE, ui.T->card, R_PILL);
         lv_obj_t *mark = lv_image_create(badge);
         lv_image_set_src(mark, &foil_mark);
         lv_image_set_scale(mark, 200);
         lv_obj_center(mark);
     }
-    lv_obj_t *tail = wide ? NULL : ui_icon(row, mine ? &foil_tail_right : &foil_tail_left, ground);
-    if (tail) lv_obj_align(tail, mine ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, mine ? 0 : P(BADGE + 4), P(9));
+    lv_obj_t *tail = ui_icon(row, mine ? &foil_tail_right : &foil_tail_left, ground);
+    lv_obj_align(tail, mine ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, mine ? 0 : P(BADGE + 4), P(9));
     lv_obj_t *b = plain(row);
     lv_obj_set_style_bg_color(b, C(ground), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(b, P(20), 0);
     lv_obj_set_style_pad_hor(b, P(16), 0);
     lv_obj_set_style_pad_ver(b, P(10), 0);
-    lv_obj_align(b, mine ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, wide ? 0 : mine ? -P(TAIL) : P(BADGE + 4 + TAIL), 0);
+    lv_obj_align(b, mine ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, mine ? -P(TAIL) : P(BADGE + 4 + TAIL), 0);
     if (!text) {
         lv_obj_set_style_pad_ver(b, P(17), 0);
         thinking(b);
@@ -204,7 +235,7 @@ static lv_obj_t *bubble(lv_obj_t *list, bool mine, bool failed, const char *text
     }
     lv_obj_t *words;
     UI_AS_IS(words = ui_text(b, failed ? ui_word(text) : text, &foil_text_20, mine ? INK : failed ? ALERT : ui.T->ink));
-    lv_obj_set_style_max_width(words, wide ? UI_TALK_W : P(mine ? 236 : 226), 0);
+    lv_obj_set_style_max_width(words, ui_wide() ? bubble_most() : P(mine ? 236 : 226), 0);
     lv_label_set_long_mode(words, LV_LABEL_LONG_MODE_WRAP);
     return words;
 }
@@ -249,7 +280,7 @@ static void voice_moves(void)
     static const int REACH[5] = {46, 78, 100, 78, 46};
     const int level = foil_voice_level();
     for (int i = 0; i < 5; i++) {
-        const int32_t tall = P(12 + level * REACH[i] * 62 / 10000);
+        const int32_t tall = ui_wide() ? 8 + level * REACH[i] * 30 / 10000 : P(12 + level * REACH[i] * 62 / 10000);
         if (talk.bars[i] && lv_obj_get_style_height(talk.bars[i], 0) != tall) lv_obj_set_height(talk.bars[i], tall);
     }
     ui_rim_set(talk.rim, foil_voice_used());
@@ -300,14 +331,155 @@ static void list_screen(void)
     ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, K_NEW));
 }
 
+/* ------------------------------------------------------------------ on a tablet */
+
+static lv_obj_t *slab(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color, int radius)
+{
+    lv_obj_t *o = ui_box(parent, 0, 0, 1, 1, color, 0);
+    lv_obj_set_style_radius(o, radius, 0);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);
+    return o;
+}
+
+static lv_obj_t *slab_key(lv_obj_t *parent, int x, int y, int side, const lv_image_dsc_t *icon, bool lit, void *action)
+{
+    lv_obj_t *k = slab(parent, x, y, side, side, lit ? BUTTER : ui.T->card, 14);
+    lv_obj_center(ui_icon(k, icon, lit ? INK : action ? ui.T->ink : ui.T->quiet));
+    if (action) ui_press(k, lit ? BUTTER_DOWN : ui.T->quiet, action);
+    return k;
+}
+
+static lv_obj_t *column(int x, int y, int w, int h, int gap)
+{
+    lv_obj_t *l = lv_obj_create(ui.root);
+    lv_obj_remove_style_all(l);
+    lv_obj_set_pos(l, x, y);
+    lv_obj_set_size(l, w, h);
+    lv_obj_set_flex_flow(l, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(l, gap, 0);
+    lv_obj_set_scroll_dir(l, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(l, LV_SCROLLBAR_MODE_OFF);
+    return l;
+}
+
+/* The conversations one under the other; the open one is lit, and each has its bin. */
+static void wide_list(int x, int w, int h, bool lights)
+{
+    enum { TALL = 58 };
+    lv_obj_t *l = column(x, PAGE_TOP, w, h, 6);
+    for (int i = 0; i < foil_chats_count(); i++) {
+        const int id = foil_chats_id(i);
+        const bool open = lights && id == talk.id, sure = ui_app_armed() && talk.dropping == id;
+        lv_obj_t *row = slab(l, 0, 0, w, TALL, open || !lights ? ui.T->card : ui.T->paper, 14);
+        ui_press(row, ui.T->quiet, ACT(A_TOOL, i));
+        lv_obj_align(ui_icon(row, &foil_icon_chat, open ? BUTTER : ui.T->ink), LV_ALIGN_LEFT_MID, 10, 0);
+        lv_obj_t *t;
+        if (sure) t = ui_text(row, "Delete this?", &foil_text_20, ALERT);
+        else UI_AS_IS(t = ui_text(row, foil_chats_title(i), &foil_text_20, ui.T->ink));
+        lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_size(t, w - 54 - (open || !lights ? 50 : 10), lv_font_get_line_height(&foil_text_20));
+        lv_obj_align(t, LV_ALIGN_LEFT_MID, 54, 0);
+        if (!open && lights) continue;
+        lv_obj_t *bin = slab(row, w - 48, 8, 42, 42, sure ? ALERT : ui.T->card, 12);
+        lv_obj_center(ui_icon(bin, &foil_icon_trash, sure ? 0xffffff : ui.T->quiet));
+        ui_press(bin, ui.T->quiet, ACT(A_TOOL, K_ERASE + i));
+    }
+}
+
+/* The line under the conversation: to write in, being written in, or listening. Where it begins. */
+static int wide_foot(bool ready, bool busy)
+{
+    const int x = thread_x(), w = thread_w(), bottom = ui.page_h - PAGE_FOOT;
+    const int tall = ui_tall() ? 74 : 60, keys = 4 * tall + 3 * KEY_GAP;
+    if (talk.heard != FOIL_VOICE_IDLE) {
+        static const char *const SAYS[] = {[FOIL_VOICE_STARTING] = "Getting ready", [FOIL_VOICE_LISTENING] = "Listening",
+                                           [FOIL_VOICE_WRITING] = "Writing it down"};
+        const bool hears = talk.heard == FOIL_VOICE_LISTENING;
+        const int y = bottom - BAR;
+        lv_obj_t *bar = slab(ui.root, x, y, w - 2 * (BAR + 8), BAR, ui.T->card, 16);
+        for (int i = 0; hears && i < 5; i++) {
+            talk.bars[i] = slab(bar, 0, 0, 7, 8, BUTTER, 4);
+            lv_obj_align(talk.bars[i], LV_ALIGN_LEFT_MID, 20 + i * 13, 0);
+        }
+        if (!hears) {
+            lv_obj_t *dots = plain(bar);
+            thinking(dots);
+            lv_obj_align(dots, LV_ALIGN_LEFT_MID, 20, 0);
+        }
+        lv_obj_align(ui_text(bar, SAYS[talk.heard], &foil_text_20, ui.T->ink), LV_ALIGN_LEFT_MID, 98, 0);
+        slab_key(ui.root, x + w - 2 * BAR - 8, y, BAR, &foil_icon_stop, false, ACT(A_TOOL, K_DROP));
+        slab_key(ui.root, x + w - BAR, y, BAR, &foil_icon_up, hears, hears ? ACT(A_TOOL, K_SEND) : NULL);
+        return y;
+    }
+    if (talk.typing) {
+        const int y = bottom - keys - 10 - BAR;
+        lv_obj_t *fold = slab_key(ui.root, IN, y, BAR, &foil_icon_up, false, ACT(A_TOOL, K_FOLD));
+        lv_image_set_rotation(lv_obj_get_child(fold, 0), 1800);
+        lv_obj_t *bar = slab(ui.root, IN + BAR + 8, y, ui.page_w - 2 * IN - 2 * (BAR + 8), BAR, ui.T->card, 16);
+        lv_obj_set_style_border_width(bar, 2, 0);
+        lv_obj_set_style_border_color(bar, C(BUTTER), 0);
+        slab_key(ui.root, ui.page_w - IN - BAR, y, BAR, &foil_icon_up, true, ui_keys_done());
+        ui_keys_dock(bar, "Ask anything", y + BAR + 10, tall, KEY_GAP);
+        return y;
+    }
+    const int y = bottom - BAR;
+    if (!ready) { /* the line is there all the same, and leads to where the hub is set up */
+        lv_obj_t *bar = slab(ui.root, x, y, w, BAR, ui.T->card, 16);
+        lv_obj_align(ui_text(bar, "Talk needs the hub", &foil_text_20, ui.T->ink), LV_ALIGN_LEFT_MID, 20, 0);
+        lv_obj_align(ui_icon(bar, &foil_icon_next, BUTTER), LV_ALIGN_RIGHT_MID, -10, 0);
+        ui_press(bar, ui.T->quiet, ACT(A_GO, S_HUB));
+        return y;
+    }
+    lv_obj_t *bar = slab(ui.root, x, y, w - BAR - 8, BAR, ui.T->card, 16);
+    lv_obj_align(ui_text(bar, "Ask anything", &foil_text_20, ui.T->quiet), LV_ALIGN_LEFT_MID, 20, 0);
+    if (!busy) ui_press(bar, ui.T->quiet, ACT(A_TOOL, K_TYPE));
+    slab_key(ui.root, x + w - BAR, y, BAR, &foil_icon_mic, !busy, busy ? NULL : ACT(A_TOOL, K_SPEAK));
+    return y;
+}
+
+/* All but the conversation itself, whose place is returned. */
+static lv_obj_t *wide_page(bool ready, bool busy)
+{
+    const bool tall = ui_tall();
+    if (!ready || busy) talk.typing = false;
+    int at = -1;
+    for (int i = 0; i < foil_chats_count(); i++) {
+        if (foil_chats_id(i) == talk.id) at = i;
+    }
+    if (tall && at >= 0) UI_AS_IS(ui_head(foil_chats_title(at)));
+    else ui_head(tall ? "New talk" : "Talk");
+    if (talk.id || talk.count) slab_key(ui.root, ui.page_w - 74, 24, 44, &foil_icon_plus, false, ACT(A_TOOL, K_NEW));
+    const int foot = wide_foot(ready, busy) - 10;
+    if (has_side()) {
+        wide_list(IN - 8, SIDE + 8, (talk.typing ? foot : ui.page_h - PAGE_FOOT) - PAGE_TOP, true);
+        slab(ui.root, IN + SIDE + 8, PAGE_TOP, 1, (talk.typing ? foot : ui.page_h - PAGE_FOOT) - PAGE_TOP, ui.T->card, 0);
+    }
+    return column(thread_x(), PAGE_TOP, thread_w(), foot - PAGE_TOP, 12);
+}
+
+static void wide_list_page(void)
+{
+    ui_head("Talk");
+    slab_key(ui.root, ui.page_w - 74, 24, 44, &foil_icon_plus, false, ACT(A_TOOL, K_NEW));
+    wide_list(IN, ui.page_w - 2 * IN, ui.page_h - PAGE_FOOT - PAGE_TOP, false);
+    if (!foil_chats_count()) ui_app_empty(&foil_icon_chat, "Press plus on the right\nto start a talk");
+}
+
 static void chat_screen(void)
 {
+    if (ui_wide() && (!talk.known || (talk.listed && !ui_tall()))) {
+        /* It opens on the conversation last talked in. */
+        open_one(foil_chats_count() ? foil_chats_id(0) : 0);
+        talk.known = true;
+        talk.listed = false;
+    }
     if (!talk.known) talk.known = talk.listed = true;
     memset(talk.bars, 0, sizeof talk.bars);
     talk.rim = NULL;
     talk.heard = foil_voice_state();
     if (talk.heard == FOIL_VOICE_DONE || talk.heard == FOIL_VOICE_FAILED) talk.heard = FOIL_VOICE_WRITING;
-    if (talk.heard != FOIL_VOICE_IDLE) {
+    if (talk.heard != FOIL_VOICE_IDLE && !ui_wide()) {
         talk.words = NULL;
         return voice_screen();
     }
@@ -317,28 +489,20 @@ static void chat_screen(void)
     const foil_wifi_state_t wifi = foil_wifi_state();
     /* A question asked while the network comes up waits for it. */
     const bool ready = wifi == FOIL_WIFI_JOINING || (wifi == FOIL_WIFI_UP && foil_hub_state() == FOIL_HUB_READY);
-    if (talk.listed) return list_screen();
+    if (talk.listed) return ui_wide() ? wide_list_page() : list_screen();
     const bool asking = talk.shown == FOIL_CHAT_ASKING && answers_here();
     /* The thread starts at its newest end and has the whole glass above the bar to run through;
      * the room before its first bubble is where the glass gets wide enough for one. */
     const bool busy = asking || talk.running, full = busy || talk.shown == FOIL_CHAT_ASKING;
-    if (ui_wide()) ui_tab_talk(ready, full, ACT(A_TOOL, K_TYPE), ACT(A_TOOL, K_SPEAK));
-    lv_obj_t *list = talk.list = lv_obj_create(ui.root);
-    lv_obj_remove_style_all(list);
-    lv_obj_set_pos(list, ui_wide() ? UI_TALK_X : ui.x + P(62), ui_wide() ? UI_TALK_TOP : ui.y);
-    lv_obj_set_size(list, ui_wide() ? ui.page_w - 2 * UI_TALK_X : P(342), ui_wide() ? ui.page_h - UI_TALK_TOP - (ready ? UI_TALK_FOOT : 20) - 14 : P(CHAT_FOOT));
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(list, P(12), 0);
+    lv_obj_t *list = talk.list = ui_wide() ? wide_page(ready, full) : column(ui.x + P(62), ui.y, P(342), P(CHAT_FOOT), P(12));
     lv_obj_set_style_pad_top(list, ui_wide() ? 8 : P(72), 0);
     lv_obj_set_style_pad_bottom(list, P(10), 0);
-    lv_obj_set_scroll_dir(list, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
     /* The hub speaks first, so the room is never empty. */
     if (!talk.count) {
-        bubble(list, false, false, ui_word(ready ? "Ask anything" : "Talk needs the hub"));
-        for (int i = 0; ready && i < READY_COUNT; i++) {
-            lv_obj_t *q = ui_box(list, 0, 0, 342, 46, ui.T->card, ui_wide() ? 14 : R_PILL);
-            if (ui_wide()) lv_obj_set_width(q, 420);
+        bubble(list, false, false, ui_word("Ask anything"));
+        for (int i = 0; ready && !talk.typing && i < READY_COUNT; i++) {
+            lv_obj_t *q = ui_box(list, 0, 0, 342, 46, ui.T->card, R_PILL);
+            if (ui_wide()) lv_obj_set_width(q, bubble_most()), lv_obj_set_style_margin_left(q, P(BADGE + 4 + TAIL), 0);
             ui_press(q, BUTTER, ACT(A_TOOL, K_READY + i));
             lv_obj_center(ui_text(q, READY[i], &foil_text_20, ui.T->ink));
         }
@@ -355,8 +519,9 @@ static void chat_screen(void)
     talk.keep = -1;
     if (ready && !ui_wide()) ask_bar(full);
     talk.reads = foil_speak_state();
-    if (talk.reads != FOIL_SPEAK_IDLE) ui_rim_tab(false, &foil_icon_stop, ACT(A_TOOL, K_HUSH));
-    else if (talk.count && !busy) ui_app_trash(K_CLEAR);
+    if (talk.reads != FOIL_SPEAK_IDLE && ui_wide()) slab_key(ui.root, ui.page_w - 74, 24, 44, &foil_icon_stop, false, ACT(A_TOOL, K_HUSH));
+    else if (talk.reads != FOIL_SPEAK_IDLE) ui_rim_tab(false, &foil_icon_stop, ACT(A_TOOL, K_HUSH));
+    else if (talk.count && !busy && !ui_wide()) ui_app_trash(K_CLEAR);
 }
 
 #define STEP_MS 40
@@ -423,7 +588,7 @@ static void chat_tick(bool showing)
         return;
     }
     if (!showing) {
-        talk.running = false;
+        talk.running = talk.typing = false;
         return;
     }
     if (state != talk.shown) return ui_again();
@@ -453,12 +618,13 @@ void ui_chat_begin(void)
 bool ui_chat_open(void) { return talk.known && !talk.listed; }
 
 /* From a conversation to the list, and from the listening lens to where it was started. */
-bool ui_chat_inside(void) { return !talk.listed || foil_voice_state() != FOIL_VOICE_IDLE; }
+bool ui_chat_inside(void) { return ui_wide() ? ui_tall() && !talk.listed : !talk.listed || foil_voice_state() != FOIL_VOICE_IDLE; }
 
 static bool chat_back(void)
 {
     if (foil_voice_state() != FOIL_VOICE_IDLE) return foil_voice_cancel(), ui_again(), true;
-    if (talk.listed) return false;
+    if (talk.typing) return talk.typing = false, ui_again(), true;
+    if (talk.listed || (ui_wide() && !ui_tall())) return false;
     talk.listed = true;
     talk.running = false;
     ui_again();

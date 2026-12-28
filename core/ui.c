@@ -165,10 +165,7 @@ static void next_face(int by)
 {
 #ifdef FOIL_TABLET
     if (ui_wide()) {
-        const int count = ui_tab_lock_count();
-        foil_settings.face = (foil_settings.face % count + by + count) % count;
-        foil_settings_save();
-        ui_again();
+        ui_tab_lock_step(by);
         return;
     }
 #endif
@@ -683,7 +680,8 @@ static bool installing;
 bool ui_head_back(void)
 {
     const screen_t s = ui_building();
-    return ui_wide() && !ui.top && !installing && s != S_NONE && s != S_MENU && s != S_PLAY && s != S_PAUSE && s != S_CLOCK && s != S_TOUCH &&
+    const bool talks = s == S_APP && ui_app_talking() && ui_chat_inside();
+    return ui_wide() && (!ui.top || talks) && !installing && s != S_NONE && s != S_MENU && s != S_PLAY && s != S_PAUSE && s != S_CLOCK && s != S_TOUCH &&
            s != S_MESSAGE && s != S_KEYS;
 }
 
@@ -1509,7 +1507,15 @@ void ui_do(void *action)
         arrive = LV_SCREEN_LOAD_ANIM_FADE_IN;
         wanted = S_CLOCK;
         break;
-    case A_FACE: next_face(n); break;
+    case A_FACE:
+#ifdef FOIL_TABLET
+        if (ui_wide()) {
+            ui_tab_lock_key(n);
+            break;
+        }
+#endif
+        next_face(n);
+        break;
     case A_MARK:
         if (n == 2) foil_settings.sky = !foil_settings.sky;
         else if (n) foil_settings.date = !foil_settings.date;

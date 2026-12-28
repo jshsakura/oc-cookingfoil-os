@@ -9,7 +9,7 @@ use crate::c::*;
 use crate::dash::{self, Dash, Item, Kind, MAX};
 use crate::lean::{self, Picture};
 use crate::lv::*;
-use crate::frame::{is_tall, EDGE};
+use crate::frame::is_tall;
 use crate::text::Text;
 use crate::parts::{self, Look};
 use crate::{banner, bits, cards, game, games, juke, news, music, stills, store, toys, tray, widgets};
@@ -44,8 +44,6 @@ fn plan() -> Plan {
 }
 /// The board has room beside it, for the keys at the corners of its widgets.
 const MARGIN: i32 = 8;
-/// The bar one asks at, and the ground it lies on.
-const ASK_H: i32 = 56;
 /// At the foot of the frame round the board while it is arranged: what can be done.
 const KEYS_H: i32 = 84;
 
@@ -848,29 +846,6 @@ pub fn draw_dock(lit: Option<usize>) {
     }
 }
 
-/// What a conversation stands on: its name, and at the foot the line one writes in.
-#[no_mangle]
-extern "C" fn ui_tab_talk(has_bar: bool, is_busy: bool, write: Action, speak: Action) {
-    /// From the edge of the card to the bar.
-    const IN: i32 = 12;
-    let page = stage();
-    set_stage(ui_t { stage: BASE, x: 0, y: 0, ..page }); // in pixels, as the home is
-    parts::page(c"Talk", None);
-    let t = theme();
-    if has_bar {
-        let (x, y, wide) = (EDGE + IN, page.page_h - TOP - IN - ASK_H, page.page_w - 2 * (EDGE + IN));
-        let bar = Obj::root().plate(x, y, wide - ASK_H - 10, ASK_H, t.card, 16).outline(t.line, 1);
-        bar.text(c"Ask anything", plain(), t.quiet).align(LV_ALIGN_LEFT_MID, 20, 0);
-        let mic = Obj::root().plate(x + wide - ASK_H, y, ASK_H, ASK_H, if is_busy { t.line } else { accent() }, 16);
-        mic.icon(fixed!(foil_icon_mic), if is_busy { t.quiet } else { INK }).center();
-        if !is_busy {
-            bar.press(t.line, write);
-            mic.press(accent_down(), speak);
-        }
-    }
-    set_stage(ui_t { T: stage().T, ..page });
-}
-
 #[no_mangle]
 extern "C" fn ui_tab_home() {
     static IS_READY: Kept<bool> = Kept::new(false);
@@ -1053,6 +1028,9 @@ extern "C" fn ui_tab_tick(now: screen_t) {
         }
     }
     let time = moment();
+    if now != S_CLOCK {
+        crate::locks::release();
+    }
     if now == S_STORE {
         store::tick();
     }
