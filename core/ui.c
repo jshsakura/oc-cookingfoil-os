@@ -1880,7 +1880,7 @@ static void update_tick(void)
     if (!u.staged || now == S_PLAY || now == S_PAUSE) return;
     if (!leaving) {
         leaving = lv_tick_get() | 1;
-        snprintf(message, sizeof message, "%s", ui_word(ui_wide() ? "It starts again shortly\nwith the new version" : "It starts again by itself\nin about a minute.\nKeep it switched on"));
+        snprintf(message, sizeof message, "%s", ui_word("It starts again by itself\nin about a minute.\nKeep it switched on"));
         installing = true;
         wanted = S_MESSAGE;
         lv_display_trigger_activity(NULL);

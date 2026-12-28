@@ -283,7 +283,6 @@
 "Asking the hub for a new version" "허브에서 새 버전을 확인하고 있습니다"
 "The hub can be asked for a new version" "허브에서 새 버전을 확인할 수 있습니다"
 "Check the connection to the hub" "허브 연결을 확인해 주세요"
-"It starts again shortly\nwith the new version" "잠시 뒤 새 버전으로\n다시 켜집니다"
 "Only exFAT and FAT32" "exFAT이나 FAT32만 읽습니다"
 "None · tap to look" "없음 · 눌러서 찾기"
 "Choose a city" "도시 선택"

@@ -19,3 +19,7 @@ CONFIG_WL_SECTOR_SIZE_4096=y
 
 # A new version that never says it works is left at the next start for the updater, which puts the old one back.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# As in the system: its boot loader starts both, and the memory below what its cache takes is not there for either.
+CONFIG_CACHE_L2_CACHE_256KB=y
+CONFIG_CACHE_L2_CACHE_LINE_128B=y
