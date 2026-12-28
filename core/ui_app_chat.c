@@ -160,32 +160,34 @@ static lv_obj_t *plain(lv_obj_t *parent)
 /* `text` NULL is the hub thinking. The label with the words, or NULL. */
 static lv_obj_t *bubble(lv_obj_t *list, bool mine, bool failed, const char *text)
 {
+    const bool wide = ui_wide(); /* one voice: no face beside every bubble */
     const uint32_t ground = mine ? BUTTER : ui.T->card;
     lv_obj_t *row = plain(list);
     lv_obj_set_width(row, lv_pct(100));
-    if (!mine) {
+    if (!mine && !wide) {
         lv_obj_t *badge = ui_box(row, 0, 0, BADGE, BADGE, ui.T->card, R_PILL);
         lv_obj_t *mark = lv_image_create(badge);
         lv_image_set_src(mark, &foil_mark);
         lv_image_set_scale(mark, 200);
         lv_obj_center(mark);
     }
-    lv_obj_t *tail = ui_icon(row, mine ? &foil_tail_right : &foil_tail_left, ground);
-    lv_obj_align(tail, mine ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, mine ? 0 : P(BADGE + 4), P(9));
+    lv_obj_t *tail = wide ? NULL : ui_icon(row, mine ? &foil_tail_right : &foil_tail_left, ground);
+    if (tail) lv_obj_align(tail, mine ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, mine ? 0 : P(BADGE + 4), P(9));
     lv_obj_t *b = plain(row);
     lv_obj_set_style_bg_color(b, C(ground), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(b, P(20), 0);
     lv_obj_set_style_pad_hor(b, P(16), 0);
     lv_obj_set_style_pad_ver(b, P(10), 0);
-    lv_obj_align(b, mine ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, mine ? -P(TAIL) : P(BADGE + 4 + TAIL), 0);
+    lv_obj_align(b, mine ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, wide ? 0 : mine ? -P(TAIL) : P(BADGE + 4 + TAIL), 0);
     if (!text) {
         lv_obj_set_style_pad_ver(b, P(17), 0);
         thinking(b);
         return NULL;
     }
-    lv_obj_t *words = ui_text(b, failed ? ui_word(text) : text, &foil_text_20, mine ? INK : failed ? ALERT : ui.T->ink);
-    lv_obj_set_style_max_width(words, P(mine ? 236 : 226), 0);
+    lv_obj_t *words;
+    UI_AS_IS(words = ui_text(b, failed ? ui_word(text) : text, &foil_text_20, mine ? INK : failed ? ALERT : ui.T->ink));
+    lv_obj_set_style_max_width(words, wide ? UI_TALK_W : P(mine ? 236 : 226), 0);
     lv_label_set_long_mode(words, LV_LABEL_LONG_MODE_WRAP);
     return words;
 }
@@ -273,7 +275,10 @@ static void ask_bar(bool busy)
 static void list_screen(void)
 {
     lv_obj_t *l = ui_list("Talk");
-    for (int i = 0; i < foil_chats_count(); i++) ui_row(l, foil_chats_title(i), "", ACT(A_TOOL, i));
+    for (int i = 0; i < foil_chats_count(); i++) {
+        if (ui_wide()) ui_lead(&foil_icon_chat);
+        UI_AS_IS(ui_row(l, foil_chats_title(i), "", ACT(A_TOOL, i)));
+    }
     if (!foil_chats_count()) ui_app_empty(&foil_icon_chat, "Press plus on the right\nto start a talk");
     ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, K_NEW));
 }
@@ -299,13 +304,15 @@ static void chat_screen(void)
     const bool asking = talk.shown == FOIL_CHAT_ASKING && answers_here();
     /* The thread starts at its newest end and has the whole glass above the bar to run through;
      * the room before its first bubble is where the glass gets wide enough for one. */
+    const bool busy = asking || talk.running, full = busy || talk.shown == FOIL_CHAT_ASKING;
+    if (ui_wide()) ui_tab_talk(ready, full, ACT(A_TOOL, K_TYPE), ACT(A_TOOL, K_SPEAK));
     lv_obj_t *list = talk.list = lv_obj_create(ui.root);
     lv_obj_remove_style_all(list);
-    lv_obj_set_pos(list, ui.x + P(62), ui.y);
-    lv_obj_set_size(list, P(342), P(CHAT_FOOT));
+    lv_obj_set_pos(list, ui_wide() ? UI_TALK_X : ui.x + P(62), ui_wide() ? UI_TALK_TOP : ui.y);
+    lv_obj_set_size(list, ui_wide() ? ui.page_w - 2 * UI_TALK_X : P(342), ui_wide() ? ui.page_h - UI_TALK_TOP - (ready ? UI_TALK_FOOT : 20) - 14 : P(CHAT_FOOT));
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(list, P(12), 0);
-    lv_obj_set_style_pad_top(list, P(72), 0);
+    lv_obj_set_style_pad_top(list, ui_wide() ? 8 : P(72), 0);
     lv_obj_set_style_pad_bottom(list, P(10), 0);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
@@ -313,7 +320,8 @@ static void chat_screen(void)
     if (!talk.count) {
         bubble(list, false, false, ui_word(ready ? "Ask anything" : "Talk needs the hub"));
         for (int i = 0; ready && i < READY_COUNT; i++) {
-            lv_obj_t *q = ui_box(list, 0, 0, 342, 46, ui.T->card, R_PILL);
+            lv_obj_t *q = ui_box(list, 0, 0, 342, 46, ui.T->card, ui_wide() ? 14 : R_PILL);
+            if (ui_wide()) lv_obj_set_width(q, 420);
             ui_press(q, BUTTER, ACT(A_TOOL, K_READY + i));
             lv_obj_center(ui_text(q, READY[i], &foil_text_20, ui.T->ink));
         }
@@ -324,10 +332,9 @@ static void chat_screen(void)
         if (last) talk.words = words;
     }
     if (asking) talk.words = bubble(list, false, false, talk.said ? said() : NULL);
-    const bool busy = asking || talk.running;
     lv_obj_update_layout(list);
     if (talk.count) lv_obj_scroll_to_y(list, LV_COORD_MAX, LV_ANIM_OFF);
-    if (ready) ask_bar(busy || talk.shown == FOIL_CHAT_ASKING);
+    if (ready && !ui_wide()) ask_bar(full);
     if (talk.count && !busy) ui_app_trash(K_CLEAR);
 }
 
@@ -396,7 +403,17 @@ static void chat_tick(bool showing)
     }
 }
 
+void ui_chat_begin(void)
+{
+    if (!talk.known || talk.listed) open_one(talk.known && foil_chat_state() == FOIL_CHAT_ASKING ? talk.asked : 0);
+    talk.known = true;
+}
+
+bool ui_chat_open(void) { return talk.known && !talk.listed; }
+
 /* From a conversation to the list, and from the listening lens to where it was started. */
+bool ui_chat_inside(void) { return !talk.listed || foil_voice_state() != FOIL_VOICE_IDLE; }
+
 static bool chat_back(void)
 {
     if (foil_voice_state() != FOIL_VOICE_IDLE) return foil_voice_cancel(), ui_again(), true;

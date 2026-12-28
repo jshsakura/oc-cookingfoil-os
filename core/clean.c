@@ -91,7 +91,7 @@ static uint64_t sweep(const asked_t *a, const char *folder, bool now)
     char dir[200], path[520];
     char (*names)[NAME] = now ? foil_big_alloc(BATCH * NAME) : NULL;
     uint64_t sum = 0;
-    snprintf(dir, sizeof dir, "%s/%s", port_data_dir(), folder);
+    snprintf(dir, sizeof dir, "%s/%s", strcmp(folder, "config") ? port_data_dir() : port_home_dir(), folder);
     if (now && !names) return 0;
     for (bool more = true; more;) {
         int count = 0, gone = 0;

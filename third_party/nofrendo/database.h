@@ -23,25 +23,18 @@
 
 // #include "nes/nes.h"
 
+// CookingFoil: only what rom.c goes by is kept, 6 bytes for each game instead of 10. What the table says of the
+// sizes was only ever compared with the header and told in the log.
 typedef struct __attribute__((packed))
 {
     uint32_t crc;
-    uint32_t system:2;      // 0 - 3
-    uint32_t mapper:8;      // 0 - 255
-    uint32_t submap:3;      // 0 - 7
-    uint32_t mirror:3;      // 0 - 4
-    uint32_t battery:1;     // 0 - 1
-    uint32_t prg_rom:10;    // 0 - 512
-    uint32_t prg_ram:4;     // 0 - 8
-    int16_t  chr_rom:10;    // -1 - 256
-    int16_t  chr_ram:6;     // -1 - 16
+    uint16_t system:2;      // 0 - 3
+    uint16_t mapper:8;      // 0 - 255
+    uint16_t mirror:3;      // 0 - 4
 } db_game_t;
+_Static_assert(sizeof(db_game_t) == 6, "packed");
 
-// This will integer round to the nearest 8 which is what we use internally
-#define BANK(x) ((x) > 0 ? ((x) + 7) / 8 : x)
-
-// This wrapper might seem unecessary but it is to reorder values to better pack them
-#define ENTRY(crc, sys, map, d, e, f, g, h, batt, mirr, sub) {crc, sys, map, sub, mirr, batt, BANK(d), BANK(g > h ? g : h), BANK(e), BANK(f)}
+#define ENTRY(crc, sys, map, prg, chr, chr_ram, work, save, batt, mirr, sub) {crc, sys, map, mirr}
 
 const db_game_t games_database[] =
 {
@@ -4992,4 +4985,3 @@ const db_game_t games_database[] =
 };
 
 #undef ENTRY
-#undef BANK

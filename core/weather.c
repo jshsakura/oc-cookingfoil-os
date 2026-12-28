@@ -24,7 +24,7 @@ static struct {
     int seen;
 } sky = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
-static void kept_path(char *out, size_t size) { snprintf(out, size, "%s/config/weather.json", port_data_dir()); }
+static void kept_path(char *out, size_t size) { snprintf(out, size, "%s/config/weather.json", port_home_dir()); }
 
 static int whole(const char *value)
 {
@@ -50,6 +50,22 @@ static foil_sky_t sky_of(int code, bool day)
     return (code >= 71 && code <= 77) || code == 85 || code == 86 ? SKY_SNOW : SKY_RAIN;
 }
 
+/* Sakamoto's: 0 is Sunday. */
+static int weekday_of(int y, int m, int d)
+{
+    static const int T[12] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    if (m < 1 || m > 12) return 0;
+    y -= m < 3;
+    return (y + y / 4 - y / 100 + y / 400 + T[m - 1] + d) % 7;
+}
+
+/* The minute of the day in "2026-12-28T07:46". */
+static int minutes(const char *value)
+{
+    char when[20] = "";
+    return value && foil_json_string(value, when, sizeof when) && strlen(when) >= 16 ? atoi(when + 11) * 60 + atoi(when + 14) : 0;
+}
+
 static bool parse(const char *json, foil_weather_t *w)
 {
     const char *current = foil_json_member(json, "current"), *daily = foil_json_member(json, "daily"), *hourly = foil_json_member(json, "hourly");
@@ -70,6 +86,28 @@ static bool parse(const char *json, foil_weather_t *w)
         w->next[i].temp = whole(nth(foil_json_member(hourly, "temperature_2m"), (i + 1) * 3));
         w->next[i].sky = sky_of(whole(nth(foil_json_member(hourly, "weather_code"), (i + 1) * 3)), whole(nth(foil_json_member(hourly, "is_day"), (i + 1) * 3)) != 0);
     }
+    const char *times = foil_json_member(hourly, "time"), *rains = foil_json_member(hourly, "precipitation_probability");
+    const char *dates = foil_json_member(daily, "time"), *codes = foil_json_member(daily, "weather_code");
+    char when[20];
+    for (; rains && w->hours < FOIL_DAY_HOURS; w->hours++) {
+        const int i = w->hours;
+        if (!foil_json_string(nth(times, i), when, sizeof when) || strlen(when) < 13) break;
+        w->hour[i].hour = atoi(when + 11);
+        w->hour[i].temp = whole(nth(foil_json_member(hourly, "temperature_2m"), i));
+        w->hour[i].rain = whole(nth(rains, i));
+        w->hour[i].sky = sky_of(whole(nth(foil_json_member(hourly, "weather_code"), i)), whole(nth(foil_json_member(hourly, "is_day"), i)) != 0);
+    }
+    for (; codes && w->days < FOIL_DAYS; w->days++) {
+        const int i = w->days;
+        if (!foil_json_string(nth(dates, i), when, sizeof when) || strlen(when) < 10) break;
+        w->day[i].weekday = weekday_of(atoi(when), atoi(when + 5), atoi(when + 8));
+        w->day[i].high = whole(nth(foil_json_member(daily, "temperature_2m_max"), i));
+        w->day[i].low = whole(nth(foil_json_member(daily, "temperature_2m_min"), i));
+        w->day[i].rain = whole(nth(foil_json_member(daily, "precipitation_probability_max"), i));
+        w->day[i].sky = sky_of(whole(nth(codes, i)), true);
+    }
+    w->sunrise = minutes(nth(foil_json_member(daily, "sunrise"), 0));
+    w->sunset = minutes(nth(foil_json_member(daily, "sunset"), 0));
     return true;
 }
 

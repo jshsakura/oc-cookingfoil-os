@@ -8,6 +8,8 @@
  * tabs, and the rows below narrow with the circle. Every layer has the same number of
  * keys in the same places, so changing layer only changes what is written on them and
  * nothing has to be built again while typing.
+ *
+ * A tablet has the same keys over the whole width of its glass.
  */
 #include <stdio.h>
 #include <string.h>
@@ -24,6 +26,7 @@ static const char KO_SHIFT[] = "ㅃㅉㄸㄲㅆㅛㅕㅑㅒㅖㅁㄴㅇㄹㅎㅗ
 static const char EN[] = "qwertyuiopasdfghjklzxcvbnm";
 static const char EN_SHIFT[] = "QWERTYUIOPASDFGHJKLZXCVBNM";
 static const char DIGITS[] = "1234567890-':&!?.,+()/#*_\"";
+static const char SIGNS[] = "1234567890=@;%$|[]~<>{}\\^`"; /* the same key with shift */
 /* Its own name, in its own letters: not a phrase to translate. */
 #define HAN "\xed\x95\x9c"
 
@@ -36,9 +39,17 @@ static const struct {
 enum { GAP = 3, SIDE_W = 44, LOW_Y = 314, LOW_H = 62, MODE_W = 78, SPACE_W = 190, LOW_GAP = 4 };
 enum { FIELD_X = 73, FIELD_Y = 80, FIELD_W = 320, FIELD_H = 54, FIELD_PAD = 22, TEXT_SIZE = 38 };
 
+/* On a tablet, in its own pixels: inside the card of the page. */
+enum { WIDE_X = 34, WIDE_GAP = 8, WIDE_H = 96, WIDE_FIELD_Y = 78, WIDE_FIELD_H = 72, WIDE_PAD = 30 };
+/* On a glass that stands the keys are narrower and lie at the foot, under the thumbs. */
+#define WIDE_ALL (ui_tall() ? 532 : 862)
+#define WIDE_KEY (ui_tall() ? 46 : 79)
+#define WIDE_SIDE (ui_tall() ? 73 : 122)
+#define WIDE_TOP (ui_tall() ? ui.page_h - 4 * (WIDE_H + WIDE_GAP) - 18 : 162)
+
 static struct {
     hangul_t line;
-    char text[400], title[48];
+    char text[400], title[64];
     void (*done)(const char *text);
     int lang;     /* KOREAN or ENGLISH */
     bool digits;  /* the digits and signs are showing instead */
@@ -70,11 +81,13 @@ void ui_keys_begin_long(const char *title, const char *initial, void (*done)(con
     begin(title, initial, done, sizeof keys.text);
 }
 
+void ui_keys_english(void) { keys.lang = ENGLISH; }
+
 /* What key `n` types as things stand: one character, as a string. */
 static void key_face(int n, char out[4])
 {
     const bool wide = !keys.digits && keys.lang == KOREAN;
-    const char *all = keys.digits ? DIGITS : wide ? (keys.shift ? KO_SHIFT : KO) : keys.shift ? EN_SHIFT : EN;
+    const char *all = keys.digits ? (keys.shift ? SIGNS : DIGITS) : wide ? (keys.shift ? KO_SHIFT : KO) : keys.shift ? EN_SHIFT : EN;
     const int bytes = wide ? 3 : 1;
     memcpy(out, all + n * bytes, (size_t) bytes);
     out[bytes] = 0;
@@ -128,7 +141,7 @@ static void show_text(void)
     lv_label_set_text(keys.words, shown);
     lv_point_t size;
     lv_text_get_size(&size, shown, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    const int room = P(FIELD_W - FIELD_PAD * 2), reach = P(3), all = size.x + reach + P(3);
+    const int room = ui_wide() ? WIDE_ALL - WIDE_PAD * 2 : P(FIELD_W - FIELD_PAD * 2), reach = P(3), all = size.x + reach + P(3);
     const int x = all <= room ? (room - all) / 2 : room - all;
     lv_obj_align(keys.words, LV_ALIGN_LEFT_MID, x, 0);
     lv_obj_align(keys.caret, LV_ALIGN_LEFT_MID, x + size.x + reach, 0);
@@ -142,6 +155,12 @@ static void on_gone(lv_event_t *e)
     if (lv_event_get_target(e) == keys.field) keys.field = keys.words = keys.caret = NULL;
 }
 
+static void place(lv_obj_t *o, int x, int y, int w, int h)
+{
+    lv_obj_set_pos(o, WIDE_X + x, y);
+    lv_obj_set_size(o, w, h);
+}
+
 static void field(void)
 {
     keys.field = ui_box(ui.root, FIELD_X, FIELD_Y, FIELD_W, FIELD_H, ui.T->card, R_PILL);
@@ -149,6 +168,11 @@ static void field(void)
     /* The text is cut at the padding, not at the round ends of the field. */
     lv_obj_t *view = ui_box(keys.field, FIELD_PAD, 0, FIELD_W - FIELD_PAD * 2, FIELD_H, 0, 0);
     lv_obj_set_style_bg_opa(view, LV_OPA_TRANSP, 0);
+    if (ui_wide()) {
+        place(keys.field, 0, WIDE_FIELD_Y, WIDE_ALL, WIDE_FIELD_H);
+        lv_obj_set_pos(view, WIDE_PAD, 0);
+        lv_obj_set_size(view, WIDE_ALL - WIDE_PAD * 2, WIDE_FIELD_H);
+    }
     keys.words = ui_text(view, "", ui_font(TEXT_SIZE), ui.T->ink);
     keys.caret = ui_box(view, 0, 0, 3, 34, BUTTER, R_PILL);
     if (ui_frozen()) return;
@@ -176,14 +200,14 @@ static void show_faces(void)
     /* The digits key says where it leads; the language key says what is typed now. */
     lv_label_set_text(keys.digits_face, !keys.digits ? "123" : keys.lang == KOREAN ? "ㄱㄴㄷ" : "abc");
     lv_label_set_text(keys.lang_face, keys.lang == KOREAN ? HAN : "EN");
-    const bool lit = keys.shift && !keys.digits;
+    const bool two = !keys.digits || ui_wide(), lit = keys.shift && two;
     const uint32_t ground = lit ? BUTTER : ui.T->line, mark = lit ? INK : ui.T->ink;
     lv_obj_set_style_bg_color(keys.shift_key, C(ground), 0);
     lv_obj_t *arrow = lv_obj_get_child(keys.shift_key, 0);
     lv_obj_set_style_image_recolor(lv_obj_get_child(arrow, 0), C(mark), 0);
     lv_obj_set_style_bg_color(lv_obj_get_child(arrow, 1), C(mark), 0);
-    /* The signs have no second set, so the shift key steps back while they show. */
-    lv_obj_set_style_opa(keys.shift_key, keys.digits ? LV_OPA_40 : LV_OPA_COVER, 0);
+    /* Round, the signs have no second set, so the shift key steps back while they show. */
+    lv_obj_set_style_opa(keys.shift_key, two ? LV_OPA_COVER : LV_OPA_40, 0);
 }
 
 /* A key that types: on a card. One that changes something: on the quieter ground. */
@@ -198,7 +222,7 @@ static lv_obj_t *key(int x, int y, int w, int h, int n, bool typing)
 
 static lv_obj_t *face(lv_obj_t *k, const char *words)
 {
-    lv_obj_t *l = ui_text(k, "", &foil_bold_25, ui.T->ink);
+    lv_obj_t *l = ui_text(k, "", ui_wide() ? ui_font(26) : &foil_bold_25, ui.T->ink);
     lv_label_set_text(l, words);
     lv_obj_center(l);
     return l;
@@ -221,12 +245,17 @@ static void arrow(lv_obj_t *k, bool up)
     lv_obj_align(a, LV_ALIGN_CENTER, up ? 0 : -LEAN, up ? -LEAN : 0);
 }
 
+static int wide_row(int row) { return WIDE_TOP + row * (WIDE_H + WIDE_GAP); }
+
 static void letter_rows(void)
 {
     int n = 0;
     for (int row = 0; row < 3; row++) {
         for (int i = 0; i < ROWS[row].count; i++, n++) {
-            keys.face[n] = face(key(ROWS[row].x + i * (ROWS[row].w + GAP), ROWS[row].y, ROWS[row].w, ROWS[row].h, n, true), "");
+            lv_obj_t *k = key(ROWS[row].x + i * (ROWS[row].w + GAP), ROWS[row].y, ROWS[row].w, ROWS[row].h, n, true);
+            const int all = ROWS[row].count * (WIDE_KEY + WIDE_GAP) - WIDE_GAP;
+            if (ui_wide()) place(k, (WIDE_ALL - all) / 2 + i * (WIDE_KEY + WIDE_GAP), wide_row(row), WIDE_KEY, WIDE_H);
+            keys.face[n] = face(k, "");
         }
     }
 }
@@ -236,17 +265,29 @@ static void side_keys(void)
 {
     const int y = ROWS[2].y, h = ROWS[2].h, left = ROWS[2].x - GAP - SIDE_W, right = ROWS[2].x + 7 * (ROWS[2].w + GAP);
     keys.shift_key = key(left, y, SIDE_W, h, K_SHIFT, false);
+    lv_obj_t *rub = key(right, y, SIDE_W, h, K_BACK, false);
+    if (ui_wide()) {
+        place(keys.shift_key, 0, wide_row(2), WIDE_SIDE, WIDE_H);
+        place(rub, WIDE_ALL - WIDE_SIDE, wide_row(2), WIDE_SIDE, WIDE_H);
+    }
     arrow(keys.shift_key, true);
-    arrow(key(right, y, SIDE_W, h, K_BACK, false), false);
+    arrow(rub, false);
 }
 
 static void low_row(void)
 {
     const int x = (BASE - MODE_W * 2 - LOW_GAP * 2 - SPACE_W) / 2;
-    keys.digits_face = face(key(x, LOW_Y, MODE_W, LOW_H, K_DIGITS, false), "");
+    lv_obj_t *digits = key(x, LOW_Y, MODE_W, LOW_H, K_DIGITS, false);
     lv_obj_t *space = key(x + MODE_W + LOW_GAP, LOW_Y, SPACE_W, LOW_H, K_SPACE, true);
+    lv_obj_t *lang = key(x + MODE_W + SPACE_W + LOW_GAP * 2, LOW_Y, MODE_W, LOW_H, K_LANG, false);
+    if (ui_wide()) {
+        place(digits, 0, wide_row(3), WIDE_SIDE, WIDE_H);
+        place(space, WIDE_SIDE + WIDE_GAP, wide_row(3), WIDE_ALL - (WIDE_SIDE + WIDE_GAP) * 2, WIDE_H);
+        place(lang, WIDE_ALL - WIDE_SIDE, wide_row(3), WIDE_SIDE, WIDE_H);
+    }
     lv_obj_center(ui_box(space, 0, 0, 46, 4, ui.T->quiet, R_PILL));
-    keys.lang_face = face(key(x + MODE_W + SPACE_W + LOW_GAP * 2, LOW_Y, MODE_W, LOW_H, K_LANG, false), "");
+    keys.digits_face = face(digits, "");
+    keys.lang_face = face(lang, "");
 }
 
 /* The words are handed back from the right rim, across from the way back. */
@@ -277,7 +318,7 @@ void ui_keys_screen(void)
     low_row();
     show_faces();
     show_text();
-    lv_obj_add_event_cb(ui.root, on_later, LV_EVENT_CHILD_CREATED, NULL);
+    if (!ui_wide()) lv_obj_add_event_cb(ui.root, on_later, LV_EVENT_CHILD_CREATED, NULL);
 }
 
 void ui_keys_key(int n)
@@ -286,7 +327,7 @@ void ui_keys_key(int n)
     char typed[4] = " ";
     const bool had_shift = keys.shift;
     switch (n) {
-    case K_SHIFT: keys.shift = !keys.shift && !keys.digits; break;
+    case K_SHIFT: keys.shift = !keys.shift && (!keys.digits || ui_wide()); break;
     case K_DIGITS: keys.digits = !keys.digits; break;
     case K_LANG:
         keys.lang = keys.lang == KOREAN ? ENGLISH : KOREAN;

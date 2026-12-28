@@ -30,6 +30,10 @@ enum {
     FOIL_PAD_B = 1 << 5,
     FOIL_PAD_START = 1 << 6,
     FOIL_PAD_SELECT = 1 << 7,
+    FOIL_PAD_L = 1 << 8,
+    FOIL_PAD_R = 1 << 9,
+    FOIL_PAD_X = 1 << 10,
+    FOIL_PAD_Y = 1 << 11,
 };
 
 typedef struct {
@@ -40,11 +44,16 @@ typedef struct {
 
 typedef struct {
     const char *id;
-    const char *label;       /* Korean name shown under a title */
+    const char *label;       /* English name shown under a title; ui_word() gives the Korean */
     const char *extensions;  /* space separated, lower case, no dots */
     int width, height;
     int frame_us;
     bool uses_touch;         /* the picture itself can be touched */
+    uint16_t keys;           /* the FOIL_PAD_* it reads beside the cross, A and B */
+
+    /* Only for one that takes whatever glass there is: before open(), and again when that turns.
+       width and height are then this. NULL: they never change. */
+    void (*fit)(int width, int height);
 
     /* `save` is a path without extension; the engine adds its own. */
     bool (*open)(const char *path, const char *save);
@@ -62,6 +71,9 @@ typedef struct {
 
 /* NULL when no engine reads this kind of file. */
 const foil_engine_t *foil_engine_for(const char *path);
+
+/* The same for the file itself: some kinds hold programs for one glass and for another. */
+const foil_engine_t *foil_engine_of(const char *path);
 
 /* Why the last open() or frame() failed, in words a person can read. */
 const char *foil_engine_error(void);
@@ -95,3 +107,17 @@ extern const foil_engine_t foil_engine_gb;
 extern const foil_engine_t foil_engine_w4;
 extern const foil_engine_t foil_engine_nes;
 extern const foil_engine_t foil_engine_app;
+/* Only where there is room for them (FOIL_CORES): the tablet and the PC build. */
+extern const foil_engine_t foil_engine_gba;
+/* And these only where their own checkout is: see ports/cores.cmake. */
+#if __has_include("../third_party/private/engine_snes.c")
+#define FOIL_SNES 1
+extern const foil_engine_t foil_engine_snes;
+#endif
+#if __has_include("../third_party/private/engine_sms.c")
+#define FOIL_SMS 1
+extern const foil_engine_t foil_engine_sms;
+extern const foil_engine_t foil_engine_gg;
+#endif
+extern const foil_engine_t foil_engine_pce;
+extern const foil_engine_t foil_engine_lynx;

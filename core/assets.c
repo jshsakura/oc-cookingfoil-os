@@ -46,6 +46,10 @@ void foil_icons_start(void)
     uint8_t *to = foil_icon_px;
     size_t size = foil_icon_px_size;
     unpack("icons.bin", &to, &size);
+#ifdef FOIL_TABLET
+    to = foil_sys_px, size = foil_sys_px_size;
+    unpack("icons_sys.bin", &to, &size);
+#endif
 }
 
 const uint8_t *foil_asset(const char *name, size_t *size)

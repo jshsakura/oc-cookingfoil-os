@@ -21,8 +21,21 @@ fast(foil ${ROOT}/third_party/gnuboy/*.c ${ROOT}/third_party/nofrendo/*.c ${ROOT
   ${ROOT}/.deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c ${ROOT}/.deps/libwebp/src/*.c
   ${ROOT}/core/play.c ${ROOT}/core/glass.c ${ROOT}/core/engine*.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/ink.c ${ROOT}/core/wasm_host.c)
 fast(main board.c)
+set(T ${ROOT}/third_party)
+# The rest of each core runs seldom or, as gpsp/m4a_hle.c, is long and quick enough when small.
+fast(foil_cores ${T}/gpsp/cpu.cc ${T}/gpsp/video.cc ${T}/gpsp/gba_memory.c ${T}/gpsp/main.c ${T}/gpsp/sound.c
+  ${T}/private/snes9x/cpuexec.c ${T}/private/snes9x/cpuops.c ${T}/private/snes9x/getset.c ${T}/private/snes9x/spc700.c ${T}/private/snes9x/soundux.c ${T}/private/snes9x/tile.c ${T}/private/snes9x/gfx.c
+  ${T}/private/snes9x/dma.c
+  ${T}/pce-go/gfx.c ${T}/pce-go/psg.c
+  ${T}/private/smsplus/cpu/z80.c ${T}/private/smsplus/render.c ${T}/private/smsplus/tms.c ${T}/private/smsplus/memz80.c)
 fast(lvgl__lvgl src/draw/sw/*.c src/draw/lv_draw*.c src/core/lv_refr.c src/core/lv_obj_style.c src/core/lv_obj_pos.c src/core/lv_obj_tree.c
-  src/misc/lv_area.c src/misc/lv_color*.c src/misc/lv_text.c src/misc/lv_circle_buf.c src/font/*.c src/libs/tiny_ttf/*.c src/stdlib/*.c)
+  src/misc/lv_area.c src/misc/lv_color*.c src/misc/lv_text.c src/misc/lv_circle_buf.c src/misc/lv_event.c src/misc/lv_array.c src/misc/lv_ll.c src/misc/lv_style.c src/core/lv_obj.c src/core/lv_obj_event.c src/font/*.c src/libs/tiny_ttf/*.c src/stdlib/*.c)
+
+# FOIL_BUILD in the environment, such as 12.27-19:54, is shown beside the version.
+if(DEFINED ENV{FOIL_BUILD})
+  idf_component_get_property(foil_lib foil COMPONENT_LIB)
+  set_property(SOURCE ${CMAKE_CURRENT_LIST_DIR}/../../core/ui.c TARGET_DIRECTORY ${foil_lib} APPEND PROPERTY COMPILE_DEFINITIONS "FOIL_BUILD=\"$ENV{FOIL_BUILD}\"")
+endif()
 
 # The WebAssembly runtime names memory that code can be written to, which this chip keeps shut.
 # It asks for some only for compiled cartridges, and ours are interpreted.

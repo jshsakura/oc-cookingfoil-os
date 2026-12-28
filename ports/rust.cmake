@@ -1,4 +1,5 @@
-# The parts written in Rust, as one static library: foil_rust(<name of the variable for its path>)
+# The parts written in Rust, as one static library: foil_rust(<name of the variable for its path> [TABLET])
+# TABLET adds the tablet's screens; the sources that call them are then built with FOIL_TABLET.
 # Set FOIL_RUST (or the environment) to a toolchain that knows the chip: Xtensa needs Espressif's own,
 # https://github.com/esp-rs/rust-build. Everything else builds with the ordinary one.
 function(foil_rust out)
@@ -16,14 +17,27 @@ function(foil_rust out)
     set(target riscv32imafc-unknown-none-elf)
     list(APPEND run cargo +stable build)
   elseif(EMSCRIPTEN)
-    set(target wasm32-unknown-emscripten)
-    list(APPEND run cargo build)
+    # The image with emscripten has no cargo: ports/web/build.sh builds this part first and names it.
+    add_library(foil_rust STATIC IMPORTED GLOBAL)
+    set_target_properties(foil_rust PROPERTIES IMPORTED_LOCATION ${FOIL_RUST_LIB})
+    set(${out} ${FOIL_RUST_LIB} PARENT_SCOPE)
+    return()
   else()
-    set(target x86_64-unknown-linux-gnu)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+      set(target aarch64-unknown-linux-gnu)
+    else()
+      set(target x86_64-unknown-linux-gnu)
+    endif()
     list(APPEND run cargo build)
   endif()
   set(lib ${work}/${target}/release/libinkpress.a)
-  file(GLOB sources CONFIGURE_DEPENDS ${crate}/src/*.rs ${crate}/Cargo.toml)
+  file(GLOB sources CONFIGURE_DEPENDS ${crate}/src/*.rs ${crate}/src/*/*.rs ${crate}/Cargo.toml)
+  if("TABLET" IN_LIST ARGN)
+    list(APPEND run --features tablet)
+    file(GLOB screens CONFIGURE_DEPENDS ${crate}/../tablet/src/*.rs ${crate}/../tablet/Cargo.toml
+      ${crate}/../paint/src/*.rs ${crate}/../paint/Cargo.toml)
+    list(APPEND sources ${screens})
+  endif()
   add_custom_command(OUTPUT ${lib} COMMAND ${run} --release --lib --quiet --target ${target} --manifest-path ${crate}/Cargo.toml
     DEPENDS ${sources} VERBATIM)
   add_custom_target(foil_rust_build DEPENDS ${lib})

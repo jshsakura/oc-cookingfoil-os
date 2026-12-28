@@ -17,14 +17,15 @@ void step_weather(void)
     loaded = true;
     if (foil_wifi_state() != FOIL_WIFI_UP || port_us() < next || (foil_weather_at() && now - foil_weather_at() < EVERY)) return;
 
-    char url[560];
+    char url[640];
     const int which = foil_settings.city;
     const foil_city_t *c = &foil_cities[which];
     snprintf(url, sizeof url,
              "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f"
              "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day"
-             "&hourly=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
-             "&forecast_days=1&forecast_hours=13&timezone=auto&timeformat=iso8601",
+             "&hourly=temperature_2m,weather_code,is_day,precipitation_probability"
+             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
+             "&forecast_days=7&forecast_hours=24&timezone=auto&timeformat=iso8601",
              c->lat / 100.0, c->lon / 100.0);
     lock();
     answer_t a = {.epoch = net.epoch};

@@ -42,6 +42,14 @@ static void weather_screen(void)
 {
     foil_weather_t w;
     char words[64];
+#ifdef FOIL_TABLET
+    if (ui_wide()) {
+        seen = foil_weather_seen();
+        foil_net_use();
+        wifi_seen = foil_wifi_state();
+        return ui_tab_sky();
+    }
+#endif
     const foil_city_t *city = &foil_cities[foil_settings.city];
     seen = foil_weather_seen();
     foil_net_use();
@@ -84,11 +92,22 @@ static void weather_screen(void)
 
 static void weather_key(int n)
 {
+#ifdef FOIL_TABLET
+    if (ui_wide()) return ui_tab_sky_key(n);
+#endif
     if (n != K_CITY) return;
     foil_settings.city = (foil_settings.city + 1) % FOIL_CITIES;
     foil_settings_save();
     foil_weather_drop();
     ui_again();
+}
+
+static bool weather_back(void)
+{
+#ifdef FOIL_TABLET
+    if (ui_wide()) return ui_tab_sky_back();
+#endif
+    return false;
 }
 
 static void weather_tick(bool showing)
@@ -99,4 +118,4 @@ static void weather_tick(bool showing)
     if (seen != foil_weather_seen() || (!foil_weather(&w) && wifi_seen != foil_wifi_state())) ui_again();
 }
 
-const ui_app_t ui_app_weather = {&foil_icon_sky, "Weather", weather_screen, weather_key, weather_tick, NULL, NULL, NULL};
+const ui_app_t ui_app_weather = {&foil_icon_sky, "Weather", weather_screen, weather_key, weather_tick, NULL, weather_back, NULL};

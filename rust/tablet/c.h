@@ -1,0 +1,13 @@
+/* What the tablet's screens use of the C side; tools/bind.sh turns it into src/c.rs. */
+#include "art.h"
+#include "banner.h"
+#include "chime.h"
+#include "engine.h"
+#include "feed.h"
+#include "hub_about.h"
+#include "hub_art.h"
+#include "rom.h"
+#include "music.h"
+#include "ui_kit.h"
+#include "weather.h"
+#include "widget.h"

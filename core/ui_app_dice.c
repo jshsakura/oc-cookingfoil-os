@@ -67,7 +67,7 @@ static void dice_screen(void)
         char words[4];
         snprintf(words, sizeof words, "%d", n);
         const bool on = n == dice.count;
-        lv_obj_t *b = ui_box(ui.root, 145 + (n - 1) * 62, 386, 52, 52, on ? BUTTER : ui.T->paper, R_PILL);
+        lv_obj_t *b = ui_box(ui.root, 145 + (n - 1) * 62, 386, 52, 52, on ? BUTTER : ui.T->paper, KEY_ROUND);
         ui_press(b, on ? BUTTER_DOWN : ui.T->card, ACT(A_TOOL, n));
         lv_obj_center(ui_text(b, words, &foil_bold_25, on ? INK : ui.T->ink));
     }

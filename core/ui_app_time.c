@@ -176,7 +176,7 @@ static void timer_screen(void)
         for (int i = 0; i < 3; i++) {
             char words[16];
             snprintf(words, sizeof words, "+%d%s", MORE[i], ui_word("m"));
-            lv_obj_t *more = ui_box(ui.root, 97 + i * 94, 234, 84, 48, ui.T->card, R_PILL);
+            lv_obj_t *more = ui_box(ui.root, 97 + i * 94, 234, 84, 48, ui.T->card, KEY_ROUND);
             ui_press(more, ui.T->line, ACT(A_TOOL, MORE[i]));
             lv_obj_center(ui_text(more, words, &foil_text_20, ui.T->ink));
         }
@@ -198,6 +198,17 @@ static void timer_tick(bool showing)
 }
 
 static int64_t timer_due(void) { return timer.running ? timer.until : 0; }
+
+#ifdef FOIL_TABLET
+int ui_timer_left(int *whole, bool *running)
+{
+    *whole = (int) (timer.whole / 1000);
+    *running = timer.running;
+    return (int) (span_left(&timer) / 1000);
+}
+
+void ui_timer_toggle(void) { span_toggle(&timer); }
+#endif
 
 const ui_app_t ui_app_timer = {&foil_icon_timer, "Timer", timer_screen, timer_key, timer_tick, timer_due, NULL, NULL};
 

@@ -180,7 +180,9 @@ static void face_digits(void)
     const char *game = ui_waiting_game();
     if (!game) return;
     /* A game that waits to be gone back to. */
-    lv_obj_t *chip = ui_chip(f.all, game, TRACK, QUIET), *words = lv_obj_get_child(chip, 0);
+    lv_obj_t *chip;
+    UI_AS_IS(chip = ui_chip(f.all, game, TRACK, QUIET));
+    lv_obj_t *words = lv_obj_get_child(chip, 0);
     lv_obj_set_style_max_width(words, P(190), 0);
     lv_label_set_long_mode(words, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_height(words, lv_font_get_line_height(&foil_text_20));

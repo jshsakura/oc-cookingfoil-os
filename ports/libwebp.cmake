@@ -15,7 +15,7 @@ list(FILTER LIBWEBP_SRC EXCLUDE REGEX "/utils/(bit_writer|huffman_encode|quant_l
 # Posters are scaled by core/art.c, so the library's own scaler is left out.
 set_source_files_properties(${LIBWEBP_SRC} PROPERTIES INCLUDE_DIRECTORIES ${LIBWEBP_DIR}
   COMPILE_DEFINITIONS WEBP_REDUCE_SIZE COMPILE_OPTIONS "-w")
-foreach(user art cat_picture)
+foreach(user art cat_picture banner)
   get_filename_component(LIBWEBP_USER ${CMAKE_CURRENT_LIST_DIR}/../core/${user}.c ABSOLUTE)
   set_source_files_properties(${LIBWEBP_USER} PROPERTIES INCLUDE_DIRECTORIES ${LIBWEBP_DIR}/src)
 endforeach()

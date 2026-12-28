@@ -19,11 +19,13 @@
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
 #include "esp_random.h"
+#include "esp_timer.h"
 #include "esp_pthread.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "lwip/netdb.h"
 #include "lwip/sockets.h"
 #include "nvs_flash.h"
 #include "app.h"
@@ -63,7 +65,7 @@ static char known_hub[128], known_wifi[33];
 
 bool port_net_spawn(void *(*run)(void *))
 {
-    form_lock = xSemaphoreCreateMutex();
+    if (!form_lock) form_lock = xSemaphoreCreateMutex(); /* the threads of a widget and of the hub come here */
     /* The caller's settings are for the game thread; they are put back afterwards. */
     esp_pthread_cfg_t before;
     if (esp_pthread_get_cfg(&before) != ESP_OK) before = esp_pthread_get_default_config();
@@ -200,7 +202,12 @@ void port_wifi_join(const char *name, const char *password)
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &config);
     if (!wifi_running) wifi_running = esp_wifi_start() == ESP_OK;
+#ifdef FOIL_TABLET
+    /* It hangs on a cable: a radio that naps between beacons only makes everything late. */
+    esp_wifi_set_ps(WIFI_PS_NONE);
+#else
     if (wifi_running) esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
+#endif
     tries = 0;
     atomic_store(&wifi_state, PORT_WIFI_JOINING);
     atomic_store(&joining, true);
@@ -208,6 +215,40 @@ void port_wifi_join(const char *name, const char *password)
 }
 
 void port_wifi_leave(void) { wifi_off(); }
+
+#ifdef FOIL_TABLET
+int port_wifi_look(port_wifi_seen_t *out, int max)
+{
+    if (!wifi_init()) return -1;
+    /* The radio does not look around while it is joining. */
+    if (atomic_load(&wifi_state) != PORT_WIFI_UP) {
+        atomic_store(&joining, false);
+        if (wifi_running) esp_wifi_disconnect();
+    }
+    if (!wifi_running) {
+        esp_wifi_set_mode(WIFI_MODE_STA);
+        wifi_running = esp_wifi_start() == ESP_OK;
+    }
+    uint16_t n = (uint16_t) (max * 2);
+    wifi_ap_record_t *found = calloc(n, sizeof *found);
+    esp_err_t err = !found ? ESP_ERR_NO_MEM : wifi_running ? esp_wifi_scan_start(NULL, true) : ESP_ERR_WIFI_NOT_STARTED;
+    if (err == ESP_OK) err = esp_wifi_scan_get_ap_records(&n, found);
+    int count = 0;
+    /* They come the strongest first. */
+    for (int i = 0; err == ESP_OK && i < n && count < max; i++) {
+        const char *name = (const char *) found[i].ssid;
+        bool known = !name[0];
+        for (int k = 0; k < count; k++) known |= !strcmp(name, out[k].name);
+        if (known) continue;
+        snprintf(out[count].name, sizeof out[count].name, "%s", name);
+        out[count].strength = found[i].rssi > -60 ? 3 : found[i].rssi > -75 ? 2 : 1;
+        out[count++].locked = found[i].authmode != WIFI_AUTH_OPEN;
+    }
+    free(found);
+    if (err != ESP_OK) ESP_LOGE(TAG, "could not look for networks: %s", esp_err_to_name(err));
+    return err == ESP_OK ? count : -1;
+}
+#endif
 
 /* ------------------------------------------------------------------ the setup page */
 
@@ -490,6 +531,12 @@ static esp_err_t on_http(esp_http_client_event_t *event)
         port_http_response_t *response = event->user_data;
         if (strlen(event->header_value) < sizeof response->etag) strcpy(response->etag, event->header_value);
     }
+#ifdef FOIL_TABLET
+    if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Location")) {
+        port_http_response_t *response = event->user_data;
+        if (strlen(event->header_value) < sizeof response->location) strcpy(response->location, event->header_value);
+    }
+#endif
     if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Content-Type")) {
         port_http_response_t *response = event->user_data;
         response->lines = strncasecmp(event->header_value, "application/x-ndjson", 20) == 0;
@@ -497,23 +544,102 @@ static esp_err_t on_http(esp_http_client_event_t *event)
     return ESP_OK;
 }
 
-static bool exchange(const port_http_request_t *request, port_http_response_t *response);
-
-/* Between two requests the radio sleeps through most beacons. While one runs it must not: every answer would wait for
- * the next beacon it wakes for, up to a third of a second, and a download is hundreds of answers. */
-bool port_http(const port_http_request_t *request, port_http_response_t *response)
+#ifdef FOIL_TABLET
+/* Some routers answer every question about a name with nothing. The system takes that for the truth and asks
+ * nobody else, so from then on two public servers are asked. Names of the home itself still work until then,
+ * and the router gets its next chance when the network is joined again. */
+static bool ask_elsewhere(const char *url)
 {
-    if (wifi_running) esp_wifi_set_ps(WIFI_PS_NONE);
-    const bool whole = exchange(request, response);
-    if (wifi_running) esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
-    return whole;
+    static const char *const SERVERS[] = {"1.1.1.1", "8.8.8.8"}; /* public resolvers, privacy-ok */
+    static const esp_netif_dns_type_t PLACES[] = {ESP_NETIF_DNS_MAIN, ESP_NETIF_DNS_BACKUP};
+    char host[128];
+    const char *from = strstr(url, "://");
+    if (!from) return false;
+    from += 3;
+    const size_t n = strcspn(from, ":/?#");
+    if (!n || n >= sizeof host) return false;
+    memcpy(host, from, n);
+    host[n] = 0;
+    struct addrinfo *found = NULL;
+    const struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
+    if (getaddrinfo(host, NULL, &hints, &found) == 0) {
+        freeaddrinfo(found);
+        return false; /* the name is known: it failed for another reason */
+    }
+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_dns_info_t now = {0}, next = {0};
+    next.ip.type = ESP_IPADDR_TYPE_V4;
+    next.ip.u_addr.ip4.addr = esp_ip4addr_aton(SERVERS[0]);
+    if (!sta || esp_netif_get_dns_info(sta, ESP_NETIF_DNS_MAIN, &now) != ESP_OK) return false;
+    if (now.ip.u_addr.ip4.addr == next.ip.u_addr.ip4.addr) return false; /* asked there already */
+    for (int i = 0; i < 2; i++) {
+        next.ip.u_addr.ip4.addr = esp_ip4addr_aton(SERVERS[i]);
+        esp_netif_set_dns_info(sta, PLACES[i], &next);
+    }
+    ESP_LOGW(TAG, "the router knows no names, asking elsewhere");
+    return true;
 }
 
-static bool exchange(const port_http_request_t *request, port_http_response_t *response)
+/* How far this device gets, for the serial line. No addresses: they are the home's own. */
+static int knock(uint32_t ip, int port)
+{
+    const int64_t began = esp_timer_get_time();
+    const int s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0) return -1;
+    struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons((uint16_t) port), .sin_addr.s_addr = ip};
+    const struct timeval most = {.tv_sec = 3};
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &most, sizeof most);
+    const int err = connect(s, (struct sockaddr *) &to, sizeof to) == 0 ? 0 : errno;
+    close(s);
+    const int ms = (int) ((esp_timer_get_time() - began) / 1000);
+    return err ? -err : ms;
+}
+
+void port_net_reach(void)
+{
+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t ip = {0};
+    if (!sta || esp_netif_get_ip_info(sta, &ip) != ESP_OK || !ip.ip.addr) {
+        puts("REACH no address");
+        return;
+    }
+    wifi_ap_record_t ap = {0};
+    esp_wifi_sta_get_ap_info(&ap);
+    printf("REACH signal=%d gateway=%d same_net=%d default=%d\n", ap.rssi, ip.gw.addr != 0, (ip.ip.addr & ip.netmask.addr) == (ip.gw.addr & ip.netmask.addr),
+           esp_netif_get_default_netif() == sta);
+    for (int i = 0; i < 3; i++) {
+        esp_netif_dns_info_t dns = {0};
+        esp_netif_get_dns_info(sta, (esp_netif_dns_type_t) i, &dns);
+        const uint32_t at = dns.ip.u_addr.ip4.addr;
+        printf("REACH dns%d %s\n", i, !at ? "none" : at == ip.gw.addr ? "router" : "elsewhere");
+    }
+    printf("REACH router:53=%d router:80=%d outside:443=%d outside:53=%d (ms, or -errno)\n", knock(ip.gw.addr, 53), knock(ip.gw.addr, 80),
+           knock(esp_ip4addr_aton("1.1.1.1"), 443), knock(esp_ip4addr_aton("8.8.8.8"), 53)); /* public resolvers, privacy-ok */
+    printf("REACH outside again:");
+    for (int i = 0; i < 8; i++) printf(" %d", knock(esp_ip4addr_aton("1.1.1.1"), 443)); /* public resolver, privacy-ok */
+    puts("");
+    struct addrinfo *found = NULL;
+    const struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
+    const int64_t began = esp_timer_get_time();
+    const int err = getaddrinfo("example.com", "443", &hints, &found);
+    printf("REACH name=%d in %d ms\n", err, (int) ((esp_timer_get_time() - began) / 1000));
+    if (!err) freeaddrinfo(found);
+}
+#endif
+
+static esp_http_client_method_t method_of(const char *name)
+{
+    static const struct { const char *name; esp_http_client_method_t method; } KNOWN[] = {
+        {"POST", HTTP_METHOD_POST}, {"PUT", HTTP_METHOD_PUT}, {"PATCH", HTTP_METHOD_PATCH}, {"DELETE", HTTP_METHOD_DELETE}};
+    for (size_t i = 0; i < sizeof KNOWN / sizeof *KNOWN; i++) if (!strcmp(name, KNOWN[i].name)) return KNOWN[i].method;
+    return HTTP_METHOD_GET;
+}
+
+static bool exchange(const port_http_request_t *request, port_http_response_t *response, bool *reached)
 {
     const esp_http_client_config_t config = {
         .url = request->url,
-        .method = strcmp(request->method, "POST") ? HTTP_METHOD_GET : HTTP_METHOD_POST,
+        .method = method_of(request->method),
         .timeout_ms = request->wait_ms ? request->wait_ms : WAIT_MS,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .event_handler = on_http,
@@ -525,21 +651,21 @@ static bool exchange(const port_http_request_t *request, port_http_response_t *r
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (!client) return false;
     for (const char *const *h = request->headers; h && *h; h++) {
-        char line[160];
-        snprintf(line, sizeof line, "%s", *h);
-        char *value = strstr(line, ": ");
-        if (!value) continue;
-        *value = 0;
-        esp_http_client_set_header(client, line, value + 2);
+        char name[64];
+        const char *value = strstr(*h, ": ");
+        if (!value || value - *h >= (int) sizeof name) continue;
+        snprintf(name, sizeof name, "%.*s", (int) (value - *h), *h);
+        esp_http_client_set_header(client, name, value + 2);
     }
     const int length = !request->body ? 0 : (int) (request->size ? request->size : strlen(request->body));
     uint8_t *piece = heap_caps_malloc(PIECE, MALLOC_CAP_SPIRAM);
     bool whole = false;
-    if (piece && esp_http_client_open(client, length) == ESP_OK &&
+    *reached = piece && esp_http_client_open(client, length) == ESP_OK;
+    if (*reached &&
         (!length || esp_http_client_write(client, request->body, length) == length) &&
         esp_http_client_fetch_headers(client) >= 0) {
         response->status = esp_http_client_get_status_code(client);
-        const bool wanted = response->status == 200 && request->sink;
+        const bool wanted = (response->status == 200 || response->status == 206) && request->sink;
         /* "Not changed" has no body and may not say so: waiting for one would wait in vain. */
         whole = response->status == 304;
         while (!whole) {
@@ -556,5 +682,36 @@ static bool exchange(const port_http_request_t *request, port_http_response_t *r
     }
     free(piece);
     esp_http_client_cleanup(client);
+    return whole;
+}
+
+bool port_wake(const uint8_t mac[6])
+{
+    uint8_t call[6 + 16 * 6];
+    memset(call, 0xff, 6);
+    for (int i = 0; i < 16; i++) memcpy(call + 6 + i * 6, mac, 6);
+    const int s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s < 0) return false;
+    const int yes = 1;
+    const struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(9), .sin_addr.s_addr = htonl(INADDR_BROADCAST)};
+    setsockopt(s, SOL_SOCKET, SO_BROADCAST, &yes, sizeof yes);
+    const bool good = sendto(s, call, sizeof call, 0, (const struct sockaddr *) &to, sizeof to) == (int) sizeof call;
+    close(s);
+    return good;
+}
+
+/* Between two requests the radio sleeps through most beacons. While one runs it must not: every answer would wait for
+ * the next beacon it wakes for, up to a third of a second, and a download is hundreds of answers. */
+bool port_http(const port_http_request_t *request, port_http_response_t *response)
+{
+    bool reached = false;
+#ifdef FOIL_TABLET
+    const bool whole = exchange(request, response, &reached);
+    if (!reached && ask_elsewhere(request->url)) return exchange(request, response, &reached);
+#else
+    if (wifi_running) esp_wifi_set_ps(WIFI_PS_NONE);
+    const bool whole = exchange(request, response, &reached);
+    if (wifi_running) esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
+#endif
     return whole;
 }

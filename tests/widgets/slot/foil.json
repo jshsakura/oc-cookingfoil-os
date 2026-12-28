@@ -1,0 +1,12 @@
+{
+  "api": 2,
+  "id": "slot-test",
+  "kind": "widget",
+  "version": "0.1.0",
+  "name": {"ko": "칸 시험", "en": "Slot test"},
+  "views": ["compact", "full"],
+  "shapes": ["round", "rect"],
+  "refresh_sec": 60,
+  "sources": ["main.c"],
+  "letters": {"big": {"size": 40, "text": "0123456789:"}, "small": {"size": 20}}
+}

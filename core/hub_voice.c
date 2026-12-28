@@ -5,6 +5,7 @@
 
 #include "engine.h"
 #include "hub_internal.h"
+#include "music.h"
 
 enum {
     RATE = 16000,
@@ -213,6 +214,7 @@ void step_voice(void)
     if (hub_coming(since, &why)) return;
     if (why) return finish(FOIL_VOICE_FAILED, why);
     uint8_t *wav = foil_big_alloc(HEAD + MOST * 2);
+    foil_music_quiet();
     if (!wav || !foil_mic_open()) {
         foil_big_free(wav);
         return finish(FOIL_VOICE_FAILED, "The microphone did not start");

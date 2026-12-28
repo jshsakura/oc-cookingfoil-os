@@ -42,7 +42,7 @@ static void count_screen(void)
     lv_obj_align_to(ui_icon(disc, &foil_icon_tap, ui.T->quiet), disc, LV_ALIGN_BOTTOM_MID, 0, -P(14));
     ui_app_modes();
     if (!count.n) return;
-    lv_obj_t *less = ui_box(ui.root, 183, 302, 100, 52, ui.T->card, R_PILL);
+    lv_obj_t *less = ui_box(ui.root, 183, 302, 100, 52, ui.T->card, KEY_ROUND);
     ui_press(less, ui.T->line, ACT(A_TOOL, C_LESS));
     lv_obj_center(ui_text(less, "-1", ui_font(28), ui.T->ink));
     ui_rim_tab(false, &foil_icon_again, ACT(A_TOOL, C_CLEAR));

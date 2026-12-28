@@ -1,0 +1,12 @@
+[package]
+name = "tablet"
+version = "0.1.0"
+edition = "2021"
+description = "The tablet's client: its frame, its home that the person arranges, and its pages"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+paint = { path = "../paint" }
+nanomp3-core = { version = "0.2.0", default-features = false }

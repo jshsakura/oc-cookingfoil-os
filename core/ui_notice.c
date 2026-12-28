@@ -9,6 +9,7 @@
 
 #include "chime.h"
 #include "hangul.h"
+#include "music.h"
 #include "ui_kit.h"
 
 enum { WAITING = 6, STAYS_MS = 6000, SLIDE_MS = 260, FROM = -170 };
@@ -119,6 +120,7 @@ static void come(void)
     slide(card, P(FROM));
     move(P(FROM), 0, NULL);
     lv_display_trigger_activity(NULL);
+    if (shown.is.sound == CHIME_CALL) foil_music_quiet(); /* a song has the speaker, and what is due must be heard */
     foil_chime(shown.is.sound);
 }
 
@@ -313,7 +315,8 @@ static void remind_screen(void)
     lv_label_set_text(t, remind.words);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_size(t, P(300), lv_font_get_line_height(&foil_text_20));
-    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+    if (ui_wide()) lv_obj_set_width(t, lv_pct(100));
+    else lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
     if (find(remind.kind, remind.words) >= 0) {
         ui_lead(&foil_icon_trash);
         ui_row(l, "Remove alert", ui_remind_when(remind.kind, remind.words), ACT(A_TOOL, M_DROP));
@@ -328,6 +331,7 @@ static void remind_screen(void)
     ui_row(l, "At 9 AM", "", ACT(A_TOOL, M_MORNING));
     ui_section(l, "Pick a time");
     lv_obj_t *card = ui_box(l, 0, 0, 342, 158, ui.T->card, R_LARGE);
+    if (ui_wide()) lv_obj_set_width(card, lv_pct(100));
     remind.wheel = ui_wheel(card, -78, 24, remind.hour, turned);
     ui_wheel(card, 78, 60, remind.minute, turned);
     lv_obj_align(ui_text(card, ":", ui_font(56), ui.T->ink), LV_ALIGN_CENTER, 0, -P(4));

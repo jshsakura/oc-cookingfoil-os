@@ -32,12 +32,15 @@ void ui_touch_begin(void)
 
 void ui_touch_leave(void) { port_touch_trim(foil_settings.touch); }
 
-/* The straight line through the presses that lands nearest the rings, for one direction. */
-static bool line(int axis, int *stretch, int *shift)
+/* The straight line through the presses that lands nearest the rings, for one direction. With `flip` the
+ * chip counts from the other edge of the glass, and the line runs downhill. */
+static bool line(int axis, bool flip, int *stretch, int *shift)
 {
+    const lv_display_t *d = lv_display_get_default();
+    const int64_t last = (axis ? lv_display_get_vertical_resolution(d) : lv_display_get_horizontal_resolution(d)) - 1;
     int64_t sr = 0, st = 0, srr = 0, srt = 0;
     for (int i = 0; i < SPOTS; i++) {
-        const int64_t r = fit.got[i][axis], t = (axis ? ui.y : ui.x) + P(SPOT[i][axis]);
+        const int64_t r = flip ? last - fit.got[i][axis] : fit.got[i][axis], t = (axis ? ui.y : ui.x) + P(SPOT[i][axis]);
         if (r - t > P(FAR) || t - r > P(FAR)) return false;
         sr += r, st += t, srr += r * r, srt += r * t;
     }
@@ -45,8 +48,21 @@ static bool line(int axis, int *stretch, int *shift)
     if (under <= 0) return false;
     *stretch = (int) ((SPOTS * srt - sr * st) * 1000 / under);
     *shift = (int) ((st - (int64_t) *stretch * sr / 1000) / SPOTS);
-    return *stretch >= STRETCH_LOW && *stretch <= STRETCH_HIGH && *shift >= -P(SHIFT_MOST) && *shift <= P(SHIFT_MOST);
+    if (*stretch < STRETCH_LOW || *stretch > STRETCH_HIGH || *shift < -P(SHIFT_MOST) || *shift > P(SHIFT_MOST)) return false;
+    if (flip) {
+        *shift += (int) (*stretch * last / 1000);
+        *stretch = -*stretch;
+    }
+    return true;
 }
+
+/* Only the tablet's glass may be built in the other way round. */
+static bool either(int axis, int *stretch, int *shift)
+{
+    return line(axis, false, stretch, shift) || (ui_wide() && line(axis, true, stretch, shift));
+}
+
+bool ui_touch_unfitted(void) { return !memcmp(foil_settings.touch, PLAIN, sizeof PLAIN); }
 
 void ui_touch_press(void)
 {
@@ -57,7 +73,9 @@ void ui_touch_press(void)
     fit.got[fit.step][1] = (int16_t) p.y;
     if (++fit.step < SPOTS) return;
     int found[4];
-    if (line(0, &found[0], &found[1]) && line(1, &found[2], &found[3])) {
+    if (either(0, &found[0], &found[1]) && either(1, &found[2], &found[3])) {
+        /* A glass that needed nothing still counts as fitted, so it is not asked for again. */
+        if (!memcmp(found, PLAIN, sizeof found)) found[1] = 1;
         memcpy(foil_settings.touch, found, sizeof found);
         foil_settings_save();
         port_touch_trim(foil_settings.touch);
@@ -73,6 +91,18 @@ static void close_in(void *o, int32_t v)
     lv_obj_set_style_transform_height(o, v, 0);
 }
 
+static void anywhere(void *action)
+{
+    lv_obj_t *all = ui_box(ui.root, 0, 0, BASE, BASE, 0, 0);
+    if (ui_wide()) {
+        lv_obj_set_pos(all, 0, 0);
+        lv_obj_set_size(all, lv_pct(100), lv_pct(100));
+    }
+    lv_obj_set_style_bg_opa(all, LV_OPA_TRANSP, 0);
+    lv_obj_add_flag(all, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(all, ui_on_action, LV_EVENT_PRESSED, action);
+}
+
 void ui_touch_screen(void)
 {
     if (fit.done || fit.failed) {
@@ -82,8 +112,10 @@ void ui_touch_screen(void)
                      LV_ALIGN_TOP_MID, 0, ui.y + P(150));
         ui_words(206, 320, fit.done ? "Presses now land where you press" : "Press the middle of each circle and try again", ui.T->quiet);
         ui_lead(fit.done ? &foil_icon_check : &foil_icon_again);
-        if (fit.done) ui_button(138, 300, 190, 60, "OK", ACT(A_GO, S_SET));
+        if (fit.done) ui_button(138, 300, 190, 60, "OK", ACT(A_GO, ui_wide() ? S_MENU : S_SET));
         else ui_button(128, 300, 210, 60, "Do it again", ACT(A_GO, S_TOUCH));
+        /* While the glass answers in the wrong place the button cannot be hit, so any press will do. */
+        if (fit.failed && ui_wide()) anywhere(ACT(A_GO, S_TOUCH));
         return;
     }
     const int x = SPOT[fit.step][0], y = SPOT[fit.step][1], ring = 68, dot = 12;
@@ -105,8 +137,5 @@ void ui_touch_screen(void)
     lv_anim_set_path_cb(&a, lv_anim_path_overshoot);
     lv_anim_start(&a);
 
-    lv_obj_t *all = ui_box(ui.root, 0, 0, BASE, BASE, 0, 0);
-    lv_obj_set_style_bg_opa(all, LV_OPA_TRANSP, 0);
-    lv_obj_add_flag(all, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(all, ui_on_action, LV_EVENT_PRESSED, ACT(A_TRIM, 0));
+    anywhere(ACT(A_TRIM, 0));
 }

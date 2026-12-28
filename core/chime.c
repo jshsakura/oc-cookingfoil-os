@@ -192,6 +192,16 @@ bool foil_speaker_open(void)
     return false;
 }
 
+#ifdef FOIL_TABLET
+bool foil_speaker_open_at(int rate)
+{
+    take();
+    if (port_audio_open_at(rate)) return true;
+    give();
+    return false;
+}
+#endif
+
 void foil_speaker_close(void)
 {
     port_audio_close();

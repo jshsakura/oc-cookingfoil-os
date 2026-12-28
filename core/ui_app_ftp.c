@@ -387,7 +387,7 @@ static foil_wifi_state_t wifi_seen;
 static void ftp_note(lv_obj_t *l, const char *words)
 {
     lv_obj_t *t = ui_text(l, words, &foil_text_20, ui.T->quiet);
-    lv_obj_set_width(t, P(320));
+    lv_obj_set_width(t, ui_wide() ? lv_pct(100) : P(320));
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_pad_top(t, P(8), 0);
 }
@@ -399,6 +399,20 @@ static void ftp_screen(void)
     wifi_seen = foil_wifi_state();
     const bool wifi = wifi_seen == FOIL_WIFI_UP;
     seen_transfers = atomic_load(&transfers);
+#ifdef FOIL_TABLET
+    if (ui_wide()) {
+        char addr[64] = "", cnt[24];
+        if (on) snprintf(addr, sizeof addr, "ftp://%s:%d", ip_text, FTP_PORT);
+        snprintf(cnt, sizeof cnt, "%d", seen_transfers);
+        if (!wifi && !on) {
+            const bool joining = wifi_seen == FOIL_WIFI_JOINING;
+            return ui_tab_server("", joining ? "Joining Wi-Fi" : "Wi-Fi is off", joining ? "One moment" : "The file server needs it", NULL,
+                                 joining ? NULL : "Wi-Fi", ACT(A_GO, S_WIFI), false);
+        }
+        return ui_tab_server(addr, "The file server is off", on ? "Open this address on a PC or phone on the same Wi-Fi. No name or password" : "Once on, a PC or phone on the same Wi-Fi can move games, saves and music",
+                             on ? cnt : NULL, on ? "Stop server" : "Turn on", ACT(A_TOOL, K_TOGGLE), on);
+    }
+#endif
     lv_obj_t *l = ui_list("File server");
 
     if (!wifi && !on) {

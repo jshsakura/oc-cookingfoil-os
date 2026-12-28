@@ -1,10 +1,13 @@
 /*
  * What a .foil program can ask of CookingFoil OS (docs/FOIL.md).
  *
- * The glass is 466x466 and round. Colours are RGB565 (RGB() makes one). A program exports
+ * A game has a round picture of 466x466. A program whose app.json takes "rect" has all of a glass with
+ * corners, and one that has a "compact" view also draws cards for the home: foil_slot_info() says what
+ * it draws on. Colours are RGB565 (RGB() makes one). A program exports
  *   update()  30 times a second: read the finger, move things on, make sounds
  *   draw()    after it when there is time to show a picture; drawing works only in here
- * and may export start() (once, at the beginning) and leave() (last chance to keep()).
+ * and may export start() (once, at the beginning), leave() (last chance to keep()) and
+ * resized() (its place has another size now; everything is to be drawn again).
  * What was drawn stays until it is drawn over.
  */
 #pragma once
@@ -70,3 +73,44 @@ FOIL_IN(random) int foil_random(void);
 FOIL_IN(keep) int foil_keep(const void *data, uint32_t size);
 FOIL_IN(kept) int foil_kept(void *to, uint32_t max);
 FOIL_IN(note) void foil_note(const char *text);
+
+/* ---- since "api": 2 in foil.json */
+
+enum { FOIL_SHAPE_ROUND = 0, FOIL_SHAPE_RECT = 1 };
+enum { FOIL_VIEW_COMPACT = 0, FOIL_VIEW_FULL = 1 };
+typedef struct {
+    int32_t width, height; /* wider than high: the glass lies */
+    int32_t shape, view;
+    int32_t safe_left, safe_top, safe_right, safe_bottom; /* RECT: a rim to keep free of what matters */
+    int32_t safe_radius; /* ROUND: from the middle, this far is always seen; else 0 */
+} foil_slot_t;
+/* foil_slot_info(&slot, sizeof slot). Returns the bytes written. */
+FOIL_IN(slot_info) int foil_slot_info(void *out, uint32_t size);
+
+/* A card is drawn once and the program is closed again: this says that it is ready. Ten seconds are
+ * the most. Without it the card stands as it was drawn last. */
+FOIL_IN(done) void foil_done(void);
+/* When the card should be drawn again, in seconds; else after "refresh_sec". At least 30. */
+FOIL_IN(request_refresh) void foil_request_refresh(int after_sec);
+
+/* What the owner answered to "config_schema" of foil.json. Returns the length, or -1: no answer, or
+ * a token. The rows of a list: "targets.#" is how many, "targets.0.name" one field of the first. */
+FOIL_IN(config_get) int foil_config_get(const char *key, char *out, uint32_t max);
+/* 1 when there is a token of this name. The token itself is never told. */
+FOIL_IN(config_has_auth) int foil_config_has_auth(const char *key);
+
+/* A request goes on by itself; two at a time. It may go to an address the owner answered ("net.local"
+ * in "permissions"), or over https to one of "allowed_hosts". `auth` names a token to send along, which
+ * works only for the address it is bound to. `lines` are "Name: value", one per \n. No text is NULL:
+ * nothing is "". Returns a handle, 0 when there is no room now, or FOIL_HTTP_DENIED. */
+enum { FOIL_HTTP_PENDING = 0, FOIL_HTTP_DONE = 1, FOIL_HTTP_ERROR = -1, FOIL_HTTP_DENIED = -2 };
+typedef struct {
+    int32_t state, status;         /* status is 200 and so on, once it is done */
+    int32_t copied_len, total_len; /* total_len is more when it did not fit; 64 KB are kept at most */
+} foil_http_res_t;
+FOIL_IN(http_start) int foil_http_start(const char *method, const char *url, const char *auth, const char *lines, const void *body, uint32_t size);
+/* foil_http_poll(handle, &res, sizeof res, body, sizeof body). Returns the state. */
+FOIL_IN(http_poll) int foil_http_poll(int handle, void *res, uint32_t res_size, void *body, uint32_t max);
+FOIL_IN(http_close) void foil_http_close(int handle);
+/* Wakes a computer: "AA:BB:CC:DD:EE:FF". Needs "net.wol". */
+FOIL_IN(wol) int foil_wol(const char *mac);

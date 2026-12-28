@@ -26,7 +26,7 @@ static struct {
     lv_obj_t *hour, *minute;
 } alarms = {.open = -1};
 
-static void path_of(char *out, size_t size) { snprintf(out, size, "%s/config/alarms.txt", port_data_dir()); }
+static void path_of(char *out, size_t size) { snprintf(out, size, "%s/config/alarms.txt", port_home_dir()); }
 
 static bool clock_known(void) { return ui_time().tm_year > 124; }
 
@@ -143,6 +143,7 @@ static void set_one(void)
 {
     lv_obj_t *l = ui_list("Alarms");
     lv_obj_t *card = ui_box(l, 0, 0, 342, 158, ui.T->card, R_LARGE);
+    if (ui_wide()) lv_obj_set_width(card, lv_pct(100));
     alarms.hour = ui_wheel(card, -78, 24, alarms.one[alarms.open].hour, turned);
     alarms.minute = ui_wheel(card, 78, 60, alarms.one[alarms.open].minute, turned);
     lv_obj_align(ui_text(card, ":", ui_font(56), ui.T->ink), LV_ALIGN_CENTER, 0, -P(4));

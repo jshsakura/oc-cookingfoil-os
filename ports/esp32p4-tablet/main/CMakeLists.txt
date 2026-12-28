@@ -3,6 +3,6 @@
 set(ROUND ../../esp32s3-round/main)
 idf_component_register(SRCS main.c board.c store.c blue.c ${ROUND}/net.c ${ROUND}/shell.c ../../shell_libssh2.c
   INCLUDE_DIRS . WHOLE_ARCHIVE
-  REQUIRES foil esp_lcd esp_driver_i2c esp_driver_i2s esp_driver_gpio esp_driver_ledc esp_driver_uart
+  REQUIRES foil esp_adc esp_lcd esp_driver_i2c esp_driver_i2s esp_driver_gpio esp_driver_ledc esp_driver_ppa esp_driver_uart
            esp_driver_sdmmc sdmmc esp_mm fatfs wear_levelling esp_timer pthread esp_hw_support vfs
            esp_wifi esp_netif esp_event nvs_flash esp_http_server esp_http_client mbedtls lwip libssh2)

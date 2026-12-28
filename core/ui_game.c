@@ -16,11 +16,16 @@
 static int item_at, seen, art_seen;
 static foil_about_t about;
 
-lv_obj_t *ui_band(lv_obj_t *list, int tall) { return ui_box(list, 0, 0, 342, tall, ui.T->paper, 0); }
+lv_obj_t *ui_band(lv_obj_t *list, int tall)
+{
+    lv_obj_t *band = ui_box(list, 0, 0, 342, tall, ui.T->paper, 0);
+    if (ui_wide()) lv_obj_set_style_margin_left(band, (ui_list_width() - P(342)) / 2, 0); /* the rows are as wide as the page */
+    return band;
+}
 
 void ui_quiet_button(lv_obj_t *in, int x, int w, const lv_image_dsc_t *image, const char *words, uint32_t ink, void *action)
 {
-    lv_obj_t *b = ui_box(in, x, 0, w, 60, ui.T->card, R_PILL);
+    lv_obj_t *b = ui_box(in, x, 0, w, 60, ui.T->card, KEY_ROUND);
     ui_press(b, ui.T->line, action);
     lv_obj_t *g = ui_group(b, 8);
     lv_obj_add_flag(g, LV_OBJ_FLAG_EVENT_BUBBLE);
@@ -32,7 +37,8 @@ void ui_quiet_button(lv_obj_t *in, int x, int w, const lv_image_dsc_t *image, co
 static void fact(lv_obj_t *card, int row, const char *name, const char *value)
 {
     lv_obj_set_pos(ui_text(card, name, &foil_text_20, ui.T->quiet), P(18), P(14 + row * 34));
-    lv_obj_t *v = ui_text(card, value, &foil_text_20, ui.T->ink);
+    lv_obj_t *v;
+    UI_AS_IS(v = ui_text(card, value, &foil_text_20, ui.T->ink)); /* the hub's words, or ours already said */
     lv_obj_set_style_max_width(v, P(214), 0);
     lv_label_set_long_mode(v, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
     lv_obj_set_height(v, lv_font_get_line_height(&foil_text_20));
@@ -58,7 +64,7 @@ static void top(lv_obj_t *list, const foil_game_t *g, bool saved)
     ui_chip(side, ui_system_words(g), ui.T->card, ui.T->ink);
     if (about.rating) {
         lv_obj_t *stars = ui_group(side, 6);
-        ui_icon(stars, &foil_icon_star, BUTTER);
+        ui_icon(stars, &foil_icon_star, GOLD);
         snprintf(words, sizeof words, "%d.%d", about.rating / 10, about.rating % 10);
         ui_text(stars, words, &foil_bold_25, ui.T->ink);
     }
@@ -92,9 +98,10 @@ static void below(lv_obj_t *list, bool waiting)
         lv_obj_t *card = ui_box(list, 0, 0, 342, 24 + n * 34, ui.T->card, R_LARGE);
         for (int i = 0; i < n; i++) fact(card, i, rows[i][0], rows[i][1]);
     }
-    const char *words = about.text[0] ? about.text : waiting ? "Getting the game's details" : n ? "" : "No details saved yet";
+    const char *words = about.text[0] ? about.text : ui_word(waiting ? "Getting the game's details" : n ? "" : "No details saved yet");
     if (!words[0]) return;
-    lv_obj_t *text = ui_text(list, words, &foil_text_20, about.text[0] ? ui.T->ink : ui.T->quiet);
+    lv_obj_t *text;
+    UI_AS_IS(text = ui_text(list, words, &foil_text_20, about.text[0] ? ui.T->ink : ui.T->quiet));
     lv_obj_set_width(text, P(342));
     lv_obj_set_style_pad_hor(text, P(10), 0);
     lv_obj_set_style_pad_top(text, P(6), 0);
@@ -123,18 +130,21 @@ static void owned(lv_obj_t *list, int index, bool armed, bool saved)
 bool ui_game_stale(void)
 {
     const screen_t s = ui_now();
+    if (ui_wide()) return (s == S_DETAIL || s == S_ITEM) && ui_tab_game_stale();
     return (s == S_DETAIL || s == S_ITEM) && (foil_about_seen() != seen || (s == S_ITEM && foil_art_arrivals() != art_seen));
 }
 
 void ui_detail_screen(int index, int armed)
 {
+    if (ui_wide()) return ui_tab_game(index, -1, armed);
     if (index < 0 || index >= foil_game_count) return ui_go(S_HOME);
     const foil_game_t *g = &foil_games[index];
     const bool saved = foil_game_has_save(g);
     seen = foil_about_seen();
     foil_about_open(g->file, "", g->name);
     const bool waiting = foil_about_read(&about);
-    lv_obj_t *l = ui_list(g->name);
+    lv_obj_t *l;
+    UI_AS_IS(l = ui_list(g->name));
     top(l, g, saved);
     owned(l, index, armed == index, saved);
     below(l, waiting);
@@ -144,6 +154,7 @@ void ui_item_pick(int index) { item_at = index; }
 
 void ui_item_screen(int armed)
 {
+    if (ui_wide()) return ui_tab_game(-1, item_at, armed);
     art_seen = foil_art_arrivals();
     seen = foil_about_seen();
     const foil_store_item_t *item = foil_store_state() == FOIL_STORE_READY && item_at >= 0 ? foil_store_item(item_at) : NULL;
@@ -164,7 +175,8 @@ void ui_item_screen(int armed)
     }
     const bool saved = mine >= 0 && foil_game_has_save(&foil_games[mine]);
     if (!foil_art_has(g.file)) foil_art_want(g.file, item->id);
-    lv_obj_t *l = ui_list(g.name);
+    lv_obj_t *l;
+    UI_AS_IS(l = ui_list(g.name));
     top(l, &g, saved);
     const int getting = foil_store_getting();
     /* Said once, on the page that watched it arrive. */

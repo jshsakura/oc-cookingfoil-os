@@ -1,0 +1,308 @@
+//! Widgets that move by themselves and answer a finger. Each has a sheet of its own, drawn again and again
+//! while the board is looked at: by both cores, and from the sheet right onto the glass.
+
+use core::ffi::c_void;
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::airs;
+use crate::c::*;
+use crate::dash::Kind;
+use crate::home::ground;
+use crate::juke::PASTELS;
+use crate::lv::*;
+use crate::paper::Paper;
+use crate::play::{self, Hand, Life, Look, Tank};
+use crate::music;
+use crate::text::Text;
+
+const FRAME_MS: u32 = 33;
+/// After a pause nothing moves further than this at once.
+const LONGEST_MS: u32 = 100;
+const FLIGHT_MS: f32 = 900.0;
+const MOST: usize = 12;
+
+#[derive(Clone, Copy)]
+struct Toy {
+    kind: Kind,
+    obj: Obj,
+    px: *mut u16,
+    w: i32,
+    h: i32,
+    look: Look,
+    ground: u32,
+    hand: Hand,
+    /// What it landed on, and since when it flies; for those that are thrown.
+    side: u32,
+    thrown: u32,
+    is_flying: bool,
+    /// What is written on it once it lies still.
+    label: Obj,
+}
+static TOYS: Kept<[Option<Toy>; MOST]> = Kept::new([None; MOST]);
+static LAST: Kept<u32> = Kept::new(0);
+/// Too large to be carried about. Only the one that draws the widget touches it, and no widget is there twice.
+static LIFE: Alone<Life> = Alone(core::cell::UnsafeCell::new(Life::NEW));
+static TANK: Alone<Tank> = Alone(core::cell::UnsafeCell::new(Tank::NEW));
+struct Alone<T>(core::cell::UnsafeCell<T>);
+unsafe impl<T> Sync for Alone<T> {}
+
+pub fn forget() {
+    TOYS.set([None; MOST]);
+}
+/// This one is about to be taken off the glass.
+pub fn drop(kind: Kind) {
+    TOYS.set(TOYS.get().map(|t| t.filter(|t| t.kind != kind)));
+}
+
+/// Does a finger on it play with it? Then it neither turns the page nor starts the arranging.
+pub fn is_played(kind: Kind) -> bool {
+    matches!(kind, Kind::Breath | Kind::Life | Kind::Stars | Kind::Eyes | Kind::Fish | Kind::Bars | Kind::Wind | Kind::Humid)
+}
+/// Such a one: only a short tap still opens what it stands for.
+pub fn plays(b: Obj, action: Action) {
+    b.flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE);
+    b.on(LV_EVENT_SHORT_CLICKED, on_action, action.0 as usize);
+}
+unsafe extern "C" fn on_action(e: *mut c_void) {
+    ui_on_action(e);
+}
+
+fn look() -> Look {
+    let t = theme();
+    Look { card: t.card, line: t.line, pastels: PASTELS }
+}
+fn keep(toy: Toy) {
+    drop(toy.kind);
+    let mut all = TOYS.get();
+    if let Some(slot) = all.iter_mut().find(|t| t.is_none()) {
+        *slot = Some(toy);
+    }
+    TOYS.set(all);
+}
+fn made(b: Obj, kind: Kind, w: i32, h: i32) -> Option<Toy> {
+    let (obj, px) = sheet(b, w, h)?;
+    obj.pos(0, 0);
+    let was = TOYS.get().iter().flatten().find(|t| t.kind == kind).map_or(Hand::AWAY, |t| t.hand);
+    Some(Toy { kind, obj, px: px.as_mut_ptr(), w, h, look: look(), ground: ground(), hand: was, side: 0, thrown: 0, is_flying: false, label: Obj::NONE })
+}
+
+/// Its sheet, over the whole widget, and its first picture.
+pub fn put(b: Obj, kind: Kind, w: i32, h: i32) {
+    let Some(toy) = made(b, kind, w, h) else { return };
+    draw(&toy, &Now::read(0.0));
+    keep(toy);
+}
+/// One that was thrown at `thrown` (0: never) and shows `side` when it has come down.
+pub fn throw(b: Obj, kind: Kind, w: i32, h: i32, side: u32, thrown: u32) {
+    let Some(toy) = made(b, kind, w, h) else { return };
+    let is_flying = thrown != 0 && flown(thrown) < 1.0;
+    let toy = Toy { side, thrown, is_flying, ..toy };
+    draw(&toy, &Now::read(0.0));
+    keep(toy);
+}
+/// `label` is seen when what was thrown lies still.
+pub fn label(kind: Kind, label: Obj) {
+    let mut all = TOYS.get();
+    if let Some(toy) = all.iter_mut().flatten().find(|t| t.kind == kind) {
+        toy.label = label;
+        if toy.is_flying {
+            label.flag(LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    TOYS.set(all);
+}
+fn flown(since: u32) -> f32 {
+    (unsafe { lv_tick_get() }.wrapping_sub(since) as f32 / FLIGHT_MS).min(1.0)
+}
+
+/// What is the same for all of them in one picture. Read before the other core helps.
+struct Now {
+    s: f32,
+    dt: f32,
+    seed: u32,
+    finger: Option<(f32, f32)>,
+    is_loud: bool,
+    wind: f32,
+    wet: f32,
+}
+impl Now {
+    fn read(dt: f32) -> Now {
+        let mut at = lv_point_t { x: 0, y: 0 };
+        let (ms, is_down) = unsafe {
+            let finger = lv_indev_get_next(core::ptr::null_mut());
+            lv_indev_get_point(finger, &mut at);
+            (lv_tick_get(), lv_indev_get_state(finger) == LV_INDEV_STATE_PRESSED)
+        };
+        let air = airs::now();
+        Now {
+            s: (ms % 3_600_000) as f32 / 1000.0,
+            dt,
+            seed: ms,
+            finger: is_down.then_some((at.x as f32, at.y as f32)),
+            is_loud: music::now().playing,
+            wind: air.as_ref().map_or(4, |n| n.wind) as f32,
+            wet: air.as_ref().map_or(0, |n| n.humidity) as f32 / 100.0,
+        }
+    }
+}
+
+/// Where a widget is on the glass.
+fn corner(o: Obj) -> (i32, i32) {
+    let mut a = lv_area_t { x1: 0, y1: 0, x2: 0, y2: 0 };
+    unsafe { lv_obj_get_coords(o.0, &mut a) };
+    (a.x1, a.y1)
+}
+
+/// The share of both cores: whoever is free takes the next one.
+struct Work {
+    toys: [Option<Toy>; MOST],
+    corners: [(i32, i32); MOST],
+    /// Those that may be written onto the glass, being seen as a whole.
+    whole: [bool; MOST],
+    next: AtomicUsize,
+    now: Now,
+    /// The first pixel of the panel, the others lying before it; or null.
+    glass: *mut u16,
+    across: usize,
+}
+extern "C" fn help(work: *mut c_void) {
+    let work = unsafe { &*work.cast::<Work>() };
+    loop {
+        let i = work.next.fetch_add(1, Ordering::Relaxed);
+        let Some(toy) = work.toys.get(i) else { return };
+        let Some(toy) = toy else { continue };
+        draw(toy, &Now { finger: local(work.now.finger, work.corners[i]), ..work.now });
+        if !work.glass.is_null() && work.whole[i] && !has_words(toy.kind) {
+            show(toy, work.corners[i], work.glass, work.across);
+        }
+    }
+}
+fn local(finger: Option<(f32, f32)>, (x, y): (i32, i32)) -> Option<(f32, f32)> {
+    finger.map(|(fx, fy)| (fx - x as f32, fy - y as f32))
+}
+/// From its sheet onto the glass, which stands on its head.
+fn show(toy: &Toy, (x, y): (i32, i32), glass: *mut u16, across: usize) {
+    let w = toy.w as usize;
+    for row in 0..toy.h as usize {
+        unsafe {
+            let from = core::slice::from_raw_parts(toy.px.add(row * w), w);
+            let mut to = glass.sub((y as usize + row) * across + x as usize + w - 1);
+            for &c in from.iter().rev() {
+                to.write(c);
+                to = to.add(1);
+            }
+        }
+    }
+}
+
+/// Is all of it seen? Only then it may be written onto the panel.
+fn is_inside(toy: &Toy, (x, y): (i32, i32), (top, foot): (i32, i32)) -> bool {
+    x >= 0 && y >= top && x + toy.w <= screen_size().0 && y + toy.h <= foot
+}
+
+pub fn tick() {
+    let ms = unsafe { lv_tick_get() };
+    let gone = ms.wrapping_sub(LAST.get());
+    let mut all = TOYS.get();
+    if gone < FRAME_MS || all.iter().flatten().next().is_none() {
+        return;
+    }
+    LAST.set(ms);
+    let now = Now::read(gone.min(LONGEST_MS) as f32 / 1000.0);
+    let size = screen_size();
+    let view = crate::home::view();
+    let mut whole = [false; MOST];
+    let mut corners = [(0, 0); MOST];
+    let mut moving = [None; MOST];
+    let (mut top, mut foot) = (i32::MAX, 0);
+    for (i, slot) in all.iter_mut().enumerate() {
+        let Some(toy) = slot else { continue };
+        let at = corner(toy.obj);
+        // One that has been pushed out of sight rests.
+        if at.1 + toy.h <= view.0 || at.1 >= view.1 || (!is_played(toy.kind) && !toy.is_flying) {
+            continue;
+        }
+        whole[i] = is_inside(toy, at, view);
+        let inside = |&(x, y): &(f32, f32)| x >= 0.0 && y >= 0.0 && x < toy.w as f32 && y < toy.h as f32;
+        let finger = local(now.finger, at);
+        // Once it is on it, it may leave and is still felt; one that came down elsewhere is not.
+        let felt = if toy.hand.is_down { finger } else { finger.filter(inside).filter(|_| !WAS_DOWN.get()) };
+        toy.hand = toy.hand.step(felt, now.dt);
+        if toy.is_flying && flown(toy.thrown) >= 1.0 {
+            toy.is_flying = false;
+            if !toy.label.is_none() {
+                toy.label.unflag(LV_OBJ_FLAG_HIDDEN);
+            }
+        }
+        corners[i] = at;
+        moving[i] = Some(*toy);
+        (top, foot) = (top.min(at.1.max(0)), foot.max((at.1 + toy.h).min(size.1)));
+    }
+    WAS_DOWN.set(now.finger.is_some());
+    TOYS.set(all);
+    if foot == 0 {
+        return;
+    }
+    let glass = unsafe { port_glass_hold(0, 0) };
+    let work = Work { toys: moving, corners, whole, next: AtomicUsize::new(0), now, glass, across: size.0 as usize };
+    unsafe { port_both(Some(help), (&raw const work).cast_mut().cast()) };
+    if !glass.is_null() {
+        unsafe { port_glass_free(top, foot - top) };
+    }
+    // Words on it are LVGL's: that draws those itself, and so all of them where there is no such glass, and
+    // what has just come to rest, whose words were hidden.
+    let is_landed = |t: &Toy| !is_played(t.kind) && !t.is_flying;
+    for (toy, _) in moving.iter().zip(whole).filter_map(|(t, whole)| t.as_ref().map(|t| (t, whole))).filter(|(t, whole)| glass.is_null() || !whole || has_words(t.kind) || is_landed(t)) {
+        unsafe { lv_obj_invalidate(toy.obj.0) };
+    }
+}
+/// Was a finger on the glass in the picture before?
+static WAS_DOWN: Kept<bool> = Kept::new(false);
+fn has_words(kind: Kind) -> bool {
+    matches!(kind, Kind::Wind | Kind::Humid)
+}
+
+/// `now.finger` counts from the corner of the widget.
+fn draw(toy: &Toy, now: &Now) {
+    let (w, h) = (toy.w as usize, toy.h as usize);
+    // The sheet lives as long as its object, and only one core draws it.
+    let mut p = Paper { px: unsafe { core::slice::from_raw_parts_mut(toy.px, w * h) }, w, h };
+    let (hand, look, s) = (&toy.hand, &toy.look, now.s);
+    match toy.kind {
+        Kind::Breath => play::breath(&mut p, hand, s),
+        Kind::Life => play::life(&mut p, unsafe { &mut *LIFE.0.get() }, look, hand, now.finger.filter(|_| hand.is_down), now.seed, now.dt),
+        Kind::Stars => play::stars(&mut p, hand, s),
+        Kind::Eyes => play::eyes(&mut p, hand, now.finger, s),
+        Kind::Fish => {
+            let tank = unsafe { &mut *TANK.0.get() };
+            tank.step(toy.w as f32, toy.h as f32, hand, s, now.dt);
+            tank.draw(&mut p, look, s);
+        }
+        Kind::Bars => play::bars(&mut p, look, hand, s, now.is_loud),
+        Kind::Wind => play::wind(&mut p, look, hand, s, now.wind),
+        Kind::Dice => play::dice(&mut p, look, toy.side, if toy.is_flying { flown(toy.thrown) } else { 1.0 }),
+        Kind::Coin => play::coin(&mut p, look, toy.side == 0, if toy.is_flying { flown(toy.thrown) } else { 1.0 }),
+        _ => play::water(&mut p, look, hand, s, now.wet),
+    }
+    p.round(CARD as f32, toy.ground);
+}
+
+/// What is written over those that tell something.
+pub fn words(b: Obj, kind: Kind, w: i32, h: i32) -> Action {
+    let t = theme();
+    let Some(now) = airs::now() else { return airs::opens() };
+    if kind == Kind::Humid {
+        let words = Text::<8>::new().num(now.humidity, 1).add(b"%");
+        crate::faces::told(b, w, h, words.as_ptr(), c"Humidity", WHITE, 0xdfeaf2);
+    } else {
+        let words = Text::<16>::new().num(now.wind, 1).add(b" km/h");
+        if h > 170 {
+            b.text_at(words.as_ptr(), bold(22), t.ink).align(LV_ALIGN_BOTTOM_MID, 0, -34);
+            b.text(c"Wind", plain(), t.quiet).align(LV_ALIGN_BOTTOM_MID, 0, -11);
+        } else {
+            b.text(c"Wind", plain(), t.quiet).pos(16, 16);
+            b.text_at(words.as_ptr(), bold(20), t.ink).align(LV_ALIGN_BOTTOM_LEFT, 16, -14);
+        }
+    }
+    airs::opens()
+}

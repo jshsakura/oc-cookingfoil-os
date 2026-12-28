@@ -37,7 +37,8 @@ static void days_screen(void)
     ui_head(words);
     /* The month's own arrows, on either side of its name. */
     for (int i = 0; i < 2; i++) {
-        lv_obj_t *b = ui_box(ui.root, i ? 316 : 110, 13, 40, 40, ui_frame_tone(), R_PILL);
+        lv_obj_t *b = ui_box(ui.root, i ? 316 : 110, 13, 40, 40, ui_wide() ? ui.T->card : ui_frame_tone(), KEY_ROUND);
+        if (ui_wide()) lv_obj_set_pos(b, i ? ui.page_w - (ui_tall() ? 70 : 100) : ui_tall() ? 28 : 48, ui.page_h / 2 - 30); /* at the sides of the card */
         lv_obj_t *arrow = ui_icon(b, &foil_icon_next, ui_frame_mark());
         if (!i) lv_image_set_rotation(arrow, 1800);
         lv_obj_center(arrow);
@@ -95,5 +96,22 @@ static void world_tick(bool showing)
 {
     if (showing && ui_time().tm_min != minute) ui_again();
 }
+
+#ifdef FOIL_TABLET
+int ui_world_minute(int zone, const char **name)
+{
+    struct tm here = ui_time();
+    const struct tm there = foil_zone_time(zone, mktime(&here));
+    *name = foil_zone_name(zone);
+    return there.tm_hour * 60 + there.tm_min;
+}
+
+int ui_month(int *days)
+{
+    const struct tm now = ui_time();
+    *days = foil_month_days(now.tm_year + 1900, now.tm_mon);
+    return foil_weekday(now.tm_year + 1900, now.tm_mon, 1);
+}
+#endif
 
 const ui_app_t ui_app_world = {&foil_icon_world, "World clock", world_screen, NULL, world_tick, NULL, NULL, NULL};

@@ -1,3 +1,4 @@
+#include "lvgl.h"
 /* Stands in for the network while the screens are drawn: FOIL_FAKE_NET picks the state.
  * On the web page it is a paired hub that has the four games the page carries, and canned answers. */
 #include <stdlib.h>
@@ -58,11 +59,18 @@ const char *foil_store_system(void) { return shop; }
 const char *foil_store_query(void) { return query; }
 #include <time.h>
 #include "weather.h"
-#define TWELVE(a, b, c, d) "[" a "," a "," a "," a "," a "," a "," b "," b "," b "," c "," c "," c "," d "]"
+/* A cold day in Seoul, hour by hour, and the week after it. */
+#define T(h) "\"2026-12-28T" h ":00\""
 #define FAKE_SKY "{\"current\":{\"temperature_2m\":3.4,\"apparent_temperature\":0.2,\"relative_humidity_2m\":48,\"wind_speed_10m\":9,\"weather_code\":2,\"is_day\":1}," \
-    "\"daily\":{\"temperature_2m_max\":[6.1],\"temperature_2m_min\":[-2.3],\"precipitation_probability_max\":[20]}," \
-    "\"hourly\":{\"time\":" TWELVE("\"2026-12-27T15:00\"", "\"2026-12-27T18:00\"", "\"2026-12-27T21:00\"", "\"2026-12-28T00:00\"") \
-    ",\"temperature_2m\":" TWELVE("5", "2", "0", "-1") ",\"weather_code\":" TWELVE("1", "3", "61", "71") ",\"is_day\":" TWELVE("1", "0", "0", "0") "}}"
+    "\"daily\":{\"time\":[\"2026-12-28\",\"2026-12-29\",\"2026-12-30\",\"2026-12-31\",\"2027-01-01\",\"2027-01-02\",\"2027-01-03\"]," \
+    "\"weather_code\":[2,61,71,3,0,1,45],\"temperature_2m_max\":[6.1,4.0,-1.2,0.4,2.8,5.5,4.1],\"temperature_2m_min\":[-2.3,-1.0,-7.8,-8.4,-6.1,-3.0,-2.2]," \
+    "\"precipitation_probability_max\":[20,80,70,10,0,0,30],\"sunrise\":[\"2026-12-28T07:46\"],\"sunset\":[\"2026-12-28T17:21\"]}," \
+    "\"hourly\":{\"time\":[" T("12") "," T("13") "," T("14") "," T("15") "," T("16") "," T("17") "," T("18") "," T("19") "," T("20") "," T("21") "," T("22") "," T("23") "," \
+    T("00") "," T("01") "," T("02") "," T("03") "," T("04") "," T("05") "," T("06") "," T("07") "," T("08") "," T("09") "," T("10") "," T("11") "]," \
+    "\"temperature_2m\":[3,4,5,5,4,3,2,1,1,0,0,-1,-1,-1,-2,-2,-2,-2,-1,-1,0,1,2,3]," \
+    "\"weather_code\":[2,2,1,1,2,3,3,3,61,61,61,71,71,71,3,3,3,3,3,3,2,2,1,1]," \
+    "\"is_day\":[1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1]," \
+    "\"precipitation_probability\":[0,0,0,0,10,20,30,40,60,70,60,50,40,30,20,10,0,0,0,0,0,0,0,0]}}"
 void foil_net_start(void)
 {
     if (mode() < 3) return;
@@ -79,6 +87,23 @@ const char *foil_wifi_setup_name(void) { return "CookingFoil-1A2B"; }
 const char *foil_wifi_setup_key(void) { return "48213370"; }
 const char *foil_wifi_setup_page(void) { return "http://4.3.2.1"; } /* as on the board, privacy-ok */
 void foil_wifi_forget(void) {}
+#ifdef FOIL_TABLET
+static uint32_t look_began;
+void foil_wifi_look(void) { look_began = lv_tick_get(); }
+foil_look_t foil_wifi_looking(void) { return !look_began ? FOIL_LOOK_IDLE : lv_tick_elaps(look_began) < 700 ? FOIL_LOOK_BUSY : FOIL_LOOK_DONE; }
+int foil_wifi_seen_count(void) { return foil_wifi_looking() == FOIL_LOOK_DONE ? 5 : 0; }
+bool foil_wifi_seen(int i, char name[33], int *strength, bool *locked)
+{
+    static const char *const NAMES[] = {"우리집 와이파이", "home-5G", "Upstairs", "cafe-guest", "printer"};
+    if (i < 0 || i >= foil_wifi_seen_count()) return false;
+    snprintf(name, 33, "%s", NAMES[i]);
+    *strength = 3 - i / 2;
+    *locked = i != 3;
+    return true;
+}
+void foil_net_join(const char *name, const char *password) { printf("JOIN %s %s\n", name, password); }
+#endif
+
 void foil_store_arrived(char file[112]) { snprintf(file, 112, "%s", getenv("FOIL_FAKE_CAME") ? getenv("FOIL_FAKE_CAME") : ""); }
 int foil_wifi_spots(void) { return mode() >= 3 ? 3 : 0; }
 bool foil_wifi_spot(int index, char name[33])
@@ -97,7 +122,7 @@ void foil_hub_pair_begin(void) {}
 const char *foil_hub_pair_qr(void) { return "https://hub.example.com/pair?code=4821-7730"; }
 const char *foil_hub_pair_code(void) { return "4821"; }
 void foil_hub_forget(void) {}
-const char *foil_hub_error(void) { return mode() == 5 ? "허브가 켜져 있는지 확인합니다" : ""; }
+const char *foil_hub_error(void) { return mode() == 5 ? "Cannot reach the hub. Check its address and the network." : ""; }
 void foil_store_refresh(void) {}
 bool foil_store_settle(void) { return false; }
 bool foil_store_repair(void) { return getenv("FOIL_FAKE_REPAIR") != NULL; }
@@ -177,4 +202,4 @@ void foil_update_check(void) {}
 void foil_update_state(foil_update_t *out) { *out = (foil_update_t) {.ready = !getenv("FOIL_FAKE_CHECKING"), .checking = getenv("FOIL_FAKE_CHECKING") != NULL, .progress = -1, .staged = getenv("FOIL_FAKE_STAGED") != NULL}; }
 bool foil_update_start(void) { return false; }
 bool foil_update_go(void) { return false; }
-const char *foil_update_settle(void) { return getenv("FOIL_FAKE_UPDATED") ? "업데이트를 마쳤습니다" : NULL; }
+const char *foil_update_settle(void) { return getenv("FOIL_FAKE_UPDATED") ? "The update is in" : NULL; }

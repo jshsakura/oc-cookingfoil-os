@@ -1,0 +1,13 @@
+/* Where a widget may send something, and what it may say there: rust/inkpress/src/guard.rs. */
+#pragma once
+
+#include <stdbool.h>
+
+/* http or https, a name, a port, and nothing two readers could take for two places. */
+bool foil_guard_url(const char *url);
+/* The same scheme, host and port. */
+bool foil_guard_same(const char *a, const char *b);
+/* The address goes to this host of the outside world, over https. */
+bool foil_guard_public(const char *url, const char *host);
+/* "Name: value" lines, one per LF, none of them the system's own. `taken` is one more of those, or "". */
+bool foil_guard_headers(const char *lines, const char *taken);

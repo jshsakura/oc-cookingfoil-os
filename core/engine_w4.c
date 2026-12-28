@@ -242,7 +242,7 @@ static bool w4_open(const char *path, const char *save)
     char why[128] = "";
     static bool known;
     if (!foil_wasm_up()) return false;
-    if (!known) known = wasm_runtime_register_natives(MODULE, natives, sizeof natives / sizeof *natives);
+    if (!known) known = foil_wasm_natives(MODULE, natives, sizeof natives / sizeof *natives);
 
     size_t size = 0;
     cart = foil_rom_whole(path, CART_MAX, &size);

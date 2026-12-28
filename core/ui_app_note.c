@@ -121,12 +121,13 @@ static void one_note(void)
     lv_obj_t *l = ui_list("Notes");
     lv_obj_t *card = ui_box(l, 0, 0, 342, 100, ui.T->card, R_LARGE);
     lv_obj_set_height(card, LV_SIZE_CONTENT);
+    if (ui_wide()) lv_obj_set_width(card, lv_pct(100));
     lv_obj_set_style_min_height(card, P(150), 0);
     lv_obj_set_style_pad_all(card, P(20), 0);
     lv_obj_t *words = ui_text(card, "", &foil_bold_25, ui.T->ink);
     lv_label_set_text(words, notes.text); /* a person's own words are never translated */
     lv_label_set_long_mode(words, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(words, P(302));
+    lv_obj_set_width(words, ui_wide() ? lv_pct(100) : P(302));
     lv_obj_set_style_text_line_space(words, P(6), 0);
     /* What the keyboard cannot hold in full it must not cut short. */
     if (strlen(notes.text) < 396) {
@@ -144,7 +145,10 @@ static void note_screen(void)
     if (!notes.read) notes.open = -1, look();
     if (notes.open >= 0) return one_note();
     lv_obj_t *l = ui_list("Notes");
-    for (int i = 0; i < notes.count; i++) ui_row(l, notes.title[i][0] ? notes.title[i] : "Empty note", "", ACT(A_TOOL, i));
+    for (int i = 0; i < notes.count; i++) {
+        if (ui_wide()) ui_lead(&foil_icon_note);
+        UI_AS_IS(ui_row(l, notes.title[i][0] ? notes.title[i] : ui_word("Empty note"), "", ACT(A_TOOL, i)));
+    }
     if (!notes.count) ui_app_empty(&foil_icon_note, "Press the plus on the right\nto write a note");
     if (notes.count < NOTES) ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, N_ADD));
     ui_app_modes();
@@ -179,7 +183,7 @@ static FOIL_FAR struct {
     bool read;
 } todo;
 
-static void todo_path(char *out, size_t size) { snprintf(out, size, "%s/config/todo.txt", port_data_dir()); }
+static void todo_path(char *out, size_t size) { snprintf(out, size, "%s/config/todo.txt", port_home_dir()); }
 
 static void todo_load(void)
 {
@@ -254,15 +258,18 @@ static void todo_screen(void)
         done += todo.item[i].done;
         ui_lead(todo.item[i].done ? &foil_icon_check : &foil_icon_open);
         const char *when = todo.item[i].done ? "" : ui_remind_when('t', todo.item[i].text);
-        lv_obj_t *row = ui_row(l, todo.item[i].text, when[0] ? when : todo.item[i].done ? "" : "      ", ACT(A_TOOL, i)), *front = lv_obj_get_child(row, 0);
+        lv_obj_t *row;
+        UI_AS_IS(row = ui_row(l, todo.item[i].text, when[0] ? when : todo.item[i].done || ui_wide() ? "" : "      ", ACT(A_TOOL, i)));
+        lv_obj_t *front = lv_obj_get_child(row, 0);
         if (!todo.item[i].done) {
             /* The end of the row sets a reminder; the rest of it ticks the thing off. */
             lv_obj_t *key = ui_box(row, 0, 0, 74, 62, ui.T->card, R_LARGE);
             lv_obj_add_flag(key, LV_OBJ_FLAG_IGNORE_LAYOUT);
             lv_obj_set_style_bg_opa(key, LV_OPA_TRANSP, 0);
-            lv_obj_align(key, LV_ALIGN_RIGHT_MID, 0, 0);
+            if (ui_wide()) lv_obj_align(key, LV_ALIGN_TOP_RIGHT, 22, -14); /* a card, with the words at its foot */
+            else lv_obj_align(key, LV_ALIGN_RIGHT_MID, 0, 0);
             ui_press(key, ui.T->line, ACT(A_TOOL, T_REMIND + i));
-            if (!when[0]) lv_obj_center(ui_icon(key, &foil_icon_clock, ui.T->quiet));
+            if (!when[0] || ui_wide()) lv_obj_center(ui_icon(key, &foil_icon_clock, when[0] ? BUTTER : ui.T->quiet));
         }
         if (!todo.item[i].done) continue;
         lv_obj_t *badge = lv_obj_get_child(front, 0);
@@ -276,5 +283,40 @@ static void todo_screen(void)
     else ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, T_ADD));
     ui_app_modes();
 }
+
+#ifdef FOIL_TABLET
+const char *ui_note_latest(void)
+{
+    static FOIL_FAR char text[LONG];
+    char path[200];
+    if (!notes.read) notes.open = -1, look();
+    if (!notes.count) return "";
+    note_path(notes.name[0], path, sizeof path);
+    load(path, text, sizeof text);
+    return text;
+}
+
+int ui_todo_count(int *done)
+{
+    if (!todo.read) todo_load();
+    *done = 0;
+    for (int i = 0; i < todo.count; i++) *done += todo.item[i].done;
+    return todo.count;
+}
+
+const char *ui_todo_item(int index, bool *done)
+{
+    if (index < 0 || index >= todo.count) return NULL;
+    *done = todo.item[index].done;
+    return todo.item[index].text;
+}
+
+void ui_todo_tick(int index)
+{
+    if (index < 0 || index >= todo.count) return;
+    todo.item[index].done = !todo.item[index].done;
+    todo_save();
+}
+#endif
 
 const ui_app_t ui_app_todo = {&foil_icon_todo, "To-do", todo_screen, todo_key, NULL, NULL, NULL, NULL};

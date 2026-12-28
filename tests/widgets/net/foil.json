@@ -1,0 +1,14 @@
+{
+  "api": 2, "id": "net-test", "kind": "widget", "version": "0.1.0",
+  "name": {"ko": "통신 시험", "en": "Net test"}, "views": ["compact", "full"], "shapes": ["round", "rect"],
+  "permissions": ["net.local", "net.wol"],
+  "allowed_hosts": ["api.weather.example"],
+  "config_schema": [
+    {"key": "provider", "type": "select", "default": "ha", "options": [{"value": "ha", "label": "HA"}, {"value": "hue", "label": "Hue"}]},
+    {"key": "base_url", "type": "url", "default": "http://192.0.2.99"},
+    {"key": "other_url", "type": "url"},
+    {"key": "api_token", "type": "secret", "bind_url": "base_url", "header_by_provider": {"ha": "Authorization: Bearer {{value}}", "hue": "hue-application-key: {{value}}"}, "required_when": {"provider": ["ha", "hue"]}},
+    {"key": "targets", "type": "list", "max_items": 2, "item_fields": ["name", "id"]}
+  ],
+  "sources": ["main.c"]
+}

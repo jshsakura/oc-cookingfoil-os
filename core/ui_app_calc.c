@@ -162,9 +162,24 @@ static void calc_screen(void)
 
     const bool dark = (ui.T->paper >> 8 & 255) < 128;
     ui_head("Calculator");
+    /* On the tablet the answer is a key of the pad, as tall as the pad is. */
+    const int left = 113;
     calc.show = ui_line(70, 330, "", ui_font(40), ui.T->ink);
     calc.note = ui_line(118, 300, "", &foil_text_20, ui.T->quiet);
-    for (int row = 0; row < 4; row++) {
+    for (int at = 0; ui_wide() && at < 32; at++) {
+        /* There is room for both pads side by side. */
+        const int row = at / 8, col = at % 8;
+        const bool sci = col < 4, wide = sci && row == 3 && col == 2;
+        if (sci && row == 3 && col == 3) continue; /* the other pad has a C */
+        const int key = sci ? SCI[row][col].key : STD[row][col - 4].key;
+        const char *mark = !sci ? STD[row][col - 4].mark : key == K_RAD && calc.rad ? "RAD" : SCI[row][col].mark;
+        const bool sign = !sci && key >= K_ADD, on = key == K_RAD && calc.rad;
+        const uint32_t ground = on ? BUTTER : sign ? ui.T->line : ui.T->card;
+        lv_obj_t *k = ui_box(ui.root, -42 + col * 62, 156 + row * 62, wide ? 116 : 54, 54, ground, KEY_ROUND);
+        ui_press(k, ui.T->quiet, ACT(A_TOOL, key));
+        lv_obj_center(ui_text(k, mark, strlen(mark) > 2 ? &foil_text_20 : ui_font(26), on ? INK : key == K_CLEAR ? ALERT : ui.T->ink));
+    }
+    for (int row = 0; !ui_wide() && row < 4; row++) {
         for (int col = 0; col < 4; col++) {
             const int key = calc.sci ? SCI[row][col].key : STD[row][col].key;
             const char *mark = calc.sci ? (key == K_RAD && calc.rad ? "RAD" : SCI[row][col].mark) : STD[row][col].mark;
@@ -172,10 +187,17 @@ static void calc_screen(void)
             const bool clear = key == K_CLEAR;
             const uint32_t ground = key == K_RAD && calc.rad ? BUTTER : sign ? (dark ? ui.T->line : ui.T->pill) : ui.T->card;
             const uint32_t ink = key == K_RAD && calc.rad ? INK : clear ? ALERT : sign && !dark ? ui.T->pill_text : ui.T->ink;
-            lv_obj_t *k = ui_box(ui.root, 113 + col * 62, 146 + row * 60, 54, 52, ground, R_PILL);
+            lv_obj_t *k = ui_box(ui.root, left + col * 62, 146 + row * 60, 54, 52, ground, R_PILL);
             ui_press(k, sign && !dark ? ui_shade(ground, 80) + 0x141418 : ui.T->line, ACT(A_TOOL, key));
             lv_obj_center(ui_text(k, mark, strlen(mark) > 2 ? &foil_text_20 : ui_font(26), ink));
         }
+    }
+    if (ui_wide()) {
+        lv_obj_t *equals = ui_box(ui.root, -42 + 8 * 62, 156, 54, 3 * 62 + 54, BUTTER, KEY_ROUND);
+        ui_press(equals, BUTTER_DOWN, ACT(A_TOOL, K_EQUALS));
+        lv_obj_center(ui_text(equals, "=", ui_font(28), INK));
+        calc_show();
+        return;
     }
     /* Mode switch pill at the bottom: standard <-> scientific. */
     lv_obj_t *mode = ui_box(ui.root, BASE / 2 - 64, 396, 128, 36, calc.sci ? BUTTER : ui.T->card, R_PILL);

@@ -131,6 +131,7 @@ const foil_engine_t foil_engine_gb = {
     .width = GB_WIDTH,
     .height = GB_HEIGHT,
     .frame_us = 16743,
+    .keys = FOIL_PAD_START | FOIL_PAD_SELECT,
     .open = gb_open,
     .frame = gb_frame,
     .store = gb_store,
