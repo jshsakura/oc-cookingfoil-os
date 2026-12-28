@@ -49,6 +49,8 @@ const MARGIN: i32 = 8;
 const ASK_H: i32 = 56;
 const ASK_ROOM: i32 = 78;
 const SHELF_H: i32 = 96;
+/// At the foot of the frame round the board while it is arranged: what can be done.
+const KEYS_H: i32 = 84;
 
 /// Where a widget is on the board: left, top, wide, high.
 fn place_of(it: &Item) -> (i32, i32, i32, i32) {
@@ -63,7 +65,7 @@ fn cells(px: i32, cell: i32) -> i32 {
 /// The part of the glass on which the board is seen: from which row to which.
 pub fn view() -> (i32, i32) {
     let h = stage().page_h;
-    (plan().board.1, if is_editing() { h - SHELF_H - TOP - 8 } else if can_ask() { h - ASK_ROOM } else { h })
+    (plan().board.1, if is_editing() { h / 2 + (h / 2 - KEYS_H - TOP) * SCALE_ONE as i32 / LEANT } else if can_ask() { h - ASK_ROOM } else { h })
 }
 /// Is there an assistant to ask? The hub has it, so a device that belongs to one can.
 pub fn can_ask() -> bool {
@@ -148,6 +150,18 @@ fn along(ms: u32) -> f32 {
     1.0 + t * t * (2.4 * t + 1.4)
 }
 
+/// The stage and the board draw together each about its own middle, so that both keep their place.
+/// Left and wide of what a sweep takes along, and the middle: of the stage, and of the board.
+fn areas() -> [Option<(i32, i32, i32)>; 2] {
+    let (plan, across) = (plan(), screen_size().0);
+    if is_tall() {
+        return [None, Some((0, across, plan.board.0 + plan.board.2 / 2))];
+    }
+    let edge = (plan.stage.0 + plan.stage.2 + plan.board.0) / 2;
+    let left = plan.stage.0 - MARGIN;
+    [Some((left, edge - left, plan.stage.0 + plan.stage.2 / 2)), Some((edge, across - edge, plan.board.0 + plan.board.2 / 2))]
+}
+
 /// One picture of the sweep: both cores take its rows by turns.
 struct Sweep<'a> {
     picture: Picture<'a>,
@@ -172,40 +186,42 @@ extern "C" fn sweep_rows(sweep: *mut c_void) {
 }
 /// What is on the glass beside the dock comes to another size there. False where the glass cannot be written.
 fn sweep(to: i32) -> bool {
-    let (page, plan, across) = (stage(), plan(), screen_size().0);
-    let left = plan.stage.0 - MARGIN;
-    let (w, h) = ((across - left) as usize, page.page_h as usize);
-    let px = unsafe { foil_big_alloc(2 * w * h) }.cast::<u16>();
+    let (across, h) = (screen_size().0, stage().page_h);
+    let px = unsafe { foil_big_alloc(2 * (across * h) as usize) }.cast::<u16>();
     if px.is_null() {
         return false;
     }
     let (began, mut is_shown) = (unsafe { lv_tick_get() }, false);
     loop {
         // The glass stands on its head: its last pixel comes first, and so is the picture taken.
-        let glass = unsafe { port_glass_hold(across - 1, h as i32 - 1) };
+        let glass = unsafe { port_glass_hold(across - 1, h - 1) };
         if glass.is_null() {
             break;
         }
-        if !is_shown {
-            for y in 0..h {
-                unsafe { core::ptr::copy_nonoverlapping(glass.add(y * across as usize), px.add(y * w), w) };
-            }
-            is_shown = true;
-        }
         let gone = unsafe { lv_tick_get() }.wrapping_sub(began);
-        let picture = Picture {
-            px: unsafe { core::slice::from_raw_parts(px, w * h) },
-            w,
-            h,
-            middle: (across - 1 - middle().0, h as i32 - 1 - middle().1),
-            paper: paint::vinyl::plain(theme().paper),
-        };
         let scale = lean::ONE + ((to - lean::ONE) as f32 * along(gone)) as i32;
-        let work = Sweep { picture, scale, to: glass, across: across as usize, next: AtomicUsize::new(0) };
-        unsafe {
-            port_both(Some(sweep_rows), (&raw const work).cast_mut().cast());
-            port_glass_free(0, h as i32);
+        let mut taken = 0;
+        for (left, wide, middle) in areas().into_iter().flatten() {
+            let (w, all) = (wide as usize, (wide * h) as usize);
+            let (from, on_glass) = unsafe { (px.add(taken), glass.add((across - left - wide) as usize)) };
+            taken += all;
+            if !is_shown {
+                for y in 0..h as usize {
+                    unsafe { core::ptr::copy_nonoverlapping(on_glass.add(y * across as usize), from.add(y * w), w) };
+                }
+            }
+            let picture = Picture {
+                px: unsafe { core::slice::from_raw_parts(from, all) },
+                w,
+                h: h as usize,
+                middle: (left + wide - 1 - middle, h - 1 - h / 2),
+                paper: paint::vinyl::plain(theme().paper),
+            };
+            let work = Sweep { picture, scale, to: on_glass, across: across as usize, next: AtomicUsize::new(0) };
+            unsafe { port_both(Some(sweep_rows), (&raw const work).cast_mut().cast()) };
         }
+        is_shown = true;
+        unsafe { port_glass_free(0, h) };
         if gone >= LEAN_MS as u32 {
             break;
         }
@@ -227,10 +243,6 @@ fn set_mode(to: Mode) {
         lean_all();
     }
 }
-/// The point everything leans towards: the middle of what is seen beside the dock.
-fn middle() -> (i32, i32) {
-    ((plan().stage.0 + stage().page_w) / 2, stage().page_h / 2)
-}
 /// Where the glass cannot be written LVGL draws it on the way too: a PC is quick enough.
 fn lean() {
     let (mut l, now) = (LEAN.get(), unsafe { lv_tick_get() });
@@ -249,10 +261,11 @@ fn lean() {
     lean_all();
 }
 fn lean_all() {
-    let (at, plan, (x, y)) = (LEAN.get().at, plan(), middle());
+    let (at, plan, y) = (LEAN.get().at, plan(), stage().page_h / 2);
     let board = (BOARD_AT.get(), plan.board.0 - MARGIN, plan.board.1);
     let big = if is_tall() { Obj::NONE } else { ON_STAGE.get().obj };
-    for (o, left, top) in [board, (big, plan.stage.0, plan.stage.1)] {
+    let middles = areas().map(|a| a.map_or(0, |a| a.2));
+    for ((o, left, top), x) in [(big, plan.stage.0, plan.stage.1), board].into_iter().zip(middles) {
         if !o.is_none() {
             unsafe {
                 lv_obj_set_style_transform_pivot_x(o.0, x - left, 0);
@@ -434,7 +447,9 @@ unsafe extern "C" fn drag(e: *mut c_void) {
 /// Near the top or the foot of what is seen the board is pushed along. By how much it went.
 fn push_along() -> i32 {
     let (board, mut at) = (BOARD_AT.get(), lv_point_t { x: 0, y: 0 });
-    let (top, foot) = view();
+    let middle = stage().page_h / 2;
+    let on_glass = |y: i32| middle + (y - middle) * LEANT / SCALE_ONE as i32;
+    let (top, foot) = (on_glass(view().0), on_glass(view().1));
     unsafe {
         lv_indev_get_point(lv_indev_active(), &mut at);
         let was = lv_obj_get_scroll_y(board.0);
@@ -510,7 +525,7 @@ fn draw_widget(i: usize, it: &Item) -> Shown {
     if !is_editing() {
         return Shown { obj: b, stamp, size: (w, h), ..NOT_SHOWN };
     }
-    b.flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+    b.flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN).outline(accent(), 3);
     for code in [LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST] {
         b.on(code, drag, i);
     }
@@ -614,16 +629,41 @@ fn draw_tray(d: &Dash) {
     }
 }
 
-/// Above all that has drawn together: what this is and how it is done.
-fn draw_title() {
-    let (t, (x, y)) = (theme(), middle());
+/// The frame round what can be arranged, with the keys at its foot, and over it what this is and how it is done.
+fn draw_frame() {
+    const ROOM: i32 = 18;
+    let (t, page, plan) = (theme(), stage(), plan());
+    let wide = (plan.board.2 * LEANT / SCALE_ONE as i32) + 2 * ROOM;
+    let middle = plan.board.0 + plan.board.2 / 2;
+    let top = page.page_h / 2 - page.page_h / 2 * LEANT / SCALE_ONE as i32 - 4;
+    let tall = page.page_h - TOP - top;
+    let frame = Obj::root().plate(middle - wide / 2, top, wide, tall, t.card, CARD + 6).opacity(0).outline(t.line, 2);
+    let keys = frame.row(10);
+    let key = |icon, words, look, action| parts::pill(keys, Some(icon), words, look, action);
+    parts::round(keys, fixed!(foil_icon_again), Some(Do::Reset.action(0)));
+    key(fixed!(foil_icon_plus), c"Add widget", Look::Raised, Do::Tray.action(0));
+    key(fixed!(foil_icon_check), c"Done", Look::Main, Do::Done.action(0));
+    keys.align(LV_ALIGN_BOTTOM_MID, 0, -(KEYS_H - 44) / 2);
     let row = Obj::root().row(12);
     row.text(c"Edit widgets", bold(22), accent());
     row.text(c"Drag to move, pull the corner to resize", plain(), t.quiet);
     unsafe {
         lv_obj_update_layout(row.0);
         let (w, h) = (lv_obj_get_width(row.0), lv_obj_get_height(row.0));
-        row.pos(x - w / 2, (y - y * LEANT / SCALE_ONE as i32 - h) / 2 + 2);
+        // Between the dock, where that is at the side, and the edge.
+        let left = if is_tall() { 0 } else { plan.stage.0 };
+        row.pos((left + page.page_w - w) / 2, (top - h) / 2);
+    }
+}
+
+/// The places there are, faintly, down to the foot of what is seen and one row past the last widget.
+fn draw_places(d: &Dash) {
+    let Plan { cell, down, .. } = plan();
+    let rows = (d.tall() as i32 + 1).max((view().1 - down - TOP) / CELL_H);
+    for i in 0..rows * dash::COLS as i32 {
+        let (x, y) = (i % dash::COLS as i32, i / dash::COLS as i32);
+        let place = BOARD_AT.get().plate(MARGIN + x * cell, down + TOP + y * CELL_H, cell - SEAM, CELL_H - SEAM, theme().card, 16);
+        place.opacity(0).outline(theme().line, 1).unflag(LV_OBJ_FLAG_CLICKABLE);
     }
 }
 
@@ -750,24 +790,20 @@ extern "C" fn ui_tab_home() {
     let paper = Obj::root().plate(0, 0, page.page_w, page.page_h, t.paper, 0).flag(LV_OBJ_FLAG_CLICKABLE);
     holds(paper);
     draw_dock(Some(0));
-    if is_editing() {
-        draw_shelf();
-    }
     if MODE.get() == Mode::Tray {
+        draw_shelf();
         return draw_tray(&d);
     }
     if !is_tall() {
         draw_stage();
     }
+    if is_editing() {
+        draw_frame();
+    }
     let foot = if is_editing() { view().1 } else { page.page_h };
     let (left, top, _) = plan().board;
     let board = Obj::root().plate(left - MARGIN, top, page.page_w - left + MARGIN, foot - top, t.paper, 0).opacity(0);
     board.flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    if is_editing() {
-        draw_title();
-        board.outline(accent(), 3);
-        unsafe { lv_obj_set_style_radius(board.0, CARD + MARGIN, 0) };
-    }
     unsafe {
         lv_obj_set_scroll_dir(board.0, LV_DIR_VER);
         lv_obj_set_scrollbar_mode(board.0, LV_SCROLLBAR_MODE_OFF);
@@ -777,6 +813,9 @@ extern "C" fn ui_tab_home() {
     BOARD_AT.set(board);
     if is_tall() {
         draw_stage();
+    }
+    if is_editing() {
+        draw_places(&d);
     }
     if d.items().is_empty() && !is_editing() {
         let l = board.text(c"Hold the screen to place widgets", plain(), t.quiet);
