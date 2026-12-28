@@ -144,15 +144,19 @@ int port_battery(bool *charging)
     static bool on_charge;
     const int64_t now = esp_timer_get_time();
     if (!read_at || now - read_at > 2000000) {
-        const uint8_t status1 = axp_read(AXP_STATUS1), state = axp_read(AXP_STATUS2) & 7;
+        const uint8_t status1 = axp_read(AXP_STATUS1);
         percent = (status1 & 0x08) ? axp_read(AXP_PERCENT) : -1;
         if (percent > 100) percent = 100;
-        on_charge = (status1 & 0x20) && state <= 4; /* 4 is full, with the cable still in */
+        /* The cable is what counts. Near full, or too warm, the chip rests and calls that "not charging" with the cable in. */
+        on_charge = (status1 & 0x20) != 0;
         read_at = now;
     }
     if (charging) *charging = on_charge;
     return percent;
 }
+
+/* What the power chip says, as it says it: status 1 in the high byte, status 2 in the low one. */
+int board_power_raw(void) { return axp_read(AXP_STATUS1) << 8 | axp_read(AXP_STATUS2); }
 
 /* Until then the cable is taken for unplugged, so that sleep can be tried on the desk. */
 static int64_t as_if_out_until;

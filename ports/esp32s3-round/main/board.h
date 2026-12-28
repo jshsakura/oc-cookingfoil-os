@@ -35,5 +35,6 @@ void board_i2c_scan(void);
 void board_edge_test(int gap_x, int gap_y);
 void board_nap_test(int count);
 void board_as_if_out(int seconds);
+int board_power_raw(void);
 void board_slept_print(void);
 void board_clock_print(void);

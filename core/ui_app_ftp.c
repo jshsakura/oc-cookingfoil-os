@@ -57,6 +57,14 @@ static void refresh_ip(void)
     snprintf(ip_text, sizeof ip_text, "127.0.0.1");
 }
 
+/* The file system takes "Config. " for the same folder. */
+static bool is_private(const char *name)
+{
+    size_t n = strlen(name);
+    while (n && (name[n - 1] == '.' || name[n - 1] == ' ')) n--;
+    return n == 6 && !strncasecmp(name, "config", 6);
+}
+
 /* Normalizes a virtual FTP path under "/" so ".." can never escape port_data_dir(). */
 static void norm_path(const char *cwd, const char *arg, char *out, size_t size)
 {
@@ -78,6 +86,11 @@ static void norm_path(const char *cwd, const char *arg, char *out, size_t size)
     }
     if (!depth) {
         snprintf(out, size, "/");
+        return;
+    }
+    /* The settings hold passwords and tokens, and whoever is in this network can log in here. */
+    if (is_private(parts[0])) {
+        snprintf(out, size, "/.private/none"); /* there is no such folder, so nothing works with it */
         return;
     }
     size_t n = 0;
@@ -197,7 +210,7 @@ static void handle_client(int cfd)
                     send_str(cfd, "150 Listing\r\n");
                     DIR *d = opendir(fpath);
                     for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
-                        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+                        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || (!strcmp(fpath, port_data_dir()) && is_private(e->d_name))) continue;
                         char full[520];
                         struct stat st;
                         snprintf(full, sizeof full, "%s/%s", fpath, e->d_name);

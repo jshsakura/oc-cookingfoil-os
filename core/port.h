@@ -73,7 +73,8 @@ bool port_mic_open(void);
 int port_mic_read(int16_t *mono, int frames);
 void port_mic_close(void);
 
-/* -1 when the board cannot tell. */
+/* How full the battery is in percent, -1 when the board cannot tell. `charging` means the same on every device:
+   the cable is in. Whether the charger is resting just then does not matter; every mark for it hangs on this. */
 int port_battery(bool *charging);
 /* True while the device runs from a cable, so it need not save the battery. */
 bool port_external_power(void);

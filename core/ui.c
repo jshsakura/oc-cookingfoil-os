@@ -470,7 +470,7 @@ static void home(void)
 /* The middle of the hub, told apart so that the time and the network change in place the moment they do. */
 static struct {
     lv_obj_t *time, *state;
-    int minute, wifi;
+    int minute, wifi, charge;
 } hub;
 
 static void hub_update(void)
@@ -478,7 +478,10 @@ static void hub_update(void)
     const struct tm tm = ui_time();
     const bool set = tm.tm_year > 124;
     const int minute = set ? tm.tm_hour * 60 + tm.tm_min : 1440, wifi = (int) foil_wifi_state();
-    if (minute == hub.minute && wifi == hub.wifi) return;
+    bool charging = false;
+    const int battery = ui_battery_now(&charging), charge = charging ? battery : -1;
+    if (minute == hub.minute && wifi == hub.wifi && charge == hub.charge) return;
+    hub.charge = charge;
     hub.minute = minute;
     hub.wifi = wifi;
     char words[16];
@@ -489,6 +492,7 @@ static void hub_update(void)
     lv_obj_clean(hub.state);
     ui_icon(hub.state, up || wait || wifi == FOIL_WIFI_ASLEEP ? &foil_icon_net : &foil_icon_cut, up && !wait ? ui.T->good : ui.T->quiet);
     if (wait) lv_obj_center(ui_icon(lv_obj_get_child(hub.state, 0), &foil_spot_net, BUTTER));
+    if (charge >= 0) ui_battery(hub.state, charge, true, ui.T->quiet); /* only with the cable in; the menu stays bare otherwise */
 }
 
 static void menu(void)
@@ -514,9 +518,10 @@ static void menu(void)
     ui_press(mid, ui.T->line, ACT(A_GO, S_CLOCK));
     hub.time = ui_text(mid, "", &foil_digits_46, ui.T->ink);
     lv_obj_align(hub.time, LV_ALIGN_CENTER, 0, -P(14));
-    hub.state = ui_group(mid, 0);
+    hub.state = ui_group(mid, 8);
     lv_obj_align(hub.state, LV_ALIGN_CENTER, 0, P(32));
     hub.minute = hub.wifi = -1;
+    hub.charge = -2;
     hub_update();
 }
 
