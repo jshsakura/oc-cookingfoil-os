@@ -51,6 +51,7 @@ static struct {
     bool read, changed;
     wish_t wish[WISHES];
     int wishes, pictures;
+    char flying[KEY]; /* the picture that is being fetched */
     uint32_t missing[MISSING];
     int missing_next;
 } at = {.lock = PTHREAD_MUTEX_INITIALIZER};
@@ -223,7 +224,7 @@ static bool step_picture(void)
     wish_t wish;
     hold();
     const bool any = at.wishes > 0;
-    if (any) wish = at.wish[--at.wishes];
+    if (any) wish = at.wish[--at.wishes], memcpy(at.flying, wish.key, KEY);
     let();
     if (!any) return false;
     char url[URL], next[URL];
@@ -241,6 +242,7 @@ static bool step_picture(void)
     hold();
     if (!good) at.missing[at.missing_next++ % MISSING] = number(wish.url);
     at.pictures++;
+    at.flying[0] = 0;
     let();
     return true;
 }
@@ -418,6 +420,15 @@ bool foil_story(int index, foil_story_t *out)
     *out = (foil_story_t) {.title = s->title, .text = own.batch[own.order[index].feed]->pool + s->text, .link = s->link, .art = own.key,
         .when = s->when, .feed = own.order[index].feed};
     return true;
+}
+
+bool foil_story_art_waiting(const char *art)
+{
+    hold();
+    bool waiting = !strcmp(at.flying, art);
+    for (int i = 0; i < at.wishes && !waiting; i++) waiting = !strcmp(at.wish[i].key, art);
+    let();
+    return waiting;
 }
 
 void foil_story_art_want(int index)

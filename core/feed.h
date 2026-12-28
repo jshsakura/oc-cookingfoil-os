@@ -41,6 +41,8 @@ int foil_story_count(void);
 bool foil_story(int index, foil_story_t *out);
 /* The picture of this one is wanted. Nothing happens when it is here or known to be missing. */
 void foil_story_art_want(int index);
+/* It is asked for or on its way. `art` is that of the story. */
+bool foil_story_art_waiting(const char *art);
 /* True when something changed. */
 bool foil_feed_tick(void);
 /* Goes up with every change and every picture. */

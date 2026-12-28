@@ -211,6 +211,16 @@ typedef struct {
     uint8_t kind, sha[32];
 } kept_game_t;
 
+/* Is it a list of everything, page after page, or only the head of one? The tablet has the pages to look through. */
+static bool is_shelf(foil_order_t order)
+{
+#ifdef FOIL_TABLET
+    return order == FOIL_BY_RATING;
+#else
+    return order != FOIL_BY_NAME;
+#endif
+}
+
 static void kept_path(char *out, size_t size, const char *system, foil_order_t order)
 {
     snprintf(out, size, "%s/config/shop-%s-%d.bin", port_home_dir(), strcmp(system, "*") ? system : "all", (int) order);
@@ -392,7 +402,7 @@ static int ask_apps(const call_t *c, const char *system, char etag[ETAG_MAX], st
         foil_write_file(path, a.text, a.length);
         for (int order = FOIL_BY_AGE; order >= FOIL_BY_NAME; order--) {
             qsort(entries, (size_t) *count, sizeof *entries, ORDER[order]);
-            keep_list(system, (foil_order_t) order, entries, order == FOIL_BY_NAME || *count < SHELF ? *count : SHELF, *count, lang, etag);
+            keep_list(system, (foil_order_t) order, entries, !is_shelf((foil_order_t) order) || *count < SHELF ? *count : SHELF, *count, lang, etag);
         }
     }
     free(a.text);
@@ -453,15 +463,15 @@ static void load_list(bool behind)
         if (order != FOIL_BY_NAME) qsort(entries, (size_t) count, sizeof *entries, order == FOIL_BY_AGE ? by_day : by_likes);
         count = only(entries, count, words);
         total = count;
-        if (order != FOIL_BY_NAME && count > SHELF) count = SHELF;
+        if (is_shelf(order) && count > SHELF) count = SHELF;
     }
     for (int page = 1; !apps && status == 200 && count < STORE_MAX; page++) {
         char path[360];
         /* A shelf is the head of one answer, in the hub's own order. */
-        if (order != FOIL_BY_NAME) snprintf(path, sizeof path, "/api/retro/games?system=%s&sort=%s&pageSize=%d", system, order == FOIL_BY_RATING ? "rating" : "added", SHELF * 2);
+        if (is_shelf(order)) snprintf(path, sizeof path, "/api/retro/games?system=%s&sort=%s&pageSize=%d", system, order == FOIL_BY_RATING ? "rating" : "added", SHELF * 2);
         /* "*" is every system; only games this device has an engine for are kept either way. */
         else if (!strcmp(system, "*")) snprintf(path, sizeof path, "/api/retro/games?q=%s&sort=name&page=%d&pageSize=%d", query, page, PAGE_SIZE);
-        else snprintf(path, sizeof path, "/api/retro/games?system=%s&q=%s&sort=name&page=%d&pageSize=%d", system, query, page, PAGE_SIZE);
+        else snprintf(path, sizeof path, "/api/retro/games?system=%s&q=%s&sort=%s&page=%d&pageSize=%d", system, query, order == FOIL_BY_AGE ? "added" : "name", page, PAGE_SIZE);
         a.length = 0;
         status = hub_get_newer(&c, path, page == 1 ? etag : next, collect, stop_stale, &a);
         next[0] = 0;
@@ -470,7 +480,7 @@ static void load_list(bool behind)
         if (!understood) break;
         add_games(a.text, entries, &count);
         total = (int) foil_json_number(foil_json_member(a.text, "total"));
-        if (order != FOIL_BY_NAME) {
+        if (is_shelf(order)) {
             if (count > SHELF) count = SHELF;
             break;
         }

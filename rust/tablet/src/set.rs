@@ -169,7 +169,7 @@ unsafe extern "C" fn ui_tab_settings(s: *const ui_set_t) {
             k.press(theme().paper, act(A_TURN, i + 1));
         }
     }
-    c.value(fixed!(foil_icon_moon), c"Screen off", s.dark, act(A_REST, 0), false);
+    c.value(fixed!(foil_icon_moon), c"Clock screen", s.dark, act(A_REST, 0), false);
     c.value(fixed!(foil_icon_globe), c"Language", s.language, act(A_LANG, 0), false);
 
     let (x, y) = if tall { (EDGE, y + 4 * row + GAP) } else { (EDGE + wide + GAP, TOP) };

@@ -11,6 +11,7 @@
 #include "chime.h"
 #include "art.h"
 #include "card.h"
+#include "port_pad.h"
 #include "hub_blue.h"
 #include "music.h"
 #include "hub_chat.h"
@@ -247,6 +248,11 @@ static void step_game(int by)
 }
 
 static void go(screen_t to, lv_screen_load_anim_t how);
+static void unlock(void)
+{
+    unlocked();
+    go(lock_back != S_NONE ? lock_back : S_MENU, LV_SCREEN_LOAD_ANIM_FADE_IN);
+}
 
 /* The menu key lays the menu over whatever is showing, and the same key lifts it again.
    `under` is the screen it was laid over. */
@@ -822,7 +828,7 @@ static void settings(void)
     if (ui_wide()) {
         char after[32];
         snprintf(after, sizeof after, ui_word("After %d min"), foil_settings.dark);
-        ui_row(l, "Screen off", foil_settings.dark ? after : "Never", ACT(A_REST, 0));
+        ui_row(l, "Clock screen", foil_settings.dark ? after : "Never", ACT(A_REST, 0));
     } else ui_row(l, "Lock screen", ui_face_name(foil_settings.rest_clock ? foil_settings.lock : -1), ACT(A_REST, 0));
     ui_section(l, "Sound");
     ui_lead(&foil_icon_sound);
@@ -1494,6 +1500,10 @@ void ui_do(void *action)
         ui_again();
         break;
     case A_LOCK:
+        if (ui_wide()) {
+            unlock();
+            break;
+        }
         /* A touch only lights it up and shows which way it opens. */
         if (resting) {
             port_brightness(lit());
@@ -1571,6 +1581,7 @@ static void nap(void)
 {
     quiet = false;
     screen_t back = now;
+    if (ui_wide() && now == S_CLOCK && lock_back != S_NONE) back = lock_back; /* the clock only stood before it */
     if (foil_play_state() == FOIL_PLAY_RUNNING) {
         foil_play_pause();
         back = S_PAUSE;
@@ -1580,9 +1591,10 @@ static void nap(void)
         if (back != S_CLOCK) lock_back = back;
         choosing = false;
         back = S_CLOCK;
-    } else if (now == S_CLOCK && resting) {
+    } else if (back == S_CLOCK && resting) {
         back = S_MENU;
     }
+    if (ui_wide()) resting = false; /* or it would light up once more on its way out */
     build(S_NONE);
     ui_apps_tick(false); /* whatever only runs under the eye stops before the chip does */
     lv_refr_now(NULL);
@@ -1701,16 +1713,40 @@ void foil_ui_key(foil_key_t key, bool long_press)
     }
 }
 
-/* A clock opened by hand on a device that hangs on its cable stays, dimmed. Everything else goes dark at once. */
+/* A clock opened by hand on a device that hangs on its cable stays, dimmed. Everything else goes dark at once.
+ * The tablet, which stands on a table, always shows it when it is left alone; a touch leads back. */
 static void rest(void)
 {
+    if (ui_wide() && now != S_CLOCK) lock_back = now == S_NONE ? S_MENU : now;
     resting = true;
     build(S_CLOCK);
     wanted = now;
     rest_since = lv_tick_get();
     rest_lit = false;
-    port_brightness(REST_BRIGHTNESS);
+    port_brightness(ui_wide() ? LV_CLAMP(REST_BRIGHTNESS, lit() / 2, 30) : REST_BRIGHTNESS);
 }
+
+#ifdef FOIL_TABLET
+/* Left alone the tablet shows the time for as long as it has a cable, and goes dark only when it lives on a battery. */
+static void rest_wide(uint32_t after_ms)
+{
+    static uint32_t looked;
+    const uint32_t still = lv_display_get_inactive_time(NULL);
+    if (!resting) {
+        if (after_ms && still > after_ms) rest();
+        return;
+    }
+    if (port_pad_held()) {
+        lv_display_trigger_activity(NULL);
+        return unlock();
+    }
+    bool charging = false;
+    if (after_ms && still > 2 * after_ms && port_battery(&charging) >= 0 && !charging) return nap();
+    if (lv_tick_elaps(looked) < 1000) return;
+    looked = lv_tick_get();
+    foil_asleep_tick(); /* a new version is put in while nobody looks */
+}
+#endif
 
 /* When the game under the screen that was just drawn may begin. */
 static bool play_due;
@@ -1891,6 +1927,9 @@ void foil_ui_tick(void)
         return;
     }
     if (unlit) ui_dark = unlit = false, lv_display_get_inactive_time(NULL) > after_ms ? (void) 0 : port_brightness(lit());
+#ifdef FOIL_TABLET
+    if (ui_wide()) return rest_wide(after_ms);
+#endif
     if (resting) {
         if (!plugged) return nap();
         if (rest_lit && lv_tick_elaps(rest_since) > LOCK_STAY_MS) {
@@ -1944,7 +1983,8 @@ static void update_tick(void)
     if (!settled && lv_tick_get() > SETTLE_MS) {
         settled = true;
         const char *words = foil_update_settle();
-        if (quiet) nap(); /* what became of it is said to the one who wakes it */
+        if (quiet && ui_wide()) quiet = false, rest();
+        else if (quiet) nap(); /* what became of it is said to the one who wakes it */
         if (words && now != S_PLAY) {
             snprintf(message, sizeof message, "%s", ui_word(words));
             if (!strcmp(words, "The update is in")) {

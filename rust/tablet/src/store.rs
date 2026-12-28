@@ -72,10 +72,10 @@ struct Order {
     image: Fixed,
 }
 unsafe impl Sync for Order {}
-static ORDERS: [Order; 3] = [
-    Order { by: FOIL_BY_RATING, name: c"Top rated", image: fixed!(foil_icon_star) },
-    Order { by: FOIL_BY_AGE, name: c"New", image: fixed!(foil_icon_clock) },
-    Order { by: FOIL_BY_NAME, name: c"All", image: fixed!(foil_icon_bars) },
+/// Everything is always there; this is only what comes first.
+static ORDERS: [Order; 2] = [
+    Order { by: FOIL_BY_NAME, name: c"By name", image: fixed!(foil_icon_bars) },
+    Order { by: FOIL_BY_AGE, name: c"Newest first", image: fixed!(foil_icon_clock) },
 ];
 
 /// What the person chose. It outlives the page.
@@ -85,7 +85,7 @@ struct Choice {
     order: foil_order_t,
     page: i32,
 }
-static CHOICE: Kept<Choice> = Kept::new(Choice { system: GAMES, order: FOIL_BY_RATING, page: 0 });
+static CHOICE: Kept<Choice> = Kept::new(Choice { system: GAMES, order: FOIL_BY_NAME, page: 0 });
 
 /// One game on the glass, and what about it can still change.
 #[derive(Clone, Copy)]
@@ -146,7 +146,7 @@ pub fn open_music() {
     unsafe { ui_go(S_STORE) };
 }
 pub fn pick_order(at: i32) {
-    let order = ORDERS.get(at as usize).map_or(FOIL_BY_RATING, |o| o.by);
+    let order = ORDERS.get(at as usize).map_or(FOIL_BY_NAME, |o| o.by);
     CHOICE.set(Choice { order, page: 0, ..CHOICE.get() });
     ask();
 }
@@ -202,13 +202,9 @@ fn draw_head(pages: i32) {
     if searching {
         parts::pill(orders, Some(fixed!(foil_icon_stop)), query(), Look::Chosen, Do::StoreSystem.action(choice.system as i32));
     } else {
-        parts::segments(orders, ORDERS.iter().enumerate().map(|(i, o)| Segment {
-            image: o.image,
-            name: o.name,
-            is_chosen: o.by == choice.order,
-            is_picture: false,
-            action: Do::StoreOrder.action(i as i32),
-        }));
+        // One key: it says how they are ordered, and the next touch orders them the other way.
+        let at = ORDERS.iter().position(|o| o.by == choice.order).unwrap_or(0);
+        parts::pill(orders, Some(ORDERS[at].image), ORDERS[at].name, Look::Raised, Do::StoreOrder.action(((at + 1) % ORDERS.len()) as i32));
     }
     let wide = |o: Obj| unsafe {
         lv_obj_update_layout(o.0);
@@ -223,7 +219,7 @@ fn draw_head(pages: i32) {
         is_picture: true,
         action: Do::StoreSystem.action(i as i32),
     }));
-    if tall { orders.pos(x, y + HEAD_2) } else { orders.pos(x + strip + 12, y) };
+    if tall { orders.pos(x, y + HEAD_2) } else { orders.pos(x + strip + 12, y + 4) };
 }
 
 /// The line under a name: how far it is, that it is here, or how large it is.
@@ -298,6 +294,9 @@ fn draw_empty(is_right: bool) {
         root.plate(x, y + side + 14, side * 3 / 4, 12, t.card, PILL);
         root.plate(x, y + side + 40, side / 3, 12, t.card, PILL);
     }
+    let page = stage();
+    let ring = root.plate(0, 0, 64, 64, t.paper, PILL).align(LV_ALIGN_TOP_MID, 0, (page.page_h + head_foot()) / 2 - 32);
+    unsafe { ui_spin(ring.icon(fixed!(foil_icon_again), t.ink).center().0) };
 }
 
 /// The hub gives homebrew and songs only to a device paired as what it is.

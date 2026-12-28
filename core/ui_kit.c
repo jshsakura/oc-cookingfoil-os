@@ -1,5 +1,7 @@
 #include "art.h"
 #include "assets.h"
+#include "feed.h"
+#include "hub_art.h"
 #include "world.h"
 #include "ui_kit.h"
 #include "src/draw/lv_draw_private.h"
@@ -541,48 +543,109 @@ void ui_ring_lens(const ui_ring_item_t *it, bool own)
 }
 
 #ifdef FOIL_TABLET
-/* Tiles whose picture is still being unpacked: the page comes at once and they fill in, one after the other. */
-enum { LATE = 48 };
-static FOIL_FAR struct { lv_obj_t *tile; char key[128]; } late[LATE];
+/*
+ * Tiles whose picture is not here yet. One that is on the device is unpacked beside the page, one after the other; one
+ * that is not comes from the hub or a feed, and the page puts it on when it has come. Meanwhile a ring goes round where
+ * the letter would be, so that a letter always means: there is no picture.
+ */
+enum { LATE = 48, WAIT_LOOK_MS = 120, WAIT_MOST_MS = 20000 };
+static FOIL_FAR struct {
+    lv_obj_t *tile, *ring;
+    lv_color_t color; /* the tile's own, for when the letter is back */
+    uint32_t since;
+    bool here;        /* on the device */
+    char key[128];
+} late[LATE];
 static bool all_now; /* a page is being taken as a picture, which it is only once */
 void ui_art_now(bool now) { all_now = now; }
+
+static void ring_on(int i, bool on)
+{
+    lv_obj_t *tile = late[i].tile, *letter = lv_obj_get_child(tile, 0);
+    if (on == (late[i].ring != NULL)) return;
+    if (on) {
+        const int side = lv_obj_get_style_width(tile, 0), size = side / 4 < 18 ? 18 : side / 4 > 44 ? 44 : side / 4;
+        lv_obj_t *a = ring_arc(0, 0, size, size < 28 ? 3 : 4);
+        lv_obj_set_parent(a, tile);
+        lv_obj_center(a);
+        lv_obj_set_style_arc_color(a, C(ui.T->pill), LV_PART_MAIN);
+        go_round(a);
+        late[i].ring = a;
+        late[i].color = lv_obj_get_style_bg_color(tile, 0);
+        lv_obj_set_style_bg_color(tile, C(ui.T->line), 0);
+        if (letter) lv_obj_add_flag(letter, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_delete(late[i].ring);
+        late[i].ring = NULL;
+        lv_obj_set_style_bg_color(tile, late[i].color, 0);
+        if (letter) lv_obj_remove_flag(letter, LV_OBJ_FLAG_HIDDEN);
+    }
+}
 
 static void late_gone(lv_event_t *e)
 {
     for (int i = 0; i < LATE; i++) {
-        if (late[i].tile == lv_event_get_target(e)) late[i].tile = NULL;
+        if (late[i].tile == lv_event_get_target(e)) late[i].tile = late[i].ring = NULL;
     }
 }
 
-static bool art_later(lv_obj_t *tile, const char *key, int side)
+/* The picture is there, or never will be. */
+static void late_end(lv_obj_t *tile)
 {
-    if (!ui_wide() || all_now || ui_frozen() || strlen(key) >= sizeof late[0].key || foil_art_ready(key, side)) return false;
     for (int i = 0; i < LATE; i++) {
-        if (late[i].tile) continue;
-        late[i].tile = tile;
-        snprintf(late[i].key, sizeof late[i].key, "%s", key);
-        lv_obj_add_event_cb(tile, late_gone, LV_EVENT_DELETE, NULL);
-        return true;
+        if (late[i].tile != tile) continue;
+        ring_on(i, false);
+        late[i].tile = NULL;
+        lv_obj_remove_event_cb(tile, late_gone);
     }
-    return false;
+}
+
+static bool art_later(lv_obj_t *tile, const char *key, bool here)
+{
+    if (all_now || ui_frozen() || strlen(key) >= sizeof late[0].key) return false;
+    int at = -1;
+    for (int i = LATE - 1; i >= 0; i--) {
+        if (late[i].tile == tile) {
+            late[i].here = here;
+            return true;
+        }
+        if (!late[i].tile) at = i;
+    }
+    if (at < 0) return false;
+    late[at].tile = tile, late[at].ring = NULL, late[at].here = here, late[at].since = lv_tick_get();
+    snprintf(late[at].key, sizeof late[at].key, "%s", key);
+    lv_obj_add_event_cb(tile, late_gone, LV_EVENT_DELETE, NULL);
+    if (here) ring_on(at, true);
+    return true;
 }
 
 void ui_art_tick(void)
 {
+    static uint32_t looked;
+    if (lv_tick_elaps(looked) >= WAIT_LOOK_MS) {
+        looked = lv_tick_get();
+        for (int i = 0; i < LATE; i++) {
+            if (!late[i].tile || late[i].here) continue;
+            /* The hub may be away: then it does not go round for ever. */
+            const bool soon = lv_tick_elaps(late[i].since) < WAIT_MOST_MS && foil_wifi_state() == FOIL_WIFI_UP;
+            ring_on(i, soon && (foil_art_waiting(late[i].key) || foil_story_art_waiting(late[i].key)));
+        }
+    }
     for (int i = 0; i < LATE; i++) {
         lv_obj_t *tile = late[i].tile;
-        if (!tile) continue;
+        if (!tile || !late[i].here) continue;
         const int side = lv_obj_get_style_width(tile, 0);
         if (!foil_art_ready(late[i].key, side)) {
             const foil_ahead_t state = foil_art_ahead(late[i].key);
             if (state == FOIL_AHEAD_WAIT) return;
             if (state == FOIL_AHEAD_FAILED) {
-                late[i].tile = NULL;
+                late_end(tile);
                 continue;
             }
         }
-        late[i].tile = NULL;
-        ui_tile_art(tile, late[i].key);
+        char key[sizeof late[i].key];
+        memcpy(key, late[i].key, sizeof key);
+        ui_tile_art(tile, key);
         return; /* the next one with the next picture */
     }
 }
@@ -593,8 +656,12 @@ bool ui_tile_art(lv_obj_t *tile, const char *key)
     if (!key || !key[0]) return false;
     const int side = lv_obj_get_style_width(tile, 0);
 #ifdef FOIL_TABLET
-    if (ui_wide() && !foil_art_ready(key, side) && !foil_art_has(key)) return false;
-    if (art_later(tile, key, side)) return true;
+    if (ui_wide() && !foil_art_ready(key, side)) {
+        const bool here = foil_art_has(key), later = art_later(tile, key, here);
+        if (!here) return false;
+        if (later) return true;
+    }
+    late_end(tile);
 #endif
     const lv_image_dsc_t *cut = foil_art_cut(key, side, lv_obj_get_style_radius(tile, 0)), *art = cut ? cut : foil_art(key);
     if (!art) return false;
