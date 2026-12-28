@@ -19,6 +19,7 @@ static struct {
     part_t part;
 } fingers[FINGERS];
 static int finger_count;
+static bool middle_only;
 static bool fresh;
 
 static int64_t hint_until;
@@ -85,7 +86,8 @@ static part_t part_of(const foil_play_layout_t *l, const port_point_t *p, int dx
 
 uint32_t foil_glass_read(const foil_play_layout_t *l, const port_point_t *points, int n)
 {
-    uint32_t pad = 0;
+    uint32_t pad = 0, by_key = 0;
+    bool middle = false;
     bool taken[FINGERS] = {false};
     part_t parts[FINGERS];
     if (n > FINGERS) n = FINGERS;
@@ -99,8 +101,8 @@ uint32_t foil_glass_read(const foil_play_layout_t *l, const port_point_t *points
         }
         if (was >= 0) taken[was] = true;
         parts[i] = was >= 0 ? fingers[was].part : fresh ? NOTHING : part_of(l, p, dx, dy);
-        if (parts[i] == PRESSES_A) pad |= FOIL_PAD_A;
-        if (parts[i] == ON_KEYS) pad |= key_under(l, p);
+        if (parts[i] == PRESSES_A) pad |= FOIL_PAD_A, middle = true;
+        if (parts[i] == ON_KEYS) by_key |= key_under(l, p) & FOIL_PAD_A, pad |= key_under(l, p);
         if (parts[i] != STEERS) continue;
         const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, dead = l->picture.h / 12;
         if (ax > dead && ax * 5 > ay * 3) pad |= dx < 0 ? FOIL_PAD_LEFT : FOIL_PAD_RIGHT;
@@ -109,8 +111,10 @@ uint32_t foil_glass_read(const foil_play_layout_t *l, const port_point_t *points
     for (int i = 0; i < n; i++) fingers[i].at = points[i], fingers[i].part = parts[i];
     finger_count = n;
     fresh = false;
+    middle_only = middle && !by_key;
     return pad;
 }
+uint32_t foil_glass_middle(void) { return middle_only ? FOIL_PAD_A : 0; }
 
 static uint8_t covered(float inside) { return (uint8_t) (inside <= 0 ? 0 : inside >= 1 ? 255 : inside * 255); }
 
@@ -152,7 +156,7 @@ static uint16_t blend(uint16_t c, cover_t m, int strength)
     return (uint16_t) (r << 11 | g << 5 | b);
 }
 
-void foil_glass_stamp(uint16_t *fb, int w, int h, uint32_t pad)
+void foil_glass_stamp(uint16_t *fb, int w, int h, uint32_t pad, uint32_t hidden)
 {
     const bool hint = port_us() < hint_until;
     memset(stamped, 0, sizeof stamped);
@@ -162,6 +166,10 @@ void foil_glass_stamp(uint16_t *fb, int w, int h, uint32_t pad)
     const int in = h * 8 / 100 > MARK / 2 ? h * 8 / 100 : MARK / 2;
     const int at[MARKS][2] = {{in, h / 2}, {w - 1 - in, h / 2}, {w / 2, in}, {w / 2, h - 1 - in}, {w / 2, h / 2}};
     for (int i = 0; i < MARKS; i++) {
+        if (hidden & BIT[i]) {
+            level[i] = 0;
+            continue;
+        }
         const int want = pad & BIT[i] ? HELD_LEVEL : hint ? HINT_LEVEL : 0;
         /* It lights at once under a finger and goes quietly. */
         if (level[i] < want) level[i] = pad & BIT[i] || want - level[i] < FADE ? want : level[i] + FADE;

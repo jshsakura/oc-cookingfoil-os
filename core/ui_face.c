@@ -274,7 +274,8 @@ static void face_hands(void)
 static void face_orbit(void)
 {
     f.ring = lv_arc_create(f.all);
-    lv_obj_remove_style(f.ring, NULL, LV_PART_KNOB);
+    lv_obj_remove_style_all(f.ring); /* or the light ground of LVGL's own look comes with it */
+    lv_obj_set_style_arc_rounded(f.ring, false, LV_PART_INDICATOR);
     lv_obj_remove_flag(f.ring, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_size(f.ring, ui.stage, ui.stage);
     lv_obj_center(f.ring);

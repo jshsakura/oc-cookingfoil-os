@@ -48,7 +48,7 @@ static void wait_for(foil_rec_state_t state)
     }
 }
 
-/* A screen that comes in: whatever is sent fits the panel, little is sent twice, no bright rim is left behind, and at the
+/* A screen that comes in: whatever is sent fits the panel, little is sent twice, and at the
  * end all of the round glass shows the new one at its own place. */
 static uint32_t came[466 * 466];
 static int came_wrong, came_sent;
@@ -62,21 +62,16 @@ static void came_piece(void *ctx, int x, int y, int w, int h, int from_x, int fr
     for (int row = 0; row < h; row++) {
         uint32_t *at = &came[(y + row) * 466 + x];
         for (int i = 0; i < w; i++) at[i] = 2 + (uint32_t) ((from_y + row) * 466 + from_x + i);
-        int bright[4];
-        foil_come_bright(&coming_in, y + row, x, w, bright);
-        for (int i = 0; i < 4; i += 2) {
-            came_wrong += bright[i] < 0 || bright[i + 1] > w;
-            for (int k = bright[i]; k < bright[i + 1]; k++) at[k] = 1;
-        }
     }
 }
+static uint32_t plain_keys;
 /* Presses the game sees of `key` in so many frames of `pad`. */
 static int presses(foil_turbo_t *t, uint32_t pad, int frames, uint32_t key)
 {
     int n = 0;
     bool was = false;
     for (int i = 0; i < frames; i++) {
-        const bool down = foil_turbo(t, pad, 16743) & key;
+        const bool down = foil_turbo(t, pad, plain_keys, 16743) & key;
         n += down && !was;
         was = down;
     }
@@ -98,17 +93,25 @@ static void turbo(void)
     presses(&t, 0, 2, FOIL_PAD_A);
     check(presses(&t, FOIL_PAD_RIGHT | FOIL_PAD_B, 600, FOIL_PAD_B) == 1 && !t.on, "with a direction held it never begins");
     check(presses(&t, FOIL_PAD_START, 600, FOIL_PAD_START) == 1, "nor for Start");
+    plain_keys = FOIL_PAD_A;
+    check(presses(&t, FOIL_PAD_A, 600, FOIL_PAD_A) == 1 && !t.on, "the middle of the picture never begins it");
+    plain_keys = 0;
+    presses(&t, 0, 2, FOIL_PAD_A), presses(&t, FOIL_PAD_A, 65, FOIL_PAD_A), presses(&t, 0, 5, FOIL_PAD_A);
+    plain_keys = FOIL_PAD_A;
+    presses(&t, FOIL_PAD_A, 8, FOIL_PAD_A);
+    check(t.on == FOIL_PAD_A, "nor ends it");
+    plain_keys = 0;
 }
 
 static void coming(void)
 {
-    static const int places[][2] = {{233, 233}, {20, 233}, {0, 0}, {465, 300}, {301, 77}};
+    static const int places[][4] = {{203, 203, 263, 263}, {-10, 203, 50, 263}, {60, 300, 406, 372}, {0, 0, 466, 466}, {301, 77, 302, 78}, {430, 280, 500, 460}};
     int missing = 0, most = 0;
     for (int how = FOIL_COME_OPEN; how <= FOIL_COME_DOWN; how++) {
-        for (int p = 0; p < 5; p++) {
+        for (int p = 0; p < 6; p++) {
             memset(came, 0, sizeof came);
             came_sent = 0;
-            foil_come_begin(&coming_in, (foil_come_how_t) how, 466, places[p][0], places[p][1]);
+            foil_come_begin(&coming_in, (foil_come_how_t) how, 466, places[p][0], places[p][1], places[p][2], places[p][3]);
             for (int part = 0; part <= 1000; part += 37 + p) foil_come_step(&coming_in, part, came_piece, NULL);
             foil_come_step(&coming_in, 1000, came_piece, NULL);
             if (how <= FOIL_COME_CLOSE && came_sent > most) most = came_sent;
@@ -123,7 +126,7 @@ static void coming(void)
     printf("COME missing=%d sent=%d%% of the glass\n", missing, most * 100 / (466 * 466));
     check(!came_wrong, "a screen comes in by pieces the panel takes");
     check(most < 466 * 466 * 2, "and a circle sends less than two whole pictures");
-    check(!missing, "at the end all of it is there and no rim is left");
+    check(!missing, "at the end all of it is there");
 }
 
 /* A picture sent in pieces to a glass held four ways: put together it is the whole one turned, and a finger comes back

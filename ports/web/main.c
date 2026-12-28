@@ -151,19 +151,16 @@ static void come_piece(void *ctx, int x, int y, int w, int h, int from_x, int fr
     (void) ctx;
     for (int row = 0; row < h; row++) {
         uint16_t *to = glass + (y + row) * W + x;
-        int bright[4];
         memcpy(to, frame + (from_y + row) * W + from_x, (size_t) w * 2);
-        foil_come_bright(&come.shape, y + row, x, w, bright);
-        for (int i = 0; i < 4; i += 2) for (int k = bright[i]; k < bright[i + 1]; k++) to[k] = FOIL_COME_BRIGHT;
     }
 }
 
 bool port_revealing(void) { return reveal.state != STILL || come.state != COME_STILL; }
-bool port_come(int how, int x, int y)
+bool port_come(int how, const port_box_t *from)
 {
     if (W != SIDE || H != SIDE) return false;
     memcpy(glass, frame, (size_t) (W * H) * 2);
-    foil_come_begin(&come.shape, (foil_come_how_t) how, SIDE, x, y);
+    foil_come_begin(&come.shape, (foil_come_how_t) how, SIDE, from->x1, from->y1, from->x2, from->y2);
     come.began = port_us();
     come.state = COME_DRAWING;
     return true;
@@ -187,7 +184,7 @@ EMSCRIPTEN_KEEPALIVE void web_turn(void) { foil_ui_turn(); }
 static const uint16_t *shown(void)
 {
     if (come.state != COME_STILL) {
-        const int64_t part = (port_us() - come.began) / FOIL_COME_MS;
+        const int64_t part = (port_us() - come.began) / foil_come_ms(come.shape.how);
         if (come.state == COME_COMING) foil_come_step(&come.shape, part > 1000 ? 1000 : (int) part, come_piece, NULL);
         /* A second without a picture: there was nothing to draw. */
         if (part < 1000 || (come.state == COME_DRAWING && part < 3000)) return glass;

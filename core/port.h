@@ -89,9 +89,9 @@ typedef struct { int x1, y1, x2, y2; } port_box_t;
 void port_reveal(const port_box_t *from, const port_box_t *to, bool closing);
 bool port_revealing(void);
 /* The same for the round device: the next picture of the interface is drawn unseen and then comes in as core/come.h
-   says, from or to the place x, y. False when there is no memory for it: it is then simply drawn. Call it after
+   says, out of the box `from` or back into it. False when there is no memory for it: it is then simply drawn. Call it after
    port_turn(). While it is under way port_revealing() is true and the interface should wait. */
-bool port_come(int how, int x, int y);
+bool port_come(int how, const port_box_t *from);
 /* The device is held so many quarter turns to the right from here on; 0 as it was built, 1 and 3 on a short side.
    LVGL's display, the fingers and all that is said here in pixels change with it. What was shown stays as it lies until it is drawn over. */
 void port_turn(int quarters);

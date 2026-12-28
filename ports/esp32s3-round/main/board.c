@@ -602,12 +602,6 @@ static void come_piece(void *ctx, int x, int y, int w, int h, int from_x, int fr
     const foil_turned_t to = foil_turned(quarters, SIZE, x, y, w, h);
     const foil_turned_t from = foil_turned(quarters, SIZE, from_x, from_y, w, h);
     for (int row = 0; row < to.h; row++) memcpy(strip + row * to.w, come.next + (from.y + row) * SIZE + from.x, (size_t) to.w * 2);
-    for (int row = 0; row < h; row++) {
-        int bright[4];
-        foil_come_bright(&come.shape, y + row, x, w, bright);
-        uint16_t *at = strip + to.first + row * to.down;
-        for (int i = 0; i < 4; i += 2) for (int k = bright[i]; k < bright[i + 1]; k++) at[k * to.along] = __builtin_bswap16(FOIL_COME_BRIGHT);
-    }
     push(to.x, to.y, to.w, to.h, strip);
 }
 
@@ -627,13 +621,13 @@ static bool come_further(int part)
 
 bool port_revealing(void) { return come.state != STILL; }
 
-bool port_come(int how, int x, int y)
+bool port_come(int how, const port_box_t *from)
 {
     if (come.state == COMING) come_further(1000);
     if (!strip) return false;
     if (!come.next) come.next = heap_caps_malloc(SIZE * SIZE * 2, MALLOC_CAP_SPIRAM);
     if (!come.next) return false;
-    foil_come_begin(&come.shape, (foil_come_how_t) how, SIZE, x, y);
+    foil_come_begin(&come.shape, (foil_come_how_t) how, SIZE, from->x1, from->y1, from->x2, from->y2);
     come.began = esp_timer_get_time();
     come.steps = come.worst_us = 0;
     come.state = DRAWING;
@@ -654,7 +648,7 @@ bool board_come(void)
         }
         return false;
     }
-    const int64_t part = (now - come.began) / FOIL_COME_MS;
+    const int64_t part = (now - come.began) / foil_come_ms(come.shape.how);
     const bool more = come_further(part > 1000 ? 1000 : (int) part);
     const int took = (int) (esp_timer_get_time() - now);
     come.steps++;

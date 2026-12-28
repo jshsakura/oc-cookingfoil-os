@@ -12,8 +12,10 @@
 void foil_glass_begin(void);
 /* What the fingers press. `l` says where the picture and the keys are. */
 uint32_t foil_glass_read(const foil_play_layout_t *l, const port_point_t *points, int n);
+/* Of what was read last, the A that came from the middle of the picture and not from its key. */
+uint32_t foil_glass_middle(void);
 /* Puts the marks on a picture about to be shown, and takes them off again after. */
-void foil_glass_stamp(uint16_t *fb, int w, int h, uint32_t pad);
+void foil_glass_stamp(uint16_t *fb, int w, int h, uint32_t pad, uint32_t hidden);
 void foil_glass_lift(uint16_t *fb, int w);
 
 /* The battery on a game that takes the whole glass, so that no game has to draw its own.

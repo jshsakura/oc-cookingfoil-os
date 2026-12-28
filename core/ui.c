@@ -223,16 +223,17 @@ static bool backing;
 
 /* Which way the next screen comes in; a swipe or a step back sets it, anything else leaves none. */
 static lv_screen_load_anim_t arrive = LV_SCREEN_LOAD_ANIM_NONE;
-#ifdef FOIL_TABLET
-static bool turning, leaving; /* the same screen with something else on it; a step back */
 /* What was pressed last, on the glass: the next screen grows out of it, and draws together there on the way back. */
 static struct { lv_area_t box; uint32_t at; bool any; } pressed;
+static bool leaving; /* a step back */
+#ifdef FOIL_TABLET
+static bool turning; /* the same screen with something else on it */
 static lv_area_t came_from[S_PLACE + 1];
 #endif
 
-/* Round, a screen opens out of the place that was touched, and the way back closes there again. */
+/* Where the finger was, for what is not a button; and what each screen of the round device came out of. */
 static struct { lv_point_t at; uint32_t since; bool any; } touched;
-static lv_point_t opened_at[S_SPOT + 1];
+static port_box_t opened_at[S_SPOT + 1];
 
 static void step_game(int by)
 {
@@ -267,9 +268,7 @@ static void back(void)
     while (depth && trail[depth - 1] == now) depth--;
     const screen_t to = behind(now);
     backing = now != S_HOME && to != now;
-#ifdef FOIL_TABLET
     leaving = to != now;
-#endif
     /* A step back fades: nothing travels, the screen before is simply there again. */
     go(to, LV_SCREEN_LOAD_ANIM_FADE_IN);
 }
@@ -906,22 +905,28 @@ static void measure(void)
 /* How the round device goes from the screen that is on to `s`. True when it does so by itself. */
 static bool come_in(screen_t s, bool turned)
 {
-    const lv_point_t middle = {ui.x + ui.stage / 2, ui.y + ui.stage / 2};
+    enum { SPOT = 30 }; /* where nothing was pressed that has a size */
+    const int mid = ui.stage / 2;
+    const port_box_t middle = {mid - SPOT, mid - SPOT, mid + SPOT, mid + SPOT};
     if (ui_wide() || frozen.on || s == S_NONE || s == S_PLAY) return false;
-    if (turned) return port_come(FOIL_COME_OPEN, middle.x, middle.y);
+    if (turned) return port_come(FOIL_COME_OPEN, &middle);
     if (now == S_NONE || now == s) return false;
     switch (arrive) {
-    case LV_SCREEN_LOAD_ANIM_MOVE_LEFT: return port_come(FOIL_COME_LEFT, 0, 0);
-    case LV_SCREEN_LOAD_ANIM_MOVE_RIGHT: return port_come(FOIL_COME_RIGHT, 0, 0);
-    case LV_SCREEN_LOAD_ANIM_MOVE_TOP: return port_come(FOIL_COME_UP, 0, 0);
-    case LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM: return port_come(FOIL_COME_DOWN, 0, 0);
-    case LV_SCREEN_LOAD_ANIM_FADE_IN: return port_come(FOIL_COME_CLOSE, opened_at[now].x, opened_at[now].y);
+    case LV_SCREEN_LOAD_ANIM_MOVE_LEFT: return port_come(FOIL_COME_LEFT, &middle);
+    case LV_SCREEN_LOAD_ANIM_MOVE_RIGHT: return port_come(FOIL_COME_RIGHT, &middle);
+    case LV_SCREEN_LOAD_ANIM_MOVE_TOP: return port_come(FOIL_COME_UP, &middle);
+    case LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM: return port_come(FOIL_COME_DOWN, &middle);
     default: break;
     }
+    if (leaving) return port_come(FOIL_COME_CLOSE, opened_at[now].x2 ? &opened_at[now] : &middle);
     const bool fresh = touched.any && lv_tick_elaps(touched.since) < PRESS_MS;
-    opened_at[s] = fresh ? touched.at : middle;
+    const lv_area_t *box = &pressed.box;
+    /* The button itself, if it was one that brought us here and not a finger on a drawn place. */
+    if (fresh && pressed.any && touched.since - pressed.at < 5) opened_at[s] = (port_box_t) {box->x1, box->y1, box->x2 + 1, box->y2 + 1};
+    else if (fresh) opened_at[s] = (port_box_t) {touched.at.x - SPOT, touched.at.y - SPOT, touched.at.x + SPOT, touched.at.y + SPOT};
+    else opened_at[s] = middle;
     touched.any = false;
-    return port_come(FOIL_COME_OPEN, opened_at[s].x, opened_at[s].y);
+    return port_come(FOIL_COME_OPEN, &opened_at[s]);
 }
 
 #ifdef FOIL_TABLET
@@ -1047,10 +1052,11 @@ static void build(screen_t s)
         open_over(s, old != NULL, was_x, turned);
         arrive = LV_SCREEN_LOAD_ANIM_NONE;
     }
-    turning = leaving = false;
+    turning = false;
 #endif
     /* A game draws straight onto the panel, so nothing may still be sliding when it starts. */
     const bool comes = old && come_in(s, other_way && now != S_PLAY);
+    leaving = false;
     const bool moving = !comes && arrive != LV_SCREEN_LOAD_ANIM_NONE && old && now != S_NONE && now != S_PLAY && s != S_PLAY && !frozen.on;
     const bool rising = moving && arrive == LV_SCREEN_LOAD_ANIM_FADE_IN;
     lv_screen_load_anim(ui.root, moving && !rising ? arrive : LV_SCREEN_LOAD_ANIM_NONE, moving && !rising ? ARRIVE_MS : 0, 0, true);
@@ -1162,11 +1168,9 @@ static void press_sound(int act, int n)
 
 void ui_on_action(lv_event_t *e)
 {
-#ifdef FOIL_TABLET
     lv_obj_get_coords(lv_event_get_target_obj(e), &pressed.box);
     pressed.at = lv_tick_get();
     pressed.any = true;
-#endif
     ui_do(lv_event_get_user_data(e));
 }
 
@@ -1294,9 +1298,10 @@ void ui_do(void *action)
             foil_settings_save();
         }
         ui_spot_act(true);
+        leaving = true;
         go(S_WIFI, LV_SCREEN_LOAD_ANIM_FADE_IN);
         break;
-    case A_SPOT_DROP: ui_spot_act(false); go(foil_wifi_spots() ? S_SPOTS : S_WIFI, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
+    case A_SPOT_DROP: ui_spot_act(false); leaving = true; go(foil_wifi_spots() ? S_SPOTS : S_WIFI, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
     case A_PAIR:
         if (n) foil_hub_forget(); /* what the hub knows this device as is told only when it is paired anew */
         foil_hub_pair_begin();
@@ -1591,7 +1596,7 @@ void foil_ui_key(foil_key_t key, bool long_press)
         wanted = S_PLAY;
     } else if (now == S_MENU) {
         if (under != S_NONE) {
-            peeking = true;
+            peeking = leaving = true;
             go(under, LV_SCREEN_LOAD_ANIM_FADE_IN);
             under = S_NONE;
         } else if (!ui_wide()) {

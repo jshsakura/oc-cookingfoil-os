@@ -11,25 +11,25 @@
 #include <stdint.h>
 
 typedef enum {
-    FOIL_COME_OPEN,  /* a circle grows out of a place */
+    FOIL_COME_OPEN,  /* what was pressed grows until it is the glass */
     FOIL_COME_CLOSE, /* the old screen draws together into it */
     FOIL_COME_LEFT, FOIL_COME_RIGHT, FOIL_COME_UP, FOIL_COME_DOWN, /* the new one moves this way, over the old */
 } foil_come_how_t;
 
 typedef struct {
     foil_come_how_t how;
-    int side, x, y; /* of the glass; the place */
+    int side;       /* of the glass */
+    int x1, x2, y, r; /* what was pressed, as a bar with round ends: from the middle of one end to that of the other */
     int far;        /* the way there is to go */
     int at;         /* and how much of it was gone */
-    int edge;       /* the circle that parts the two screens now; -1 for none, and then nothing is bright */
 } foil_come_t;
 
-/* What was at from_x, from_y of the new screen goes to x, y; then foil_come_bright() tells what to paint over. */
+/* What was at from_x, from_y of the new screen goes to x, y. */
 typedef void foil_come_piece_t(void *ctx, int x, int y, int w, int h, int from_x, int from_y);
 
-enum { FOIL_COME_BAND = 4, FOIL_COME_SHEET = 24, FOIL_COME_RIM = 3 };
-#define FOIL_COME_MS 320
-#define FOIL_COME_BRIGHT 0xfe07 /* the rim, the butter of the interface */
+enum { FOIL_COME_BAND = 4, FOIL_COME_SHEET = 24 };
+/* Going back is quicker than going in. */
+static inline int foil_come_ms(foil_come_how_t how) { return how == FOIL_COME_CLOSE ? 200 : 260; }
 
 static inline int foil_come_root(int v)
 {
@@ -39,57 +39,49 @@ static inline int foil_come_root(int v)
     return r;
 }
 
-/* Where a circle meets the rows y to y + h, at the widest of them or the narrowest, kept within the glass and on even
- * pixels. */
-static inline void foil_come_chord(const foil_come_t *c, int r, int y, int h, bool widest, int *x1, int *x2)
+/* Where the bar, grown so far, meets the rows y to y + h, at the widest of them or the narrowest, kept within the glass
+ * and on even pixels. Nothing of it at 0; at `far` it is all of the glass. */
+static inline void foil_come_chord(const foil_come_t *c, int grown, int y, int h, bool widest, int *x1, int *x2)
 {
     const int half = c->side / 2, last = y + h - 1;
     /* The glass itself, where it is widest in these rows. */
     const int off = y >= half ? y - half : last < half ? half - last : 0;
     const int glass = foil_come_root(half * half - off * off) + 2;
-    const int above = c->y - y, below = last - c->y;
+    const int r = c->r + (half + 6 - c->r) * grown / c->far, middle = c->y + (half - c->y) * grown / c->far;
+    const int above = middle - y, below = last - middle;
     const int near = above < 0 ? -above : below < 0 ? -below : 0, away = above > below ? above : below, dy = widest ? near : away;
-    const int reach = r > 0 && dy < r ? foil_come_root(r * r - dy * dy) : -1;
-    int a = c->x - reach, b = c->x + reach;
+    *x1 = *x2 = half & ~1;
+    if (grown <= 0 || dy >= r) return;
+    const int reach = foil_come_root(r * r - dy * dy);
+    int a = c->x1 + (half - c->x1) * grown / c->far - reach, b = c->x2 + (half - c->x2) * grown / c->far + reach;
     if (a < half - glass) a = half - glass;
     if (b > half + glass) b = half + glass;
     if (a < 0) a = 0;
     if (b > c->side) b = c->side;
     if (widest) a &= ~1, b = (b + 1) & ~1;
     else a = (a + 1) & ~1, b &= ~1;
-    if (reach < 0 || a >= b) a = b = c->x & ~1;
-    *x1 = a, *x2 = b;
+    if (a < b) *x1 = a, *x2 = b;
 }
 
-/* Half of what row y has of a circle, -1 for nothing. */
-static inline int foil_come_reach(const foil_come_t *c, int r, int y)
+/* The box is what was pressed; the four directions do not ask for it. */
+static inline void foil_come_begin(foil_come_t *c, foil_come_how_t how, int side, int x1, int y1, int x2, int y2)
 {
-    const int dy = y - c->y;
-    return r > 0 && dy * dy < r * r ? foil_come_root(r * r - dy * dy) : -1;
+    const int half = side / 2, w = x2 - x1, h = y2 - y1;
+    int r = (w < h ? w : h) / 2;
+    r = r < 12 ? 12 : r > half ? half : r;
+    /* It has to lie within the glass, for it only grows. */
+    const int room = half + 4 - r;
+    int y = (y1 + y2) / 2 - half;
+    y = y < -room ? -room : y > room ? room : y;
+    const int wide = foil_come_root(room * room - y * y);
+    int a = x1 + r - half, b = x2 - r - half;
+    if (a > b) a = b = (a + b) / 2;
+    a = a < -wide ? -wide : a > wide ? wide : a;
+    b = b < -wide ? -wide : b > wide ? wide : b;
+    *c = (foil_come_t) {.how = how, .side = side, .x1 = half + a, .x2 = half + b, .y = half + y, .r = r, .far = side};
 }
 
-/* The part of row y, from x on and w wide, that is the bright rim: one piece on the left and one on the right, either
- * may be empty. As places in the row, from x1 to x2 and from x3 to x4. What a piece holds past the rim, for it is cut in
- * steps, is the new screen, whose ground is that of the old one. */
-static inline void foil_come_bright(const foil_come_t *c, int y, int x, int w, int bright[4])
-{
-    bright[0] = bright[1] = bright[2] = bright[3] = 0;
-    if (c->edge < 0) return;
-    const int inner = foil_come_reach(c, c->how == FOIL_COME_OPEN ? c->edge : c->edge - FOIL_COME_RIM, y);
-    const int outer = foil_come_reach(c, c->how == FOIL_COME_OPEN ? c->edge + FOIL_COME_RIM : c->edge, y);
-    if (outer < 0) return;
-    const int at[4] = {c->x - outer, inner < 0 ? c->x : c->x - inner, inner < 0 ? c->x : c->x + inner, c->x + outer};
-    for (int i = 0; i < 4; i++) bright[i] = at[i] - x < 0 ? 0 : at[i] - x > w ? w : at[i] - x;
-}
-
-static inline void foil_come_begin(foil_come_t *c, foil_come_how_t how, int side, int x, int y)
-{
-    *c = (foil_come_t) {.how = how, .side = side, .x = x < 0 ? 0 : x >= side ? side - 1 : x, .y = y < 0 ? 0 : y >= side ? side - 1 : y};
-    const int dx = c->x - side / 2, dy = c->y - side / 2;
-    c->far = how <= FOIL_COME_CLOSE ? side / 2 + foil_come_root(dx * dx + dy * dy) + 6 : side;
-}
-
-/* All between two circles, rows by rows, on the left and on the right. */
+/* All between two sizes of it, rows by rows, on the left and on the right. */
 static inline void foil_come_ring(const foil_come_t *c, int small, int big, foil_come_piece_t *piece, void *ctx)
 {
     for (int y = 0; y < c->side; y += FOIL_COME_BAND) {
@@ -113,14 +105,10 @@ static inline void foil_come_step(foil_come_t *c, int part, foil_come_piece_t *p
     if (c->how > FOIL_COME_CLOSE) to &= ~1;
     if (to <= c->at) return;
     const int s = c->side;
-    c->edge = -1;
     if (c->how == FOIL_COME_OPEN) {
-        if (to < c->far) c->edge = to;
-        foil_come_ring(c, c->at, to < c->far ? to + FOIL_COME_RIM : to, piece, ctx);
+        foil_come_ring(c, c->at, to, piece, ctx);
     } else if (c->how == FOIL_COME_CLOSE) {
-        const int was = c->far - c->at, is = c->far - to;
-        if (is > 0) c->edge = is;
-        foil_come_ring(c, is > FOIL_COME_RIM ? is - FOIL_COME_RIM : 0, was, piece, ctx);
+        foil_come_ring(c, c->far - to, c->far - c->at, piece, ctx);
     } else {
         /* All of the new sheet that is in sight, for it has moved. */
         const int hidden = s - to;

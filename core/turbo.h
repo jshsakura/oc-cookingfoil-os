@@ -18,8 +18,9 @@ typedef struct {
     uint32_t held_us[32], beat_us;
 } foil_turbo_t;
 
-/* What the game is told of `pad`, once for every frame. */
-static inline uint32_t foil_turbo(foil_turbo_t *t, uint32_t pad, uint32_t frame_us)
+/* What the game is told of `pad`, once for every frame. `plain` are keys that were pressed in another place than on the
+ * key itself: they neither begin it nor end it. */
+static inline uint32_t foil_turbo(foil_turbo_t *t, uint32_t pad, uint32_t plain, uint32_t frame_us)
 {
     const uint32_t ways = FOIL_PAD_LEFT | FOIL_PAD_RIGHT | FOIL_PAD_UP | FOIL_PAD_DOWN;
     t->beat_us = t->on ? (t->beat_us + frame_us) % (2 * TURBO_HALF_US) : 0;
@@ -27,7 +28,7 @@ static inline uint32_t foil_turbo(foil_turbo_t *t, uint32_t pad, uint32_t frame_
     for (int i = 0; i < 32; i++) {
         const uint32_t key = 1u << i;
         if (!(key & TURBO_KEYS)) continue;
-        const uint32_t down = pad & key;
+        const uint32_t down = pad & key & ~plain;
         if (t->on & key) {
             if (!down) t->left |= key;
             else if (t->left & key) t->on &= ~key, t->left &= ~key, t->over |= key;
@@ -36,7 +37,7 @@ static inline uint32_t foil_turbo(foil_turbo_t *t, uint32_t pad, uint32_t frame_
         }
         if (!down || (pad & ways) || ((t->on | t->over) & key)) t->held_us[i] = 0;
         else if ((t->held_us[i] += frame_us) >= TURBO_AFTER_US) t->on |= key, t->held_us[i] = 0;
-        if (t->over & key) out &= ~key;
+        if (t->over & key & ~plain) out &= ~key;
         else if (t->on & key) out = t->beat_us < TURBO_HALF_US ? out | key : out & ~key;
     }
     return out;

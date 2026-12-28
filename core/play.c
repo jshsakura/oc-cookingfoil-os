@@ -344,7 +344,7 @@ static void *run(void *unused)
         foil_input_t in = {.pad = keys};
         read_touch(&in);
         pressed = in.pad;
-        if (!layout.bare) in.pad = foil_turbo(&turbo, in.pad, engine->frame_us);
+        if (!layout.bare) in.pad = foil_turbo(&turbo, in.pad, layout.glass ? foil_glass_middle() : 0, engine->frame_us);
         turned = turbo.on;
         const int64_t engine_began = port_us();
         stored = false;
@@ -361,7 +361,7 @@ static void *run(void *unused)
             /* Looking through a picture for what changed costs time and battery, so one the engine
              * left alone is only sent now and then: the interface may have drawn over it. */
             if (!engine->changed || engine->changed() || still >= STILL_MAX) {
-                if (layout.glass) foil_glass_stamp(picture, engine->width, engine->height, in.pad);
+                if (layout.glass) foil_glass_stamp(picture, engine->width, engine->height, pressed, turned);
                 if (layout.bare) foil_glass_battery(picture, engine->width, engine->height, engine->fit != NULL);
                 if (engine->fit) foil_glass_key(picture, engine->width);
                 port_game_present(picture);

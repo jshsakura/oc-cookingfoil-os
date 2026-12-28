@@ -540,11 +540,10 @@ void ui_play_tick(void)
     bool a = false, b = false, x = false, y = false, left = false, right = false, start = false, select = false, arm[4] = {false};
     const int n = port_touch(points, 5);
     charge_tick();
-    /* One that presses itself goes up and down for the eye too, slower than it does for the game. */
-    const uint32_t turbo = foil_play_turbo(), beat = lv_tick_get() / 150 & 1 ? turbo : 0;
-    tint(turbo);
+    /* One that presses itself only wears its colour: going up and down it would draw the eye from the game. */
+    tint(foil_play_turbo());
     if (!l->dpad.w) {
-        const uint32_t pad = (foil_play_pressed() & ~turbo) | beat;
+        const uint32_t pad = foil_play_pressed();
         hold(keys.a, pad & FOIL_PAD_A);
         hold(keys.b, pad & FOIL_PAD_B);
         hold(keys.start, pad & FOIL_PAD_START);
@@ -569,10 +568,10 @@ void ui_play_tick(void)
         arm[2] |= dy < -dead;
         arm[3] |= dy > dead;
     }
-    hold(keys.a, turbo & FOIL_PAD_A ? beat & FOIL_PAD_A : a);
-    hold(keys.b, turbo & FOIL_PAD_B ? beat & FOIL_PAD_B : b);
-    hold(keys.x, turbo & FOIL_PAD_X ? beat & FOIL_PAD_X : x);
-    hold(keys.y, turbo & FOIL_PAD_Y ? beat & FOIL_PAD_Y : y);
+    hold(keys.a, a);
+    hold(keys.b, b);
+    hold(keys.x, x);
+    hold(keys.y, y);
     hold(keys.l, left);
     hold(keys.r, right);
     hold(keys.start, start);

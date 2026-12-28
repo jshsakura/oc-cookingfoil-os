@@ -126,24 +126,21 @@ static void come_piece(void *ctx, int x, int y, int w, int h, int from_x, int fr
     for (int row = 0; row < h; row++) {
         uint16_t *to = come.glass + (y + row) * W + x;
         memcpy(to, frame + (from_y + row) * W + from_x, (size_t) w * 2);
-        int bright[4];
-        foil_come_bright(&come.shape, y + row, x, w, bright);
-        for (int i = 0; i < 4; i += 2) for (int k = bright[i]; k < bright[i + 1]; k++) to[k] = FOIL_COME_BRIGHT;
     }
 }
 static void come_tick(void)
 {
     if (come.state != COME_MOVING) return;
-    const int part = (int) ((port_us() - come.began) / FOIL_COME_MS);
+    const int part = (int) ((port_us() - come.began) / foil_come_ms(come.shape.how));
     foil_come_step(&come.shape, part, come_piece, NULL);
     if (part >= 1000) come.state = COME_STILL;
 }
-bool port_come(int how, int x, int y)
+bool port_come(int how, const port_box_t *from)
 {
     if (W != H || !round_screen || getenv("FOIL_NO_COME")) return false;
     if (!come.glass) come.glass = malloc((size_t) W * H * 2);
     if (come.state != COME_MOVING) memcpy(come.glass, frame, (size_t) W * H * 2);
-    foil_come_begin(&come.shape, (foil_come_how_t) how, W, x, y);
+    foil_come_begin(&come.shape, (foil_come_how_t) how, W, from->x1, from->y1, from->x2, from->y2);
     come.state = COME_DRAWING;
     return true;
 }
