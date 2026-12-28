@@ -1,6 +1,7 @@
 /*
- * The music on the device: MP3 files in the folder `music`, beside the games and on the card. Its owner puts them there.
- * Only the tablet has a player (FOIL_TABLET); elsewhere foil_music_quiet() is all there is, and it is nothing.
+ * The music on the device: MP3, Opus, FLAC and WAV files in the folder `music`, beside the games and on the card. Its
+ * owner puts them there, or the store does. A board without a player (FOIL_MUSIC) has foil_music_quiet() alone, and it
+ * does nothing.
  *
  * Threads. One looks for songs and unpacks covers, one takes the sound in, one plays it. Everything here is for the
  * interface's thread, except foil_music_quiet(). What was found is taken over in foil_music_tick(), so a pointer
@@ -11,7 +12,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef FOIL_TABLET
+#if defined FOIL_TABLET && !defined FOIL_MUSIC
+#define FOIL_MUSIC 1
+#endif
+#ifdef FOIL_MUSIC
 
 #include "lvgl.h"
 
@@ -19,7 +23,12 @@ typedef struct {
     char id[24], title[120], artist[80];
     int seconds;
     bool cover;
+    uint8_t kind;      /* foil_tune_kind_t */
+    uint8_t grain;     /* a place in the file may only be so many bytes from `head`, 0 for any */
+    uint32_t head;     /* where the sound begins in the file, as far as it is known */
+    uint32_t a_second; /* bytes of it, 0 when that is only learnt by playing */
 } foil_song_t;
+typedef enum { FOIL_TUNE_MP3, FOIL_TUNE_WAV, FOIL_TUNE_FLAC, FOIL_TUNE_OPUS } foil_tune_kind_t;
 
 typedef struct {
     foil_song_t song; /* an empty id when nothing was chosen */
@@ -51,6 +60,15 @@ const uint16_t *foil_music_whole(const char *id);
 /* The same, round, for the middle of a record. One at a time. */
 const lv_image_dsc_t *foil_music_label(const char *id);
 
+#if !defined FOIL_TABLET || FOIL_TABLET != 2
+/* The same large and square, FOIL_DISC a side, for the record that fills the round glass. One at a time; NULL when there
+ * is none or it is not here yet. */
+enum { FOIL_DISC = 224 };
+const uint16_t *foil_music_disc(const char *id);
+#endif
+/* Is it known that this song has no cover that can be shown? */
+bool foil_music_bare(const char *id);
+
 /* Plays the list from here on. */
 void foil_music_play(int index);
 void foil_music_toggle(void);
@@ -71,7 +89,11 @@ void foil_music_lift(bool lifted);
 
 /* Pauses and gives the speaker back before it returns, for a game or a recording. Safe from any thread. */
 void foil_music_quiet(void);
+/* The same, and what the player holds in memory is given back too: a game needs it. It is taken anew for the next song,
+ * which then begins from its start. */
+void foil_music_drop(void);
 
 #else
 static inline void foil_music_quiet(void) {}
+static inline void foil_music_drop(void) {}
 #endif

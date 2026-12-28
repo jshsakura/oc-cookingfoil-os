@@ -1,12 +1,13 @@
-# The parts written in Rust, as one static library: foil_rust(<name of the variable for its path> [TABLET] [CORES <folder in rust/cores>...] [FILES <the same>...])
+# The parts written in Rust, as one static library: foil_rust(<name of the variable for its path> [TABLET] [MUSIC] [CORES <folder in rust/cores>...] [FILES <the same>...])
 # TABLET adds the tablet's screens; the sources that call them are then built with FOIL_TABLET.
+# MUSIC adds the music player alone, for a board without them.
 # CORES plugs in consoles written against core/foil_core.h. Who builds may name more in FOIL_CORES_PLUGGED, "gb nes".
 # FILES (or FOIL_CORES_FILED) only builds them, for a file of their own: tools/core_file.py.
 # <variable>_plugged is then what core/core_engine.c is to be built with. The page for the web has none yet.
 # Set FOIL_RUST (or the environment) to a toolchain that knows the chip: Xtensa needs Espressif's own,
 # https://github.com/esp-rs/rust-build. Everything else builds with the ordinary one.
 function(foil_rust out)
-  cmake_parse_arguments(PARSE_ARGV 1 with "TABLET" "" "CORES;FILES")
+  cmake_parse_arguments(PARSE_ARGV 1 with "TABLET;MUSIC" "" "CORES;FILES")
   set(cores ${with_CORES} $ENV{FOIL_CORES_PLUGGED})
   set(filed ${with_FILES} $ENV{FOIL_CORES_FILED})
   separate_arguments(cores)
@@ -21,7 +22,9 @@ function(foil_rust out)
     if(NOT place)
       set(place $ENV{HOME}/app/toolchains/rust-xtensa/esp)
     endif()
-    list(APPEND run RUSTC=${place}/bin/rustc ${place}/bin/cargo build -Zbuild-std=core)
+    list(APPEND run RUSTC=${place}/bin/rustc ${place}/bin/cargo build -Zbuild-std=core
+      # The compiler for this chip gives up on the MP3 decoder at any higher level ("Cannot select").
+      --config profile.release.package.nanomp3-core.opt-level=1)
   elseif(CONFIG_IDF_TARGET_ESP32P4)
     set(target riscv32imafc-unknown-none-elf)
     list(APPEND run cargo +stable build)
@@ -59,6 +62,11 @@ function(foil_rust out)
     file(GLOB screens CONFIGURE_DEPENDS ${crate}/../tablet/src/*.rs ${crate}/../tablet/Cargo.toml
       ${crate}/../paint/src/*.rs ${crate}/../paint/Cargo.toml)
     list(APPEND sources ${screens})
+  endif()
+  if(with_TABLET OR with_MUSIC)
+    list(APPEND run --features music)
+    file(GLOB sound CONFIGURE_DEPENDS ${crate}/../sound/src/*.rs ${crate}/../sound/Cargo.toml)
+    list(APPEND sources ${sound})
   endif()
   add_custom_command(OUTPUT ${lib} COMMAND ${run} --release --lib --quiet --target ${target} --manifest-path ${crate}/Cargo.toml
     DEPENDS ${sources} VERBATIM)

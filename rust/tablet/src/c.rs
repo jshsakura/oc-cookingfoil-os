@@ -510,6 +510,10 @@ pub struct foil_song_t {
     pub artist: [core::ffi::c_char; 80usize],
     pub seconds: core::ffi::c_int,
     pub cover: bool,
+    pub kind: u8,
+    pub grain: u8,
+    pub head: u32,
+    pub a_second: u32,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]

@@ -422,6 +422,9 @@ static void send(int c)
 
 bool foil_play_start(const foil_game_t *game, const foil_play_layout_t *where, bool resume)
 {
+#ifndef FOIL_TABLET
+    foil_music_drop(); /* it needs what the player holds */
+#endif
     foil_game_path(game, game_path, sizeof game_path);
     foil_save_path(game, save_path, sizeof save_path);
     layout = *where;

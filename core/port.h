@@ -101,7 +101,7 @@ void port_both(void (*work)(void *), void *ctx);
 
 /* 32 kHz stereo. The write waits while the speaker is still busy, which paces the game. */
 bool port_audio_open(void);
-/* The same at another rate, for music. Only a tablet has it. */
+/* The same at another rate, for music. */
 bool port_audio_open_at(int rate);
 void port_audio_write(const int16_t *stereo, int frames);
 void port_audio_close(void);

@@ -43,6 +43,8 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
   file(GLOB CORE CONFIGURE_DEPENDS ${ROOT}/core/*.c)
   # The WebP decoder for posters; core/art.c is its only user.
   include(${ROOT}/ports/libwebp.cmake)
+  # Songs in Opus; core/music_opus.c is its only user.
+  include(${ROOT}/ports/opus.cmake)
   include(${ROOT}/ports/pack.cmake)
   foil_pack(PACKED)
   set(wamr_includes ${IWASM_DIR}/include ${UTILS_SHARED_DIR} ${PLATFORM_SHARED_DIR}
@@ -56,7 +58,7 @@ if(target STREQUAL "esp32p4")
 endif()
 
 idf_component_register(
-  SRCS assets_idf.c update_idf.c code_idf.c ${CORE} ${ASSETS} ${GB} ${W4} ${NES} ${WAMR} ${LIBWEBP_SRC}
+  SRCS assets_idf.c update_idf.c code_idf.c ${CORE} ${ASSETS} ${GB} ${W4} ${NES} ${WAMR} ${LIBWEBP_SRC} ${OPUS_SRC}
   INCLUDE_DIRS ${ROOT}/core
   PRIV_INCLUDE_DIRS ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4 ${wamr_includes}
   REQUIRES lvgl pthread esp_timer lwip
@@ -84,7 +86,8 @@ if(CONFIG_IDF_TARGET_ESP32P4)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE FOIL_CORE_FILES=1)
   target_compile_definitions(${COMPONENT_LIB} PUBLIC FOIL_TABLET=2 FOIL_BOARD="ws-p4-lcd-7b" FOIL_CHIP="esp32p4")
 else()
-  foil_rust(rust)
+  foil_rust(rust MUSIC)
+  target_compile_definitions(${COMPONENT_LIB} PUBLIC FOIL_MUSIC=1)
 endif()
 target_link_libraries(${COMPONENT_LIB} INTERFACE foil_rust)
 if(rust_plugged)

@@ -140,6 +140,7 @@ static bool rest_lit; /* the lock screen was touched, or just woke: bright for a
 static bool resting, choosing;
 /* A new version put in while the glass was dark: it starts dark too, shows that it works, and goes back to sleep. */
 static bool quiet;
+bool ui_dark;
 static uint32_t rest_since;
 
 const char *ui_waiting_game(void) { return foil_play_state() == FOIL_PLAY_PAUSED && picked < foil_game_count ? foil_games[picked].name : NULL; }
@@ -1472,6 +1473,7 @@ static void nap(void)
     const bool rested = ui_wide() || foil_net_rest(true);
     foil_play_keep();
     foil_chime_hush();
+    if (!ui_wide()) foil_music_quiet(); /* the chip stops, and the song with it */
     port_sleep();
     if (!ui_wide()) foil_net_rest(rested);
     rest_lit = true;
@@ -1748,6 +1750,19 @@ void foil_ui_tick(void)
     const bool desk = now == S_CLOCK && !choosing && lock_back == S_NONE;
     const bool locked = now == S_CLOCK && !choosing && !desk;
     const uint32_t after_ms = ui_wide() ? (uint32_t) foil_settings.dark * 60000 : locked ? LOCK_STAY_MS : plugged ? REST_AFTER_MS : REST_AFTER_BAT_MS;
+    /* While a song plays the chip stays up and only the glass goes dark. */
+    static bool unlit;
+    if (!ui_wide() && ui_disc_plays()) {
+        const bool late = after_ms && lv_display_get_inactive_time(NULL) > after_ms;
+        if (late && !unlit) port_brightness(0);
+        if (!late && unlit) {
+            port_brightness(lit());
+            for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) lv_indev_wait_release(in);
+        }
+        ui_dark = unlit = late;
+        return;
+    }
+    if (unlit) ui_dark = unlit = false, lv_display_get_inactive_time(NULL) > after_ms ? (void) 0 : port_brightness(lit());
     if (resting) {
         if (!plugged) return nap();
         if (rest_lit && lv_tick_elaps(rest_since) > LOCK_STAY_MS) {

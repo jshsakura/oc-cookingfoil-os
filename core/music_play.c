@@ -2,7 +2,8 @@
  * The sound: read from the file by one thread, played by another, with a ring between them. What was unpacked
  * stays for a while in the groove, so that a hand can turn the record back without reading it again.
  */
-#ifdef FOIL_TABLET
+#include "music.h"
+#ifdef FOIL_MUSIC
 
 #include "music_inner.h"
 
@@ -16,16 +17,7 @@
 #include "engine.h"
 #include "port.h"
 
-/* rust/tablet/src/tune.rs */
-typedef struct {
-    size_t used, frames;
-    uint32_t rate;
-} tune_t;
-size_t foil_tune_size(void);
-void foil_tune_start(void *at);
-tune_t foil_tune_next(void *at, const uint8_t *mp3, size_t size, bool ended, int16_t *out);
-
-/* rust/tablet/src/hand.rs, which says what each is. */
+/* rust/sound/src/hand.rs, which says what each is. */
 typedef struct {
     int64_t at, tail, head, first, last;
     float part, v, speed, gap, age, low, pop;
@@ -36,15 +28,24 @@ typedef struct {
 bool foil_hand_play(hand_t *hand, const int16_t *ring, uint32_t rate, int16_t *out, size_t frames);
 
 enum {
+#if CONFIG_IDF_TARGET_ESP32S3 /* a quarter of the tablet's memory */
+    RING = 128 * 1024,
+    GROOVE = 1 << 18,
+#else
     RING = 512 * 1024,
+    GROOVE = 1 << 20,   /* unpacked sound kept for a hand on the record, about 23 seconds; RING in hand.rs */
+#endif
     WORK = 32 * 1024,
     BEGIN = 48 * 1024,  /* this much has to be there before the first note, and after a drought */
-    SAMPLES = 2304,     /* what one frame can hold, both sides */
-    ENOUGH = 16 * 1024, /* the decoder takes a step with this much, see tune.rs */
+    ENOUGH = 16 * 1024, /* the decoder takes a step with this much, see mp3.rs */
     TAG = 10,
-    GROOVE = 1 << 20,   /* unpacked sound kept for a hand on the record, about 23 seconds; RING in hand.rs */
     PLAIN_PIECE = 576,  /* what the speaker gets at once: a hand is felt after no more than this */
     HAND_PIECE = 240,
+#if CONFIG_IDF_TARGET_ESP32S3
+    SPARE = 4,          /* a part of a second that is always unpacked before the needle: the glass takes its time */
+#else
+    SPARE = 0,
+#endif
     AHEAD_S = 2,        /* unpacked before the needle while a hand is on the record */
 };
 
@@ -58,6 +59,8 @@ static struct {
     bool want, open; /* somebody pressed play; the speaker is ours */
     /* Goes up when the stream has to start anew: another song, or another place in it. */
     int epoch, fed;
+    bool anew;   /* and it is another song, whose headers come first */
+    bool opened; /* they are known */
     int from_ms, ms;
     size_t offset;
     uint8_t *ring;
@@ -177,15 +180,19 @@ static void begin(int ms)
     play.ended = play.failed = false;
     play.dry = true;
     play.from_ms = play.ms = ms;
-    play.offset = ms ? play.head + (size_t) ((int64_t) ms * play.bytes_a_second / 1000) : 0;
+    size_t in = ms ? (size_t) ((int64_t) ms * play.bytes_a_second / 1000) : 0;
+    if (play.song.grain) in -= in % play.song.grain;
+    play.offset = ms ? play.head + in : 0;
+    play.anew = !play.offset;
     tell();
 }
 
 static void choose(const foil_song_t *song)
 {
     play.song = *song;
-    play.head = 0;
-    play.bytes_a_second = 0;
+    play.opened = false;
+    play.head = song->head;
+    play.bytes_a_second = (int) song->a_second;
     begin(0);
 }
 
@@ -208,11 +215,13 @@ static struct {
     int16_t *groove;
     hand_t needle;     /* where in the groove, counted since the stream began */
     uint8_t work[WORK];
-    size_t have, used;
-    int16_t sound[SAMPLES], out[PLAIN_PIECE * 2];
+    size_t have, used, front; /* front: of the used, what stood before the first sound */
+    int16_t sound[MUSIC_MOST], out[PLAIN_PIECE * 2];
     int epoch;
+    uint8_t kind;
     uint32_t rate;     /* of the song; 0 until its first frame */
     uint32_t speaker;  /* what the speaker runs at */
+    bool busy;         /* the lock is let go of, but what is here is in use */
     bool over;         /* everything there is lies in the groove */
 } *horn;
 
@@ -252,9 +261,12 @@ static bool speak(int frames)
 {
     const int epoch = horn->epoch;
     for (int i = 0; i < frames * 2; i++) horn->out[i] = (int16_t) (horn->out[i] * foil_settings.volume / 100);
+    horn->busy = true;
     let();
     port_audio_write(horn->out, frames);
     hold();
+    horn->busy = false;
+    tell();
     return epoch == play.epoch;
 }
 
@@ -267,6 +279,7 @@ static void engrave(const tune_t *t)
         n->at = n->head = 0;
         n->first = -(int64_t) play.from_ms * t->rate / 1000;
         horn->rate = t->rate;
+        horn->front = horn->used - t->used;
     }
     for (size_t i = 0; i < t->frames; i++) {
         int16_t *to = horn->groove + ((size_t) (n->head + (int64_t) i) & (GROOVE - 1)) * 2;
@@ -276,7 +289,7 @@ static void engrave(const tune_t *t)
     n->head += (int64_t) t->frames;
     n->tail = n->head > GROOVE ? n->head - GROOVE : 0;
     n->last = n->head;
-    if (n->head > 2 * (int64_t) t->rate) play.bytes_a_second = (int) ((int64_t) horn->used * t->rate / n->head);
+    if (!play.song.a_second && n->head > 2 * (int64_t) t->rate) play.bytes_a_second = (int) ((int64_t) (horn->used - horn->front) * t->rate / n->head);
 }
 
 /* Unpacks one piece into the groove. The lock is let go of meanwhile. False when there is nothing to unpack. */
@@ -298,15 +311,18 @@ static bool unpack(void)
     if (!horn->have) return horn->over = true, false;
     const int epoch = horn->epoch;
     const bool ended = play.ended && play.in == play.out;
+    horn->busy = true;
     let();
-    const tune_t t = foil_tune_next(horn->decoder, horn->work, horn->have, ended, horn->sound);
+    const tune_t t = (horn->kind == FOIL_TUNE_OPUS ? foil_opus_next : foil_tune_next)(horn->decoder, horn->work, horn->have, ended, horn->sound);
     memmove(horn->work, horn->work + t.used, horn->have - t.used);
     horn->have -= t.used;
     hold();
+    horn->busy = false;
+    tell();
     if (epoch != play.epoch) return true;
     horn->used += t.used;
-    if (t.frames) engrave(&t);
-    if (!t.used && play.in == play.out && !play.ended) play.dry = true; /* the rest of a frame is still under way */
+    if (t.frames) engrave(&t), play.opened = true;
+    if (!t.used && !t.frames && play.in == play.out && !play.ended) play.dry = true; /* the rest of a frame is still under way */
     return !play.dry;
 }
 
@@ -364,17 +380,24 @@ static void *sound(void *ctx)
     hold();
     for (;;) {
         hand_t *n = &horn->needle;
+        if (!play.ring) {
+            pthread_cond_wait(&play.moved, &play.lock); /* the memory was given back */
+            continue;
+        }
         if (play.epoch != horn->epoch) {
             horn->epoch = play.epoch;
             horn->have = horn->used = 0;
             horn->rate = 0;
             horn->over = false;
             *n = (hand_t) {.seed = 1};
-            foil_tune_start(horn->decoder);
+            horn->kind = play.song.kind;
+            if (horn->kind == FOIL_TUNE_OPUS) (play.anew ? foil_opus_start : foil_opus_jump)(horn->decoder);
+            else if (play.anew) foil_tune_start(horn->decoder, horn->kind);
+            else foil_tune_jump(horn->decoder);
         }
         const bool hand = by_hand();
         if (hand || (play.want && !play.lifted)) {
-            const bool low = n->head - n->at < (hand ? (int64_t) AHEAD_S * horn->rate : 1);
+            const bool low = n->head - n->at < (hand ? (int64_t) AHEAD_S * horn->rate : SPARE ? horn->rate / (SPARE | !SPARE) : 1);
             const bool more = (low || !horn->rate) && unpack();
             if (play.epoch != horn->epoch) continue;
             if (horn->rate && by_hand()) {
@@ -403,16 +426,17 @@ static void *sound(void *ctx)
 
 static bool room(void)
 {
-    if (!play.ring) play.ring = foil_big_alloc(RING);
     if (!horn) horn = foil_big_alloc(sizeof *horn);
-    if (horn && !horn->decoder) horn->decoder = foil_big_alloc(foil_tune_size());
+    if (horn && !horn->decoder) horn->decoder = foil_big_alloc(foil_tune_size() > foil_opus_size() ? foil_tune_size() : foil_opus_size());
     if (horn && !horn->groove) horn->groove = foil_big_alloc(GROOVE * 2 * sizeof *horn->groove);
-    return play.ring && horn && horn->decoder && horn->groove;
+    /* With this it begins. */
+    if (horn && horn->decoder && horn->groove && !play.ring) play.ring = foil_big_alloc(RING);
+    return play.ring != NULL;
 }
 
 static bool ready(void)
 {
-    if (play.up) return true;
+    if (play.up && play.ring) return true;
     if (!room()) {
         /* A large game that waits behind the menu can hold nearly all there is. It goes on from its spot later. */
         if (foil_play_state() != FOIL_PLAY_PAUSED) return false;
@@ -420,6 +444,7 @@ static bool ready(void)
         if (!room()) return false;
     }
     horn->epoch = -1;
+    if (play.up) return true;
     return play.up = music_thread(feed) && music_thread(sound);
 }
 
@@ -484,7 +509,7 @@ void foil_music_seek(int ms)
             return let();
         }
     }
-    if (play.song.id[0] && play.bytes_a_second) begin(ms);
+    if (play.song.id[0] && play.bytes_a_second && play.opened) begin(ms);
     let();
 }
 
@@ -572,6 +597,28 @@ void foil_music_quiet(void)
     if (horn) horn->needle.loose = false;
     tell();
     while (play.open) pthread_cond_wait(&play.moved, &play.lock);
+    let();
+}
+
+void foil_music_drop(void)
+{
+    foil_music_quiet();
+    if (!play.up) return;
+    hold();
+    play.epoch++;
+    play.fed = play.epoch; /* there is nothing to read */
+    play.song = (foil_song_t) {0};
+    play.count = 0;
+    play.in = play.out = 0;
+    tell();
+    while (horn->busy) pthread_cond_wait(&play.moved, &play.lock);
+    foil_big_free(play.ring);
+    foil_big_free(horn->decoder);
+    foil_big_free(horn->groove);
+    foil_big_free(play.queue);
+    play.ring = NULL, play.queue = NULL;
+    horn->decoder = NULL, horn->groove = NULL;
+    horn->rate = 0;
     let();
 }
 

@@ -42,6 +42,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "come.h"
+#include "engine.h"
 #include "port.h"
 #include "turn.h"
 #include "port_blue.h"
@@ -347,6 +348,7 @@ static void storage_start(void)
     mkdir("/storage/games", 0775);
     mkdir("/storage/saves", 0775);
     mkdir("/storage/config", 0775);
+    mkdir("/storage/music", 0775);
 }
 
 const char *port_data_dir(void) { return "/storage"; }
@@ -1029,9 +1031,11 @@ static void sound_start(void)
     if (!speaker) ESP_LOGE(TAG, "sound chip did not answer");
 }
 
-bool port_audio_open(void)
+bool port_audio_open(void) { return port_audio_open_at(FOIL_RATE); }
+
+bool port_audio_open_at(int rate)
 {
-    esp_codec_dev_sample_info_t format = {.bits_per_sample = 16, .channel = 2, .sample_rate = 32000};
+    esp_codec_dev_sample_info_t format = {.bits_per_sample = 16, .channel = 2, .sample_rate = (uint32_t) rate};
     if (!speaker || esp_codec_dev_open(speaker, &format) != ESP_CODEC_DEV_OK) return false;
     esp_codec_dev_set_out_vol(speaker, 78);
     return true;

@@ -1,9 +1,10 @@
 /*
- * The music that is on the device itself: MP3 files in the folder `music`, beside the games and, when there is a
- * card, also at the top of the card. They are only ever read. What a file says of itself (ID3) names the song; one
- * that says nothing goes by its file name.
+ * The music that is on the device itself: files in the folder `music`, beside the games and, when there is a card, also
+ * at the top of the card. They are only ever read. What a file says of itself (ID3, or the comments of FLAC and Opus)
+ * names the song; one that says nothing goes by its file name.
  */
-#ifdef FOIL_TABLET
+#include "music.h"
+#ifdef FOIL_MUSIC
 
 #include <dirent.h>
 #include <pthread.h>
@@ -17,7 +18,12 @@
 #include "port.h"
 #include "music_inner.h"
 
-enum { SONGS_MAX = 2000, PATH = 300, DEPTH = 4, FRAMES_MAX = 64, TEXT_MAX = 512, COVER_MAX = 2 * 1024 * 1024, LOOK = 4096 };
+#if CONFIG_IDF_TARGET_ESP32S3
+enum { SONGS_MAX = 400 };
+#else
+enum { SONGS_MAX = 2000 };
+#endif
+enum { PATH = 300, DEPTH = 4, FRAMES_MAX = 64, TEXT_MAX = 512, COVER_MAX = 2 * 1024 * 1024, LOOK = 4096 };
 
 typedef char path_t[PATH];
 static struct {
@@ -147,7 +153,7 @@ static int seconds_of(FILE *f, long from, long size)
     static const uint16_t RATES[2][15] = {{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320},
                                           {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160}};
     static const int HERTZ[3] = {44100, 48000, 32000};
-    static uint8_t b[LOOK]; /* only the one thread looks */
+    static FOIL_FAR uint8_t b[LOOK]; /* only the one thread looks */
     if (fseek(f, from, SEEK_SET)) return 0;
     const size_t n = fread(b, 1, sizeof b, f);
     for (size_t i = 0; i + 200 < n; i++) {
@@ -164,6 +170,207 @@ static int seconds_of(FILE *f, long from, long size)
     return 0;
 }
 
+/* ---- what FLAC and Opus say: the same list of comments, and the same shape of a picture */
+
+static uint32_t small(const uint8_t *b) { return (uint32_t) b[3] << 24 | (uint32_t) b[2] << 16 | (uint32_t) b[1] << 8 | b[0]; }
+
+static bool is_named(const uint8_t *c, uint32_t size, const char *name)
+{
+    const size_t n = strlen(name);
+    return size > n && !strncasecmp((const char *) c, name, n);
+}
+
+static void words(const uint8_t *from, uint32_t size, char *out, size_t room)
+{
+    if (!size || !is_utf8(from, size)) return;
+    size_t n = size < room ? size : room - 1;
+    while (n && n < size && (from[n] & 0xc0) == 0x80) n--;
+    memcpy(out, from, n);
+    out[n] = 0;
+}
+
+/* Goes over the comments. Says where the packed picture is, NULL for none. */
+static const uint8_t *read_comments(const uint8_t *b, size_t size, foil_song_t *song, uint32_t *picture)
+{
+    const uint8_t *found = NULL;
+    if (size < 8 || small(b) > size - 8) return NULL;
+    size_t at = 4 + small(b);
+    uint32_t count = small(b + at);
+    for (at += 4; count-- && at + 4 <= size;) {
+        const uint32_t n = small(b + at);
+        at += 4;
+        if (n > size - at) break;
+        if (song && is_named(b + at, n, "TITLE=")) words(b + at + 6, n - 6, song->title, sizeof song->title);
+        if (song && is_named(b + at, n, "ARTIST=")) words(b + at + 7, n - 7, song->artist, sizeof song->artist);
+        if (!found && is_named(b + at, n, "METADATA_BLOCK_PICTURE=")) found = b + at + 23, *picture = n - 23;
+        at += n;
+    }
+    return found;
+}
+
+static int sixty_four(uint8_t c)
+{
+    return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1;
+}
+
+/* In its place: what comes out is never longer. */
+static size_t from_64(const uint8_t *from, size_t size, uint8_t *to)
+{
+    uint32_t held = 0;
+    int bits = 0;
+    size_t n = 0;
+    for (size_t i = 0; i < size; i++) {
+        const int v = sixty_four(from[i]);
+        if (v < 0) break;
+        held = held << 6 | (uint32_t) v;
+        if ((bits += 6) >= 8) to[n++] = (uint8_t) (held >> (bits -= 8));
+    }
+    return n;
+}
+
+/* The second packet of an Opus file, its comments, for foil_big_free(). NULL when it is none, or not Opus. */
+static uint8_t *opus_tags(FILE *f, size_t *size, long *sound)
+{
+    uint8_t head[27 + 255];
+    uint8_t *out = NULL;
+    /* Once to see how long it is, once to take it. */
+    for (int pass = 0; pass < 2; pass++) {
+        long at = 0;
+        size_t n = 0;
+        bool whole = false;
+        for (int page = 0; !whole; page++) {
+            if (fseek(f, at, SEEK_SET) || fread(head, 1, 27, f) != 27 || memcmp(head, "OggS", 4) || fread(head + 27, 1, head[26], f) != head[26]) return foil_big_free(out), NULL;
+            size_t body = 0, mine = 0;
+            for (int i = 0; i < head[26]; i++) {
+                body += head[27 + i];
+                if (whole) continue;
+                mine += head[27 + i];
+                whole = page && head[27 + i] < 255;
+            }
+            if (!page) {
+                uint8_t is[8];
+                if (body < 19 || fread(is, 1, 8, f) != 8 || memcmp(is, "OpusHead", 8)) return NULL;
+            } else {
+                if (pass && fread(out + n, 1, mine, f) != mine) return foil_big_free(out), NULL;
+                n += mine;
+            }
+            at += 27 + head[26] + (long) body;
+            if (n > COVER_MAX) return NULL;
+        }
+        *size = n;
+        *sound = at;
+        if (!pass && (n < 16 || !(out = foil_big_alloc(n)))) return NULL;
+    }
+    if (memcmp(out, "OpusTags", 8)) return foil_big_free(out), NULL;
+    return out;
+}
+
+/* The last page says how many samples there were. */
+static int opus_seconds(FILE *f, long size)
+{
+    static FOIL_FAR uint8_t b[LOOK];
+    for (long end = size; end > 0 && end > size - 80 * 1024; end -= LOOK - 27) {
+        const long from = end > LOOK ? end - LOOK : 0;
+        if (fseek(f, from, SEEK_SET)) return 0;
+        const size_t n = fread(b, 1, (size_t) (end - from), f);
+        for (long i = (long) n - 27; i >= 0; i--) {
+            if (!memcmp(b + i, "OggS", 4)) return (int) ((small(b + i + 6) | (uint64_t) small(b + i + 10) << 32) / 48000);
+        }
+    }
+    return 0;
+}
+
+/* Goes over the blocks before the sound of a FLAC file. The picture is given back for foil_big_free() when `cover` asks. */
+static bool read_flac(FILE *f, foil_song_t *song, uint8_t **cover, size_t *cover_size)
+{
+    uint8_t h[34];
+    long at = 4;
+    if (fseek(f, 0, SEEK_SET) || fread(h, 1, 4, f) != 4 || memcmp(h, "fLaC", 4)) return false;
+    for (bool last = false; !last;) {
+        if (fseek(f, at, SEEK_SET) || fread(h, 1, 4, f) != 4) return false;
+        last = h[0] & 128;
+        const int kind = h[0] & 127;
+        const uint32_t size = (uint32_t) h[1] << 16 | (uint32_t) h[2] << 8 | h[3];
+        at += 4 + (long) size;
+        if (song && kind == 0 && size >= 18 && fread(h, 1, 18, f) == 18) {
+            const uint32_t rate = (uint32_t) h[10] << 12 | (uint32_t) h[11] << 4 | h[12] >> 4;
+            const uint64_t all = (uint64_t) (h[13] & 15) << 32 | big(h + 14);
+            if (rate) song->seconds = (int) (all / rate);
+        }
+        if (kind == 6 && song) song->cover = true;
+        if ((kind == 4 && song) || (kind == 6 && cover && !*cover)) {
+            uint8_t *b = size <= COVER_MAX ? foil_big_alloc(size) : NULL;
+            uint32_t none;
+            const bool whole = b && fread(b, 1, size, f) == size;
+            if (whole && kind == 6) {
+                *cover = b, *cover_size = size;
+                continue;
+            }
+            if (whole) read_comments(b, size, song, &none);
+            foil_big_free(b);
+        }
+    }
+    if (song) song->head = (uint32_t) at;
+    return true;
+}
+
+/* Where the samples of a WAV file lie, and how many go by in a second. */
+static bool read_wav(FILE *f, foil_song_t *song, long size)
+{
+    uint8_t h[16];
+    if (fseek(f, 0, SEEK_SET) || fread(h, 1, 12, f) != 12 || memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4)) return false;
+    for (long at = 12; at + 8 <= size;) {
+        if (fseek(f, at, SEEK_SET) || fread(h, 1, 8, f) != 8) return false;
+        const uint32_t n = small(h + 4);
+        if (!memcmp(h, "data", 4)) {
+            if (!song->a_second) return false;
+            song->head = (uint32_t) at + 8;
+            song->seconds = (int) ((n < (uint32_t) (size - at - 8) ? n : (uint32_t) (size - at - 8)) / song->a_second);
+            return true;
+        }
+        if (!memcmp(h, "fmt ", 4) && fread(h, 1, 16, f) == 16) {
+            song->grain = h[12]; /* no more than eight sides of 32 bits */
+            song->a_second = small(h + 4) * song->grain;
+        }
+        at += 8 + (long) n + (n & 1);
+        if (n > (uint32_t) size) return false;
+    }
+    return false;
+}
+
+/* What to do with a file of this name, or -1. */
+static int kind_of(const char *name)
+{
+    static const struct { const char *end; int kind; } ENDS[] = {{".mp3", FOIL_TUNE_MP3}, {".wav", FOIL_TUNE_WAV}, {".flac", FOIL_TUNE_FLAC}, {".opus", FOIL_TUNE_OPUS}, {".ogg", FOIL_TUNE_OPUS}};
+    const char *dot = strrchr(name, '.');
+    for (size_t i = 0; dot && dot != name && i < sizeof ENDS / sizeof *ENDS; i++) if (!strcasecmp(dot, ENDS[i].end)) return ENDS[i].kind;
+    return -1;
+}
+
+/* False when it only has the name of a song. */
+static bool read_song(FILE *f, foil_song_t *s, long size)
+{
+    if (s->kind == FOIL_TUNE_WAV) return read_wav(f, s, size);
+    if (s->kind == FOIL_TUNE_FLAC) return read_flac(f, s, NULL, NULL);
+    if (s->kind == FOIL_TUNE_OPUS) {
+        size_t n = 0;
+        long sound = 0;
+        uint32_t picture = 0;
+        uint8_t *tags = opus_tags(f, &n, &sound);
+        if (!tags) return false;
+        s->cover = read_comments(tags + 8, n - 8, s, &picture) != NULL;
+        foil_big_free(tags);
+        s->head = (uint32_t) sound;
+        s->seconds = opus_seconds(f, size);
+        return true;
+    }
+    const tag_t tag = read_tag(f, s);
+    s->cover = tag.cover != 0;
+    s->head = (uint32_t) tag.sound;
+    s->seconds = seconds_of(f, tag.sound, size);
+    return true;
+}
+
 /* ------------------------------------------------------------------ looking for them */
 
 static void add(found_t *to, const char *path, const char *name, long size)
@@ -173,11 +380,11 @@ static void add(found_t *to, const char *path, const char *name, long size)
     if (!f) return;
     *s = (foil_song_t) {0};
     id_of(path, s->id, sizeof s->id);
-    const tag_t tag = read_tag(f, s);
-    s->cover = tag.cover != 0;
-    s->seconds = seconds_of(f, tag.sound, size);
+    s->kind = (uint8_t) kind_of(name);
+    const bool good = read_song(f, s, size);
     fclose(f);
-    if (!s->title[0]) snprintf(s->title, sizeof s->title, "%.*s", (int) (strlen(name) - 4), name);
+    if (!good) return;
+    if (!s->title[0]) snprintf(s->title, sizeof s->title, "%.*s", (int) (strrchr(name, '.') - name), name);
     snprintf(to->paths[to->count++], PATH, "%s", path);
 }
 
@@ -189,10 +396,9 @@ static void look(found_t *to, const char *folder, int depth)
     for (const struct dirent *e; path && to->count < SONGS_MAX && (e = readdir(dir));) {
         struct stat st;
         if (e->d_name[0] == '.' || snprintf(path, PATH, "%s/%s", folder, e->d_name) >= PATH || stat(path, &st)) continue;
-        const size_t n = strlen(e->d_name);
         if (S_ISDIR(st.st_mode)) {
             if (depth < DEPTH) look(to, path, depth + 1);
-        } else if (n > 4 && !strcasecmp(e->d_name + n - 4, ".mp3")) add(to, path, e->d_name, (long) st.st_size);
+        } else if (kind_of(e->d_name) >= 0) add(to, path, e->d_name, (long) st.st_size);
     }
     free(path);
     closedir(dir);
@@ -239,31 +445,55 @@ foil_song_t *music_scan(int *count)
 
 /* ------------------------------------------------------------------ one of them */
 
-FILE *music_file(const char *id)
+static bool path_of(const char *id, char path[PATH])
 {
-    char own[24], path[PATH] = "";
+    char own[24];
+    path[0] = 0;
     pthread_mutex_lock(&files.lock);
     for (int i = 0; i < files.count && !path[0]; i++) {
         id_of(files.paths[i], own, sizeof own);
         if (!strcmp(own, id)) memcpy(path, files.paths[i], PATH);
     }
     pthread_mutex_unlock(&files.lock);
-    return path[0] ? fopen(path, "rb") : NULL;
+    return path[0] != 0;
+}
+
+FILE *music_file(const char *id)
+{
+    char path[PATH];
+    return path_of(id, path) ? fopen(path, "rb") : NULL;
 }
 
 /* The JPEG in its tag, for foil_big_free(), or NULL. */
 uint8_t *music_cover(const char *id, size_t *size)
 {
-    FILE *f = music_file(id);
+    char path[PATH];
+    FILE *f = path_of(id, path) ? fopen(path, "rb") : NULL;
     if (!f) return NULL;
-    const tag_t tag = read_tag(f, NULL);
-    uint8_t *b = tag.cover && tag.cover_size <= COVER_MAX ? foil_big_alloc(tag.cover_size) : NULL;
-    const bool whole = b && !fseek(f, tag.cover, SEEK_SET) && fread(b, 1, tag.cover_size, f) == tag.cover_size;
+    const int kind = kind_of(path);
+    uint8_t *b = NULL;
+    size_t n = 0;
+    bool whole = false;
+    if (kind == FOIL_TUNE_MP3) {
+        const tag_t tag = read_tag(f, NULL);
+        n = tag.cover_size;
+        b = tag.cover && n <= COVER_MAX ? foil_big_alloc(n) : NULL;
+        whole = b && !fseek(f, tag.cover, SEEK_SET) && fread(b, 1, n, f) == n;
+    } else if (kind == FOIL_TUNE_FLAC) {
+        whole = read_flac(f, NULL, &b, &n) && b;
+    } else if (kind == FOIL_TUNE_OPUS) {
+        long sound;
+        uint32_t packed = 0;
+        b = opus_tags(f, &n, &sound);
+        const uint8_t *picture = b ? read_comments(b + 8, n - 8, NULL, &packed) : NULL;
+        n = picture ? from_64(picture, packed, b) : 0;
+        whole = n > 0;
+    }
     fclose(f);
     /* What kind it is and what it shows stand before the picture; how long that is differs. */
-    for (size_t i = 0; whole && i + 3 < tag.cover_size && i < TEXT_MAX; i++) {
+    for (size_t i = 0; whole && i + 3 < n && i < TEXT_MAX; i++) {
         if (b[i] == 0xff && b[i + 1] == 0xd8 && b[i + 2] == 0xff) {
-            *size = tag.cover_size - i;
+            *size = n - i;
             memmove(b, b + i, *size);
             return b;
         }

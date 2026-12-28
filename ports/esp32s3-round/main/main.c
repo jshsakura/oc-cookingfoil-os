@@ -100,7 +100,7 @@ static void take_file(const char *line)
 
 static void print_files(void)
 {
-    static const char *const folders[] = {"games", "saves", "art", "info", "config", "notes", "rec", ""};
+    static const char *const folders[] = {"games", "saves", "art", "info", "config", "notes", "rec", "music", ""};
     char dir[200], path[480];
     struct stat st;
     for (size_t i = 0; i < sizeof folders / sizeof *folders; i++) {

@@ -1053,6 +1053,7 @@ int ui_text_width(const char *text, const lv_font_t *font)
     return size.x;
 }
 
+#endif
 static void free_head(lv_event_t *e)
 {
     lv_image_cache_drop(lv_event_get_user_data(e));
@@ -1081,6 +1082,7 @@ lv_obj_t *ui_sheet(lv_obj_t *parent, int w, int h, uint16_t **pixels)
     lv_obj_add_event_cb(o, free_sheet, LV_EVENT_DELETE, *pixels);
     return o;
 }
+#ifdef FOIL_TABLET
 
 const uint16_t *ui_image_pixels(const lv_image_dsc_t *image) { return image ? (const uint16_t *) image->data : NULL; }
 

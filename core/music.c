@@ -1,5 +1,6 @@
 /* The songs there are and their covers. They are found in music_files.c, the sound is in music_play.c. */
-#ifdef FOIL_TABLET
+#include "music.h"
+#ifdef FOIL_MUSIC
 
 #include "music_inner.h"
 
@@ -20,15 +21,22 @@
 #include "src/misc/cache/instance/lv_image_cache.h"
 
 enum {
-    STACK = 20 * 1024, /* unpacking a song takes 8 of it at once */
-    SHELF = 48,          /* covers kept, 60 KB each */
+    STACK = 32 * 1024, /* unpacking a song takes up to 20 of it at once: Opus */
+#if CONFIG_IDF_TARGET_ESP32S3
+    SHELF = 2,           /* covers kept, 60 KB each */
+    PICTURE = 480,       /* one with more pixels a side is unpacked with some left out */
+#else
+    SHELF = 48,
+    PICTURE = 1600,
+#endif
     WISHES = 16,         /* covers a page may be waiting for */
-    PICTURE_MAX = 1600,  /* pixels a side; unpacking takes four bytes for each */
+    PICTURE_MAX = 3200,  /* pixels a side; unpacking takes four bytes for each that is kept */
     JPEG_ROOM = 16 * 1024,
 };
 
 typedef struct {
     char id[24];
+    uint16_t *disc;   /* FOIL_DISC squared, for the round glass */
     uint16_t *pixels; /* FOIL_ART_SIDE squared, or NULL when the file has none that can be shown */
 } arrival_t;
 
@@ -88,7 +96,7 @@ typedef struct {
     const uint8_t *data;
     size_t size, at;
     uint8_t *rgba;
-    unsigned wide;
+    unsigned wide, each; /* of so many pixels one is kept */
 } jpeg_t;
 
 static size_t jpeg_in(JDEC *jd, uint8_t *to, size_t size)
@@ -105,26 +113,59 @@ static int jpeg_out(JDEC *jd, void *pixels, JRECT *r)
     jpeg_t *j = jd->device;
     const uint8_t *from = pixels;
     for (unsigned y = r->top; y <= r->bottom; y++) {
-        uint8_t *to = j->rgba + ((size_t) y * j->wide + r->left) * 4;
-        for (unsigned x = r->left; x <= r->right; x++, from += 3, to += 4) {
+        for (unsigned x = r->left; x <= r->right; x++, from += 3) {
+            if (y % j->each || x % j->each || x / j->each >= j->wide) continue;
+            uint8_t *to = j->rgba + ((size_t) (y / j->each) * j->wide + x / j->each) * 4;
             to[0] = from[2], to[1] = from[1], to[2] = from[0], to[3] = 255; /* LVGL's copy writes blue first */
         }
     }
     return 1;
 }
 
-static uint16_t *unpack(const uint8_t *data, size_t size)
+#if !defined FOIL_TABLET || FOIL_TABLET != 2
+/* The middle of it, to a square of FOIL_DISC, between the pixels. */
+static uint16_t *enlarge(const uint8_t *rgba, int w, int h)
+{
+    uint16_t *out = foil_big_alloc(FOIL_DISC * FOIL_DISC * sizeof *out);
+    const int side = w < h ? w : h, left = (w - side) / 2, top = (h - side) / 2;
+    for (int y = 0; out && y < FOIL_DISC; y++) {
+        const int fy = (int) ((int64_t) y * (side - 1) * 256 / (FOIL_DISC - 1)), y0 = fy >> 8, y1 = y0 + 1 < side ? y0 + 1 : y0;
+        for (int x = 0; x < FOIL_DISC; x++) {
+            const int fx = (int) ((int64_t) x * (side - 1) * 256 / (FOIL_DISC - 1)), x0 = fx >> 8, x1 = x0 + 1 < side ? x0 + 1 : x0;
+            const uint8_t *a = rgba + ((top + y0) * w + left + x0) * 4, *b = rgba + ((top + y0) * w + left + x1) * 4;
+            const uint8_t *c = rgba + ((top + y1) * w + left + x0) * 4, *d = rgba + ((top + y1) * w + left + x1) * 4;
+            int v[3];
+            for (int i = 0; i < 3; i++) {
+                const int up = a[i] * (256 - (fx & 255)) + b[i] * (fx & 255), down = c[i] * (256 - (fx & 255)) + d[i] * (fx & 255);
+                v[i] = (up * (256 - (fy & 255)) + down * (fy & 255)) >> 16;
+            }
+            out[y * FOIL_DISC + x] = (uint16_t) ((v[0] >> 3) << 11 | (v[1] >> 2) << 5 | v[2] >> 3);
+        }
+    }
+    return out;
+}
+#endif
+
+static uint16_t *unpack(const uint8_t *data, size_t size, uint16_t **disc)
 {
     JDEC jd;
     jpeg_t j = {.data = data, .size = size};
     void *room = foil_big_alloc(JPEG_ROOM);
     uint16_t *out = NULL;
     if (room && jd_prepare(&jd, jpeg_in, room, JPEG_ROOM, &j) == JDR_OK && jd.width <= PICTURE_MAX && jd.height <= PICTURE_MAX) {
-        j.wide = jd.width;
-        j.rgba = foil_big_alloc((size_t) jd.width * jd.height * 4);
+        const unsigned larger = jd.width > jd.height ? jd.width : jd.height;
+        j.each = (larger + PICTURE - 1) / PICTURE;
+        j.wide = jd.width / j.each;
+        const unsigned high = (jd.height + j.each - 1) / j.each;
+        j.rgba = foil_big_alloc((size_t) j.wide * high * 4);
         if (j.rgba && jd_decomp(&jd, jpeg_out, 0) == JDR_OK) {
             out = foil_big_alloc(FOIL_ART_BYTES);
-            if (out) foil_art_scale(j.rgba, jd.width, jd.height, out);
+            if (out) foil_art_scale(j.rgba, (int) j.wide, (int) high, out);
+#if !defined FOIL_TABLET || FOIL_TABLET != 2
+            if (disc) *disc = enlarge(j.rgba, (int) j.wide, (int) high);
+#else
+            (void) disc;
+#endif
         }
         foil_big_free(j.rgba);
     }
@@ -136,7 +177,7 @@ static void fetch(const char *id)
 {
     size_t size = 0;
     uint8_t *packed = music_cover(id, &size);
-    uint16_t *pixels = packed ? unpack(packed, size) : NULL;
+    uint16_t *disc = NULL, *pixels = packed ? unpack(packed, size, &disc) : NULL;
     foil_big_free(packed);
     hold();
     for (int i = 0; i < WISHES; i++) {
@@ -147,6 +188,7 @@ static void fetch(const char *id)
     }
     memcpy(files.cover.id, id, sizeof files.cover.id);
     files.cover.pixels = pixels;
+    files.cover.disc = disc;
     let();
 }
 
@@ -298,6 +340,27 @@ const lv_image_dsc_t *foil_music_label(const char *id)
     return &image;
 }
 
+bool foil_music_bare(const char *id)
+{
+    const struct sleeve *s = id[0] ? find(id) : NULL;
+    return s && s->none;
+}
+
+#if !defined FOIL_TABLET || FOIL_TABLET != 2
+static struct { char id[24]; uint16_t *pixels; } large;
+
+const uint16_t *foil_music_disc(const char *id)
+{
+    if (!id[0]) return NULL;
+    if (large.pixels && !strcmp(large.id, id)) return large.pixels;
+    struct sleeve *s = find(id);
+    if (s && s->none) return NULL;
+    if (s) s->id[0] = 0; /* unpacked before, but its large one is gone: once more */
+    wanted(id);
+    return NULL;
+}
+#endif
+
 /* ---- */
 
 int foil_music_tick(void)
@@ -323,6 +386,13 @@ int foil_music_tick(void)
     let();
     foil_big_free(before);
     if (cover.id[0]) shelve(&cover);
+#if !defined FOIL_TABLET || FOIL_TABLET != 2
+    if (cover.disc) {
+        foil_big_free(large.pixels);
+        large.pixels = cover.disc;
+        memcpy(large.id, cover.id, sizeof large.id);
+    }
+#endif
     return (looked ? FOIL_MUSIC_NEWS : 0) | (cover.id[0] ? FOIL_MUSIC_ART : 0);
 }
 

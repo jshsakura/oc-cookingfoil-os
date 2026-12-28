@@ -10,6 +10,8 @@ get wamr https://github.com/bytecodealliance/wasm-micro-runtime.git WAMR-2.4.0
 get lvgl https://github.com/lvgl/lvgl.git v9.5.0
 # Only its decoder is compiled (ports/libwebp.cmake): posters arrive as WebP.
 get libwebp https://github.com/webmproject/libwebp.git v1.6.0
+# Songs from the store are Opus. Only its decoder is compiled (ports/opus.cmake).
+get opus https://github.com/xiph/opus.git v1.5.2
 # SSH for the shell. No release builds on the mbedTLS 4 that IDF 6 brings yet, so a commit
 # of the main branch is pinned.
 pin() { # name, url, commit
@@ -20,4 +22,4 @@ pin() { # name, url, commit
 }
 pin libssh2 https://github.com/libssh2/libssh2.git 8e93749dc25ebf3db627500078f1c735ac991b56
 tools/fetch_mtp.sh
-echo "ready: .deps/wamr .deps/lvgl .deps/libwebp .deps/libssh2"
+echo "ready: .deps/wamr .deps/lvgl .deps/libwebp .deps/opus .deps/libssh2"

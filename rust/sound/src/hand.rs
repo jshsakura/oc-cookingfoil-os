@@ -1,8 +1,9 @@
 //! A record under a hand, for core/music_play.c. The sound lies unpacked in a ring, and a needle reads
 //! it as fast and in the direction the hand moves; let go, the motor takes the record up again.
 
-/// How often the ring holds two samples, left and right. A power of two.
-pub const RING: usize = 1 << 20;
+/// How often the ring holds two samples, left and right. A power of two; GROOVE in music_play.c. The round board has a
+/// quarter of the tablet's memory.
+pub const RING: usize = if cfg!(target_arch = "xtensa") { 1 << 18 } else { 1 << 20 };
 /// Without news from the hand for this long, it is holding still.
 const STILL: f32 = 0.05;
 const FASTEST: f32 = 10.0;

@@ -9,4 +9,3 @@ crate-type = ["rlib"]
 
 [dependencies]
 paint = { path = "../paint" }
-nanomp3-core = { version = "0.2.0", default-features = false }

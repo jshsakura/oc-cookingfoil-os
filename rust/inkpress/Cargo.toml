@@ -15,7 +15,9 @@ required-features = ["tool"]
 [features]
 tool = ["dep:kurbo"]
 # The tablet's screens, in the same library: two of them would each carry Rust's own core.
-tablet = ["dep:tablet"]
+tablet = ["dep:tablet", "music"]
+# The music player, which the round board has too.
+music = ["dep:sound"]
 # The consoles of rust/cores, each core-<its folder>: ports/rust.cmake asks for them.
 core-demo = ["dep:demo-core"]
 
@@ -35,4 +37,5 @@ panic = "abort"
 [dependencies]
 kurbo = { version = "0.13.2", optional = true }
 tablet = { path = "../tablet", optional = true }
+sound = { path = "../sound", optional = true }
 demo-core = { path = "../cores/demo", optional = true }

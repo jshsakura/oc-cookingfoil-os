@@ -56,6 +56,7 @@ static void look(void *unused)
         uint64_t total, free_bytes;
         mkdir(HOME, 0775);
         mkdir(HOME "/games", 0775);
+        mkdir(HOME "/music", 0775);
         esp_vfs_fat_info(MOUNT, &total, &free_bytes); /* counted once here, and known from then on */
     }
     /* The card answered but holds no file system this system knows: that alone is ESP_FAIL. */

@@ -1,0 +1,11 @@
+[package]
+name = "sound"
+version = "0.1.0"
+edition = "2021"
+description = "The music player's arithmetic: packed songs to samples, and a record under a hand"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+nanomp3-core = { version = "0.2.0", default-features = false }

@@ -14,10 +14,10 @@
 #endif
 
 /* A place on the ring is one app, or several ways of using one that change over on its foot. */
-enum { WAYS = 4, APP_SLOTS = 8 };
-/* The tablet has two more, which no ring shows. */
+enum { WAYS = 4, APP_SLOTS = 9 };
+/* The tablet has one more, which no ring shows. */
 #ifdef FOIL_TABLET
-enum { PLACES = APP_SLOTS + 2 };
+enum { PLACES = APP_SLOTS + 1 };
 #else
 enum { PLACES = APP_SLOTS };
 #endif
@@ -34,8 +34,8 @@ static const struct {
     {.way = {&ui_app_ftp}},
     {.way = {&ui_app_term}},
     {.way = {&ui_app_utils}},
-#ifdef FOIL_TABLET
     {.way = {&ui_app_music}},
+#ifdef FOIL_TABLET
     {.way = {&ui_app_news}},
 #endif
 };
@@ -143,8 +143,8 @@ static const char *const ABOUT[PLACES] = {
     "Transfer files over\nWi-Fi FTP",
     "Sign in to\nanother computer",
     "Dice and flashlight",
+    "Plays the songs\non the device",
 #ifdef FOIL_TABLET
-    "Play and make songs\non your own server",
     "Reads what is new\nin your RSS feeds",
 #endif
 };

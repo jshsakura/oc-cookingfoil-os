@@ -29,9 +29,7 @@ bool foil_chime_busy(void);
 
 /* For everyone else, in place of the port's own. */
 bool foil_speaker_open(void);
-#ifdef FOIL_TABLET
 bool foil_speaker_open_at(int rate);
-#endif
 void foil_speaker_close(void);
 bool foil_mic_open(void);
 void foil_mic_close(void);

@@ -1,3 +1,4 @@
+#include "music.h"
 #include "chime.h"
 
 #include <math.h>
@@ -193,7 +194,7 @@ bool foil_speaker_open(void)
     return false;
 }
 
-#ifdef FOIL_TABLET
+#ifdef FOIL_MUSIC
 bool foil_speaker_open_at(int rate)
 {
     take();

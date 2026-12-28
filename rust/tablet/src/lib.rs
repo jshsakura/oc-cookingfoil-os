@@ -53,8 +53,6 @@ mod store;
 mod text;
 mod reveal;
 mod feed;
-mod hand;
-mod tune;
 #[cfg(not(test))]
 use paint::{paper, play, stage, vinyl};
 #[cfg(not(test))]

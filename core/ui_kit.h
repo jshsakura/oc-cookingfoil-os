@@ -344,6 +344,7 @@ typedef struct {
 void ui_moment(ui_moment_t *out);
 int ui_battery_now(bool *charging);
 bool ui_frozen(void);
+extern bool ui_dark; /* the light is out while a song plays: nothing has to move */
 
 /* ---- screens kept in their own files */
 void ui_play_layout(const foil_engine_t *e, foil_play_layout_t *out);
@@ -537,6 +538,14 @@ void ui_tab_server(const char *address, const char *head, const char *words, con
 void ui_tab_piece(lv_obj_t *on, int ring, int thick, int from, int to, uint32_t color); /* of that ring */
 /* The version page: what runs, what is said about updating, how far it is (-1: not under way) and what the key does. */
 void ui_tab_version(const char *version, const char *newer, const char *about, const char *key, void *action, int progress);
+/* The record that fills the round glass (ui_app_disc.c). */
+void ui_disc_screen(void);
+void ui_disc_key(int n);
+void ui_disc_tick(bool showing);
+bool ui_disc_back(void);
+void ui_disc_turn(int by);
+/* A song plays: the device stays up, with its glass dark after a while. */
+bool ui_disc_plays(void);
 void ui_tab_music(void);
 void ui_tab_music_key(int n);
 void ui_tab_music_tick(bool showing);

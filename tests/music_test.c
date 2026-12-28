@@ -111,6 +111,74 @@ static void put_music(void)
     }
 }
 
+static void put(const char *name, const char *from, bool as_wav)
+{
+    char path[300];
+    snprintf(path, sizeof path, "%s/music/%s", data, name);
+    FILE *f = fopen(path, "wb");
+    if (as_wav) {
+        const uint32_t size = (uint32_t) copy(from, NULL);
+        const uint8_t head[44] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 2, 0, 0x44, 0xac, 0, 0,
+            0x10, 0xb1, 2, 0, 4, 0, 16, 0, 'd', 'a', 't', 'a', (uint8_t) size, (uint8_t) (size >> 8), (uint8_t) (size >> 16), 0};
+        fwrite(head, 1, sizeof head, f);
+    }
+    copy(from, f);
+    fclose(f);
+}
+
+/* Whatever its owner puts there: Opus, FLAC and WAV beside MP3. */
+static void formats(void)
+{
+    foil_music_now_t now;
+    char command[300];
+    snprintf(command, sizeof command, "rm -r '%s/music/'*", data);
+    if (system(command)) return;
+    put("a.opus", "tone.opus", false);
+    put("b.flac", "tone.flac", false);
+    put("c.WAV", "tone_flac.raw", true);
+    put("d.ogg", "tone.mp3", false);  /* only its name says Ogg */
+    put("e.wav", "cover.jpg", false);
+    foil_music_refresh();
+    check(UNTIL(foil_music_ready()) && foil_music_count() == 3, "what only has the name of a song is left out");
+    int opus = 0;
+    while (opus < 2 && foil_music_song(opus)->kind != FOIL_TUNE_OPUS) opus++;
+    const foil_song_t *o = foil_music_song(opus);
+    check(!strcmp(o->title, "Opus tone") && !strcmp(o->artist, "Zed") && o->cover && o->seconds == 3, "an Opus file says what it is, and how long");
+    char id[24];
+    snprintf(id, sizeof id, "%s", o->id);
+    check(UNTIL(foil_music_disc(id) != NULL), "its picture comes out of the comments");
+    const uint16_t *pixels = foil_music_disc(id);
+    check(pixels && (pixels[FOIL_DISC * 100 + 20] >> 11) > 28 && (pixels[FOIL_DISC * 100 + 200] & 31) > 28, "large, for the round glass");
+    slow = false;
+    ears();
+    foil_music_play(0);
+    check(UNTIL(!now.playing && !open_now), "all three are played to the end");
+    for (int i = 0; i < 3; i++) {
+        const foil_song_t *s = foil_music_song(i);
+        if (s->kind == FOIL_TUNE_OPUS) check(ear[i].rate == 48000 && about(ear[i].heard, 3 * 48000, 5000) && about(ear[i].swings, 3 * 440, 8), "Opus: whole and at its pitch");
+        else check(ear[i].rate == 44100 && ear[i].heard == copy("tone_flac.raw", NULL) / 4, s->kind == FOIL_TUNE_WAV ? "WAV: every sample" : "FLAC: every sample");
+    }
+    slow = true;
+    foil_music_play(opus);
+    check(UNTIL(now.ms > 2200), "Opus again, at its own speed");
+    ears();
+    foil_music_seek(1000);
+    check(UNTIL(now.at != opus || !now.playing) && about(ear[opus].heard, 2 * 48000, 6000), "and from another place in it");
+    foil_music_play(opus);
+    check(UNTIL(now.ms > 300), "a game begins while it plays");
+    foil_music_drop();
+    foil_music_now(&now);
+    check(!open_now && !now.song.id[0] && !now.playing, "the speaker and the memory are given back");
+    foil_music_toggle(), foil_music_step(1), foil_music_seek(5), foil_music_quiet(), foil_music_drop();
+    usleep(50000);
+    check(!open_now, "without a song no key does anything");
+    ears();
+    slow = false;
+    foil_music_play(opus);
+    check(UNTIL(now.at != opus || !now.playing) && about(ear[opus].heard, 3 * 48000, 5000), "and after the game it plays as before");
+    foil_music_quiet();
+}
+
 int main(void)
 {
     foil_music_now_t now;
@@ -198,6 +266,8 @@ int main(void)
     foil_music_quiet();
     check(!open_now, "a game takes the speaker out of the hand");
     slow = false;
+
+    formats();
 
     snprintf(command, sizeof command, "rm -r '%s'", data);
     if (system(command)) printf("left %s behind\n", data);
