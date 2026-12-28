@@ -339,7 +339,7 @@ void ui_hub_screen(void)
 static const struct {
     const char *id, *name;
     const lv_image_dsc_t *image;
-} SYSTEMS[] = {{"gb", "Game Boy", &foil_sys_gb}, {"gbc", "Game Boy Color", &foil_sys_gbc}, {"nes", "NES", &foil_sys_nes}, {"w4", "Homebrew", &foil_sys_w4}, {"music", "Music", NULL /* the note of its app */}};
+} SYSTEMS[] = {{"gb", "Game Boy", &foil_sys_gb}, {"gbc", "Game Boy Color", &foil_sys_gbc}, {"nes", "NES", &foil_sys_nes}, {"w4", "Homebrew", &foil_sys_w4}, {"music", "Music", &foil_sys_music}};
 enum { SYSTEM_COUNT = sizeof SYSTEMS / sizeof *SYSTEMS };
 static int shop; /* which of them is open */
 static int page, art_seen;
@@ -485,7 +485,7 @@ static void small_button(lv_obj_t *in, bool on, const char *words, void *action)
 
 void ui_store_screen(void)
 {
-    static const int16_t PLACE[SYSTEM_COUNT][2] = {{61, 168}, {126, 84}, {233, 52}, {340, 84}, {405, 168}};
+    static const int16_t PLACE[SYSTEM_COUNT][2] = {{74, 141}, {141, 74}, {233, 49}, {325, 74}, {392, 141}};
     rim = NULL;
     if (!shelf_ready()) foil_store_shelf(SYSTEMS[store_at].id, shelf_order);
     if (!shelf_ready() || !can_browse()) {
@@ -497,12 +497,12 @@ void ui_store_screen(void)
     const bool ready = shelf_ready() && foil_store_state() == FOIL_STORE_READY, failed = shelf_ready() && foil_store_state() == FOIL_STORE_FAILED;
     for (int i = 0; i < SYSTEM_COUNT; i++) {
         const bool on = i == store_at;
-        const int side = on ? 84 : 72;
+        const int side = on ? 80 : 66;
         lv_obj_t *disc = ui_box(ui.root, PLACE[i][0] - side / 2, PLACE[i][1] - side / 2, side, side, on ? BUTTER : ui.T->card, R_PILL);
         ui_press(disc, BUTTER_DOWN, ACT(A_SHOP, i));
-        lv_obj_center(SYSTEMS[i].image ? ui_picture(disc, SYSTEMS[i].image) : ui_icon(disc, &foil_icon_sound, on ? INK : ui.T->ink));
+        lv_obj_center(ui_picture(disc, SYSTEMS[i].image));
     }
-    ui_line(114, 220, SYSTEMS[store_at].name, &foil_bold_25, ui.T->ink);
+    ui_line(117, 210, SYSTEMS[store_at].name, &foil_bold_25, ui.T->ink);
     lv_obj_t *all = ui_box(ui.root, 163, 150, 140, 40, ui.T->card, R_PILL);
     ui_press(all, BUTTER, ACT(A_SHOP, store_at));
     lv_obj_set_ext_click_area(all, P(6));
@@ -685,7 +685,7 @@ void ui_net_tick(void)
         if (ui_wide() && ui_now() == S_HOME) ui_again();
         char file[112];
         foil_store_arrived(file);
-        if (foil_song_path(file, NULL, 0)) ui_notice(&foil_icon_sound, "Song added", ui_word("It is in Music, among the apps"), ACT(A_SONG, 2), CHIME_DONE, false);
+        if (foil_song_path(file, NULL, 0)) ui_notice(&foil_icon_music, "Song added", ui_word("It is in Music, among the apps"), ACT(A_SONG, 2), CHIME_DONE, false);
         for (int i = 0; i < foil_game_count; i++) {
             if (!strcmp(foil_games[i].file, file)) ui_notice(&foil_icon_games, "Game added", foil_games[i].name, ACT(A_DETAIL, i), CHIME_DONE, false);
         }

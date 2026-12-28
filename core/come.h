@@ -27,7 +27,7 @@ typedef struct {
 /* What was at from_x, from_y of the new screen goes to x, y; then foil_come_bright() tells what to paint over. */
 typedef void foil_come_piece_t(void *ctx, int x, int y, int w, int h, int from_x, int from_y);
 
-enum { FOIL_COME_BAND = 4, FOIL_COME_SHEET = 24, FOIL_COME_RIM = 10 };
+enum { FOIL_COME_BAND = 4, FOIL_COME_SHEET = 24, FOIL_COME_RIM = 3 };
 #define FOIL_COME_MS 320
 #define FOIL_COME_BRIGHT 0xfe07 /* the rim, the butter of the interface */
 
@@ -61,18 +61,25 @@ static inline void foil_come_chord(const foil_come_t *c, int r, int y, int h, bo
     *x1 = a, *x2 = b;
 }
 
+/* Half of what row y has of a circle, -1 for nothing. */
+static inline int foil_come_reach(const foil_come_t *c, int r, int y)
+{
+    const int dy = y - c->y;
+    return r > 0 && dy * dy < r * r ? foil_come_root(r * r - dy * dy) : -1;
+}
+
 /* The part of row y, from x on and w wide, that is the bright rim: one piece on the left and one on the right, either
- * may be empty. As places in the row, from x1 to x2 and from x3 to x4. */
+ * may be empty. As places in the row, from x1 to x2 and from x3 to x4. What a piece holds past the rim, for it is cut in
+ * steps, is the new screen, whose ground is that of the old one. */
 static inline void foil_come_bright(const foil_come_t *c, int y, int x, int w, int bright[4])
 {
     bright[0] = bright[1] = bright[2] = bright[3] = 0;
     if (c->edge < 0) return;
-    const int dy = y - c->y, reach = dy * dy < c->edge * c->edge ? foil_come_root(c->edge * c->edge - dy * dy) : -1;
-    int a = c->x - reach - x, b = c->x + reach - x;
-    a = a < 0 ? 0 : a > w ? w : a, b = b < a ? a : b > w ? w : b;
-    if (reach < 0) a = b = w;
-    if (c->how == FOIL_COME_OPEN) bright[1] = a, bright[2] = b, bright[3] = w;
-    else if (reach >= 0) bright[0] = a, bright[1] = b;
+    const int inner = foil_come_reach(c, c->how == FOIL_COME_OPEN ? c->edge : c->edge - FOIL_COME_RIM, y);
+    const int outer = foil_come_reach(c, c->how == FOIL_COME_OPEN ? c->edge + FOIL_COME_RIM : c->edge, y);
+    if (outer < 0) return;
+    const int at[4] = {c->x - outer, inner < 0 ? c->x : c->x - inner, inner < 0 ? c->x : c->x + inner, c->x + outer};
+    for (int i = 0; i < 4; i++) bright[i] = at[i] - x < 0 ? 0 : at[i] - x > w ? w : at[i] - x;
 }
 
 static inline void foil_come_begin(foil_come_t *c, foil_come_how_t how, int side, int x, int y)

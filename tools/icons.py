@@ -32,6 +32,7 @@ P = {
  'info': '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
  'large': '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
  'media': '<path d="M9 18V6l11-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>',
+ 'music': '<path d="M9 18V6l11-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>',
  'play': '<path d="M7 4l13 8-13 8z" fill="#000"/>',
  'trash': '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
  'leave': '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M9 12h12M17 8l4 4-4 4"/>',
@@ -81,7 +82,7 @@ P.update({
  'wind': '<path d="M3 9h11a2.750 2.750 0 1 0-2.600-3.700M3 13.500h15.500a2.750 2.750 0 1 1-2.600 3.700M3 18h7.500"/>',
 })
 P['mic'] = P['talk']
-SIZES = {'warm': [22], 'rain': [22], 'drop': [22], 'wind': [22], 'note': [30], 'wave': [30], 'todo': [30], 'cal': [30], 'alarm': [30], 'world': [30], 'dice': [30], 'plus': [28], 'cut': [30], 'moon': [28], 'open': [28], 'sky': [30], 'star': [24], 'search': [36], 'chat': [40], 'timer': [30], 'tomato': [30], 'count': [30], 'light': [30], 'term': [30], 'home': [40], 'apps': [40], 'calc': [30], 'watch': [30], 'games': [40], 'media': [40], 'large': [18], 'grid': [40], 'save': [40], 'slide': [40], 'power': [40], 'signal': [40], 'talk': [40], 'keys': [28], 'mic': [28], 'back': [36],
+SIZES = {'warm': [22], 'rain': [22], 'drop': [22], 'wind': [22], 'note': [30], 'wave': [30], 'todo': [30], 'cal': [30], 'alarm': [30], 'world': [30], 'dice': [30], 'plus': [28], 'cut': [30], 'moon': [28], 'open': [28], 'sky': [30], 'star': [24], 'search': [36], 'chat': [40], 'timer': [30], 'tomato': [30], 'count': [30], 'light': [30], 'term': [30], 'home': [40], 'apps': [40], 'calc': [30], 'watch': [30], 'games': [40], 'media': [40], 'music': [30], 'large': [18], 'grid': [40], 'save': [40], 'slide': [40], 'power': [40], 'signal': [40], 'talk': [40], 'keys': [28], 'mic': [28], 'back': [36],
          'next': [28], 'down': [28], 'check': [28], 'wifi': [22], 'bolt': [18], 'up': [28], 'low': [28],
          'store': [28], 'shop': [40], 'net': [30], 'paint': [30], 'sun': [30], 'clock': [30], 'pad': [30], 'sound': [30], 'link': [30], 'box': [30], 'aim': [30], 'blue': [30], 'info': [30], 'play': [28], 'trash': [28], 'leave': [28], 'phone': [28], 'again': [28], 'stop': [28], 'tap': [28], 'bars': [24], 'ring': [28], 'pick': [24], 'view': [24], 'begin': [24], 'globe': [30], 'weave': [24]}
 
@@ -113,6 +114,7 @@ SPOTS = {
  'grid': '<rect x="14" y="3" width="7" height="7" rx="1.5" fill="#000"/>',
  'games': '<path stroke-width="3.2" d="M15.5 12h.01M18.5 12h.01"/><path d="M7 10v4M5 12h4"/>',
  'slide': '<path stroke-width="2.6" d="M1 14h6M9 8h6M17 16h6"/>',
+ 'music': '<circle cx="6.500" cy="18" r="2.500" fill="#000"/><circle cx="17.500" cy="16" r="2.500" fill="#000"/>',
  'media': '<circle cx="6.500" cy="18" r="2.500" fill="#000"/><circle cx="17.500" cy="16" r="2.500" fill="#000"/>',
  'apps': '<path stroke-width="3.6" d="M19 5h.01M12 12h.01M5 19h.01"/>',
  'timer': '<path d="M9.5 6.5h5L12 9.5zM9.5 18.5L12 15.5l2.5 3z" fill="#000" stroke-width="1"/>',
@@ -188,6 +190,9 @@ SYSTEMS = {
  'w4': f'<path d="M13 8h38a3 3 0 0 1 3 3v42l-5 4H15l-5-4V11a3 3 0 0 1 3-3z" fill="#C9CED6" {O}/><path d="M10 20l9-12h8L10 30zM40 8h7L31 24z" fill="#EEF1F5"/><path d="M13 8h38a3 3 0 0 1 3 3v42l-5 4H15l-5-4V11a3 3 0 0 1 3-3z" fill="none" {O}/>'
        '<rect x="17" y="19" width="30" height="25" rx="4" fill="#FFC23D" stroke="#16161A" stroke-width="2.200"/><path d="M27 26l-5 5.500 5 5.500M37 26l5 5.500-5 5.500" fill="none" stroke="#16161A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
        '<path d="M22 51h20" stroke="#16161A" stroke-width="2.600" stroke-linecap="round"/>',
+ 'music': f'<circle cx="32" cy="32" r="27" fill="#3A3A44" {O}/><circle cx="32" cy="32" r="21.500" fill="none" stroke="#565664" stroke-width="1.800"/><circle cx="32" cy="32" r="16.500" fill="none" stroke="#565664" stroke-width="1.800"/>'
+          '<path d="M13 21a22 22 0 0 1 9-8M51 43a22 22 0 0 1-9 8" fill="none" stroke="#A9A9B8" stroke-width="3" stroke-linecap="round"/>'
+          '<circle cx="32" cy="32" r="11.500" fill="#FF7033" stroke="#16161A" stroke-width="2.200"/><circle cx="32" cy="32" r="2.600" fill="#F4EDDC"/>',
 }
 
 

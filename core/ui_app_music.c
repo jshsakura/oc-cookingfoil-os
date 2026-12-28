@@ -14,4 +14,4 @@ static void tick(bool showing) { ui_disc_tick(showing); }
 static bool back(void) { return ui_disc_back(); }
 #endif
 
-const ui_app_t ui_app_music = {.image = &foil_icon_sound, .name = "Music", .screen = screen, .key = key, .tick = tick, .back = back};
+const ui_app_t ui_app_music = {.image = &foil_icon_music, .name = "Music", .screen = screen, .key = key, .tick = tick, .back = back};

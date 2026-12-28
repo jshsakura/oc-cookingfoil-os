@@ -216,7 +216,7 @@ lv_obj_t *ui_icon_duo(lv_obj_t *parent, const lv_image_dsc_t *image)
 {
 #define DUO(n) {&foil_icon_##n, &foil_spot_##n}
     static const lv_image_dsc_t *const SPOTS[][2] = {
-        DUO(home), DUO(chat), DUO(grid), DUO(games), DUO(media), DUO(slide), DUO(apps), DUO(timer), DUO(tomato), DUO(count), DUO(watch), DUO(light), DUO(term), DUO(calc),
+        DUO(music), DUO(home), DUO(chat), DUO(grid), DUO(games), DUO(media), DUO(slide), DUO(apps), DUO(timer), DUO(tomato), DUO(count), DUO(watch), DUO(light), DUO(term), DUO(calc),
         DUO(note), DUO(wave), DUO(todo), DUO(cal), DUO(alarm), DUO(world), DUO(dice),
         DUO(paint), DUO(sun), DUO(globe), DUO(clock), DUO(pad), DUO(sound), DUO(net), DUO(link), DUO(blue), DUO(box), DUO(aim), DUO(info),
         DUO(sky), DUO(cat_chat), DUO(cat_grid), DUO(cat_games), DUO(cat_slide), DUO(cat_apps),
