@@ -933,7 +933,12 @@ lv_obj_t *ui_row_switch(lv_obj_t *list, const char *title, bool on, void *action
     lv_obj_t *track = ui_box(r, 0, 0, 52, 30, on ? BUTTER : ui.T->line, R_PILL);
     lv_obj_t *knob = ui_box(track, on ? 25 : 3, 3, 24, 24, on ? INK : ui.T->card, R_PILL);
     (void) knob;
-    if (ui_wide()) lv_obj_align(track, LV_ALIGN_TOP_RIGHT, 0, 4);
+    if (ui_wide()) {
+        lv_obj_align(track, LV_ALIGN_TOP_RIGHT, 0, 4);
+        /* The words end before it, where they are beside it and not under a picture. */
+        lv_obj_t *front = lv_obj_get_child(r, 0);
+        if (lv_obj_get_child_count(front) == 1) lv_obj_set_width(lv_obj_get_child(front, 0), card_width() - 2 * CARD_PAD - P(60));
+    }
     return r;
 }
 

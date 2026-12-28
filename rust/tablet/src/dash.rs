@@ -61,6 +61,7 @@ impl Kind {
             Todo | Desk => (3, 2),
             Status => (4, 1),
             Foil1 | Foil2 | Foil3 | Foil4 | Foil5 | Foil6 | Foil7 | Foil8
+            | Own1 | Own2 | Own3 | Own4 | Own5 | Own6 | Own7 | Own8 | Own9 | Own10 | Own11 | Own12 | Scene | Planets | Photo
             | Clock | Music | News | Weather | Storage | Hub | Download | Graph | Gauges | Week | Hours | Fortune | Quick | Bars => (2, 2),
             _ => (1, 2),
         }

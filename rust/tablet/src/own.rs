@@ -61,17 +61,20 @@ pub fn value(b: Obj, w: i32, h: i32, kind: Kind, n: i32) -> Action {
     if has_line {
         line(b, w, h, &past[..count]);
     }
-    let y = if has_line { -h / 5 } else { -12 };
+    // On a low card the key is beside the number, not above it.
+    let is_low = h < 170;
+    let wide = if is_low { w - 92 } else { w - 32 };
+    let y = if has_line { -h / 5 } else if is_low { -8 } else { -12 };
     if is_told {
         // What it is counted in goes behind it where there is room, and under it where that would make it small.
         let unit = unsafe { CStr::from_ptr(foil_own_get(n, FOIL_OWN_UNIT)) };
         let all = Text::<100>::new().add(words.to_bytes()).add(unit.to_bytes());
         let room = if has_line { h / 2 } else { h - 60 };
-        let (whole, alone) = (fit(all.as_ptr(), w - 32, room), fit(words.as_ptr(), w - 32, room));
+        let (whole, alone) = (fit(all.as_ptr(), wide, room), fit(words.as_ptr(), wide, room));
         if whole >= 40 || whole == alone {
             b.own_text(all.as_ptr(), bold(whole), ink).align(LV_ALIGN_CENTER, 0, y);
         } else {
-            let alone = fit(words.as_ptr(), w - 32, room - 26);
+            let alone = fit(words.as_ptr(), wide, room - 26);
             b.own_text(words.as_ptr(), bold(alone), ink).align(LV_ALIGN_CENTER, 0, y - 12);
             b.own_text(Text::<20>::new().add(unit.to_bytes().trim_ascii()).as_ptr(), plain(), accent()).align(LV_ALIGN_CENTER, 0, y + alone * 5 / 8 + 4);
         }
@@ -103,7 +106,7 @@ fn story(b: Obj, w: i32, h: i32, words: &[u8], name: &CStr, ink: u32) {
     let (wide, room) = (w - 40, h - 48 - 14);
     let rows = |of: *const core::ffi::c_char, s: i32| unsafe { ui_text_width(of, bold(50)) } * s / 50 * 23 / 20 / wide + 1;
     let high = |of, s: i32| rows(of, s) * s * 13 / 10;
-    let has_second = !second.bytes().is_empty();
+    let has_second = h >= 170 && !second.bytes().is_empty();
     let under = if w >= 400 { 26 } else { 20 };
     let low = if has_second { high(second.as_ptr(), under).min(room * 3 / 5) + 8 } else { 0 };
     let size = [50, 40, 34, 30, 26, 22].into_iter().find(|&s| high(first.as_ptr(), s) <= room - low).unwrap_or(20);

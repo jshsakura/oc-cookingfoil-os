@@ -86,8 +86,16 @@ static void screen(void)
         if (foil_own_choice(which, 0, path, sizeof path, value, sizeof value)) {
             ui_section(l, "Pick what to show");
             for (int i = 0; i < CHOICES && foil_own_choice(which, i, path, sizeof path, value, sizeof value); i++) {
-                UI_AS_IS(ui_row_switch(l, path, !strcmp(path, foil_own_get(which, FOIL_OWN_PATH)), ACT(A_TOOL, K_CHOICE + i)));
-                (void) value;
+                lv_obj_t *r;
+                UI_AS_IS(r = ui_row_switch(l, path, !strcmp(path, foil_own_get(which, FOIL_OWN_PATH)), ACT(A_TOOL, K_CHOICE + i)));
+                if (!ui_wide()) continue;
+                lv_obj_t *v = lv_label_create(lv_obj_get_child(r, 0));
+                lv_label_set_text(v, value);
+                lv_label_set_long_mode(v, LV_LABEL_LONG_MODE_DOTS);
+                lv_obj_set_size(v, lv_pct(100), lv_font_get_line_height(&foil_text_20));
+                lv_obj_set_style_text_font(v, &foil_text_20, 0);
+                lv_obj_set_style_text_color(v, lv_color_hex(ui.T->quiet), 0);
+                lv_obj_align(v, LV_ALIGN_BOTTOM_LEFT, 0, 0);
             }
         }
         ui_app_trash(K_CLEAR);
