@@ -640,7 +640,10 @@ void port_sleep(void)
     port_point_t point;
     light(0);
     while (boot_down() || port_touch(&point, 1) > 0) vTaskDelay(pdMS_TO_TICKS(20));
-    while (!boot_down() && port_touch(&point, 1) == 0 && !(wake_at && port_us() >= wake_at)) vTaskDelay(pdMS_TO_TICKS(30));
+    while (!boot_down() && port_touch(&point, 1) == 0 && !(wake_at && port_us() >= wake_at)) {
+        foil_asleep_tick();
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
     light(light_percent);
     /* What woke the screen should not also press what is under it. */
     while (boot_down() || port_touch(&point, 1) > 0) vTaskDelay(pdMS_TO_TICKS(20));

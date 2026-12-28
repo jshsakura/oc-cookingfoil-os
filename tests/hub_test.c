@@ -286,6 +286,67 @@ static void update_changes(void)
     remove(path);
 }
 
+static foil_update_t update_now(void);
+
+/* Home and a phone's hotspot: whichever is there is joined, and nobody has to ask for it. */
+static void slots(void)
+{
+    char name[33];
+    board = true, radio = PORT_WIFI_UP;
+    foil_settings.wifi = FOIL_WIFI_STAYS;
+    foil_net_join("home", "made-up");
+    WAIT(!strcmp(joined, "home"));
+    radio = PORT_WIFI_UP, usleep(200000);
+    foil_net_join("phone", "made-up too");
+    WAIT(!strcmp(joined, "phone"));
+    radio = PORT_WIFI_UP, usleep(200000);
+    check(foil_wifi_spots() == 2 && !strcmp(foil_wifi_name(), "phone") && foil_wifi_spot(1, name) && !strcmp(name, "home"), "a second network is kept beside the first");
+    radio = PORT_WIFI_FAILED;
+    WAIT(!strcmp(joined, "home"));
+    check(foil_wifi_state() == FOIL_WIFI_JOINING, "the one is gone, so the other is tried at once");
+    radio = PORT_WIFI_UP, usleep(200000);
+    check(foil_wifi_state() == FOIL_WIFI_UP && !strcmp(foil_wifi_name(), "home") && !foil_wifi_missed()[0], "and it is the one in use");
+    joined[0] = 0;
+    foil_net_join("phone", "");
+    WAIT(!strcmp(joined, "phone"));
+    radio = PORT_WIFI_FAILED;
+    WAIT(!strcmp(joined, "home"));
+    check(!strcmp(foil_wifi_missed(), "phone") && foil_wifi_spots() == 2, "one asked for by hand that is not there is told");
+
+    /* none of them is there */
+    radio = PORT_WIFI_FAILED;
+    WAIT(foil_wifi_state() == FOIL_WIFI_FAILED);
+    check(foil_wifi_state() == FOIL_WIFI_FAILED, "with none of them there it is given up for now");
+    check(!update_now().ready, "and without a network no version is the newest");
+    joined[0] = 0;
+    foil_update_check();
+    WAIT(joined[0]);
+    check(joined[0] && update_now().checking, "asking for a new version tries them again");
+    radio = PORT_WIFI_FAILED, usleep(200000);
+    radio = PORT_WIFI_FAILED;
+    WAIT(!update_now().checking);
+    check(update_now().failed && !update_now().ready && update_now().why && strstr(update_now().why, "와이파이"), "and says that there is no network, not that this is the newest");
+
+    for (int i = 0; i < 6; i++) {
+        snprintf(name, sizeof name, "more-%d", i);
+        foil_net_join(name, "x");
+    }
+    check(foil_wifi_spots() == FOIL_SPOTS && !strcmp(foil_wifi_name(), "more-5"), "no more than five are kept");
+    usleep(300000);
+    char path[300], line[200];
+    int kept = 0;
+    snprintf(path, sizeof path, "%s/config/net.conf", data);
+    FILE *f = fopen(path, "r");
+    while (f && fgets(line, sizeof line, f)) kept += !strncmp(line, "wifi", 4);
+    if (f) fclose(f);
+    check(kept == FOIL_SPOTS, "all of them are written down");
+    for (int i = 5; i > 0; i--) snprintf(name, sizeof name, "more-%d", i), foil_wifi_drop(name);
+    check(foil_wifi_spots() == 0 && foil_wifi_state() == FOIL_WIFI_NONE, "and each can be forgotten");
+    foil_net_join("home", "made-up");
+    foil_settings.wifi = FOIL_WIFI_SAVES;
+    board = false;
+}
+
 /* A new version of this system: fetched, checked, and the old one put beside it before anything is started. */
 static void update(void)
 {
@@ -546,6 +607,7 @@ int main(int argc, char **argv)
     kept_lists();
     homebrew();
     update();
+    slots();
     foil_store_open("*", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
 

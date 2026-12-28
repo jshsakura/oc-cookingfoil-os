@@ -68,7 +68,17 @@ const char *foil_wifi_setup_name(void);
 const char *foil_wifi_setup_key(void);
 /* The address of the page, for a phone that does not open it by itself. */
 const char *foil_wifi_setup_page(void);
+/* Forgets the one that foil_wifi_name() tells. */
 void foil_wifi_forget(void);
+/* Up to this many networks are kept, home and a phone's hotspot for one, and whichever can be joined is.
+ * The first is the one in use or being tried. foil_net_join() adds one, or picks one that is kept: then the
+ * password may be "". A sixth takes the place of the one longest at the end. */
+enum { FOIL_SPOTS = 5 };
+int foil_wifi_spots(void);
+bool foil_wifi_spot(int index, char name[33]);
+void foil_wifi_drop(const char *name);
+/* The one last asked for by hand, if it could not be joined and another was taken; else "". */
+const char *foil_wifi_missed(void);
 
 foil_hub_state_t foil_hub_state(void);
 /* The hub's address as the person typed it; "" when none. */
@@ -128,6 +138,7 @@ typedef struct {
     int progress;       /* 0 to 100 while it is fetched and this version is kept; -1 otherwise */
     bool staged;        /* all is on the disk: foil_update_go() */
     const char *error;  /* why it was given up, or NULL */
+    const char *why;    /* why it could not be asked, when `failed` */
 } foil_update_t;
 
 void foil_update_check(void);

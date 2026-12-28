@@ -93,9 +93,11 @@ static void on_clock(struct timeval *now)
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    (void) arg, (void) data;
+    (void) arg;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED && atomic_load(&joining)) {
-        if (++tries < JOIN_TRIES) {
+        /* One that is not here is looked for only twice: there may be another one to try. */
+        const bool absent = ((const wifi_event_sta_disconnected_t *) data)->reason == WIFI_REASON_NO_AP_FOUND;
+        if (++tries < (absent ? 2 : JOIN_TRIES)) {
             atomic_store(&wifi_state, PORT_WIFI_JOINING);
             esp_wifi_connect();
         } else {

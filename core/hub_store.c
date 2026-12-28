@@ -527,6 +527,7 @@ typedef struct {
     call_t call;
     FILE *file;
     uint32_t size, received;
+    int64_t disk; /* time spent writing */
     foil_sha256_t sum;
     bool disk_full;
 } fetch_t;
@@ -535,7 +536,10 @@ static bool store_piece(void *ctx, const uint8_t *data, size_t size)
 {
     fetch_t *f = ctx;
     if (size > f->size - f->received) return false;
-    if (fwrite(data, 1, size, f->file) != size) {
+    const int64_t began = port_us();
+    const bool wrote = fwrite(data, 1, size, f->file) == size;
+    f->disk += port_us() - began;
+    if (!wrote) {
         f->disk_full = true;
         return false;
     }
@@ -545,6 +549,19 @@ static bool store_piece(void *ctx, const uint8_t *data, size_t size)
     net.progress = (int) ((uint64_t) f->received * 100 / f->size);
     unlock();
     return true;
+}
+
+/* Where a slow download was slow, kept on the device: the whole time, and how much of it went into writing. */
+static void note_speed(const char *what, uint32_t size, int64_t all_us, int64_t disk_us)
+{
+    char path[200];
+    struct stat st;
+    snprintf(path, sizeof path, "%s/config/speed.log", port_data_dir());
+    FILE *f = fopen(path, stat(path, &st) == 0 && st.st_size > 4096 ? "w" : "a");
+    printf("SPEED %s bytes=%u ms=%lld disk_ms=%lld\n", what, (unsigned) size, (long long) all_us / 1000, (long long) disk_us / 1000);
+    if (!f) return;
+    fprintf(f, "%s %s bytes=%u ms=%lld disk_ms=%lld\n", FOIL_VERSION, what, (unsigned) size, (long long) all_us / 1000, (long long) disk_us / 1000);
+    fclose(f);
 }
 
 static bool stop_fetch(void *ctx)
@@ -578,8 +595,10 @@ static void fetch(void)
     int status = 0;
     bool done = false, other = false;
     if (f.file) {
+        const int64_t began = port_us();
         status = hub_call(&f.call, "GET", path, NULL, store_piece, stop_fetch, &f);
         const bool closed = fclose(f.file) == 0;
+        note_speed(e.item.file, f.received, port_us() - began, f.disk);
         done = closed && status == 200 && f.received == f.size;
         if (!closed) f.disk_full = true;
         if (done && app) {
@@ -885,16 +904,22 @@ void foil_update_check(void)
     foil_net_use();
     lock();
     upd.checking = true;
-    upd.failed = false;
+    upd.failed = upd.ready = false; /* what an earlier check found says nothing about this one */
+    upd.error = upd.why = NULL;
     upd_wanted = true;
+    /* Asked for by hand, the networks are tried now and not when their turn comes. */
+    if ((net.join_failed || port_wifi_state() == PORT_WIFI_FAILED) && !net.dozing) net.join_failed = false, net.rejoin = true;
     unlock();
 }
 
 void foil_update_state(foil_update_t *out)
 {
+    const foil_wifi_state_t wifi = foil_wifi_state();
     lock();
     *out = upd;
     unlock();
+    /* Without a network nobody can say that this is the newest. */
+    if (wifi != FOIL_WIFI_UP && wifi != FOIL_WIFI_ASLEEP) out->ready = false;
 }
 
 #define UPDATE_SPARE (512u * 1024)
@@ -916,6 +941,8 @@ static void hex(const uint8_t sum[32], char out[65])
 typedef struct {
     answer_t a; /* first, so stop_stale() can read the epoch */
     FILE *file;
+    int share; /* how much of the whole wait this is, in percent */
+    int64_t disk;
     uint32_t size, received;
     foil_sha256_t sum;
 } image_t;
@@ -923,19 +950,23 @@ typedef struct {
 static bool image_piece(void *ctx, const uint8_t *data, size_t size)
 {
     image_t *i = ctx;
+    const int64_t began = port_us();
     if (size > i->size - i->received || fwrite(data, 1, size, i->file) != size) return false;
+    i->disk += port_us() - began;
     foil_sha256_add(&i->sum, data, size);
     i->received += (uint32_t) size;
     lock();
-    upd.progress = (int) ((uint64_t) i->received * 85 / i->size);
+    upd.progress = (int) ((uint64_t) i->received * (unsigned) i->share / i->size);
     unlock();
     return true;
 }
 
+/* The copy of the running version is as much to write as the new one was, and writing is most of the wait. */
+#define COPY_FROM 60
 static void keep_progress(int percent)
 {
     lock();
-    upd.progress = 85 + percent * 15 / 100;
+    upd.progress = COPY_FROM + percent * (100 - COPY_FROM) / 100;
     unlock();
 }
 
@@ -964,12 +995,14 @@ static const char *fetch_update(bool *again)
     mkdir(path, 0777);
     update_path("new.bin", path, sizeof path);
     const call_t c = call_now();
-    image_t i = {.a = {.epoch = c.epoch}, .size = u.size, .file = fopen(path, "wb")};
+    image_t i = {.a = {.epoch = c.epoch}, .size = u.size, .share = both ? COPY_FROM : 100, .file = fopen(path, "wb")};
+    const int64_t began = port_us();
     if (!i.file) return "저장 공간에\n쓰지 못했습니다";
     foil_sha256_begin(&i.sum);
     snprintf(call, sizeof call, "/api/homebrew/%s/download", u.id);
     const int status = hub_call(&c, "GET", call, NULL, image_piece, stop_stale, &i);
     const bool closed = fclose(i.file) == 0;
+    note_speed("update", i.received, port_us() - began, i.disk);
     uint8_t digest[32];
     foil_sha256_end(&i.sum, digest);
     hex(digest, sum);
@@ -981,7 +1014,9 @@ static const char *fetch_update(bool *again)
     *again = false;
 
     update_path("old.bin", path, sizeof path);
+    const int64_t copying = port_us();
     if (both && !port_update_keep(path, digest, keep_progress)) return "지금 버전을\n보관하지 못했습니다";
+    if (both) note_speed("copy", mine, port_us() - copying, port_us() - copying);
     hex(digest, old);
     if (!both) old[0] = 0;
     /* The first updater knew only an address and fetched from it; the lines for it stay. */
@@ -1059,17 +1094,13 @@ void step_update(void)
     if (get) get_update();
     if (!want) return;
 
-    if (foil_wifi_state() != FOIL_WIFI_UP || foil_hub_state() != FOIL_HUB_READY) {
-        lock();
-        upd.checking = false;
-        upd.failed = true;
-        unlock();
-        return;
-    }
-    if (look_for_update(false)) return;
+    const bool up = foil_wifi_state() == FOIL_WIFI_UP;
+    const foil_hub_state_t hub = foil_hub_state();
+    if (up && (hub == FOIL_HUB_READY || hub == FOIL_HUB_UNREACHABLE) && look_for_update(false)) return;
     lock();
     upd.checking = false;
     upd.failed = true;
+    upd.why = up ? "허브 연결을 확인해\n주세요" : "와이파이 연결을\n확인해 주세요";
     unlock();
 }
 

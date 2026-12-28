@@ -79,6 +79,16 @@ const char *foil_wifi_setup_name(void) { return "CookingFoil-1A2B"; }
 const char *foil_wifi_setup_key(void) { return "48213370"; }
 const char *foil_wifi_setup_page(void) { return "http://4.3.2.1"; } /* as on the board, privacy-ok */
 void foil_wifi_forget(void) {}
+int foil_wifi_spots(void) { return mode() >= 3 ? 3 : 0; }
+bool foil_wifi_spot(int index, char name[33])
+{
+    static const char *const names[] = {"우리집 와이파이", "내 아이폰", "Office 5G"};
+    const bool there = index >= 0 && index < foil_wifi_spots();
+    snprintf(name, 33, "%s", there ? names[index] : "");
+    return there;
+}
+void foil_wifi_drop(const char *name) { (void) name; }
+const char *foil_wifi_missed(void) { return getenv("FOIL_FAKE_MISSED") ? "내 아이폰" : ""; }
 foil_hub_state_t foil_hub_state(void) { const int m = mode(); return m <= 3 ? FOIL_HUB_NONE : m == 4 ? FOIL_HUB_WAITING : m == 5 ? FOIL_HUB_UNREACHABLE : FOIL_HUB_READY; }
 const char *foil_hub_address(void) { return getenv("FOIL_FAKE_NOHUB") ? "" : mode() >= 3 ? "hub.example.com" : ""; }
 void foil_hub_set_address(const char *a) { (void) a; }
@@ -162,7 +172,7 @@ void foil_voice_taken(void) { voice = FOIL_VOICE_IDLE; }
 
 /* The hub here has nothing newer. */
 void foil_update_check(void) {}
-void foil_update_state(foil_update_t *out) { *out = (foil_update_t) {.ready = true, .progress = -1, .staged = getenv("FOIL_FAKE_STAGED") != NULL}; }
+void foil_update_state(foil_update_t *out) { *out = (foil_update_t) {.ready = !getenv("FOIL_FAKE_CHECKING"), .checking = getenv("FOIL_FAKE_CHECKING") != NULL, .progress = -1, .staged = getenv("FOIL_FAKE_STAGED") != NULL}; }
 bool foil_update_start(void) { return false; }
 bool foil_update_go(void) { return false; }
 const char *foil_update_settle(void) { return getenv("FOIL_FAKE_UPDATED") ? "업데이트를 마쳤습니다" : NULL; }

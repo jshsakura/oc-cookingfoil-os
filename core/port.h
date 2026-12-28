@@ -83,6 +83,9 @@ void port_clock_set(int64_t seconds);
 void port_brightness(int percent);
 /* Screen off and the chip asleep until a key or a touch. Returns once awake. */
 void port_sleep(void);
+/* Asked by port_sleep again and again while the glass is dark, on the same thread. True: something is being written
+   that a sleeping chip would leave half done. May restart the device, when a new version waits to be put in. */
+bool foil_asleep_tick(void);
 /* The next sleep also ends by itself at this moment on port_us's clock. 0 for no such moment. */
 void port_wake_at(int64_t us);
 /* Turns the device off. Does not return on a board that can. */

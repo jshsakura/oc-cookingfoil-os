@@ -416,6 +416,28 @@ lv_obj_t *ui_lens(const char *hint, void *action)
     return lens;
 }
 
+static void go_round(lv_obj_t *arc);
+static lv_obj_t *ring_arc(int x, int y, int size, int width);
+
+static lv_obj_t *busy_lens(const char *hint)
+{
+    lv_obj_t *lens = ui_box(ui.root, 113, 113, 240, 240, ui.T->card, R_PILL);
+    lv_obj_add_event_cb(lens, lens_foot, LV_EVENT_DRAW_MAIN_END, NULL);
+    lv_obj_t *foot = ui_group(lens, 8);
+    lv_obj_t *a = ring_arc(0, 0, P(22), P(4));
+    lv_obj_set_parent(a, foot);
+    lv_obj_set_style_bg_opa(a, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(a, 0, 0);
+    lv_obj_set_style_pad_all(a, 0, 0);
+    lv_obj_set_style_arc_opa(a, LV_OPA_20, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(a, C(INK), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(a, C(INK), LV_PART_INDICATOR);
+    go_round(a);
+    ui_text(foot, hint, &foil_text_20, INK);
+    lv_obj_align(foot, LV_ALIGN_BOTTOM_MID, 0, -P(16));
+    return lens;
+}
+
 void ui_ring_lens(const ui_ring_item_t *it)
 {
     if (it->most) {
@@ -436,7 +458,7 @@ void ui_ring_lens(const ui_ring_item_t *it)
         lv_obj_set_style_arc_color(arc, C(BUTTER), LV_PART_INDICATOR);
     }
     /* What a level does is on its two keys; the rest is pressed, and says so on its foot. */
-    lv_obj_t *lens = ui_lens(it->hint, it->hint ? it->action : NULL);
+    lv_obj_t *lens = it->busy && it->hint ? busy_lens(it->hint) : ui_lens(it->hint, it->hint ? it->action : NULL);
     if (it->action && !it->hint) ui_press(lens, ui.T->line, it->action);
     if (it->less) {
         /* Less on the left of the lens and more on the right, drawn from bars. */
@@ -597,8 +619,14 @@ void ui_rim_front(bool begin)
 lv_obj_t *ui_spinner(int x, int y, int size)
 {
     lv_obj_t *a = ring_arc(ui.x + P(x), ui.y + P(y), P(size), P(5));
+    go_round(a);
+    return a;
+}
+
+static void go_round(lv_obj_t *a)
+{
     lv_arc_set_value(a, 24);
-    if (ui_frozen()) return a;
+    if (ui_frozen()) return;
     lv_anim_t spin;
     lv_anim_init(&spin);
     lv_anim_set_var(&spin, a);
@@ -607,7 +635,6 @@ lv_obj_t *ui_spinner(int x, int y, int size)
     lv_anim_set_duration(&spin, 1100);
     lv_anim_set_repeat_count(&spin, LV_ANIM_REPEAT_INFINITE);
     lv_anim_start(&spin);
-    return a;
 }
 
 void ui_rim_set(lv_obj_t *rim, int percent)

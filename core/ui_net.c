@@ -10,6 +10,7 @@
 #include "art.h"
 #include "hub_art.h"
 #include "hub_blue.h"
+#include "net_console.h"
 #include "rom.h"
 #include "ui_kit.h"
 
@@ -110,9 +111,49 @@ static void saved_network(foil_wifi_state_t wifi)
     ui_line(168, 300, foil_wifi_name(), ui_font(29), ui.T->ink);
     ui_words(208, 300, wifi == FOIL_WIFI_UP ? "연결되었습니다" : wifi == FOIL_WIFI_ASLEEP ? "쉬는 중" : "꺼짐", ui.T->quiet);
     radio_modes(244);
-    ui_words(312, 300, WHEN[foil_settings.wifi], ui.T->quiet);
+    static char missed[60]; /* what was asked for by hand did not work, and this one was taken instead */
+    snprintf(missed, sizeof missed, ui_word("%s에\n연결하지 못했습니다"), foil_wifi_missed());
+    ui_words(312, 300, foil_wifi_missed()[0] ? missed : WHEN[foil_settings.wifi], ui.T->quiet);
     ui_lead(&foil_icon_net);
-    ui_link(378, "다른 와이파이", ACT(A_WIFI_FORGET, 0));
+    ui_link(378, "저장한 와이파이", ACT(A_GO, S_SPOTS));
+}
+
+void ui_spots_screen(void)
+{
+    lv_obj_t *l = ui_list("저장한 와이파이");
+    char name[33];
+    for (int i = 0; foil_wifi_spot(i, name); i++) {
+        const foil_wifi_state_t wifi = foil_wifi_state();
+        ui_lead(&foil_icon_net);
+        ui_row(l, name, i ? "" : wifi == FOIL_WIFI_UP ? "연결됨" : wifi == FOIL_WIFI_JOINING ? "연결 중" : "", ACT(A_SPOT, i));
+    }
+    ui_lead(&foil_icon_plus);
+    ui_row(l, "와이파이 추가", "", ACT(A_WIFI_SETUP, 0));
+}
+
+static char spot[33]; /* by name: the order changes while they are tried */
+
+void ui_spot_pick(int index) { foil_wifi_spot(index, spot); }
+
+void ui_spot_act(bool use)
+{
+    if (use) foil_net_join(spot, "");
+    else foil_wifi_drop(spot);
+}
+
+void ui_spot_screen(void)
+{
+    const bool here = foil_wifi_state() == FOIL_WIFI_UP && !strcmp(spot, foil_wifi_name());
+    title("와이파이");
+    ringed(&foil_icon_net, 104, here ? ui.T->good : ui.T->quiet);
+    ui_line(184, 320, spot, ui_font(29), ui.T->ink);
+    ui_words(224, 300, here ? "연결되었습니다" : "가까이에 있으면\n저절로 연결합니다", ui.T->quiet);
+    if (!here) {
+        ui_lead(&foil_icon_net);
+        ui_button(118, 300, 230, 60, "지금 연결", ACT(A_SPOT_USE, 0));
+    }
+    ui_lead(&foil_icon_trash);
+    ui_link(376, "지우기", ACT(A_SPOT_DROP, 0));
 }
 
 void ui_wifi_screen(const char *head)
@@ -144,7 +185,12 @@ void ui_wifi_screen(const char *head)
         ui_words(208, 300, "휴대폰으로 이 기기를\n집 와이파이에 연결합니다", ui.T->quiet);
         ui_lead(&foil_icon_phone);
         ui_button(108, 300, 250, 60, "휴대폰으로 설정", ACT(A_WIFI_SETUP, 0));
-        ui_words(376, 260, "저장된 게임은\n와이파이 없이도 할 수 있습니다", ui.T->quiet);
+        if (foil_wifi_spots()) {
+            ui_lead(&foil_icon_net);
+            ui_link(378, "저장한 와이파이", ACT(A_GO, S_SPOTS));
+        } else {
+            ui_words(376, 260, "저장된 게임은\n와이파이 없이도 할 수 있습니다", ui.T->quiet);
+        }
         break;
     }
 }
@@ -628,7 +674,7 @@ void ui_net_tick(void)
         if (ui_now() == S_HOME) ui_again();
     }
     const screen_t s = ui_now();
-    if (s != S_STORE && s != S_SHOP && s != S_ITEM && s != S_WIFI && s != S_HUB && s != S_BLUE) {
+    if (s != S_STORE && s != S_SHOP && s != S_ITEM && s != S_WIFI && s != S_SPOTS && s != S_SPOT && s != S_HUB && s != S_BLUE) {
         stamp_shown = stamp();
         return;
     }

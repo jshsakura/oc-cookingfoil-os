@@ -1042,7 +1042,7 @@ void port_sleep(void)
     xSemaphoreGive(touch_bus);
     for (;;) {
         bool felt = true;
-        if (plugged_in() || ((port_wifi_state() != PORT_WIFI_OFF || port_blue_on()) && esp_timer_get_time() - began < RADIO_WAIT_US)) {
+        if (foil_asleep_tick() || plugged_in() || ((port_wifi_state() != PORT_WIFI_OFF || port_blue_on()) && esp_timer_get_time() - began < RADIO_WAIT_US)) {
             vTaskDelay(pdMS_TO_TICKS(60));
             up_since = 0;
         } else {

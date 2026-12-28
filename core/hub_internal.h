@@ -13,6 +13,12 @@
 #include "port.h"
 #include "port_net.h"
 
+/* A network and its password. */
+typedef struct {
+    char wifi[33];
+    char password[65];
+} spot_t;
+
 /* What is kept in <data>/config/net.conf. */
 typedef struct {
     char wifi[33];
@@ -22,6 +28,7 @@ typedef struct {
     char secret[65]; /* proves to the hub that the one asking for the token is the one that asked to pair */
     char token[96];  /* "" until the hub approved */
     char platform[12]; /* what the hub was told this device is; "" for one paired before it was asked */
+    spot_t others[FOIL_SPOTS - 1]; /* the other networks, the next one to try first; `wifi` is the one in use or being tried */
 } saved_t;
 
 typedef struct {
@@ -36,6 +43,10 @@ typedef struct {
     bool rest_wanted, resting; /* the radio is off so a game has the memory */
     bool join_failed;  /* stays true while trying again, so the screen does not flicker */
     int64_t join_at;
+    int tried;         /* how many of the others were tried since the last one that worked */
+    bool turned;       /* another one took the place of `saved.wifi` and is not yet written down */
+    bool fresh;        /* the one being tried was just asked for by hand */
+    char missed[33];   /* one asked for by hand that could not be joined */
     bool dozing;       /* the radio is off because nobody needs it */
     int64_t used_at;   /* when something last did */
     int64_t wake_at;   /* while dozing: when to go online by itself, for the clock and the weather */

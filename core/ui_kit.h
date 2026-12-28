@@ -41,6 +41,7 @@ enum { THEME_RADAR = 6, THEME_CAT };
 typedef enum {
     S_NONE, S_HOME, S_MENU, S_STORE, S_DETAIL, S_PLAY, S_PAUSE, S_SAVES, S_SET, S_MESSAGE, S_CLOCK, S_STORAGE,
     S_WIFI, S_HUB, S_TOUCH, S_APPS, S_APP, S_SHOP, S_KEYS, S_ITEM, S_PICKS, S_CLEAN, S_BLUE, S_VERSION, S_PLACE,
+    S_SPOTS, S_SPOT,
 } screen_t;
 
 /* What a press asks for, packed with a number into the pointer LVGL hands back. */
@@ -48,6 +49,7 @@ enum {
     A_GO, A_PICK, A_DETAIL, A_PLAY, A_DELETE, A_THEME, A_PAD, A_BRIGHT, A_VOLUME, A_QUIT, A_REST, A_LANG, A_RING, A_WIFI_SETUP,
     A_WIFI_FORGET, A_PAIR, A_HUB_FORGET, A_HUB_ADDRESS, A_GET, A_CANCEL, A_REFRESH, A_TRIM, A_BACK, A_APP, A_TOOL, A_SHOP, A_FIND, A_KEY, A_PAGE, A_SHOW, A_ITEM, A_ERASE, A_SHELF, A_PALETTE, A_LOCK, A_FACE, A_MARK,
     A_TICK, A_CLEAN, A_SWEEP, A_BLUE, A_OTA_CHECK, A_OTA_GO, A_PLACE, A_CARD, A_RADIO,
+    A_SPOT, A_SPOT_USE, A_SPOT_DROP,
 };
 #define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
 
@@ -245,6 +247,7 @@ typedef struct {
     int level, most; /* most == 0: there is no level, only words */
     void *action, *less, *more;
     int full; /* how much of it is taken, 1 to 100: a bar in the lens. 0 when there is nothing to fill */
+    bool busy; /* what was asked for is being done: the foot keeps its words, with a ring turning beside them */
 } ui_ring_item_t;
 void ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action);
 void ui_ring_lens(const ui_ring_item_t *it);
@@ -368,6 +371,11 @@ void ui_keys_screen(void);
 void ui_keys_key(int n);
 /* The heading says which page asked: the store shows this when it has no network to use. */
 void ui_wifi_screen(const char *head);
+/* The networks that are kept, and the page of one of them. */
+void ui_spots_screen(void);
+void ui_spot_screen(void);
+void ui_spot_pick(int index);
+void ui_spot_act(bool use);
 void ui_hub_screen(void);
 void ui_hub_type(void); /* asks for the address of the hub on the keyboard */
 void ui_blue_screen(void);
