@@ -1,4 +1,4 @@
-/* Setting up the owner's own widgets (own.h): the address, then which value of its answer, and what it is called. */
+/* Setting up a widget with something from the web (own.h): one that is known to answer, or an address, then which value of its answer, and what it is called. */
 #ifdef FOIL_TABLET
 
 #include <stdio.h>
@@ -7,7 +7,7 @@
 #include "own.h"
 #include "ui_kit.h"
 
-enum { K_FIELD = 0, K_ASK = 20, K_CLEAR, K_CHOICE = 100, CHOICES = 40 };
+enum { K_FIELD = 0, K_ASK = 20, K_CLEAR, K_CHOICE = 100, CHOICES = 40, K_READY = 200 };
 static int which;
 static foil_own_field_t typing;
 static int seen;
@@ -32,7 +32,13 @@ static void key(int n)
 {
     static const char *const TITLES[FOIL_OWN_FIELDS] = {"Web address", "Path of the value", "Name", "Unit", "Token"};
     char path[96], value[80];
-    if (n >= K_CHOICE) {
+    if (n >= K_READY) {
+        const char *group, *name = foil_own_ready(n - K_READY, &group, path, sizeof path);
+        if (!name) return;
+        foil_own_take_ready(which, n - K_READY, ui_word(name));
+        foil_own_ask(which);
+        ui_again();
+    } else if (n >= K_CHOICE) {
         if (foil_own_choice(which, n - K_CHOICE, path, sizeof path, value, sizeof value)) foil_own_set(which, FOIL_OWN_PATH, path);
         ui_again();
     } else if (n == K_ASK) {
@@ -63,17 +69,18 @@ static void screen(void)
     static const char *const STATES[] = {"", "Asking", "", "Pick a value below", "The server refused", "Not reachable"};
     char head[40], path[96], value[80], words[120];
     seen = foil_own_seen();
-    snprintf(head, sizeof head, "%s %d", ui_word("My data"), which + 1);
+    snprintf(head, sizeof head, "%s %d", ui_word("From the web"), which + 1);
     lv_obj_t *l;
     UI_AS_IS(l = ui_list(head));
     const foil_own_state_t state = foil_own_state(which);
-    field(l, &foil_icon_globe, "Web address", FOIL_OWN_URL, is_refused ? "That is no address" : "Tap to type");
     if (state != FOIL_OWN_UNSET) {
+        field(l, &foil_icon_globe, "Web address", FOIL_OWN_URL, is_refused ? "That is no address" : "Tap to type");
         field(l, &foil_icon_note, "Name", FOIL_OWN_NAME, "None");
         field(l, &foil_icon_count, "Unit", FOIL_OWN_UNIT, "None");
         field(l, &foil_icon_keys, "Token", FOIL_OWN_TOKEN, "None");
         field(l, &foil_icon_aim, "Path of the value", FOIL_OWN_PATH, "None");
         snprintf(words, sizeof words, "%s%s", state == FOIL_OWN_READY ? foil_own_value(which) : ui_word(STATES[state]), state == FOIL_OWN_READY ? foil_own_get(which, FOIL_OWN_UNIT) : "");
+        for (char *c = words; (c = strchr(c, '\n'));) *c = ' ';
         ui_lead(&foil_icon_again);
         UI_AS_IS(ui_row(l, ui_word("Now"), words, ACT(A_TOOL, K_ASK)));
         if (foil_own_choice(which, 0, path, sizeof path, value, sizeof value)) {
@@ -85,7 +92,16 @@ static void screen(void)
         }
         ui_app_trash(K_CLEAR);
     } else {
-        ui_section(l, "Shows any value from the web or your own server:\nHome Assistant, GitHub, prices, sensors.");
+        static const lv_image_dsc_t *const ICONS[] = {&foil_icon_sky, &foil_icon_bars, &foil_icon_world, &foil_icon_note, &foil_icon_cal, &foil_icon_games};
+        const char *group, *name;
+        size_t groups = 0;
+        for (int i = 0; (name = foil_own_ready(i, &group, path, sizeof path)); i++) {
+            if (group) ui_section(l, group), groups++;
+            ui_lead(ICONS[(groups - 1) % (sizeof ICONS / sizeof *ICONS)]);
+            UI_AS_IS(ui_row(l, ui_word(name), path, ACT(A_TOOL, K_READY + i)));
+        }
+        ui_section(l, "An address of your own");
+        field(l, &foil_icon_globe, "Web address", FOIL_OWN_URL, is_refused ? "That is no address" : "Tap to type");
     }
 }
 
@@ -95,6 +111,6 @@ static void tick(bool showing)
     if (showing && seen != foil_own_seen()) ui_again();
 }
 
-const ui_app_t ui_app_own = {.image = &foil_icon_globe, .name = "My data", .screen = screen, .key = key, .tick = tick};
+const ui_app_t ui_app_own = {.image = &foil_icon_globe, .name = "From the web", .screen = screen, .key = key, .tick = tick};
 
 #endif

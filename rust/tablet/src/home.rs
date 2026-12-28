@@ -407,7 +407,11 @@ fn draw_tray(d: &Dash) {
     }
     // Those that somebody put here come first: they are few, and what one looks for after fetching them.
     let (own, others): (&[Kind], &[Kind]) = (&dash::FOILS, &dash::KINDS[..dash::KINDS.len() - dash::FOILS.len()]);
-    for (n, kind) in (0..).zip(own.iter().chain(others).copied().filter(|&k| !d.has(k) && widgets::is_here(k))) {
+    let rest = others.iter().filter(|k| !dash::SHOWY.contains(k));
+    // Of those that nothing was picked for yet one is enough.
+    let mut has_spare = false;
+    let mut is_offered = |k: Kind| !d.has(k) && widgets::is_here(k) && (!crate::own::is_unset(k) || !core::mem::replace(&mut has_spare, true));
+    for (n, kind) in (0..).zip(own.iter().chain(&dash::SHOWY).chain(rest).copied().filter(|&k| is_offered(k))) {
         let (image, name) = widgets::face(kind);
         let b = tray.plate(24 + n % across * (w + GAP), 20 + n / across * (H + 10), w, H, t.line, 22);
         b.press(t.paper, Do::Add.action(kind as i32));

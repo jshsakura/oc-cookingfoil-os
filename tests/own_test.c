@@ -5,9 +5,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "app.h"
 #include "foil_app.h"
 #include "own.h"
 #include "port.h"
+#include "weather.h"
 #include "widget_net.h"
 
 static int failures;
@@ -17,6 +19,9 @@ static int64_t now = 1000000;
 int64_t port_us(void) { return now; }
 static char home[64] = "/tmp/foil-own-XXXXXX";
 const char *port_data_dir(void) { return home; }
+
+foil_settings_t foil_settings;
+const foil_city_t foil_cities[FOIL_CITIES] = {{"Seoul", 3757, 12698}};
 
 static struct { char url[300], auth[500]; const char *says; int status, count; } net = {.status = 200};
 static foil_fetch_t *start(const char *method, const char *url, const char *lines, const char *auth, const void *body, size_t size)
@@ -53,6 +58,7 @@ int main(void)
     CHECK(finds(SKY, "list/2/v", NULL) && finds(SKY, "main", NULL) && finds(SKY, "none", NULL) && finds(SKY, "main/temp/x", NULL) && finds(SKY, "", NULL), "what is no value is none");
     CHECK(finds("  42 \nrest", "", "42") && finds("<html>", "", NULL) && finds("", "", NULL) && finds("\"hi\"", "", "hi"), "a line of text is one");
     CHECK(finds("{\"a\":{\"b\":", "a/b", NULL) && finds("[1,2", "5", NULL) && finds("{", "a", NULL), "a torn answer is no trouble");
+    CHECK(finds(SKY, "name,main/temp", "Seoul\n-3.46") && finds(SKY, "name,nope", NULL) && finds("[{\"a\":1},{\"a\":2}]", "-1/a", "2") && finds("[]", "-1", NULL), "two of them, and the last of a list");
     int n = 0;
     while (foil_own_nth(SKY, n, path, sizeof path, value, sizeof value)) {
         char again[80];
@@ -100,6 +106,32 @@ int main(void)
     CHECK(foil_own_set(0, FOIL_OWN_URL, "https://api.example.org.evil.net/v2") && !foil_own_get(0, FOIL_OWN_TOKEN)[0], "another does not get it");
     foil_own_clear(0);
     CHECK(foil_own_state(0) == FOIL_OWN_UNSET && foil_own_get(1, FOIL_OWN_URL)[0], "one goes, the other stays");
+    char from[60];
+    const char *group, *name;
+    int ready = 0;
+    for (; (name = foil_own_ready(ready, &group, from, sizeof from)); ready++) {
+        foil_own_take_ready(2, ready, name);
+        CHECK((ready || group) && strchr(from, '.') && !strncmp(foil_own_get(2, FOIL_OWN_URL), "http", 4), name);
+        net.url[0] = 0;
+        foil_own_ask(2);
+        CHECK(net.url[0] && !strpbrk(net.url, "{} ") && !strchr(foil_own_get(2, FOIL_OWN_UNIT), '{') && !strchr(foil_own_get(2, FOIL_OWN_PATH), '{'), net.url);
+        if (getenv("FOIL_LIST")) printf("%s\t%s\t%s\t%s\n", net.url, foil_own_get(2, FOIL_OWN_PATH), foil_own_get(2, FOIL_OWN_UNIT), name);
+    }
+    CHECK(ready > 30, "the list is there");
+    const struct { const char *says, *path, *shown; int past; } well[] = {
+        {"[{\"trade_price\":66367000.00000000}]", "0/trade_price", "66,367,000", 1}, {"{\"t\":\"2026-12-28T07:46\"}", "t", "07:46", 0},
+        {"{\"t\":\"2026-12-28\"}", "t", "2026-12-28", 0}, {"981998", "", "981,998", 1}, {"{\"a\":\"48146.97\"}", "a", "48,146.97", 1}, {"{\"a\":-1234567}", "a", "-1,234,567", 1}, {"1234", "", "1234", 1},
+        {"{\"m\":5.1,\"p\":\"Chile\"}", "m,p", "5.1\nChile", 0},
+    };
+    for (size_t i = 0; i < sizeof well / sizeof *well; i++) {
+        float was[4];
+        foil_own_clear(3);
+        foil_own_set(3, FOIL_OWN_URL, "https://x.org/a"), foil_own_set(3, FOIL_OWN_PATH, well[i].path);
+        net.says = well[i].says;
+        foil_own_ask(3), foil_own_tick();
+        CHECK(!strcmp(foil_own_value(3), well[i].shown), foil_own_value(3));
+        CHECK((foil_own_past(3, was, 4) > 0) == well[i].past || well[i].past == 0, well[i].shown);
+    }
     printf("own: %d wrong\n", failures);
     return failures != 0;
 }

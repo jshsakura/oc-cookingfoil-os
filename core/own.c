@@ -6,14 +6,18 @@
 #include <string.h>
 
 #include "engine.h"
+#include "app.h"
 #include "foil_app.h"
 #include "hub_json.h"
+#include "own_ready.h"
 #include "port.h"
+#include "weather.h"
 #include "widget_net.h"
 
-enum { ROOM = 64 * 1024, DEEP = 6, URL = 300, PATH = 96, NAME = 40, UNIT = 16, TOKEN = 400, VALUE = 80 };
-#define FRESH_US (5 * 60 * 1000000ll)
-#define AGAIN_US (60 * 1000000ll)
+enum { ROOM = 64 * 1024, DEEP = 6, URL = 300, PATH = 96, NAME = 40, UNIT = 16, TOKEN = 400, VALUE = 640, KEPT = 16 * 1024 };
+_Static_assert((URL + PATH + NAME + UNIT + TOKEN + 20) * FOIL_OWNS < KEPT, "all that can be typed is kept");
+#define MINUTE_US (60 * 1000000ll)
+#define AGAIN_US MINUTE_US
 #define WANTED_US (3 * 1000000ll)
 
 typedef struct {
@@ -75,7 +79,11 @@ static const char *child(const char *v, const char *name, size_t n)
     if (*v != '[') return NULL;
     char *end;
     long at = strtol(key, &end, 10);
-    const char *e = *end || at < 0 ? NULL : foil_json_first(v);
+    const char *e = *end ? NULL : foil_json_first(v);
+    if (at < 0) {
+        for (const char *more = e; more; more = foil_json_next(more)) at++;
+        if (at < 0) return NULL;
+    }
     while (e && at--) e = foil_json_next(e);
     return e;
 }
@@ -96,12 +104,20 @@ bool foil_own_find(const char *text, const char *path, char *out, size_t size)
         out[n] = 0;
         return n > 0;
     }
-    while (v && *path) {
-        const size_t n = strcspn(path, "/");
-        v = child(v, path, n);
-        path += n + (path[n] == '/');
+    const char *all = v;
+    for (size_t used = 0;;) {
+        v = all;
+        while (v && *path && *path != ',') {
+            const size_t n = strcspn(path, "/,");
+            v = child(v, path, n);
+            path += n + (path[n] == '/');
+        }
+        if (!plain(v, out + used, size - used)) return out[0] = 0, false;
+        if (*path++ != ',') return true;
+        used += strlen(out + used);
+        if (size - used < 4) return true;
+        out[used++] = '\n', out[used] = 0;
     }
-    return plain(v, out, size);
 }
 
 typedef struct {
@@ -132,7 +148,7 @@ static bool walk(const char *v, size_t used, int deep, walk_t *w)
         e = *v == '[' ? at : member(at, &name, &n);
         if (!e) break;
         /* One that could not be found again is not offered. */
-        if (!n || memchr(name, '/', n) || memchr(name, '\\', n) || used + n + 2 > w->path_size) continue;
+        if (!n || memchr(name, '/', n) || memchr(name, ',', n) || memchr(name, '\\', n) || used + n + 2 > w->path_size) continue;
         const size_t gap = used ? 1 : 0;
         if (gap) w->path[used] = '/';
         memcpy(w->path + used + gap, name, n);
@@ -150,6 +166,8 @@ bool foil_own_nth(const char *text, int n, char *path, size_t path_size, char *v
     walk_t w = {n, path, value, path_size, value_size};
     return is_open(*v) && walk(v, 0, 0, &w);
 }
+
+static void write_well(char *v, size_t size);
 
 /* ------------------------------------------------------------------ what was typed */
 
@@ -176,12 +194,12 @@ static own_t *of(int index)
         size_t size = 0;
         file_name(path, sizeof path);
         /* A line for each: number, field, what was typed. */
-        char *text = (char *) foil_read_file(path, 8192, &size);
+        char *text = (char *) foil_read_file(path, KEPT, &size);
         for (char *line = text, *end; line && line < text + size; line = end + 1) {
             end = memchr(line, '\n', (size_t) (text + size - line));
             if (!end) break;
             *end = 0;
-            const int i = line[0] - '0', f = line[0] ? line[1] - 'a' : -1;
+            const int i = line[0] - '0', f = line[0] ? line[1] - 'a' : -1; /* the tenth is ':' */
             if (i < 0 || i >= FOIL_OWNS || f < 0 || f >= FOIL_OWN_FIELDS || line[2] != ' ') continue;
             size_t room;
             char *to = room_of(&own.all[i], (foil_own_field_t) f, &room);
@@ -195,14 +213,14 @@ static own_t *of(int index)
 static void save(void)
 {
     char path[200];
-    size_t n = 0, room = 8192;
+    size_t n = 0, room = KEPT;
     char *text = foil_big_alloc(room);
     if (!text) return;
     for (int i = 0; i < FOIL_OWNS; i++) {
         for (int f = 0; f < FOIL_OWN_FIELDS; f++) {
             size_t unused;
             const char *v = room_of(&own.all[i], (foil_own_field_t) f, &unused);
-            if (v[0]) n += (size_t) snprintf(text + n, room - n, "%d%c %s\n", i, 'a' + f, v);
+            if (v[0]) n += (size_t) snprintf(text + n, room - n, "%c%c %s\n", '0' + i, 'a' + f, v);
         }
     }
     file_name(path, sizeof path);
@@ -273,6 +291,7 @@ bool foil_own_set(int index, foil_own_field_t field, const char *text)
         /* The answer is still here. */
         o->past_count = 0;
         o->state = foil_own_find(own.answer, o->path, o->value, sizeof o->value) ? FOIL_OWN_READY : FOIL_OWN_NO_VALUE;
+        write_well(o->value, sizeof o->value);
         own.seen++;
     } else if (field == FOIL_OWN_URL || field == FOIL_OWN_PATH || field == FOIL_OWN_TOKEN) {
         forget_answer(o);
@@ -292,6 +311,95 @@ void foil_own_clear(int index)
     save();
 }
 
+/* ------------------------------------------------------------------ what needs no typing */
+
+/* {names} become what they stand for here. False when it does not fit. */
+static bool stand_in(const char *from, char *out, size_t size, bool of_place)
+{
+    const bool is_korean = foil_settings.lang == 0;
+    const foil_city_t *city = &foil_cities[foil_settings.city];
+    char lat[12], lon[12];
+    snprintf(lat, sizeof lat, "%.2f", city->lat / 100.0);
+    snprintf(lon, sizeof lon, "%.2f", city->lon / 100.0);
+    const struct { const char *name, *is; bool of_place; } names[] = {
+        {"{lat}", lat, true}, {"{lon}", lon, true}, {"{lang}", is_korean ? "ko" : "en", false},
+        {"{land}", is_korean ? "KR" : "US", false}, {"{money}", is_korean ? "KRW" : "USD", false},
+    };
+    size_t n = 0;
+    while (*from) {
+        const char *put = from;
+        size_t size_of = 1, skip = 1;
+        for (size_t i = 0; *from == '{' && i < sizeof names / sizeof *names; i++) {
+            if (names[i].of_place != of_place || strncmp(from, names[i].name, strlen(names[i].name))) continue;
+            put = names[i].is, size_of = strlen(put), skip = strlen(names[i].name);
+            break;
+        }
+        if (n + size_of >= size) return out[0] = 0, false;
+        memcpy(out + n, put, size_of);
+        n += size_of, from += skip;
+    }
+    out[n] = 0;
+    return true;
+}
+
+const char *foil_own_ready(int n, const char **group, char *from, size_t from_size)
+{
+    if (n < 0 || n >= (int) (sizeof READY / sizeof *READY)) return NULL;
+    char url[URL];
+    if (!stand_in(READY[n].url, url, sizeof url, false)) return NULL;
+    const char *host = strstr(url, "://") + 3, *dot;
+    size_t left = strcspn(host, "/");
+    /* Of a long one the end tells whose it is. */
+    while (left > 20 && (dot = memchr(host, '.', left)) && memchr(dot + 1, '.', left - (size_t) (dot + 1 - host))) left -= (size_t) (dot + 1 - host), host = dot + 1;
+    snprintf(from, from_size, "%.*s", (int) left, host);
+    *group = READY[n].group;
+    return READY[n].name;
+}
+
+void foil_own_take_ready(int index, int n, const char *name)
+{
+    own_t *o = of(index);
+    if (!o || n < 0 || n >= (int) (sizeof READY / sizeof *READY)) return;
+    memset(o->token, 0, sizeof o->token);
+    stand_in(READY[n].url, o->url, sizeof o->url, false);
+    stand_in(READY[n].path, o->path, sizeof o->path, false);
+    stand_in(READY[n].unit, o->unit, sizeof o->unit, false);
+    snprintf(o->name, sizeof o->name, "%s", name);
+    save();
+    forget_answer(o);
+}
+
+static int64_t fresh_us(const own_t *o)
+{
+    char url[URL];
+    for (size_t i = 0; i < sizeof READY / sizeof *READY; i++) {
+        if (stand_in(READY[i].url, url, sizeof url, false) && !strcmp(url, o->url)) return READY[i].every * MINUTE_US;
+    }
+    return 5 * MINUTE_US;
+}
+
+/* 66367000.00 is read as 66,367,000, and a moment of today by its time. */
+static void write_well(char *v, size_t size)
+{
+    int y, mo, d, h, m, end = 0;
+    if (sscanf(v, "%4d-%2d-%2dT%2d:%2d%n", &y, &mo, &d, &h, &m, &end) == 5 && !v[end]) {
+        memmove(v, v + end - 5, 6);
+        return;
+    }
+    size_t whole = strspn(v + (*v == '-'), "0123456789");
+    const char *rest = v + (*v == '-') + whole;
+    if (rest[0] && (rest[0] != '.' || rest[1 + strspn(rest + 1, "0123456789")])) return;
+    if (!strcmp(rest, ".00")) v[rest - v] = 0;
+    if (whole < 5) return;
+    for (size_t at = whole; at > 3;) {
+        at -= 3;
+        const size_t n = strlen(v), put = at + (*v == '-');
+        if (n + 2 > size) return;
+        memmove(v + put + 1, v + put, n - put + 1);
+        v[put] = ',';
+    }
+}
+
 /* ------------------------------------------------------------------ asking */
 
 /* A page in a browser has no network of its own. */
@@ -301,10 +409,11 @@ static void ask(int index)
 {
     own_t *o = of(index);
     if (!o || !o->url[0] || own.fetch || !foil_widget_net()) return;
-    char line[TOKEN + 32] = "";
+    char line[TOKEN + 32] = "", url[URL];
+    if (!stand_in(o->url, url, sizeof url, true)) return;
     /* "Name: value" is a header line of its own, anything else the usual kind. */
     if (o->token[0]) snprintf(line, sizeof line, "%s%s", strstr(o->token, ": ") ? "" : "Authorization: Bearer ", o->token);
-    own.fetch = foil_widget_net()->start("GET", o->url, "Accept: application/json, text/plain, */*", line, NULL, 0);
+    own.fetch = foil_widget_net()->start("GET", url, "Accept: application/json, text/plain, */*", line, NULL, 0);
     memset(line, 0, sizeof line);
     own.asks = index;
     o->next_at = port_us() + AGAIN_US;
@@ -339,10 +448,12 @@ static void take(own_t *o, const foil_http_res_t *r)
     own.answer_of = i;
     const bool good = foil_own_find(own.answer, o->path, o->value, sizeof o->value);
     o->state = good ? FOIL_OWN_READY : FOIL_OWN_NO_VALUE;
-    o->next_at = port_us() + (good ? FRESH_US : AGAIN_US);
+    o->next_at = port_us() + (good ? fresh_us(o) : AGAIN_US);
     char *end;
     const float number = strtof(o->value, &end);
-    if (!good || end == o->value) return;
+    const bool is_number = good && end != o->value && !strchr(o->path, ',');
+    write_well(o->value, sizeof o->value);
+    if (!is_number) return;
     if (o->past_count == FOIL_OWN_PAST) memmove(o->past, o->past + 1, sizeof o->past[0] * --o->past_count);
     o->past[o->past_count++] = number;
 }

@@ -531,7 +531,7 @@ pub type _bindgen_ty_8 = core::ffi::c_uint;
 pub const FOIL_SLEEVE: _bindgen_ty_9 = 141;
 pub const FOIL_LABEL: _bindgen_ty_9 = 116;
 pub type _bindgen_ty_9 = core::ffi::c_uint;
-pub const FOIL_OWNS: _bindgen_ty_10 = 4;
+pub const FOIL_OWNS: _bindgen_ty_10 = 12;
 pub const FOIL_OWN_PAST: _bindgen_ty_10 = 48;
 pub type _bindgen_ty_10 = core::ffi::c_uint;
 pub const FOIL_OWN_URL: foil_own_field_t = 0;
@@ -1061,6 +1061,12 @@ unsafe extern "C" {
         text: *const core::ffi::c_char,
     ) -> bool;
     pub fn foil_own_clear(index: core::ffi::c_int);
+    pub fn foil_own_ready(
+        n: core::ffi::c_int,
+        group: *mut *const core::ffi::c_char,
+        from: *mut core::ffi::c_char,
+        from_size: usize,
+    ) -> *const core::ffi::c_char;
     pub fn foil_own_want(index: core::ffi::c_int);
     pub fn foil_own_ask(index: core::ffi::c_int);
     pub fn foil_own_state(index: core::ffi::c_int) -> foil_own_state_t;

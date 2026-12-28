@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-enum { FOIL_OWNS = 4, FOIL_OWN_PAST = 48 };
+enum { FOIL_OWNS = 12, FOIL_OWN_PAST = 48 };
 typedef enum { FOIL_OWN_URL, FOIL_OWN_PATH, FOIL_OWN_NAME, FOIL_OWN_UNIT, FOIL_OWN_TOKEN, FOIL_OWN_FIELDS } foil_own_field_t;
 typedef enum { FOIL_OWN_UNSET, FOIL_OWN_WAITING, FOIL_OWN_READY, FOIL_OWN_NO_VALUE, FOIL_OWN_REFUSED, FOIL_OWN_AWAY } foil_own_state_t;
 
@@ -19,6 +19,12 @@ const char *foil_own_get(int index, foil_own_field_t field);
 /* False when it is no good. "https://" may be left out. */
 bool foil_own_set(int index, foil_own_field_t field, const char *text);
 void foil_own_clear(int index);
+
+/* What is known to answer without an account: the n-th, NULL past the last. `group` is its heading, NULL when it is
+ * the one before it; `from` is the server's name. */
+const char *foil_own_ready(int n, const char **group, char *from, size_t from_size);
+/* The place shows that from now on, and is called `name`. */
+void foil_own_take_ready(int index, int n, const char *name);
 
 /* It is on the glass: it is kept fresh. */
 void foil_own_want(int index);
@@ -36,6 +42,6 @@ int foil_own_seen(void);
 void foil_own_tick(void);
 
 /* ---- the reading of an answer, by itself */
-/* "main/temp", "list/0/name"; "" for the whole of a plain value. False when there is none. */
+/* "main/temp", "list/0/name", "list/-1/name" for the last, "a,b" for two, one under the other; "" for the whole of a plain value. False when there is none. */
 bool foil_own_find(const char *text, const char *path, char *out, size_t size);
 bool foil_own_nth(const char *text, int n, char *path, size_t path_size, char *value, size_t value_size);

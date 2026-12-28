@@ -28,14 +28,19 @@ pub fn key_room() -> i32 {
 }
 
 const MISSING: &CStr = c"Missing widget";
+const WEB: &CStr = c"From the web";
 
-/// Whether the name is what a widget's maker called it, which is shown as it is.
+/// Whether the name is what a widget's maker or the owner called it, which is shown as it is.
 pub fn is_makers_name(kind: Kind, name: &CStr) -> bool {
-    kind.foil().is_some() && name != MISSING
+    (kind.foil().is_some() && name != MISSING) || (kind.own().is_some() && name != WEB)
 }
 
 /// Its picture and name.
 pub fn face(kind: Kind) -> (Fixed, &'static CStr) {
+    if let Some(n) = kind.own() {
+        let name = unsafe { CStr::from_ptr(foil_own_get(n, FOIL_OWN_NAME)) }; // of what was picked or typed
+        return (fixed!(foil_icon_globe), if name.is_empty() { WEB } else { name });
+    }
     if let Some(n) = kind.foil() {
         let name = unsafe { CStr::from_ptr(foil_widget_name(n)) }; // it stays until the games are read again
         return (fixed!(foil_icon_apps), if name.is_empty() { MISSING } else { name });
@@ -113,7 +118,6 @@ pub fn face(kind: Kind) -> (Fixed, &'static CStr) {
         Kind::Planets => (fixed!(foil_icon_globe), c"Planets today"),
         Kind::Photo => (fixed!(foil_icon_view), c"Photo frame"),
         Kind::Desk => (fixed!(foil_icon_cal), c"The day at a glance"),
-        Kind::Own1 | Kind::Own2 | Kind::Own3 | Kind::Own4 => (fixed!(foil_icon_globe), c"My data"),
         _ => (fixed!(foil_icon_wifi), c"Network and storage"),
     }
 }

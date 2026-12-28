@@ -15,6 +15,11 @@ use crate::paper::Paper;
 use crate::text::Text;
 use crate::widgets::{date_words, key_room};
 
+/// A place for something from the web that nothing was picked for.
+pub fn is_unset(kind: Kind) -> bool {
+    kind.own().is_some_and(|n| unsafe { foil_own_state(n) } == FOIL_OWN_UNSET)
+}
+
 pub fn stamp(n: i32) -> u32 {
     unsafe {
         foil_own_want(n);
@@ -30,7 +35,7 @@ pub fn value(b: Obj, w: i32, h: i32, kind: Kind, n: i32) -> Action {
     let opens = Do::Open.action(kind as i32);
     if state == FOIL_OWN_UNSET {
         b.icon(fixed!(foil_icon_globe), accent()).align(LV_ALIGN_CENTER, 0, -26);
-        b.text(c"My data", bold(20), t.ink).align(LV_ALIGN_CENTER, 0, 14);
+        b.text(c"From the web", bold(20), t.ink).align(LV_ALIGN_CENTER, 0, 14);
         if w >= 170 {
             b.text(c"Tap to set up", plain(), t.quiet).align(LV_ALIGN_CENTER, 0, 42);
         }
@@ -45,19 +50,30 @@ pub fn value(b: Obj, w: i32, h: i32, kind: Kind, n: i32) -> Action {
     };
     let mut past = [0f32; FOIL_OWN_PAST as usize];
     let count = unsafe { foil_own_past(n, past.as_mut_ptr(), past.len() as i32) } as usize;
+    let under = if name.is_empty() { word(c"From the web") } else { name };
+    let is_told = told.is_empty();
+    // A number is one word, and short.
+    if is_told && (words.count_bytes() > 14 || words.to_bytes().iter().any(|&c| c == b' ' || c == b'\n')) {
+        story(b, w, h, words.to_bytes(), under, ink);
+        return opens;
+    }
     let has_line = count >= 3 && h >= 200;
     if has_line {
         line(b, w, h, &past[..count]);
     }
     let y = if has_line { -h / 5 } else { -12 };
-    if told.is_empty() {
+    if is_told {
+        // What it is counted in goes behind it where there is room, and under it where that would make it small.
         let unit = unsafe { CStr::from_ptr(foil_own_get(n, FOIL_OWN_UNIT)) };
         let all = Text::<100>::new().add(words.to_bytes()).add(unit.to_bytes());
-        let size = fit(all.as_ptr(), w - 32, if has_line { h / 2 } else { h - 60 });
-        if size <= 22 {
-            news::lines(b, all.as_ptr(), bold(20), ink, (16, 16), w - 32, (h - 60) / 26);
+        let room = if has_line { h / 2 } else { h - 60 };
+        let (whole, alone) = (fit(all.as_ptr(), w - 32, room), fit(words.as_ptr(), w - 32, room));
+        if whole >= 40 || whole == alone {
+            b.own_text(all.as_ptr(), bold(whole), ink).align(LV_ALIGN_CENTER, 0, y);
         } else {
-            b.own_text(all.as_ptr(), bold(size), ink).align(LV_ALIGN_CENTER, 0, y);
+            let alone = fit(words.as_ptr(), w - 32, room - 26);
+            b.own_text(words.as_ptr(), bold(alone), ink).align(LV_ALIGN_CENTER, 0, y - 12);
+            b.own_text(Text::<20>::new().add(unit.to_bytes().trim_ascii()).as_ptr(), plain(), accent()).align(LV_ALIGN_CENTER, 0, y + alone * 5 / 8 + 4);
         }
     } else {
         let l = b.text(c"", bold(20), ink);
@@ -69,10 +85,46 @@ pub fn value(b: Obj, w: i32, h: i32, kind: Kind, n: i32) -> Action {
         });
         l.align(LV_ALIGN_CENTER, 0, y);
     }
-    let under = if name.is_empty() { word(c"My data") } else { name };
     let l = news::lines(b, under.as_ptr(), plain(), t.quiet, (0, 0), (unsafe { ui_text_width(under.as_ptr(), plain()) } + 2).min(w - 28), 1);
     l.align(if has_line { LV_ALIGN_TOP_MID } else { LV_ALIGN_BOTTOM_MID }, 0, if has_line { 14 } else { -14 });
     opens
+}
+
+/// LV_SIZE_CONTENT, a macro there: as high as what is in it.
+const SIZE_CONTENT: i32 = ((1 << 29) - 1) | 1 << 29;
+
+/// Words, as large as the card lets them be: what they are, the first part, and what belongs to it under that.
+fn story(b: Obj, w: i32, h: i32, words: &[u8], name: &CStr, ink: u32) {
+    let t = theme();
+    news::lines(b, name.as_ptr(), plain(), accent(), (20 + key_room(), 14), w - 72 - key_room(), 1);
+    let cut = words.iter().position(|&c| c == b'\n');
+    let (first, second) = cut.map_or((words, &b""[..]), |at| (&words[..at], &words[at + 1..]));
+    let (first, second) = (Text::<650>::new().add(first), Text::<650>::new().add(second));
+    let (wide, room) = (w - 40, h - 48 - 14);
+    let rows = |of: *const core::ffi::c_char, s: i32| unsafe { ui_text_width(of, bold(50)) } * s / 50 * 23 / 20 / wide + 1;
+    let high = |of, s: i32| rows(of, s) * s * 13 / 10;
+    let has_second = !second.bytes().is_empty();
+    let under = if w >= 400 { 26 } else { 20 };
+    let low = if has_second { high(second.as_ptr(), under).min(room * 3 / 5) + 8 } else { 0 };
+    let size = [50, 40, 34, 30, 26, 22].into_iter().find(|&s| high(first.as_ptr(), s) <= room - low).unwrap_or(20);
+    let l = news::lines(b, first.as_ptr(), bold(size), ink, (20, 48), wide, ((room - low) / (size * 13 / 10)).max(1));
+    if has_second {
+        // As high as it came out, not as it was guessed.
+        unsafe {
+            lv_obj_update_layout(l.0);
+            let most = lv_obj_get_height(l.0);
+            lv_obj_set_height(l.0, SIZE_CONTENT);
+            lv_obj_update_layout(l.0);
+            if lv_obj_get_height(l.0) > most {
+                lv_obj_set_height(l.0, most);
+            }
+        }
+        let y = 48 + unsafe { lv_obj_get_height(l.0) } + 8;
+        let most = (h - 14 - y) / (under * 13 / 10);
+        if most > 0 {
+            news::lines(b, second.as_ptr(), if under == 26 { bold(26) } else { plain() }, t.quiet, (20, y), wide, most);
+        }
+    }
 }
 
 /// How it went, along the foot.

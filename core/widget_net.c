@@ -81,6 +81,36 @@ static bool on_the_air(foil_fetch_t *f)
     return false;
 }
 
+/* A page that answers "look there" on the same server is followed: another server is not what was asked for. */
+static bool ask(foil_fetch_t *f, port_http_request_t request, port_http_response_t *response)
+{
+#ifdef FOIL_TABLET
+    char there[sizeof response->location];
+    for (int i = 0; i < 4; i++) {
+        *response = (port_http_response_t) {0};
+        if (!port_http(&request, response)) return false;
+        const char *to = response->location;
+        if (response->status < 301 || response->status > 308 || strcmp(f->method, "GET") || !to[0] || f->have) return true;
+        const char *host = strstr(f->url, "://");
+        const size_t server = host ? (size_t) (host + 3 - f->url) + strcspn(host + 3, "/?#") : 0;
+        if (to[0] == '/' && to[1] != '/') {
+            if (server + strlen(to) >= sizeof there) return true;
+            memcpy(there, f->url, server);
+            strcpy(there + server, to);
+        } else if (server && !strncmp(to, f->url, server) && (to[server] == '/' || to[server] == '?')) {
+            snprintf(there, sizeof there, "%s", to);
+        } else {
+            return true;
+        }
+        request.url = there;
+    }
+    return true;
+#else
+    (void) f;
+    return port_http(&request, response);
+#endif
+}
+
 static void *work(void *unused)
 {
     (void) unused;
@@ -97,7 +127,7 @@ static void *work(void *unused)
             .method = f->method, .url = f->url, .headers = f->lines, .body = f->size ? f->body : NULL, .size = f->size,
             .wait_ms = WAIT_MS, .sink = on_answer, .stop = given_up, .ctx = f,
         };
-        const bool good = on_the_air(f) && port_http(&request, &response);
+        const bool good = on_the_air(f) && ask(f, request, &response);
         f->status = response.status;
 
         pthread_mutex_lock(&guard);
