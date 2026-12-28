@@ -82,7 +82,7 @@ typedef struct { int x1, y1, x2, y2; } port_box_t;
 void port_reveal(const port_box_t *from, const port_box_t *to, bool closing);
 bool port_revealing(void);
 /* The device is held so many quarter turns to the right from here on; 0 as it was built, 1 and 3 on a short side.
-   LVGL's display, the fingers and all that is said here in pixels change with it. Whatever was shown is lost. */
+   LVGL's display, the fingers and all that is said here in pixels change with it. What was shown stays as it lies until it is drawn over. */
 void port_turn(int quarters);
 /* The panel's own memory at our pixel (x, y), for a picture that is drawn too often to go through LVGL.
    The pixels to the right lie before it, the next row too. NULL where there is none; else it is given back

@@ -856,13 +856,13 @@ static bool needs_network(screen_t s) { return s == S_STORE || s == S_SHOP || s 
 
 #ifdef FOIL_TABLET
 /* One screen grows over the other out of what was pressed; the step back takes it there again. */
-static void open_over(screen_t s, bool had, int was_x)
+static void open_over(screen_t s, bool had, int was_x, bool turned)
 {
     enum { DOCK = 99, STAGE = 104 };
     const int w = (int) lv_display_get_horizontal_resolution(NULL), h = (int) lv_display_get_vertical_resolution(NULL);
     const bool home = s == S_MENU && turning;
     const int side = leaving ? was_x : ui.page_x;
-    const port_box_t to = {.x1 = !had ? 0 : home ? STAGE : side ? DOCK : 0, .y1 = 0, .x2 = w, .y2 = h > w && ui.page_h < h ? ui.page_h : h};
+    const port_box_t to = {.x1 = !had || turned ? 0 : home ? STAGE : side ? DOCK : 0, .y1 = 0, .x2 = w, .y2 = !turned && h > w && ui.page_h < h ? ui.page_h : h};
     lv_area_t from = pressed.box;
     if (!pressed.any || lv_tick_elaps(pressed.at) > 700) {
         lv_point_t at = {.x = w / 2, .y = h / 2};
@@ -872,7 +872,9 @@ static void open_over(screen_t s, bool had, int was_x)
     }
     if (leaving && now <= S_PLACE && came_from[now].x2) from = came_from[now];
     else if (!turning) came_from[s] = from;
-    port_reveal(&(port_box_t) {from.x1, from.y1, from.x2, from.y2}, &to, leaving);
+    /* The other way up all of it is new, from the middle. */
+    if (turned) from = (lv_area_t) {.x1 = w / 2 - 30, .y1 = h / 2 - 30, .x2 = w / 2 + 30, .y2 = h / 2 + 30};
+    port_reveal(&(port_box_t) {from.x1, from.y1, from.x2, from.y2}, &to, leaving && !turned);
 }
 #endif
 
@@ -1003,8 +1005,8 @@ static void build(screen_t s)
     if (ui_wide()) ui_tab_shell(s);
     lv_obj_add_event_cb(ui.root, on_swipe, LV_EVENT_GESTURE, NULL);
 #ifdef FOIL_TABLET
-    if (ui_wide() && !frozen.on && !turned && s != S_PLAY && s != S_NONE && now != S_PLAY && (now != S_NONE || turning)) {
-        open_over(s, old != NULL, was_x);
+    if (ui_wide() && !frozen.on && s != S_NONE && (now != S_NONE || turning) && (s != S_PLAY || now != S_PLAY)) {
+        open_over(s, old != NULL, was_x, turned);
         arrive = LV_SCREEN_LOAD_ANIM_NONE;
     }
     turning = leaving = false;

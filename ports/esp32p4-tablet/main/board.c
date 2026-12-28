@@ -128,6 +128,17 @@ static void turn_rows(int from, int h)
     esp_cache_msync(glass, WIDTH * HEIGHT * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
 }
 
+/* A turned picture gets what the glass shows, as it lies there: the next one then opens over it. */
+static void take_glass(void)
+{
+    for (int y = 0; y < high; y++) {
+        uint16_t *to = seen_on + y * wide;
+        const uint16_t *at = quarters == 1 ? glass + (HEIGHT - 1) * WIDTH + y : quarters == 3 ? glass + (WIDTH - 1 - y) : glass + (HEIGHT - y) * WIDTH - 1;
+        const int step = quarters == 1 ? -WIDTH : quarters == 3 ? WIDTH : -1;
+        for (int i = 0; i < wide; i++, at += step) to[i] = *at;
+    }
+}
+
 /* Rows `y` to `y + h - 1` go from the cache to the memory the panel is fed from. */
 static void sync_rows(int y, int h)
 {
@@ -269,6 +280,7 @@ void board_shot_print(int row)
 
 /* ------------------------------------------------------------------------ game */
 
+static bool reveal_is_still(void);
 static struct {
     int x, y, src_w, src_h, out_w, out_h, zoom;
     bool stale; /* the panel no longer shows the last picture there, so all of it goes out again */
@@ -322,7 +334,8 @@ void port_game_present(const uint16_t *fb)
     enum { TOGETHER = 32 }; /* rows handed to the panel's memory at once */
     const int64_t began = esp_timer_get_time();
     xSemaphoreTake(panel_lock, portMAX_DELAY);
-    if (window.zoom) {
+    /* While its screen still opens the game runs unseen, and is drawn whole after that. */
+    if (window.zoom && reveal_is_still()) {
         const int w = window.src_w;
         int from = 0, to = 0; /* rows written and not yet handed over */
         for (int r = 0; r < window.src_h; r++) {
@@ -507,6 +520,8 @@ static struct {
     int steps, worst_us;
 } reveal;
 
+static bool reveal_is_still(void) { return reveal.state == STILL; }
+
 /* With the panel held. */
 static void uncover(void *ctx, int x, int y, int w, int h)
 {
@@ -628,8 +643,7 @@ void port_turn(int to)
     seen_on = to ? own : glass;
     window.zoom = 0;
     reveal.state = STILL;
-    memset(seen_on, 0, WIDTH * HEIGHT * 2);
-    sync_rows(0, high);
+    if (to) take_glass();
     xSemaphoreGive(panel_lock);
     lv_display_set_resolution(lv_display_get_default(), wide, high);
 }

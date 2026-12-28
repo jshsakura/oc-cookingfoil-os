@@ -1,6 +1,7 @@
 //! The settings: all of them on one page, in cards of what belongs together.
 
 use core::ffi::{c_char, c_void, CStr};
+use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
 use crate::c::*;
 use crate::frame::{is_tall, page_stage, EDGE, TOP};
@@ -75,11 +76,18 @@ impl Card {
             k.on(code, pulled, is_sound as usize);
         }
     }
-    fn switch(&mut self, icon: Fixed, name: &CStr, is_on: bool, action: Action) {
+    fn switch(&mut self, place_of: usize, icon: Fixed, name: &CStr, is_on: bool, action: Action) {
         let t = theme();
         let r = self.row(icon, name, Some(action));
         let track = r.plate(0, 0, 56, 32, if is_on { accent() } else { t.line }, PILL).align(LV_ALIGN_RIGHT_MID, -20, 0);
-        track.plate(if is_on { 27 } else { 3 }, 3, 26, 26, if is_on { INK } else { t.card }, PILL);
+        let place = |on: bool| if on { 27 } else { 3 };
+        let knob = track.plate(place(is_on), 3, 26, 26, if is_on { INK } else { t.card }, PILL);
+        // It goes over when it was pressed, not when the page is opened.
+        static LAST: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];
+        let was = LAST[place_of].swap(1 + is_on as u8, Relaxed);
+        if was != 0 && (was == 2) != is_on {
+            unsafe { ui_slide_x(knob.0, place(!is_on), place(is_on), 180) };
+        }
     }
 }
 
@@ -135,9 +143,9 @@ unsafe extern "C" fn ui_tab_settings(s: *const ui_set_t) {
     let row = left_row;
     let mut c = Card::new(EDGE, TOP, wide, 4, row);
     c.slider(fixed!(foil_icon_sound), c"Sound", s.volume, false, true);
-    c.switch(fixed!(foil_icon_media), c"Sound effects", s.effects, act(A_EFFECTS, 0));
+    c.switch(0, fixed!(foil_icon_media), c"Sound effects", s.effects, act(A_EFFECTS, 0));
     c.slider(fixed!(foil_icon_sun), c"Brightness", s.light, s.light_by_itself, false);
-    c.switch(fixed!(foil_icon_light), c"Auto brightness", s.light_by_itself, act(A_BRIGHT, 2));
+    c.switch(1, fixed!(foil_icon_light), c"Auto brightness", s.light_by_itself, act(A_BRIGHT, 2));
 
     let y = TOP + 4 * row + GAP;
     let mut c = Card::new(EDGE, y, wide, 4, row);
