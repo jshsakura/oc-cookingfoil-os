@@ -13,6 +13,7 @@
  *   freeze H M B C             holds the clock at H:M, the battery at B percent, charging C
  *   dump                       prints what is on the panel, each row with its number and a checksum
  *   row N                      prints one row of it again
+ *   hand X Y X Y ..          several fingers at once, held until "up"
  *   wake                       touches the screen for a moment, also while it sleeps
  *   files | card               every file kept, with its size; the SD card
  *   put SIZE CRC NAME          a game for the shelf, sent as tools/foil/put.py does
@@ -248,7 +249,9 @@ static void command(const char *line)
     else if (!strcmp(line, "battery")) {
         int least, mean, most;
         board_battery_mv(&least, &mean, &most);
-        printf("BATTERY mv=%d..%d..%d\n", least, mean, most);
+        bool charging;
+        const int percent = port_battery(&charging);
+        printf("BATTERY mv=%d..%d..%d percent=%d charging=%d\n", least, mean, most, percent, charging);
     }
     else if (!strncmp(line, "ask ", 4)) printf("ASK taken=%d\n", foil_chat_ask(line + 4, (unsigned char) line[4] >= 0x80, NULL, 0));
     else if (!strcmp(line, "hear")) printf("HEAR taken=%d\n", foil_voice_begin(foil_settings.lang == 0));
@@ -269,6 +272,12 @@ static void command(const char *line)
         foil_ui_freeze(x, y, battery, charging != 0);
     }
     else if (!strcmp(line, "renew")) xTaskCreate(renew_task, "renew", 8192, NULL, 2, NULL);
+    else if (!strncmp(line, "hand ", 5)) {
+        port_point_t at[5];
+        int count = 0, used = 0;
+        for (const char *c = line + 5; count < 5 && sscanf(c, "%d %d%n", &x, &y, &used) == 2; c += used) at[count++] = (port_point_t){(int16_t) x, (int16_t) y};
+        board_fake_hand(at, count);
+    }
     else if (!strcmp(line, "up")) board_fake_touch(0, 0, false);
     else if (sscanf(line, "tap %d %d", &x, &y) == 2) {
         board_fake_touch(x, y, true);

@@ -91,9 +91,11 @@ fn captioned(words: &CStr, x: i32, y: i32, wide: i32, high: i32) -> Obj {
 fn draw_places(d: &ui_disk_t, x: i32, top: i32, wide: i32) -> i32 {
     const TALL: i32 = 112;
     let t = theme();
-    let on = captioned(c"Games go to", x, top, wide, CAPTION + TALL + PAD);
+    // Where the whole of it goes with the card, there is nothing to choose: the card is told of instead.
+    let has_home = d.home != PORT_CARD_NO_SLOT;
+    let on = captioned(if has_home { c"Kept on" } else { c"Games go to" }, x, top, wide, CAPTION + TALL + PAD);
     let wide = wide - 2 * PAD;
-    let w = if d.card == PORT_CARD_NO_SLOT { wide } else { (wide - GAP) / 2 };
+    let w = if !has_home && d.card == PORT_CARD_NO_SLOT { wide } else { (wide - GAP) / 2 };
     let place = |i: i32, name: &CStr, words: *const c_char, full: Option<i32>, is_on: bool, action: Option<Action>| {
         let b = on.plate(PAD + i * (w + GAP), CAPTION, w, TALL, t.line, CARD);
         if let Some(a) = action {
@@ -110,6 +112,20 @@ fn draw_places(d: &ui_disk_t, x: i32, top: i32, wide: i32) -> i32 {
             bar.plate(0, 0, ((w - 40) * full / 100).max(10), 10, if full > 95 { ALERT } else { accent() }, PILL);
         }
     };
+    if has_home {
+        let is_in = d.home == PORT_CARD_IN;
+        place(0, if is_in { c"SD card" } else { c"Built-in" }, room(d.left).as_ptr(), Some(percent(d.all - d.left, d.all)), true, None);
+        match d.home {
+            PORT_CARD_IN if d.cores > 0 => {
+                let many = Text::<48>::new().form(word(c"%d new · tap to add"), Text::<8>::new().num(d.cores, 1).bytes());
+                place(1, c"Consoles on the card", many.as_ptr(), None, false, Some(act(A_CORES, 0)))
+            }
+            PORT_CARD_IN => place(1, c"Format SD card", c"Erases all of it".as_ptr(), None, false, Some(act(A_CLEAN, UI_DISK_WHATS as i32))),
+            PORT_CARD_UNREADABLE => place(1, c"Format SD card", c"This card cannot be read".as_ptr(), None, false, Some(act(A_CLEAN, UI_DISK_WHATS as i32))),
+            _ => place(1, c"SD card", c"None · tap to look".as_ptr(), None, false, Some(act(A_CARD, 0))),
+        }
+        return top + CAPTION + TALL + PAD + GAP;
+    }
     let is_in = d.card == PORT_CARD_IN;
     let on_card = d.on_card && is_in;
     place(0, c"Built-in", room(d.left).as_ptr(), Some(percent(d.all - d.left, d.all)), !on_card, is_in.then(|| act(A_PLACE, 1)));

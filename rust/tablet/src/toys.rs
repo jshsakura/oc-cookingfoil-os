@@ -11,9 +11,11 @@ use crate::home::ground;
 use crate::juke::PASTELS;
 use crate::lv::*;
 use crate::paper::Paper;
+
 use crate::play::{self, Hand, Life, Look, Tank};
 use crate::music;
 use crate::text::Text;
+use crate::view;
 
 const FRAME_MS: u32 = 33;
 /// After a pause nothing moves further than this at once.
@@ -37,6 +39,8 @@ struct Toy {
     is_flying: bool,
     /// What is written on it once it lies still.
     label: Obj,
+    /// The key to the stage lies on its right corner.
+    has_key: bool,
 }
 static TOYS: Kept<[Option<Toy>; MOST]> = Kept::new([None; MOST]);
 static LAST: Kept<u32> = Kept::new(0);
@@ -56,7 +60,7 @@ pub fn drop(kind: Kind) {
 
 /// Does a finger on it play with it? Then it neither turns the page nor starts the arranging.
 pub fn is_played(kind: Kind) -> bool {
-    matches!(kind, Kind::Breath | Kind::Life | Kind::Stars | Kind::Eyes | Kind::Fish | Kind::Bars | Kind::Wind | Kind::Humid)
+    matches!(kind, Kind::Breath | Kind::Life | Kind::Stars | Kind::Eyes | Kind::Fish | Kind::Bars | Kind::Wind | Kind::Humid | Kind::Scene | Kind::Planets)
 }
 /// Such a one: only a short tap still opens what it stands for.
 pub fn plays(b: Obj, action: Action) {
@@ -83,7 +87,7 @@ fn made(b: Obj, kind: Kind, w: i32, h: i32) -> Option<Toy> {
     let (obj, px) = sheet(b, w, h)?;
     obj.pos(0, 0);
     let was = TOYS.get().iter().flatten().find(|t| t.kind == kind).map_or(Hand::AWAY, |t| t.hand);
-    Some(Toy { kind, obj, px: px.as_mut_ptr(), w, h, look: look(), ground: ground(), hand: was, side: 0, thrown: 0, is_flying: false, label: Obj::NONE })
+    Some(Toy { kind, obj, px: px.as_mut_ptr(), w, h, look: look(), ground: ground(), hand: was, side: 0, thrown: 0, is_flying: false, label: Obj::NONE, has_key: crate::home::key_at_right() > 0 })
 }
 
 /// Its sheet, over the whole widget, and its first picture.
@@ -124,6 +128,8 @@ struct Now {
     is_loud: bool,
     wind: f32,
     wet: f32,
+    day: view::Day,
+    date: i32,
 }
 impl Now {
     fn read(dt: f32) -> Now {
@@ -142,7 +148,35 @@ impl Now {
             is_loud: music::now().playing,
             wind: air.as_ref().map_or(4, |n| n.wind) as f32,
             wet: air.as_ref().map_or(0, |n| n.humidity) as f32 / 100.0,
+            day: day(air.as_ref()),
+            date: date(),
         }
+    }
+}
+
+fn date() -> i32 {
+    let now = moment();
+    if now.set { crate::paper::day_number(unsafe { ui_year() }, now.month as i32, now.day as i32) } else { 20_815 }
+}
+/// What the view is told: noon and a clear sky until more is known.
+fn day(air: Option<&foil_weather_t>) -> view::Day {
+    let now = moment();
+    let of = |minutes: i32, or: f32| if minutes > 0 { minutes as f32 / 60.0 } else { or };
+    let sky = match air.map_or(SKY_CLEAR, |n| n.sky) {
+        SKY_CLOUDY | SKY_PARTLY => view::Sky::Cloudy,
+        SKY_FOG => view::Sky::Fog,
+        SKY_RAIN => view::Sky::Rain,
+        SKY_SNOW => view::Sky::Snow,
+        SKY_STORM => view::Sky::Storm,
+        _ => view::Sky::Clear,
+    };
+    view::Day {
+        hour: if now.set { now.hour as f32 + now.minute as f32 / 60.0 } else { 12.0 },
+        rise: of(air.map_or(0, |n| n.sunrise), 6.5),
+        set: of(air.map_or(0, |n| n.sunset), 18.5),
+        sky,
+        wind: air.map_or(6, |n| n.wind).clamp(0, 40) as f32,
+        moon: crate::paper::moon_age(date()),
     }
 }
 
@@ -180,16 +214,32 @@ extern "C" fn help(work: *mut c_void) {
 fn local(finger: Option<(f32, f32)>, (x, y): (i32, i32)) -> Option<(f32, f32)> {
     finger.map(|(fx, fy)| (fx - x as f32, fy - y as f32))
 }
+/// Half as wide as the round key is in this row: 32 across, 8 from the corner (home.rs, stage_key).
+fn key_half(row: i32) -> usize {
+    let off = 2 * row - 47;
+    (0..=16).rev().find(|n| 4 * n * n + off * off <= 32 * 32).unwrap_or(0) as usize
+}
 /// From its sheet onto the glass, which stands on its head.
 fn show(toy: &Toy, (x, y): (i32, i32), glass: *mut u16, across: usize) {
     let w = toy.w as usize;
     for row in 0..toy.h as usize {
         unsafe {
             let from = core::slice::from_raw_parts(toy.px.add(row * w), w);
-            let mut to = glass.sub((y as usize + row) * across + x as usize + w - 1);
-            for &c in from.iter().rev() {
-                to.write(c);
-                to = to.add(1);
+            let to = glass.sub((y as usize + row) * across + x as usize + w - 1);
+            let put = |part: core::ops::Range<usize>| {
+                let mut to = to.add(w - part.end);
+                for &c in from[part].iter().rev() {
+                    to.write(c);
+                    to = to.add(1);
+                }
+            };
+            // What LVGL drew of the key stays.
+            let half = if toy.has_key { key_half(row as i32) } else { 0 };
+            if half == 0 || w < 40 {
+                put(0..w);
+            } else {
+                put(0..w - 24 - half);
+                put(w - 24 + half..w);
             }
         }
     }
@@ -272,6 +322,8 @@ fn draw(toy: &Toy, now: &Now) {
         Kind::Breath => play::breath(&mut p, hand, s),
         Kind::Life => play::life(&mut p, unsafe { &mut *LIFE.0.get() }, look, hand, now.finger.filter(|_| hand.is_down), now.seed, now.dt),
         Kind::Stars => play::stars(&mut p, hand, s),
+        Kind::Scene => view::view(&mut p, &now.day, hand, s),
+        Kind::Planets => view::planets(&mut p, now.date, hand, s),
         Kind::Eyes => play::eyes(&mut p, hand, now.finger, s),
         Kind::Fish => {
             let tank = unsafe { &mut *TANK.0.get() };

@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #include "port.h"
@@ -230,3 +231,45 @@ const foil_engine_t *foil_core_file_for(const char *path)
 }
 
 int foil_core_file_count(void) { return have.count; }
+
+/* Goes through what the card offers; `takes` brings it in. How many there were, or were brought. */
+static int offered(bool takes)
+{
+    char from[340], to[340], half[346];
+    int count = 0;
+    if (!port_on_card()) return 0;
+    snprintf(from, sizeof from, "%s/cores", port_data_dir());
+    DIR *d = opendir(from);
+    for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
+        const size_t n = strlen(e->d_name);
+        struct stat st;
+        head_t h;
+        if (n <= 5 || n >= sizeof have.name[0] || strcasecmp(e->d_name + n - 5, ".core") || !strncmp(e->d_name, "._", 2)) continue;
+        snprintf(from, sizeof from, "%s/cores/%s", port_data_dir(), e->d_name);
+        snprintf(to, sizeof to, "%s/%s", port_core_dir(), e->d_name);
+        if (stat(to, &st) == 0) continue;
+        FILE *in = fopen(from, "rb");
+        const bool is_ours = read_head(in, &h);
+        if (is_ours && takes) {
+            mkdir(port_core_dir(), 0775);
+            snprintf(half, sizeof half, "%s.part", to);
+            FILE *out = fopen(half, "wb");
+            char *piece = malloc(4096);
+            bool good = out && piece && fseek(in, 0, SEEK_SET) == 0;
+            for (size_t got; good && (got = fread(piece, 1, 4096, in)) > 0;) good = fwrite(piece, 1, got, out) == got;
+            good = good && !ferror(in);
+            if (out) good = fclose(out) == 0 && good;
+            free(piece);
+            good = good && rename(half, to) == 0;
+            if (!good) remove(half);
+            count += good;
+        } else {
+            count += is_ours;
+        }
+        if (in) fclose(in);
+    }
+    if (d) closedir(d);
+    return count;
+}
+int foil_core_files_new(void) { return offered(false); }
+int foil_core_files_take(void) { return offered(true); }

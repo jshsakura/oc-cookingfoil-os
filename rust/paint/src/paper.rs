@@ -117,13 +117,21 @@ impl Paper<'_> {
 
     /// Cuts the corners off, down to the ground it lies on.
     pub fn round(&mut self, r: f32, ground: u32) {
+        self.cut(r, ground, true);
+    }
+    /// The two at the foot alone.
+    pub fn round_foot(&mut self, r: f32, ground: u32) {
+        self.cut(r, ground, false);
+    }
+    fn cut(&mut self, r: f32, ground: u32, has_head: bool) {
         let (c, n) = (plain(ground), (r as usize).min(self.w / 2).min(self.h / 2));
         for y in 0..n {
             for x in 0..n {
                 let (dx, dy) = (r - x as f32 - 0.5, r - y as f32 - 0.5);
                 let much = (root(dx * dx + dy * dy) - r + 0.5).clamp(0.0, 1.0);
                 if much > 0.0 {
-                    for (x, y) in [(x, y), (self.w - 1 - x, y), (x, self.h - 1 - y), (self.w - 1 - x, self.h - 1 - y)] {
+                    let all = [(x, self.h - 1 - y), (self.w - 1 - x, self.h - 1 - y), (x, y), (self.w - 1 - x, y)];
+                    for &(x, y) in &all[..if has_head { 4 } else { 2 }] {
                         let cell = &mut self.px[y * self.w + x];
                         *cell = mix(*cell, c, (much * 32.0) as u32);
                     }

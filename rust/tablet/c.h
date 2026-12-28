@@ -8,6 +8,8 @@
 #include "hub_art.h"
 #include "rom.h"
 #include "music.h"
+#include "own.h"
+#include "photo.h"
 #include "ui_kit.h"
 #include "weather.h"
 #include "widget.h"

@@ -128,10 +128,11 @@ static void chimes(const char *folder)
 {
     enum { MOST = FOIL_RATE * 3 };
     static int16_t all[MOST * 2];
-    for (int c = 0; c < CHIMES; c++) {
+    for (int c = 0; c < CHIMES * FOIL_TONES; c++) {
+        foil_settings.tone = c / CHIMES;
         memset(all, 0, sizeof all);
         int at = 0, peak = 0;
-        while (at < MOST - 320 && foil_chime_mix((foil_chime_t) c, at, all + at * 2, 320, 100)) at += 320;
+        while (at < MOST - 320 && foil_chime_mix((foil_chime_t) (c % CHIMES), at, all + at * 2, 320, 100)) at += 320;
         at += 320;
         for (int i = 0; i < at * 2; i++) if (abs(all[i]) > peak) peak = abs(all[i]);
         check(at < MOST - 320, "a sound ends");
@@ -139,11 +140,12 @@ static void chimes(const char *folder)
         check(abs(all[0]) < 700 && abs(all[at * 2 - 2]) < 300, "it begins and ends without a click");
         if (folder) {
             char path[300];
-            snprintf(path, sizeof path, "%s/%02d.raw", folder, c);
+            snprintf(path, sizeof path, "%s/%d-%02d.raw", folder, c / CHIMES, c % CHIMES);
             FILE *f = fopen(path, "wb");
             if (f) fwrite(all, 4, (size_t) at, f), fclose(f);
         }
     }
+    foil_settings.tone = FOIL_TONE_BELL;
     foil_chime(CHIME_DONE);
     check(foil_chime_busy(), "a sound takes the speaker");
     check(foil_speaker_open(), "a game takes it over");

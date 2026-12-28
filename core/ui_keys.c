@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "hangul.h"
+#include "chime.h"
 #include "ui_kit.h"
 
 enum { LETTERS = 26, K_SHIFT = 40, K_BACK, K_SPACE, K_DIGITS, K_LANG, K_DONE };
@@ -317,6 +318,13 @@ void ui_keys_screen(void)
     show_faces();
     show_text();
     if (!ui_wide()) lv_obj_add_event_cb(ui.root, on_later, LV_EVENT_CHILD_CREATED, NULL);
+}
+
+void ui_keys_sound(int n)
+{
+    if (n == K_BACK) foil_chime(CHIME_ERASE);
+    else if (n == K_DONE) foil_chime(CHIME_ON);
+    else foil_chime_step(CHIME_KEY, n);
 }
 
 void ui_keys_key(int n)

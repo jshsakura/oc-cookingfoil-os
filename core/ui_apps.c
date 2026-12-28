@@ -62,7 +62,8 @@ static const struct {
     APP(ftp, files),
     APP(term, term),
     APP(dice, dice),
-    APP(light, light),
+    APP(paint, paint),
+    APP(piano, piano),
 };
 #undef APP
 #endif
@@ -278,6 +279,7 @@ bool ui_app_turn(int by)
 
 bool ui_app_talking(void) { return shown == &ui_app_chat; }
 #ifdef FOIL_TABLET
+bool ui_app_hands(void) { return shown == &ui_app_paint || shown == &ui_app_piano; }
 bool ui_app_playing(void) { return shown == &ui_app_music; }
 #endif
 
@@ -314,8 +316,14 @@ static void each(void (*visit)(const ui_app_t *app, bool showing), bool showing)
     visit(&ui_app_remind, showing && shown == &ui_app_remind);
     visit(&ui_app_light, showing && shown == &ui_app_light);
     visit(&ui_app_dice, showing && shown == &ui_app_dice);
+#ifdef FOIL_TABLET
+    visit(&ui_app_own, showing && shown == &ui_app_own);
+#endif
     visit(&ui_app_chat, showing && shown == &ui_app_chat);
     /* A page of the settings that is made like an app, while it is open. */
+#ifdef FOIL_TABLET
+    if (shown == &ui_app_own) return;
+#endif
     if (showing && shown != &ui_app_chat && shown != &ui_app_light && shown != &ui_app_dice && place_of(shown) < 0) visit(shown, true);
 }
 

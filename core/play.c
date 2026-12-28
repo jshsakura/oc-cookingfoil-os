@@ -70,8 +70,8 @@ static bool four_keys(const foil_play_layout_t *l, const port_point_t *p, uint32
    slide between directions and hold a diagonal. */
 static void read_touch(foil_input_t *in)
 {
-    port_point_t points[4];
-    const int n = port_touch(points, 4);
+    port_point_t points[5];
+    const int n = port_touch(points, 5);
     in->x = in->y = -1;
     if (engine->fit) {
         /* It has all of the glass but the corner with the key of the system. */

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "clean.h"
+#include "core_file.h"
 #include "hub.h"
 #include "ui_kit.h"
 
@@ -49,10 +50,10 @@ static int by_size(const void *a, const void *b)
 
 /* ------------------------------------------------------------------ ways to make room */
 
-enum { PICKED = FOIL_CLEAN_KINDS, GAMES, EVERYTHING, WHATS };
+enum { PICKED = FOIL_CLEAN_KINDS, GAMES, EVERYTHING, WHATS, FORMAT = WHATS };
 static const struct {
     const char *name, *lost;
-} WHAT[WHATS] = {
+} WHAT[WHATS + 1] = {
     [FOIL_CLEAN_TEMP] = {"Temporary", "Unfinished downloads and lists.\nGames and saves stay."},
     [FOIL_CLEAN_ART] = {"Posters and details", "Only what the hub has goes.\nCovers of my games stay."},
     [FOIL_CLEAN_LOST] = {"Left saves", "Saves of deleted games.\nThere is no going back."},
@@ -61,6 +62,7 @@ static const struct {
     [PICKED] = {"Picked games", "You can keep the save"},
     [GAMES] = {"All games", "You can keep the save"},
     [EVERYTHING] = {"Delete all", "All games and saves go.\nCovers, settings, notes stay."},
+    [FORMAT] = {"Format SD card", "Everything on the card is erased:\ngames, saves, music, all of it."},
 };
 static int asked = -1, pick_count;
 static bool sure;
@@ -78,6 +80,11 @@ static uint64_t sweep_kind(foil_clean_t kind, bool now)
 static uint64_t weight(int what)
 {
     uint64_t sum = 0;
+    if (what == FORMAT) {
+        uint64_t all = 0, left = 0;
+        if (port_on_card()) port_storage_usage(&all, &left);
+        return all - left;
+    }
     if (what < FOIL_CLEAN_KINDS) return sweep_kind((foil_clean_t) what, false);
     for (int i = 0; i < foil_game_count; i++) {
         if (what != PICKED || picked_at(i) >= 0) sum += foil_games[i].size;
@@ -107,6 +114,8 @@ static void wide_storage(const ui_disk_part_t *kinds, uint64_t all, uint64_t lef
     d.all = all, d.left = left, d.freed = freed, d.games = foil_game_count;
     d.card = port_card();
     d.on_card = foil_settings.place == 2;
+    d.home = port_home_card();
+    d.cores = foil_core_files_new();
     if (d.card == PORT_CARD_IN) port_card_usage(&d.card_all, &d.card_left);
     memcpy(d.kind, kinds, sizeof d.kind);
     for (int i = 0; i < WHATS; i++) {
@@ -278,12 +287,12 @@ void ui_clean_ask(int what)
 void ui_clean_screen(void)
 {
     char size[24];
-    if (asked < 0 || asked >= WHATS) return ui_go(S_STORAGE);
+    if (asked < 0 || asked > WHATS) return ui_go(S_STORAGE);
     lv_obj_t *l = ui_list(WHAT[asked].name);
     ui_size_words(weight(asked), size, sizeof size);
     lv_obj_t *in = ui_band(l, 74);
     lv_obj_center(ui_text(in, size, ui_font(50), ui.T->ink));
-    say(l, sure ? "This cannot be undone.\nReally delete all?" : WHAT[asked].lost, sure ? ALERT : ui.T->ink);
+    say(l, sure ? asked == FORMAT ? "This cannot be undone.\nReally erase the card?" : "This cannot be undone.\nReally delete all?" : WHAT[asked].lost, sure ? ALERT : ui.T->ink);
     in = ui_band(l, 60);
     if (asked == PICKED || asked == GAMES) {
         ui_quiet_button(in, 0, 167, NULL, "Game only", ALERT, ACT(A_SWEEP, 0));
@@ -293,7 +302,7 @@ void ui_clean_screen(void)
         return;
     }
     /* The second time the two change places, so that pressing twice in a row takes nothing. */
-    ui_quiet_button(in, sure ? 175 : 0, 167, NULL, "Delete", ALERT, ACT(A_SWEEP, 1));
+    ui_quiet_button(in, sure ? 175 : 0, 167, NULL, asked == FORMAT ? "Erase" : "Delete", ALERT, ACT(A_SWEEP, 1));
     ui_quiet_button(in, sure ? 0 : 175, 167, NULL, "Cancel", ui.T->ink, ACT(A_BACK, 0));
 }
 
@@ -306,12 +315,28 @@ static uint64_t room_left(void)
     return inside + card;
 }
 
+void ui_cores_take(void)
+{
+    foil_core_files_take();
+    foil_library_scan();
+}
+
 bool ui_clean_do(bool saves)
 {
     uint64_t before, after;
-    if (asked < 0 || asked >= WHATS) return true;
-    if (asked == EVERYTHING && !sure) {
+    if (asked < 0 || asked > WHATS) return true;
+    if ((asked == EVERYTHING || asked == FORMAT) && !sure) {
         sure = true;
+        return false;
+    }
+    if (asked == FORMAT) {
+        asked = -1;
+        sure = false;
+        if (foil_store_getting() >= 0) ui_fail("Wait for the download\nto finish first");
+        else {
+            if (foil_play_state() != FOIL_PLAY_IDLE) foil_play_stop();
+            ui_card_empty();
+        }
         return false;
     }
     before = room_left();

@@ -47,6 +47,13 @@ void port_card_usage(uint64_t *total, uint64_t *free_bytes);
 void port_card_look(void);
 /* Why there is none, as a number to read out to whoever looks into it. 0 for no reason known. */
 unsigned port_card_error(void);
+/* The slot of a device that keeps everything on its card while one is in, as the tablet does: PORT_CARD_NO_SLOT on every other. */
+port_card_t port_home_card(void);
+/* Looks into it again. The device starts anew when there is a card it can use. */
+void port_home_card_look(void);
+/* Empties the card, whatever is on it, and starts the device anew. Up to 32 GB it becomes FAT32, above that exFAT, as cards are sold.
+   Takes seconds. Comes back only when it did not work. */
+void port_home_card_format(void);
 
 /* Updating the system itself. The size of the running one, 0 on a port that cannot. */
 uint32_t port_update_size(void);

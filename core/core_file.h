@@ -18,6 +18,10 @@ void foil_core_files_look(void);
 /* NULL when no file plays it. */
 const foil_engine_t *foil_core_file_for(const char *path);
 int foil_core_file_count(void);
+/* Consoles in the folder cores/ of the card that are not inside the device, and all of those taken in. A console is part of the
+ * system once it runs, so one is only ever taken from the device itself, where nobody but its owner put it. */
+int foil_core_files_new(void);
+int foil_core_files_take(void);
 
 /* The port's, on a device. Where the files lie: never on a card, which anybody could fill. */
 #ifdef ESP_PLATFORM

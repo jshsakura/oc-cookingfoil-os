@@ -16,26 +16,30 @@ const HEAD: &[u8] = b"dash 5\n";
 pub enum Kind {
     Resume, Games, Clock, Weather, Storage, Hub, Download, Chat, Store, Saves, Apps,
     Note, Todo, Timer, Days, Music, News, Fresh, Best, World, Today, Gauges,
-    Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Dice, Light, Calc,
+    Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Dice, Paint, Calc,
     Pomo, Watch, Record, Term, Flip, Ring, Binary, Date, Week, Hours, Weekend,
     Feels, Humid, Wind, Rain, Wear, Cover, Press, Poster, Recent, Battery, Signal,
     Sound, Bright, Theme, Fortune, Coin, Counter, Breath, Life, Stars, Eyes, Fish,
-    Bars, Moni, Status,
+    Bars, Moni, Status, Scene, Planets, Photo, Desk,
+    Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12,
     Foil1, Foil2, Foil3, Foil4, Foil5, Foil6, Foil7, Foil8,
 }
 use Kind::*;
 
-pub const KINDS: [Kind; 77] = [
+pub const KINDS: [Kind; 93] = [
     Resume, Games, Clock, Weather, Storage, Hub, Download, Chat, Store, Saves, Apps,
     Note, Todo, Timer, Days, Music, News, Fresh, Best, World, Today, Gauges,
-    Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Dice, Light, Calc,
+    Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Dice, Paint, Calc,
     Pomo, Watch, Record, Term, Flip, Ring, Binary, Date, Week, Hours, Weekend,
     Feels, Humid, Wind, Rain, Wear, Cover, Press, Poster, Recent, Battery, Signal,
     Sound, Bright, Theme, Fortune, Coin, Counter, Breath, Life, Stars, Eyes, Fish,
-    Bars, Moni, Status,
+    Bars, Moni, Status, Scene, Planets, Photo, Desk,
+    Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12,
     Foil1, Foil2, Foil3, Foil4, Foil5, Foil6, Foil7, Foil8,
 ];
 
+/// Offered before the others: they make the most of the stage, or show what no other can.
+pub const SHOWY: [Kind; 16] = [Scene, Desk, Photo, Planets, Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12];
 /// The places for widgets that come as files (core/widget.h).
 pub const FOILS: [Kind; 8] = [Foil1, Foil2, Foil3, Foil4, Foil5, Foil6, Foil7, Foil8];
 
@@ -45,13 +49,19 @@ impl Kind {
         (0..).zip(FOILS).find(|&(_, k)| k == self).map(|(n, _)| n)
     }
 
+    /// Which of the owner's own values it shows (core/own.h).
+    pub fn own(self) -> Option<i32> {
+        (0..).zip([Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12]).find(|&(_, k)| k == self).map(|(n, _)| n)
+    }
+
     /// The smallest it still says something at.
     pub const fn least(self) -> (u8, u8) {
         match self {
             Moni | Resume | Fresh | Best | Days | Library | Wall | World | Recent | Press | Year => (2, 3),
-            Todo => (3, 2),
+            Todo | Desk => (3, 2),
             Status => (4, 1),
             Foil1 | Foil2 | Foil3 | Foil4 | Foil5 | Foil6 | Foil7 | Foil8
+            | Own1 | Own2 | Own3 | Own4 | Own5 | Own6 | Own7 | Own8 | Own9 | Own10 | Own11 | Own12 | Scene | Planets | Photo
             | Clock | Music | News | Weather | Storage | Hub | Download | Graph | Gauges | Week | Hours | Fortune | Quick | Bars => (2, 2),
             _ => (1, 2),
         }
@@ -60,14 +70,14 @@ impl Kind {
     /// How large it is when there is room.
     pub const fn start(self) -> (u8, u8) {
         match self {
-            Moni | Games | Best | Graph | Year | Gauges | Quick | Fish | Press => (4, 3),
+            Scene | Planets | Photo | Desk | Moni | Games | Best | Graph | Year | Gauges | Quick | Fish | Press => (4, 3),
             Clock | Todo | Fortune | Week | Hours | News => (4, 2),
             Status => (4, 1),
             Foil1 | Foil2 | Foil3 | Foil4 | Foil5 | Foil6 | Foil7 | Foil8
             | Resume | Fresh | Music | Weather | Note | Days | Today | Dial | Moon | Library | Wall | World | Ring | Date
             | Humid | Wind | Cover | Poster | Recent | Life | Eyes | Breath | Flip | Timer => (2, 3),
             Sound | Bright => (1, 3),
-            Bars | Storage | Hub | Download | Feels | Rain | Wear | Weekend | Battery | Binary => (2, 2),
+            Own1 | Own2 | Own3 | Own4 | Own5 | Own6 | Own7 | Own8 | Own9 | Own10 | Own11 | Own12 | Bars | Storage | Hub | Download | Feels | Rain | Wear | Weekend | Battery | Binary => (2, 2),
             _ => (1, 2),
         }
     }
@@ -111,7 +121,7 @@ impl Kind {
             Wall => "wall",
             Alarm => "alarm",
             Dice => "dice",
-            Light => "light",
+            Paint => "paint",
             Calc => "calc",
             Pomo => "pomo",
             Watch => "watch",
@@ -149,6 +159,22 @@ impl Kind {
             Bars => "bars",
             Moni => "moni",
             Status => "status",
+            Scene => "scene",
+            Planets => "planets",
+            Photo => "photo",
+            Desk => "desk",
+            Own1 => "own1",
+            Own2 => "own2",
+            Own3 => "own3",
+            Own4 => "own4",
+            Own5 => "own5",
+            Own6 => "own6",
+            Own7 => "own7",
+            Own8 => "own8",
+            Own9 => "own9",
+            Own10 => "own10",
+            Own11 => "own11",
+            Own12 => "own12",
             Foil1 => "foil1",
             Foil2 => "foil2",
             Foil3 => "foil3",
