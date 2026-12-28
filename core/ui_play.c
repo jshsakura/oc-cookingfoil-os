@@ -493,35 +493,6 @@ static void hold(lv_obj_t *o, bool on)
     else lv_obj_remove_state(o, LV_STATE_PRESSED);
 }
 
-/*
- * Two quick taps on the picture change how it is shown: keys and a picture that fits,
- * keys and a larger picture, and the picture over the whole glass. There a tap is a key of the
- * game, as in a game that reads the glass itself; the key beside the picture and the menu do the same.
- */
-static void twice(const foil_play_layout_t *l, const port_point_t *points, int n)
-{
-    static bool was_down;
-    static uint32_t down_at, tap_at;
-    const foil_engine_t *e = foil_play_engine();
-    const bool down = n == 1 && within(&l->picture, &points[0], 0);
-    const uint32_t t = lv_tick_get();
-    if (!e || e->uses_touch || l->glass || n > 1) {
-        was_down = false;
-        tap_at = 0;
-        return;
-    }
-    if (down && !was_down) down_at = t;
-    if (!down && was_down && n == 0 && t - down_at < 260) {
-        if (tap_at && t - tap_at < 420) {
-            tap_at = 0;
-            ui_play_next_view();
-        } else {
-            tap_at = t;
-        }
-    }
-    was_down = down;
-}
-
 /* The game reads fingers by itself, several at once; this only makes the keys under them sink. */
 void ui_play_tick(void)
 {
@@ -529,7 +500,6 @@ void ui_play_tick(void)
     port_point_t points[5];
     bool a = false, b = false, x = false, y = false, left = false, right = false, start = false, select = false, arm[4] = {false};
     const int n = port_touch(points, 5);
-    twice(l, points, n);
     charge_tick();
     if (!l->dpad.w) {
         const uint32_t pad = foil_play_pressed();
