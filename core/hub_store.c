@@ -23,6 +23,7 @@
 #endif
 #define SPARE_BYTES (256 * 1024)
 #define APP_MAX (256 * 1024) /* what the hub takes a cartridge up to */
+#define SONG_MAX (64 * 1024 * 1024)
 
 /* A list entry is what the interface sees plus the file it becomes. */
 struct foil_entry {
@@ -119,8 +120,17 @@ static void scan_firmware(const char *json, bool fetching)
     unlock();
 }
 
-/* The hub's apps for this kind of device. */
-static void add_apps(const char *json, struct foil_entry *entries, int *count)
+static bool sounds(const char *ending)
+{
+    static const char *const ENDS[] = {".opus", ".mp3", ".flac", ".wav"};
+    for (size_t i = 0; i < sizeof ENDS / sizeof *ENDS; i++) {
+        if (!strcasecmp(ending, ENDS[i])) return true;
+    }
+    return false;
+}
+
+/* The hub's apps for this kind of device, or its songs: both are in the one answer. */
+static void add_apps(const char *json, bool songs, struct foil_entry *entries, int *count)
 {
     for (const char *g = foil_json_first(foil_json_member(json, "homebrew")); g && *count < STORE_MAX; g = foil_json_next(g)) {
         struct foil_entry e = {0};
@@ -130,22 +140,23 @@ static void add_apps(const char *json, struct foil_entry *entries, int *count)
         foil_json_string(foil_json_member(g, "id"), e.item.id, sizeof e.item.id);
         if (!is_homebrew(e.item.id) || !safe_id(e.item.id)) continue;
         foil_json_string(foil_json_member(g, "kind"), text, sizeof text);
-        const bool foil = !strcmp(text, "foil"), cart = foil || !strcmp(text, "wasm");
-        const char *const ending = foil ? ".foil" : cart ? ".wasm" : ".bin";
-        if (!cart && strcmp(text, "firmware")) continue;
-        e.item.kind = cart ? FOIL_KIND_HOMEBREW : FOIL_KIND_FIRMWARE;
+        const bool foil = !strcmp(text, "foil"), song = !strcmp(text, "music"), cart = foil || song || !strcmp(text, "wasm");
+        const char *ending = foil ? ".foil" : cart ? ".wasm" : ".bin";
+        if (song != songs || (!cart && strcmp(text, "firmware"))) continue;
+        e.item.kind = song ? FOIL_KIND_SONG : cart ? FOIL_KIND_HOMEBREW : FOIL_KIND_FIRMWARE;
         const long long size = foil_json_number(foil_json_member(g, "size"));
-        if (size <= 0 || size > (foil ? INT32_MAX : cart ? APP_MAX : UINT32_MAX)) continue; /* a file here is read with a long; whether it fits is asked when it is fetched */
+        if (size <= 0 || size > (foil ? INT32_MAX : song ? SONG_MAX : cart ? APP_MAX : UINT32_MAX)) continue; /* a file here is read with a long; whether it fits is asked when it is fetched */
         foil_json_string(foil_json_member(g, "hash"), hash, sizeof hash);
         if (!hash_bytes(hash, e.item.sha) && cart) continue;
         foil_json_string(foil_json_member(g, "file_name"), text, sizeof text);
         const char *dot = strrchr(text, '.');
+        if (dot && song && sounds(dot)) ending = dot;
         if (!dot || !safe_name(text) || strcasecmp(dot, ending)) continue;
         /* Half of all cartridges are called cart.wasm; the id keeps them apart. */
         snprintf(e.item.file, sizeof e.item.file, "%.*s-%.6s%s", dot - text > 80 ? 80 : (int) (dot - text), text, strchr(e.item.id, '-') + 1, ending);
         foil_json_string(foil_json_member(g, "name"), e.item.name, sizeof e.item.name);
         if (!e.item.name[0]) snprintf(e.item.name, sizeof e.item.name, "%.*s", (int) sizeof e.item.name - 1, text);
-        snprintf(e.item.system, sizeof e.item.system, HOMEBREW);
+        snprintf(e.item.system, sizeof e.item.system, song ? SONGS : HOMEBREW);
         e.item.size = (uint32_t) size;
         foil_json_string(foil_json_member(g, "released_at"), text, sizeof text);
         int y = 0, m = 0, d = 0;
@@ -326,7 +337,7 @@ static void drop_newer(void)
 
 void forget_lists(void)
 {
-    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", "w4", "*"};
+    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, SONGS, "*"};
     char path[200];
     drop_newer();
     net.look_wanted = false;
@@ -363,8 +374,8 @@ static int only(struct foil_entry *entries, int count, const char *words)
     return left;
 }
 
-/* Asks for every app there is. One answer is all three of the lists, so all three are kept from it. */
-static int ask_apps(const call_t *c, char etag[ETAG_MAX], struct foil_entry *entries, int *count, bool *understood, int lang)
+/* Asks for every app there is, or every song. One answer is all three of the lists, so all three are kept from it. */
+static int ask_apps(const call_t *c, const char *system, char etag[ETAG_MAX], struct foil_entry *entries, int *count, bool *understood, int lang)
 {
     answer_t a = {.epoch = c->epoch};
     const int status = hub_get_newer(c, "/api/homebrew", etag, collect, stop_stale, &a);
@@ -375,13 +386,13 @@ static int ask_apps(const call_t *c, char etag[ETAG_MAX], struct foil_entry *ent
     if (status == 200 && *understood && ours) {
         static int (*const ORDER[])(const void *, const void *) = {by_name, by_likes, by_day};
         char path[200];
-        add_apps(a.text, entries, count);
+        add_apps(a.text, !strcmp(system, SONGS), entries, count);
         scan_firmware(a.text, false);
         homebrew_path(path, sizeof path);
         foil_write_file(path, a.text, a.length);
         for (int order = FOIL_BY_AGE; order >= FOIL_BY_NAME; order--) {
             qsort(entries, (size_t) *count, sizeof *entries, ORDER[order]);
-            keep_list(HOMEBREW, (foil_order_t) order, entries, order == FOIL_BY_NAME || *count < SHELF ? *count : SHELF, *count, lang, etag);
+            keep_list(system, (foil_order_t) order, entries, order == FOIL_BY_NAME || *count < SHELF ? *count : SHELF, *count, lang, etag);
         }
     }
     free(a.text);
@@ -397,7 +408,7 @@ static void find_apps(const call_t *c, const char *words, struct foil_entry *ent
     if (!apps && (apps = calloc(STORE_MAX, sizeof *apps))) {
         char etag[ETAG_MAX] = "";
         bool understood;
-        ask_apps(c, etag, apps, &n, &understood, foil_settings.lang);
+        ask_apps(c, HOMEBREW, etag, apps, &n, &understood, foil_settings.lang);
     }
     n = apps ? only(apps, n, words) : 0;
     for (int i = 0; i < n && *count < STORE_MAX; i++) entries[(*count)++] = apps[i];
@@ -413,7 +424,7 @@ static void load_list(bool behind)
     const foil_order_t order = net.shop_order;
     snprintf(system, sizeof system, "%s", net.shop_system);
     snprintf(words, sizeof words, "%s", net.shop_query);
-    const bool shown = net.count > 0, apps = !strcmp(system, HOMEBREW), known = !strcmp(net.saved.platform, PLATFORM);
+    const bool shown = net.count > 0, apps = of_apps(system), known = !strcmp(net.saved.platform, PLATFORM);
     if (apps && !known) {
         /* The hub would answer with the apps of what it takes this device for. */
         net.store = FOIL_STORE_FAILED;
@@ -438,7 +449,7 @@ static void load_list(bool behind)
     int count = 0, status = entries ? 200 : 0, total = 0;
     bool understood = true;
     if (apps && entries) {
-        status = ask_apps(&c, etag, entries, &count, &understood, lang);
+        status = ask_apps(&c, system, etag, entries, &count, &understood, lang);
         if (order != FOIL_BY_NAME) qsort(entries, (size_t) count, sizeof *entries, order == FOIL_BY_AGE ? by_day : by_likes);
         count = only(entries, count, words);
         total = count;
@@ -586,11 +597,14 @@ static void fetch(void)
     unlock();
 
     char path[120], game[340], part[350], side[350];
-    const bool app = e.item.kind == FOIL_KIND_HOMEBREW;
+    const bool song = e.item.kind == FOIL_KIND_SONG, app = song || e.item.kind == FOIL_KIND_HOMEBREW;
+    const char *const folder = song ? "music" : "games";
     snprintf(path, sizeof path, app ? "/api/homebrew/%s/download" : "/api/retro/games/%s/rom", e.item.id);
     const bool card = foil_settings.place == 2;
     const char *home = foil_games_home(card);
-    snprintf(game, sizeof game, "%s/games/%s", home ? home : "/gone", e.item.file);
+    snprintf(game, sizeof game, "%s/%s", home ? home : "/gone", folder);
+    if (song && home) mkdir(game, 0777);
+    snprintf(game, sizeof game, "%s/%s/%s", home ? home : "/gone", folder, e.item.file);
     snprintf(part, sizeof part, "%s.part", game);
     snprintf(side, sizeof side, "%s.name", game);
 
@@ -617,8 +631,9 @@ static void fetch(void)
     }
     const bool cancelled = stop_fetch(&f);
     if (done && !cancelled) {
-        /* The name goes first: a scan must never see the game without it. FAT cannot rename over a file. */
-        foil_write_file(side, e.item.name, strlen(e.item.name));
+        /* The name goes first: a scan must never see the game without it. FAT cannot rename over a file. A song has its
+           own inside. */
+        if (!song) foil_write_file(side, e.item.name, strlen(e.item.name));
         remove(game);
         done = rename(part, game) == 0;
         if (!done) remove(side);
@@ -629,7 +644,7 @@ static void fetch(void)
         const char *before = foil_games_home(!card);
         if (card) foil_card_used();
         if (before) {
-            snprintf(game, sizeof game, "%s/games/%s", before, e.item.file);
+            snprintf(game, sizeof game, "%s/%s/%s", before, folder, e.item.file);
             snprintf(side, sizeof side, "%s.name", game);
             remove(game);
             remove(side);
@@ -644,7 +659,7 @@ static void fetch(void)
         keep(net.arrived, sizeof net.arrived, e.item.file);
         net.progress = 100;
     } else if (!cancelled) {
-        if (f.disk_full) say("The game could not be saved. Please check the storage.");
+        if (f.disk_full) say("It could not be saved. Please check the storage.");
         else if (status == 401 || status == 403) hub_fails(FOIL_HUB_DENIED, SAY_DENIED);
         else if (other) say("The file was damaged and removed. Please get it again.");
         else if (status == 404) say("The hub no longer has this game. Please refresh the list.");
@@ -653,7 +668,7 @@ static void fetch(void)
     net.getting = -1;
     net.cancel = false;
     unlock();
-    if (kept) foil_about_keep(e.item.file);
+    if (kept && !song) foil_about_keep(e.item.file);
 }
 
 void step_store(void)
@@ -702,7 +717,7 @@ static void open_list(const char *system, const char *query, foil_order_t order)
     unlock();
     /* All of the homebrew is in its list, so that is searched right here. */
     const char *words = query ? query : "";
-    const bool apps = !strcmp(system, HOMEBREW);
+    const bool apps = of_apps(system);
     struct foil_entry *kept = free_now && (apps || !words[0]) ? kept_list(system, order, &head) : NULL;
     if (kept && words[0]) head.total = head.count = only(kept, head.count, words);
     /* A shelf that is not here waits for the network with nothing changed. */
@@ -852,6 +867,21 @@ int foil_store_count(void)
     return count;
 }
 
+bool foil_song_path(const char *file, char *out, size_t size)
+{
+    char path[340];
+    struct stat st;
+    for (int card = 0; card < 2; card++) {
+        const char *home = foil_games_home(card);
+        if (!home) continue;
+        snprintf(path, sizeof path, "%s/music/%s", home, file);
+        if (stat(path, &st) != 0) continue;
+        if (out) snprintf(out, size, "%s", path);
+        return true;
+    }
+    return false;
+}
+
 const foil_store_item_t *foil_store_item(int index)
 {
     static foil_store_item_t out;
@@ -869,6 +899,7 @@ const foil_store_item_t *foil_store_item(int index)
     for (int i = 0; i < foil_game_count; i++) {
         if (!strcasecmp(foil_games[i].file, file)) out.have = true;
     }
+    if (out.kind == FOIL_KIND_SONG) out.have = foil_song_path(file, NULL, 0);
     return &out;
 }
 
@@ -892,7 +923,7 @@ bool foil_store_get(int index)
     } else if (!there) {
         say("No SD card. Change where games go in Storage.");
     } else if (free_bytes < (uint64_t) net.entries[index].item.size + SPARE_BYTES) {
-        say("Not enough storage. Delete a game and try again.");
+        say("Not enough storage. Delete something and try again.");
     } else {
         net.getting = index;
         net.cancel = false;

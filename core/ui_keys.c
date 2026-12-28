@@ -200,14 +200,12 @@ static void show_faces(void)
     /* The digits key says where it leads; the language key says what is typed now. */
     lv_label_set_text(keys.digits_face, !keys.digits ? "123" : keys.lang == KOREAN ? "ㄱㄴㄷ" : "abc");
     lv_label_set_text(keys.lang_face, keys.lang == KOREAN ? HAN : "EN");
-    const bool two = !keys.digits || ui_wide(), lit = keys.shift && two;
+    const bool lit = keys.shift;
     const uint32_t ground = lit ? BUTTER : ui.T->line, mark = lit ? INK : ui.T->ink;
     lv_obj_set_style_bg_color(keys.shift_key, C(ground), 0);
     lv_obj_t *arrow = lv_obj_get_child(keys.shift_key, 0);
     lv_obj_set_style_image_recolor(lv_obj_get_child(arrow, 0), C(mark), 0);
     lv_obj_set_style_bg_color(lv_obj_get_child(arrow, 1), C(mark), 0);
-    /* Round, the signs have no second set, so the shift key steps back while they show. */
-    lv_obj_set_style_opa(keys.shift_key, two ? LV_OPA_COVER : LV_OPA_40, 0);
 }
 
 /* A key that types: on a card. One that changes something: on the quieter ground. */
@@ -327,7 +325,7 @@ void ui_keys_key(int n)
     char typed[4] = " ";
     const bool had_shift = keys.shift;
     switch (n) {
-    case K_SHIFT: keys.shift = !keys.shift && (!keys.digits || ui_wide()); break;
+    case K_SHIFT: keys.shift = !keys.shift; break;
     case K_DIGITS: keys.digits = !keys.digits; break;
     case K_LANG:
         keys.lang = keys.lang == KOREAN ? ENGLISH : KOREAN;

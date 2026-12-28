@@ -31,5 +31,6 @@ tune_t foil_opus_next(void *at, const uint8_t *data, size_t size, bool ended, in
 /* music_files.c. Safe from any thread; all of it is slow. */
 foil_song_t *music_scan(int *count);
 FILE *music_file(const char *id);
+bool music_named(const char *file, char id[24]);
 uint8_t *music_cover(const char *id, size_t *size);
 #endif

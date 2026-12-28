@@ -40,6 +40,8 @@ static foil_store_item_t items[] = {
     {.id = "3", .name = "µCity", .system = "gb", .file = "ucity.gbc", .size = 262144}, {.id = "4", .name = "2048", .system = "gb", .file = "2048.gb", .size = 20480, .have = true},
     {.id = "5", .name = "Dangerous Dave Revival", .system = "gb", .file = "dave.gb", .size = 61440},
     {.id = "6", .name = "TamaTest", .system = "w4", .file = "tama.bin", .size = 3145728, .kind = FOIL_KIND_FIRMWARE},
+    {.id = "7", .name = "We Own The Night", .system = "music", .file = "night.opus", .size = 756000, .have = true, .kind = FOIL_KIND_SONG},
+    {.id = "8", .name = "창가의 고양이", .system = "music", .file = "window.opus", .size = 640000, .kind = FOIL_KIND_SONG},
 };
 #endif
 enum { ITEMS = sizeof items / sizeof *items };
@@ -87,7 +89,6 @@ const char *foil_wifi_setup_name(void) { return "CookingFoil-1A2B"; }
 const char *foil_wifi_setup_key(void) { return "48213370"; }
 const char *foil_wifi_setup_page(void) { return "http://4.3.2.1"; } /* as on the board, privacy-ok */
 void foil_wifi_forget(void) {}
-#ifdef FOIL_TABLET
 static uint32_t look_began;
 void foil_wifi_look(void) { look_began = lv_tick_get(); }
 foil_look_t foil_wifi_looking(void) { return !look_began ? FOIL_LOOK_IDLE : lv_tick_elaps(look_began) < 700 ? FOIL_LOOK_BUSY : FOIL_LOOK_DONE; }
@@ -102,7 +103,6 @@ bool foil_wifi_seen(int i, char name[33], int *strength, bool *locked)
     return true;
 }
 void foil_net_join(const char *name, const char *password) { printf("JOIN %s %s\n", name, password); }
-#endif
 
 void foil_store_arrived(char file[112]) { snprintf(file, 112, "%s", getenv("FOIL_FAKE_CAME") ? getenv("FOIL_FAKE_CAME") : ""); }
 int foil_wifi_spots(void) { return mode() >= 3 ? 3 : 0; }
@@ -130,6 +130,7 @@ void foil_store_asked(int *sent, int *same) { *sent = *same = 0; }
 foil_store_state_t foil_store_state(void) { return mode() >= 6 ? FOIL_STORE_READY : FOIL_STORE_IDLE; }
 int foil_store_count(void) { int n = 0; for (int i = 0; i < ITEMS && mode() >= 6; i++) n += shown(i); return n; }
 const foil_store_item_t *foil_store_item(int index) { for (int i = 0; i < ITEMS; i++) if (shown(i) && index-- == 0) return &items[i]; return NULL; }
+bool foil_song_path(const char *file, char *out, size_t size) { (void) out, (void) size; return strstr(file, ".opus") != NULL; }
 bool foil_store_get(int i) { (void) i; return false; }
 int foil_store_getting(void) { return mode() == 7 ? 1 : -1; }
 int foil_store_progress(void) { return 62; }

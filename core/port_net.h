@@ -30,7 +30,6 @@ bool port_wifi_listen(const char names[][33], int count, int8_t *signal, bool *v
 /* Safe from any thread. */
 port_wifi_state_t port_wifi_state(void);
 
-#ifdef FOIL_TABLET
 typedef struct {
     char name[33];
     int8_t strength; /* 1 to 3 */
@@ -39,6 +38,7 @@ typedef struct {
 /* The networks in reach, the strongest first and each name once; -1 when the radio does not answer. Takes some
  * seconds, and breaks off an attempt to join. */
 int port_wifi_look(port_wifi_seen_t *out, int max);
+#ifdef FOIL_TABLET
 /* Tells the serial line how far this device gets: the router, the world, a name. */
 void port_net_reach(void);
 #endif

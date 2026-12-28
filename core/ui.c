@@ -1233,6 +1233,10 @@ void ui_do(void *action)
         else back();
         break;
     }
+    case A_SONG:
+        armed = -1;
+        ui_item_song(n);
+        break;
     case A_SHELF: ui_store_kind(n); break;
     case A_TICK: ui_picks_tick(n); ui_again(); break;
     case A_CLEAN: ui_clean_ask(n); go(S_CLEAN, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
@@ -1261,17 +1265,8 @@ void ui_do(void *action)
             foil_settings.wifi = FOIL_WIFI_SAVES;
             foil_settings_save();
         }
-#ifdef FOIL_TABLET
         /* It is chosen on the glass itself; the one it has stays until another is chosen. */
-        if (ui_wide()) {
-            ui_wifi_ask();
-            break;
-        }
-#endif
-        if ((code & 0xff) == A_WIFI_FORGET) foil_wifi_forget();
-        foil_wifi_setup_begin();
-        if (now == S_SPOTS) go(S_WIFI, LV_SCREEN_LOAD_ANIM_FADE_IN);
-        else ui_again();
+        ui_wifi_ask();
         break;
     case A_SPOT: ui_spot_pick(n); go(S_SPOT, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
     case A_SPOT_USE:

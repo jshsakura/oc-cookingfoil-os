@@ -71,6 +71,7 @@ static bool goes(const asked_t *a, const char *folder, const char *name, const s
             const size_t game = without(name, ".name");
             return !a->fetching && (without(name, ".part") || (game && !there("games", name, game)));
         }
+        if (!strcmp(folder, "music")) return !a->fetching && without(name, ".part");
         if (!strcmp(folder, "saves")) return !a->playing && without(name, ".spot.was");
         return !strcmp(folder, "config") && !strncmp(name, "shop-", 5) && without(name, ".bin");
     }
@@ -122,7 +123,7 @@ static uint64_t sweep(const asked_t *a, const char *folder, bool now)
 uint64_t foil_clean(foil_clean_t kind, bool now, bool playing, bool fetching)
 {
     const asked_t a = {kind, playing, fetching};
-    static const char *const FOLDERS[] = {"games", "saves", "config", "art", "info", "notes", "voice"};
+    static const char *const FOLDERS[] = {"games", "saves", "config", "art", "info", "notes", "voice", "music"};
     uint64_t sum = 0;
     switch (kind) {
     case FOIL_CLEAN_TEMP:

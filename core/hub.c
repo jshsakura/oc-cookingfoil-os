@@ -596,7 +596,6 @@ static void step_wifi(int64_t now, bool blue)
     if (again && wifi[0]) port_wifi_join(wifi, password);
 }
 
-#ifdef FOIL_TABLET
 enum { SEEN_MAX = 20 };
 static struct {
     foil_look_t state;
@@ -619,8 +618,10 @@ static void step_look(void)
     look.state = count < 0 ? FOIL_LOOK_FAILED : FOIL_LOOK_DONE;
     look.count = count < 0 ? 0 : count;
     memcpy(look.seen, seen, sizeof seen);
-    if (!was_up && net.saved.wifi[0]) net.rejoin = true;
+    const bool saved = net.saved.wifi[0] != 0;
+    if (!was_up && saved) net.rejoin = true;
     unlock();
+    if (!was_up && !saved) port_wifi_leave(); /* there is none to join: the radio rests until one is chosen */
 }
 
 void foil_wifi_look(void)
@@ -659,7 +660,6 @@ bool foil_wifi_seen(int index, char name[33], int *strength, bool *locked)
     unlock();
     return there;
 }
-#endif
 
 #define COMING_US 15000000LL
 #define SPOT_US 6000000LL /* and for each other network that may have to be tried first */
@@ -718,9 +718,7 @@ static void *work(void *unused)
     for (;;) {
         const bool blue = blue_wants_radio(port_us());
         step_wifi(port_us(), blue);
-#ifdef FOIL_TABLET
         step_look();
-#endif
         if (blue) step_blue(port_us());
         save_if_changed();
         step_hub(port_us());

@@ -400,4 +400,14 @@ bool foil_music_ready(void) { return own.ready; }
 int foil_music_count(void) { return own.count; }
 const foil_song_t *foil_music_song(int index) { return index >= 0 && index < own.count ? &own.songs[index] : NULL; }
 
+int foil_music_find(const char *file)
+{
+    char id[24];
+    if (!music_named(file, id)) return -1;
+    for (int i = 0; i < own.count; i++) {
+        if (!strcmp(own.songs[i].id, id)) return i;
+    }
+    return -1;
+}
+
 #endif

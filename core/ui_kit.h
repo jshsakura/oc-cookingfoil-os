@@ -68,7 +68,7 @@ enum {
     A_GO, A_PICK, A_DETAIL, A_PLAY, A_DELETE, A_THEME, A_PAD, A_BRIGHT, A_VOLUME, A_QUIT, A_REST, A_LANG, A_RING, A_WIFI_SETUP,
     A_WIFI_FORGET, A_PAIR, A_HUB_FORGET, A_HUB_ADDRESS, A_GET, A_CANCEL, A_REFRESH, A_TRIM, A_BACK, A_APP, A_TOOL, A_SHOP, A_FIND, A_KEY, A_PAGE, A_SHOW, A_ITEM, A_ERASE, A_SHELF, A_PALETTE, A_LOCK, A_FACE, A_CLOCK, A_MARK,
     A_TICK, A_CLEAN, A_SWEEP, A_BLUE, A_OTA_CHECK, A_OTA_GO, A_PLACE, A_CARD, A_RADIO, A_DASH, A_UP, A_TURN,
-    A_SPOT, A_SPOT_USE, A_SPOT_DROP, A_EFFECTS, A_NOTICE,
+    A_SPOT, A_SPOT_USE, A_SPOT_DROP, A_EFFECTS, A_NOTICE, A_SONG,
 };
 #define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
 
@@ -546,6 +546,9 @@ bool ui_disc_back(void);
 void ui_disc_turn(int by);
 /* A song plays: the device stays up, with its glass dark after a while. */
 bool ui_disc_plays(void);
+/* Looks for this file in the music folder and plays it. */
+void ui_disc_open(const char *file);
+void ui_item_song(int what); /* a press on the page of a song: 1 plays it, 0 deletes it; 2 opens the player */
 void ui_tab_music(void);
 void ui_tab_music_key(int n);
 void ui_tab_music_tick(bool showing);
@@ -598,10 +601,11 @@ extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui
 #ifdef FOIL_TABLET
 /* Opens the clock to be set by hand. */
 void ui_clock_ask(void);
-/* Picks a network, or types the hub's address, on the device itself. */
-void ui_wifi_ask(void);
+/* Types the hub's address on the device itself. */
 void ui_hub_ask(void);
 #endif
+/* Picks a network on the device itself, or types its name. */
+void ui_wifi_ask(void);
 void ui_apps_tick(bool showing);
 void ui_app_key(int n);
 /* The earliest moment any app needs the device awake, or 0. */

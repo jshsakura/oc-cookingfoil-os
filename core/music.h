@@ -50,6 +50,8 @@ enum { FOIL_MUSIC_NEWS = 1, FOIL_MUSIC_ART = 2 };
 int foil_music_tick(void);
 int foil_music_count(void);
 const foil_song_t *foil_music_song(int index);
+/* The place in the list of the file of this name, or -1. */
+int foil_music_find(const char *file);
 
 /* The cover, `side` by `side` with round corners, or NULL when it is not here: it is then unpacked.
  * Good until the next tick. */

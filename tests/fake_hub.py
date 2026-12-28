@@ -198,7 +198,7 @@ class Hub(BaseHTTPRequestHandler):
 def app(digit, name, kind, file, body, platform="esp32", **extra):
     digest = hashlib.sha256(body).hexdigest()
     return {"id": "m-" + digit * 12, "platform": platform, "kind": kind, "name": name, "file_name": file, "size": len(body), "hash": digest,
-            "description": "설명 " + name, "version": "1." + digit, "author": "누군가", "chip": None, "votes": {"up": int(digit), "down": 0},
+            "description": "설명 " + name, "version": "1." + digit, "author": "누군가", "chip": None, "votes": {"up": int(digit, 16), "down": 0},
             "released_at": "2026-12-0%sT00:00:00.000Z" % digit, "files": [], "icon_url": None, **extra}
 
 
@@ -209,7 +209,8 @@ APPS = [app("1", "Snake", "wasm", "cart.wasm", CART), app("2", "가나 게임", 
         app("3", "Bad sum", "wasm", "bad.wasm", CART, hash="0" * 64), app("4", "Firm", "firmware", "firm.bin", CART, chip="esp32s3"),
         app("5", "Too big", "wasm", "big.wasm", bytes(256 * 1024 + 1)), app("6", "Switch app", "app", "x.nro", CART, platform="switch"),
         app("7", "Whole glass", "foil", "game.foil", FOIL, **OLD), app("8", "Too much", "foil", "game.foil", FOIL, **{**OLD, "size": 3 << 30}),
-        app("9", "Not one", "foil", "game.bin", FOIL, **OLD)]
+        app("9", "Not one", "foil", "game.bin", FOIL, **OLD), app("a", "Night song", "music", "night.opus", CART, votes={"up": 1, "down": 0}, released_at="2026-12-09T00:00:00.000Z"),
+        app("b", "No song", "music", "night.exe", CART, votes={"up": 1, "down": 0}, released_at="2026-12-09T00:00:00.000Z")]
 
 NEW_FIRM = CART[:-1] + b"n"  # as long as the old one
 NEWER = dict(app("4", "Firm", "firmware", "firm.bin", NEW_FIRM, chip="esp32s3"), version="1.9")

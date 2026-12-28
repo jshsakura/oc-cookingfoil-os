@@ -11,6 +11,7 @@
 #include "art.h"
 #include "hub_about.h"
 #include "hub_art.h"
+#include "music.h"
 #include "ui_kit.h"
 
 static int item_at, seen, art_seen;
@@ -152,6 +153,38 @@ void ui_detail_screen(int index, int armed)
 
 void ui_item_pick(int index) { item_at = index; }
 
+/* The same for a song that is here. It is told from a game by its kind, so it is asked for by its place in the store. */
+static void owned_song(lv_obj_t *list, bool armed)
+{
+    lv_obj_t *in;
+    if (armed) {
+        lv_obj_t *ask = ui_text(list, "This deletes the song from the device", &foil_text_20, ui.T->ink);
+        lv_obj_set_width(ask, P(342));
+        lv_obj_set_style_text_align(ask, LV_TEXT_ALIGN_CENTER, 0);
+        in = ui_band(list, 60);
+        ui_quiet_button(in, 0, 167, NULL, "Delete", ALERT, ACT(A_SONG, 0));
+        ui_quiet_button(in, 175, 167, NULL, "Cancel", ui.T->ink, ACT(A_DELETE, item_at));
+        return;
+    }
+    in = ui_band(list, 60 + CAP_LIFT);
+    ui_lead(&foil_icon_play);
+    ui_button_in(in, 0, 0, 268, 60, "Listen", ACT(A_SONG, 1));
+    ui_quiet_button(in, 282, 60, &foil_icon_trash, NULL, ALERT, ACT(A_DELETE, item_at));
+}
+
+void ui_item_song(int what)
+{
+    if (what == 2) return ui_app_show(&ui_app_music);
+    const foil_store_item_t *item = foil_store_item(item_at);
+    char path[340];
+    if (!item || item->kind != FOIL_KIND_SONG) return;
+    if (what) return ui_disc_open(item->file);
+    foil_music_drop(); /* it may be the one that plays */
+    if (foil_song_path(item->file, path, sizeof path) && remove(path) != 0) ui_fail("Could not delete it");
+    foil_music_refresh();
+    ui_again();
+}
+
 void ui_item_screen(int armed)
 {
     if (ui_wide()) return ui_tab_game(-1, item_at, armed);
@@ -184,7 +217,7 @@ void ui_item_screen(int armed)
     ui_net_rim();
     if (getting == item_at) {
         snprintf(arriving, sizeof arriving, "%s", g.file);
-    } else if (mine >= 0 && !strcasecmp(arriving, g.file)) {
+    } else if ((mine >= 0 || item->have) && !strcasecmp(arriving, g.file)) {
         lv_obj_t *done = ui_text(l, "Download complete", &foil_text_20, ui.T->good);
         lv_obj_set_width(done, P(342));
         lv_obj_set_style_text_align(done, LV_TEXT_ALIGN_CENTER, 0);
@@ -195,6 +228,8 @@ void ui_item_screen(int armed)
         lv_obj_t *how = ui_text(l, "This is firmware, put on\nthe device from a computer", &foil_text_20, ui.T->ink);
         lv_obj_set_width(how, P(342));
         lv_obj_set_style_text_align(how, LV_TEXT_ALIGN_CENTER, 0);
+    } else if (item->kind == FOIL_KIND_SONG && item->have) {
+        owned_song(l, armed == item_at);
     } else if (mine >= 0) {
         owned(l, mine, armed == mine, saved);
     } else {

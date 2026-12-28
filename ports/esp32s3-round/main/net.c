@@ -288,7 +288,6 @@ void port_wifi_join(const char *name, const char *password)
 
 void port_wifi_leave(void) { wifi_off(); }
 
-#ifdef FOIL_TABLET
 int port_wifi_look(port_wifi_seen_t *out, int max)
 {
     if (!wifi_init()) return -1;
@@ -320,7 +319,6 @@ int port_wifi_look(port_wifi_seen_t *out, int max)
     if (err != ESP_OK) ESP_LOGE(TAG, "could not look for networks: %s", esp_err_to_name(err));
     return err == ESP_OK ? count : -1;
 }
-#endif
 
 /* ------------------------------------------------------------------ the setup page */
 

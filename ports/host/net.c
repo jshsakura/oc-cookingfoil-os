@@ -37,7 +37,6 @@ bool port_wifi_listen(const char names[][33], int count, int8_t *signal, bool *v
     (void) names, (void) count, (void) signal, (void) veiled, (void) how;
     return false;
 }
-#ifdef FOIL_TABLET
 int port_wifi_look(port_wifi_seen_t *out, int max)
 {
     if (max < 2) return -1;
@@ -45,7 +44,6 @@ int port_wifi_look(port_wifi_seen_t *out, int max)
     out[1] = (port_wifi_seen_t) {.name = "cafe", .strength = 1};
     return 2;
 }
-#endif
 port_wifi_state_t port_wifi_state(void) { return PORT_WIFI_UP; }
 bool port_setup_begin(const char *hub, const char *wifi) { (void) hub, (void) wifi; return true; }
 void port_setup_end(void) {}

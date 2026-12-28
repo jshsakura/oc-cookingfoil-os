@@ -1,10 +1,9 @@
 /*
- * Joining a network on the device itself: the ones in reach, and the keyboard for the password. A tablet has
- * the room for it; the round devices have a phone fill in a page instead, which stays a way here too.
+ * Joining a network on the device itself: the ones in reach, and the keyboard for the password. A phone can fill in
+ * a page instead, which stays a way here too.
  */
 #include "ui_kit.h"
 
-#ifdef FOIL_TABLET
 #include <stdio.h>
 #include <string.h>
 
@@ -26,7 +25,9 @@ static void on_password(const char *text)
 static void ask_password(void)
 {
     char title[64];
-    snprintf(title, sizeof title, "%s  %s", chosen, ui_word("Password"));
+    /* The round glass is narrow where the title stands. */
+    if (ui_wide()) snprintf(title, sizeof title, "%s  %s", chosen, ui_word("Password"));
+    else snprintf(title, sizeof title, "%s", ui_word("Password"));
     ui_keys_begin(title, NULL, on_password);
     ui_keys_english();
     ui_go(S_KEYS);
@@ -39,6 +40,7 @@ static void on_name(const char *text)
     ask_password();
 }
 
+#ifdef FOIL_TABLET
 static void on_hub(const char *text)
 {
     foil_hub_set_address(text);
@@ -51,6 +53,7 @@ void ui_hub_ask(void)
     ui_keys_english();
     ui_go(S_KEYS);
 }
+#endif
 
 static void wifi_key(int key)
 {
@@ -119,4 +122,3 @@ void ui_wifi_ask(void)
 }
 
 static const ui_app_t ui_app_wifi = {&foil_icon_net, "Choose Wi-Fi", wifi_screen, wifi_key, wifi_tick, NULL, NULL, NULL};
-#endif

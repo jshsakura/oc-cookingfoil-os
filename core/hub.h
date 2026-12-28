@@ -5,6 +5,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 typedef enum {
@@ -29,19 +30,19 @@ typedef enum {
 typedef enum { FOIL_STORE_IDLE, FOIL_STORE_LOADING, FOIL_STORE_READY, FOIL_STORE_FAILED } foil_store_state_t;
 
 /* Firmware is only shown: it takes the whole device, so it goes on from a computer. */
-typedef enum { FOIL_KIND_GAME, FOIL_KIND_HOMEBREW, FOIL_KIND_FIRMWARE } foil_kind_t;
+typedef enum { FOIL_KIND_GAME, FOIL_KIND_HOMEBREW, FOIL_KIND_FIRMWARE, FOIL_KIND_SONG } foil_kind_t;
 
 typedef struct {
     char id[48];
     char name[72];
     char system[8];  /* engine id, as in foil_game_t */
-    char file[112];  /* the name it gets inside <data>/games; also what its poster is filed under */
+    char file[112];  /* the name it gets inside <data>/games, or <data>/music for a song; also what its poster is filed under */
     uint32_t size;
     bool have;       /* already on this device */
     uint16_t year;   /* 0 when the hub does not know */
     uint8_t players, rating; /* rating out of 100; 0 for neither known */
     uint8_t kind;    /* foil_kind_t */
-    uint8_t sha[32]; /* of the file, for homebrew */
+    uint8_t sha[32]; /* of the file, for homebrew and songs */
 } foil_store_item_t;
 
 /* Reads what was saved and starts joining. Call once, after the settings are loaded. */
@@ -70,7 +71,6 @@ const char *foil_wifi_setup_key(void);
 const char *foil_wifi_setup_page(void);
 /* Forgets the one that foil_wifi_name() tells. */
 void foil_wifi_forget(void);
-#ifdef FOIL_TABLET
 /* Looks for networks, to pick one on the device itself. */
 typedef enum { FOIL_LOOK_IDLE, FOIL_LOOK_BUSY, FOIL_LOOK_DONE, FOIL_LOOK_FAILED } foil_look_t;
 void foil_wifi_look(void);
@@ -78,7 +78,6 @@ foil_look_t foil_wifi_looking(void);
 int foil_wifi_seen_count(void);
 /* False when there is no such one. */
 bool foil_wifi_seen(int index, char name[33], int *strength, bool *locked);
-#endif
 
 /* Up to this many networks are kept, home and a phone's hotspot for one, and whichever can be joined is.
  * The first is the one in use or being tried. foil_net_join() adds one, or picks one that is kept: then the
@@ -102,6 +101,9 @@ const char *foil_hub_pair_code(void);
 void foil_hub_forget(void);
 /* Why the last thing failed, in words for the person; "" when nothing did. */
 const char *foil_hub_error(void);
+
+/* Where a song the store brought lies, on the device or on its card. False when it is not here. */
+bool foil_song_path(const char *file, char *out, size_t size);
 
 /*
  * A list that was fetched is kept on the device and shown from there, at once and without a network.

@@ -515,6 +515,17 @@ static void homebrew(void)
     WAIT(foil_store_getting() < 0);
     check(file_size(path) == -1 && sentence(foil_hub_error()), "one with another sum is thrown away");
 
+    foil_store_open("music", "");
+    WAIT(foil_store_state() == FOIL_STORE_READY);
+    check(foil_store_count() == 1 && foil_store_item(0)->kind == FOIL_KIND_SONG && !foil_store_item(0)->have, "songs are a list of their own");
+    check(foil_store_get(0), "one is fetched");
+    WAIT(foil_store_getting() < 0);
+    snprintf(file, sizeof file, "%s", foil_store_item(0)->file);
+    snprintf(path, sizeof path, "music/%s", file);
+    check(file_size(path) == 508 && foil_store_item(0)->have, "into the music folder");
+    snprintf(path, sizeof path, "music/%s.name", file);
+    check(file_size(path) == -1 && foil_song_path(file, NULL, 0) && !foil_song_path("none.opus", NULL, 0), "with nothing beside it");
+
     foil_store_open("*", "a");
     WAIT(foil_store_state() == FOIL_STORE_READY);
     check(find("Snake") >= 0, "a search through everything finds homebrew too");

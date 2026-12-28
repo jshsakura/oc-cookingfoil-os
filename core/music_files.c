@@ -432,6 +432,16 @@ foil_song_t *music_scan(int *count)
             look(&found, folder, 0);
         }
     }
+    else if (port_card_dir()) {
+        snprintf(folder, sizeof folder, "%s/music", port_card_dir());
+        look(&found, folder, 0);
+        snprintf(folder, sizeof folder, "%s", port_card_dir());
+        char *last = strrchr(folder, '/');
+        if (last && last != folder) {
+            snprintf(last, sizeof folder - (size_t) (last - folder), "/music");
+            look(&found, folder, 0);
+        }
+    }
     qsort(found.songs, (size_t) found.count, sizeof *found.songs, by_name);
     pthread_mutex_lock(&files.lock);
     path_t *before = files.paths;
@@ -456,6 +466,18 @@ static bool path_of(const char *id, char path[PATH])
     }
     pthread_mutex_unlock(&files.lock);
     return path[0] != 0;
+}
+
+bool music_named(const char *file, char id[24])
+{
+    id[0] = 0;
+    pthread_mutex_lock(&files.lock);
+    for (int i = 0; i < files.count && !id[0]; i++) {
+        const char *name = strrchr(files.paths[i], '/');
+        if (name && !strcasecmp(name + 1, file)) id_of(files.paths[i], id, 24);
+    }
+    pthread_mutex_unlock(&files.lock);
+    return id[0] != 0;
 }
 
 FILE *music_file(const char *id)

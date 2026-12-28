@@ -182,15 +182,9 @@ void ui_wifi_screen(const char *head)
         ringed(&foil_icon_signal, 88, ui.T->quiet);
         ui_line(166, 320, foil_wifi_state() == FOIL_WIFI_FAILED ? "Could not join Wi-Fi" : "Wi-Fi is needed",
                 &foil_bold_25, ui.T->ink);
-#ifdef FOIL_TABLET
         ui_words(208, 300, foil_wifi_state() == FOIL_WIFI_FAILED ? "Check the password" : "Pick one from the list", ui.T->quiet);
         ui_lead(&foil_icon_net);
         ui_button(108, 300, 250, 60, "Choose Wi-Fi", ACT(A_WIFI_SETUP, 0));
-#else
-        ui_words(208, 300, "Use your phone to put this\ndevice on your Wi-Fi", ui.T->quiet);
-        ui_lead(&foil_icon_phone);
-        ui_button(108, 300, 250, 60, "Set up by phone", ACT(A_WIFI_SETUP, 0));
-#endif
         if (foil_wifi_spots()) {
             ui_lead(&foil_icon_net);
             ui_link(378, "Saved Wi-Fi", ACT(A_GO, S_SPOTS));
@@ -345,7 +339,7 @@ void ui_hub_screen(void)
 static const struct {
     const char *id, *name;
     const lv_image_dsc_t *image;
-} SYSTEMS[] = {{"gb", "Game Boy", &foil_sys_gb}, {"gbc", "Game Boy Color", &foil_sys_gbc}, {"nes", "NES", &foil_sys_nes}, {"w4", "Homebrew", &foil_sys_w4}};
+} SYSTEMS[] = {{"gb", "Game Boy", &foil_sys_gb}, {"gbc", "Game Boy Color", &foil_sys_gbc}, {"nes", "NES", &foil_sys_nes}, {"w4", "Homebrew", &foil_sys_w4}, {"music", "Music", NULL /* the note of its app */}};
 enum { SYSTEM_COUNT = sizeof SYSTEMS / sizeof *SYSTEMS };
 static int shop; /* which of them is open */
 static int page, art_seen;
@@ -477,7 +471,8 @@ static void shelf_game(int slot, int x)
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
 }
 
-static bool repair(int system) { return system >= 0 && !strcmp(SYSTEMS[system].id, "w4") && foil_store_repair(); }
+static bool music(int system) { return system >= 0 && !strcmp(SYSTEMS[system].id, "music"); }
+static bool repair(int system) { return system >= 0 && (!strcmp(SYSTEMS[system].id, "w4") || music(system)) && foil_store_repair(); }
 
 static void small_button(lv_obj_t *in, bool on, const char *words, void *action)
 {
@@ -490,7 +485,7 @@ static void small_button(lv_obj_t *in, bool on, const char *words, void *action)
 
 void ui_store_screen(void)
 {
-    static const int16_t PLACE[SYSTEM_COUNT][2] = {{74, 141}, {168, 66}, {298, 66}, {392, 141}};
+    static const int16_t PLACE[SYSTEM_COUNT][2] = {{61, 168}, {126, 84}, {233, 52}, {340, 84}, {405, 168}};
     rim = NULL;
     if (!shelf_ready()) foil_store_shelf(SYSTEMS[store_at].id, shelf_order);
     if (!shelf_ready() || !can_browse()) {
@@ -505,7 +500,7 @@ void ui_store_screen(void)
         const int side = on ? 84 : 72;
         lv_obj_t *disc = ui_box(ui.root, PLACE[i][0] - side / 2, PLACE[i][1] - side / 2, side, side, on ? BUTTER : ui.T->card, R_PILL);
         ui_press(disc, BUTTER_DOWN, ACT(A_SHOP, i));
-        lv_obj_center(ui_picture(disc, SYSTEMS[i].image));
+        lv_obj_center(SYSTEMS[i].image ? ui_picture(disc, SYSTEMS[i].image) : ui_icon(disc, &foil_icon_sound, on ? INK : ui.T->ink));
     }
     ui_line(114, 220, SYSTEMS[store_at].name, &foil_bold_25, ui.T->ink);
     lv_obj_t *all = ui_box(ui.root, 163, 150, 140, 40, ui.T->card, R_PILL);
@@ -530,7 +525,7 @@ void ui_store_screen(void)
     } else if (ready && foil_store_count()) {
         lv_obj_t *kinds = ui_group(ui.root, 8);
         small_button(kinds, shelf_order == FOIL_BY_RATING, "Top rated", ACT(A_SHELF, 0));
-        small_button(kinds, shelf_order == FOIL_BY_AGE, "New", ACT(A_SHELF, 1));
+        small_button(kinds, shelf_order == FOIL_BY_AGE, music(store_at) ? "New songs" : "New", ACT(A_SHELF, 1));
         lv_obj_align(kinds, LV_ALIGN_TOP_MID, 0, ui.y + P(204));
     } else if (count) {
         ui_line(212, 300, "On this device", &foil_text_20, ui.T->quiet);
@@ -538,7 +533,7 @@ void ui_store_screen(void)
     if (foil_store_getting() >= 0) rim = ui_rim(foil_store_progress());
     if (!count && !again) {
         if (!ready && !failed) ui_spinner(BASE / 2 - 28, 262, 56);
-        ui_words(ready || failed ? 268 : 336, 300, failed ? "The list did not arrive" : ready ? "Add Game Boy or custom\ngames on the hub" : foil_store_getting() >= 0 ? "The list loads when\nthe download is done" : "Getting the list", ui.T->quiet);
+        ui_words(ready || failed ? 268 : 336, 300, failed ? "The list did not arrive" : ready ? music(store_at) ? "The hub has no songs\nfor you yet" : "Add Game Boy or custom\ngames on the hub" : foil_store_getting() >= 0 ? "The list loads when\nthe download is done" : "Getting the list", ui.T->quiet);
     }
     const int pages = (count + ON_SHELF - 1) / ON_SHELF;
     if (shelf_at >= pages) shelf_at = 0;
@@ -668,10 +663,10 @@ void ui_shop_screen(void)
         }
         lv_obj_align(row, LV_ALIGN_TOP_MID, 0, ui.y + P(400));
     } else if (foil_store_query()[0]) {
-        ui_line(190, 320, "No game by that name", &foil_bold_25, ui.T->ink);
+        ui_line(190, 320, music(shop) ? "No song by that name" : "No game by that name", &foil_bold_25, ui.T->ink);
     } else {
-        ui_line(180, 320, "No games to get", &foil_bold_25, ui.T->ink);
-        ui_words(222, 300, "Add Game Boy or custom\ngames on the hub", ui.T->quiet);
+        ui_line(180, 320, music(shop) ? "No songs to get" : "No games to get", &foil_bold_25, ui.T->ink);
+        ui_words(222, 300, music(shop) ? "The hub has no songs\nfor you yet" : "Add Game Boy or custom\ngames on the hub", ui.T->quiet);
         ui_lead(&foil_icon_again);
         ui_button(128, 306, 210, 60, "Refresh", ACT(A_REFRESH, 0));
     }
@@ -690,6 +685,7 @@ void ui_net_tick(void)
         if (ui_wide() && ui_now() == S_HOME) ui_again();
         char file[112];
         foil_store_arrived(file);
+        if (foil_song_path(file, NULL, 0)) ui_notice(&foil_icon_sound, "Song added", ui_word("It is in Music, among the apps"), ACT(A_SONG, 2), CHIME_DONE, false);
         for (int i = 0; i < foil_game_count; i++) {
             if (!strcmp(foil_games[i].file, file)) ui_notice(&foil_icon_games, "Game added", foil_games[i].name, ACT(A_DETAIL, i), CHIME_DONE, false);
         }

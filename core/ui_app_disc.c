@@ -22,6 +22,7 @@ enum { LABEL = FOIL_DISC, FRAME_MS = 40, KEYS_MS = 5000, DIM = 104 /* of 256, be
 
 static struct {
     bool list, asked;
+    char want[112];  /* a file to play as soon as it is found */
     bool keys;
     uint32_t keys_since, drawn_at;
     uint16_t *plate; /* the whole glass, FOIL's colours */
@@ -267,6 +268,16 @@ void ui_disc_screen(void)
     show_time(&now);
 }
 
+void ui_disc_open(const char *file)
+{
+    snprintf(disc.want, sizeof disc.want, "%s", file);
+    disc.asked = disc.list = true;
+    disc.keys = false;
+    foil_music_open();
+    foil_music_refresh();
+    ui_app_show(&ui_app_music);
+}
+
 void ui_disc_key(int n)
 {
     disc.keys_since = lv_tick_get();
@@ -308,6 +319,15 @@ void ui_disc_tick(bool showing)
         disc.plate = NULL;
         return;
     }
+    if (disc.want[0] && foil_music_ready()) {
+        const int at = foil_music_find(disc.want);
+        disc.want[0] = 0;
+        if (at >= 0) {
+            foil_music_play(at);
+            disc.list = false;
+        }
+        return ui_again();
+    }
     foil_music_now_t now;
     foil_music_now(&now);
     if (disc.list || !disc.plate) {
@@ -331,4 +351,5 @@ void ui_disc_tick(bool showing)
 }
 #else
 bool ui_disc_plays(void) { return false; }
+void ui_disc_open(const char *file) { (void) file; }
 #endif
