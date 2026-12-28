@@ -581,28 +581,35 @@ void ui_play_tick(void)
 
 void ui_pause_screen(void)
 {
+    static const char *const TINTS[FOIL_GB_PALETTES] = {"Auto", "Leaf", "Gray", "Orange", "Blue", "Rose", "Sea", "Olive"};
+    const char *const picture = foil_settings.pad ? "Full" : foil_settings.big ? "Large" : "Fit";
+    const int next = (foil_settings.palette + 1) % FOIL_GB_PALETTES;
+    const bool program = foil_play_engine() && !strcmp(foil_play_engine()->id, "app");
+#ifdef FOIL_TABLET
+    if (ui_wide()) {
+        ui_tab_pause(program ? NULL : picture, foil_gb_tinted() ? TINTS[foil_settings.palette] : NULL, next, program);
+        return;
+    }
+#endif
     lv_obj_t *l;
     UI_AS_IS(l = ui_list(foil_games[foil_ui_picked()].name));
     lv_obj_t *slot = ui_box(l, 0, 0, 342, 64 + CAP_LIFT, ui.T->paper, 0);
-    if (ui_wide()) lv_obj_set_style_margin_left(slot, (ui_list_width() - P(342)) / 2, 0); /* the rows are as wide as the page */
     ui_lead(&foil_icon_play);
     ui_button_in(slot, 41, 0, 260, 64, "Keep playing", ACT(A_GO, S_PLAY));
-    const bool program = foil_play_engine() && !strcmp(foil_play_engine()->id, "app");
     if (!program) ui_lead(&foil_icon_pad);
-    if (!program) ui_row(l, "Picture", foil_settings.pad ? "Full" : foil_settings.big ? "Large" : "Fit", ACT(A_PAD, 0));
+    if (!program) ui_row(l, "Picture", picture, ACT(A_PAD, 0));
     ui_lead(&foil_icon_sound);
     ui_row_level(l, "Sound", foil_settings.volume >= 100 ? 3 : foil_settings.volume >= 70 ? 2 : foil_settings.volume ? 1 : 0, 3,
                  ACT(A_VOLUME, 0));
     if (foil_gb_tinted()) {
         /* A game made for one colour can be worn in several. */
-        static const char *const TINTS[FOIL_GB_PALETTES] = {"Auto", "Leaf", "Gray", "Orange", "Blue", "Rose", "Sea", "Olive"};
         ui_lead(&foil_icon_paint);
-        ui_row(l, "Colors", TINTS[foil_settings.palette], ACT(A_PALETTE, (foil_settings.palette + 1) % FOIL_GB_PALETTES));
+        ui_row(l, "Colors", TINTS[foil_settings.palette], ACT(A_PALETTE, next));
     }
-    ui_lead(ui_wide() ? &foil_icon_save : &foil_icon_leave);
-    ui_row(l, ui_wide() ? "Save and finish" : "Save and leave", "", ACT(A_QUIT, 0));
+    ui_lead(&foil_icon_leave);
+    ui_row(l, "Save and leave", "", ACT(A_QUIT, 0));
     /* A program keeps what it wants as it goes, so there is no sitting to throw away. */
     if (program) return;
     ui_lead(&foil_icon_stop);
-    ui_row(l, ui_wide() ? "Finish without saving" : "Leave without saving", "", ACT(A_QUIT, 1));
+    ui_row(l, "Leave without saving", "", ACT(A_QUIT, 1));
 }

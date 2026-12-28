@@ -39,8 +39,10 @@ mod lv;
 mod news;
 #[cfg(not(test))]
 mod own;
+mod pad;
 #[cfg(not(test))]
 mod parts;
+mod pause;
 #[cfg(not(test))]
 mod music;
 #[cfg(not(test))]

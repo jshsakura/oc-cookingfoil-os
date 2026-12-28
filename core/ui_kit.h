@@ -358,6 +358,7 @@ void ui_play_arrive(bool yes);
 #define UI_PLAY_ARRIVES 620
 void ui_play_tick(void);
 void ui_pause_screen(void);
+void ui_tab_pause(const char *picture, const char *colors, int next_color, bool is_program); /* rust/tablet/src/pause.rs */
 void ui_store_screen(void);
 void ui_glide(lv_obj_t *o);
 void ui_shelf(int count, int at, const foil_game_t *(*game)(int), const lv_image_dsc_t *mark, uint32_t mark_color, void *press);
@@ -440,6 +441,17 @@ void ui_spot_act(bool use);
 void ui_hub_screen(void);
 void ui_hub_type(void); /* asks for the address of the hub on the keyboard */
 void ui_blue_screen(void);
+/* The tablet's Bluetooth is for a game pad: ui_pad.c, and its page in rust/tablet/src/pad.rs. */
+enum { UI_PAD_POWER, UI_PAD_SEARCH, UI_PAD_FORGET, UI_PAD_PICK };
+void ui_tab_pad(void);
+/* What is marked so takes the arrows to its sides for itself, through ui_tab_turn(); a bar is taken by its last child. */
+#define UI_TURNS LV_OBJ_FLAG_USER_3
+#define UI_BAR LV_OBJ_FLAG_USER_4
+bool ui_tab_turn(int by);
+void ui_pad_tick(screen_t now);
+void ui_pad_act(int n);
+int ui_pad_stamp(void);
+const char *ui_pad_word(void);
 /* What an A_BLUE press asks for. */
 enum { BLUE_PAIR, BLUE_ASK, BLUE_STOP, BLUE_FORGET };
 void ui_blue_act(int which);

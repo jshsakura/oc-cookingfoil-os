@@ -11,7 +11,8 @@
  *
  * A cut in power while writing leaves the step as it was, so the next start does it again. No
  * network is needed for any of this. Without a step but with url=, as versions up to
- * 0.1.0-test4 leave it, the new system is fetched straight into ota_0.
+ * 0.1.0-test4 leave it, the new system is fetched straight into ota_0. The tablet never had such a version
+ * (ports/esp32p4-updater, FOIL_FILES_ONLY) and leaves the whole network out.
  */
 #include <ctype.h>
 #include <stdbool.h>
@@ -19,28 +20,25 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "esp_crt_bundle.h"
-#include "esp_event.h"
-#include "esp_http_client.h"
 #include "esp_image_format.h"
-#include "esp_netif.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
 #include "esp_system.h"
 #include "esp_vfs_fat.h"
-#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/event_groups.h"
 #include "freertos/task.h"
-#include "nvs_flash.h"
 #include "sha256.h"
+#ifndef FOIL_FILES_ONLY
+#include "esp_crt_bundle.h"
+#include "esp_event.h"
+#include "esp_http_client.h"
+#include "esp_netif.h"
+#include "esp_wifi.h"
+#include "freertos/event_groups.h"
+#include "nvs_flash.h"
+#endif
 
-#define WIFI_OK_BIT BIT0
-#define WIFI_FAIL_BIT BIT1
 #define CHUNK_SIZE 4096
-
-static EventGroupHandle_t wifi_ev;
-static int wifi_tries;
 
 static void trim_crlf(char *s) { s[strcspn(s, "\r\n")] = 0; }
 
@@ -80,6 +78,24 @@ static void boot_ota0(const esp_partition_t *ota0)
         esp_restart();
     }
 }
+
+static bool hex_equal(const uint8_t digest[32], const char *hex)
+{
+    if (strlen(hex) != 64) return false;
+    for (int i = 0; i < 32; i++) {
+        char pair[3];
+        snprintf(pair, sizeof pair, "%02x", digest[i]);
+        if (tolower((unsigned char) hex[i * 2]) != pair[0] || tolower((unsigned char) hex[i * 2 + 1]) != pair[1]) return false;
+    }
+    return true;
+}
+
+#ifndef FOIL_FILES_ONLY
+#define WIFI_OK_BIT BIT0
+#define WIFI_FAIL_BIT BIT1
+
+static EventGroupHandle_t wifi_ev;
+static int wifi_tries;
 
 static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -125,17 +141,6 @@ static bool connect_wifi(const char *ssid, const char *pass)
 
     EventBits_t bits = xEventGroupWaitBits(wifi_ev, WIFI_OK_BIT | WIFI_FAIL_BIT, false, false, pdMS_TO_TICKS(20000));
     return (bits & WIFI_OK_BIT) != 0;
-}
-
-static bool hex_equal(const uint8_t digest[32], const char *hex)
-{
-    if (strlen(hex) != 64) return false;
-    for (int i = 0; i < 32; i++) {
-        char pair[3];
-        snprintf(pair, sizeof pair, "%02x", digest[i]);
-        if (tolower((unsigned char) hex[i * 2]) != pair[0] || tolower((unsigned char) hex[i * 2 + 1]) != pair[1]) return false;
-    }
-    return true;
 }
 
 static bool flash_from_url(const esp_partition_t *ota0, const char *url, const char *token, const char *want_sha, bool *touched)
@@ -226,6 +231,8 @@ static bool flash_from_url(const esp_partition_t *ota0, const char *url, const c
     printf("UPDATER %s (%u bytes)\n", ok ? "done" : "failed", (unsigned) offset);
     return ok;
 }
+
+#endif
 
 #define CONF "/storage/config/update.conf"
 
@@ -322,6 +329,11 @@ void app_main(void)
     char step[16] = {0};
     if (read_kv(CONF, "step", step, sizeof step)) staged(ota0, step);
 
+#ifdef FOIL_FILES_ONLY
+    if (ota0_valid(ota0)) boot_ota0(ota0);
+    printf("UPDATER nothing to do and no system to start: install over USB\n");
+    while (true) vTaskDelay(pdMS_TO_TICKS(5000));
+#else
     char url[256] = {0}, token[128] = {0}, want_sha[72] = {0}, ssid[36] = {0}, pass[68] = {0};
     if (!read_kv("/storage/config/update.conf", "url", url, sizeof url) || !url[0]) {
         if (ota0_valid(ota0)) boot_ota0(ota0);
@@ -347,4 +359,5 @@ void app_main(void)
     printf("UPDATER retrying in 10s\n");
     vTaskDelay(pdMS_TO_TICKS(10000));
     esp_restart();
+#endif
 }

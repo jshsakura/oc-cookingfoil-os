@@ -712,7 +712,7 @@ static void settings(void)
         .turned = foil_settings.turn,
         .dark = foil_settings.dark ? after : "Never",
         .wifi = net == FOIL_WIFI_UP ? foil_wifi_name() : net == FOIL_WIFI_JOINING ? "Connecting" : net == FOIL_WIFI_ASLEEP ? "Asleep" : "Off",
-        .blue = foil_blue_state() != FOIL_BLUE_NONE ? ui_blue_word() : NULL,
+        .blue = ui_pad_word(),
         .hub = foil_hub_state() == FOIL_HUB_READY ? "Connected" : "Not connected",
         .charge = (const char *const[]) {"Auto", "Always", "Hidden"}[foil_settings.charge], .room = words, .version = FOIL_VERSION, .newer = upd.available ? upd.version : "",
         .light = lit(), .volume = foil_settings.volume, .light_by_itself = !foil_settings.brightness, .sounds = foil_settings.effects ? (const char *const[FOIL_TONES]) {"Bell", "Wood", "Water drop", "Game console", "Music box"}[foil_settings.tone] : "Off",
@@ -1031,7 +1031,11 @@ static void build(screen_t s)
     case S_SPOTS: ui_spots_screen(); break;
     case S_SPOT: ui_spot_screen(); break;
     case S_HUB: ui_hub_screen(); break;
+#ifdef FOIL_TABLET
+    case S_BLUE: ui_tab_pad(); break;
+#else
     case S_BLUE: ui_blue_screen(); break;
+#endif
     case S_VERSION: version_screen(); break;
     case S_TOUCH: ui_touch_screen(); break;
     default: message_screen(); break;
@@ -1282,7 +1286,11 @@ void ui_do(void *action)
         wanted = S_HOME;
         break;
     case A_DASH: if (ui_wide()) ui_tab_act(n); break;
+#ifdef FOIL_TABLET
+    case A_BLUE: ui_pad_act(n); ui_again(); break;
+#else
     case A_BLUE: ui_blue_act(n); ui_again(); break;
+#endif
     case A_WIFI_SETUP: case A_WIFI_FORGET:
         if (foil_settings.wifi == FOIL_WIFI_NEVER) {
             foil_settings.wifi = FOIL_WIFI_SAVES;
@@ -1754,6 +1762,7 @@ void foil_ui_tick(void)
     if (ui_wide()) {
 #ifdef FOIL_TABLET
         ui_hand_tick(now);
+        ui_pad_tick(now);
 #endif
         ui_tab_tick(now);
     }

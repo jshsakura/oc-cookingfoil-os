@@ -35,6 +35,7 @@ void port_card_usage(uint64_t *total, uint64_t *free_bytes) { *total = *free_byt
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes) { *total = 18u << 20, *free_bytes = 15u << 20; }
 uint32_t port_update_size(void) { return 0; }
 bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent)) { (void) path, (void) sum, (void) progress; return false; }
+uint64_t port_update_room(void) { return 0; }
 bool port_update_go(void) { return false; }
 void port_update_good(void) {}
 void port_clock_set(int64_t seconds) { (void) seconds; }

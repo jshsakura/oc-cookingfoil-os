@@ -19,7 +19,9 @@
 #include "lvgl.h"
 #include "net_console.h"
 #include "come.h"
+#include "pad.h"
 #include "port.h"
+#include "port_pad.h"
 
 static int W = 466, H = 466;
 static bool round_screen;
@@ -46,9 +48,27 @@ port_card_t port_card(void)
 }
 const char *port_card_dir(void) { return port_card() == PORT_CARD_IN ? getenv("FOIL_FAKE_CARD") : NULL; }
 void port_card_usage(uint64_t *total, uint64_t *free_bytes) { *total = 59ull << 30; *free_bytes = 58ull << 30; }
+/* A pad of the script's: "pads <state> <how many are near>" and "press <FOIL_HOLD_* in hex> <ms>". */
+static uint32_t pad_held;
+static int pad_near;
+static port_pad_state_t pad_state = PORT_PAD_WAITING;
+static char pad_name[40];
+port_pad_state_t port_pad_state(void) { return pad_state; }
+void port_pad_power(bool on) { pad_state = !on ? PORT_PAD_OFF : pad_state == PORT_PAD_OFF ? PORT_PAD_WAITING : pad_state; }
+void port_pad_search(bool on) { pad_state = on ? PORT_PAD_SEARCHING : PORT_PAD_WAITING; }
+const char *port_pad_found(int i)
+{
+    static const char *const NAMES[] = {"Xbox Wireless Controller", "StadiaXKTQ-c2d5", "GameSir-T4k with a long name of its own", "Pad 4", "Pad 5", "Pad 6"};
+    return pad_state == PORT_PAD_SEARCHING && i < pad_near && i < 6 ? NAMES[i] : NULL;
+}
+void port_pad_pick(int i) { snprintf(pad_name, sizeof pad_name, "%s", port_pad_found(i) ? port_pad_found(i) : ""), pad_state = PORT_PAD_ON; }
+const char *port_pad_name(void) { return pad_name; }
+void port_pad_forget(void) { pad_name[0] = 0, pad_state = PORT_PAD_WAITING; }
+int port_pad_battery(void) { return pad_state == PORT_PAD_ON ? 80 : -1; }
+uint32_t port_pad_held(void) { return pad_held; }
 uint32_t port_update_size(void) { return 0; } /* a PC and a page have nothing to update */
 bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent)) { (void) path, (void) sum, (void) progress; return false; }
-bool port_update_place(const char *path, void (*progress)(int percent)) { (void) path, (void) progress; return false; }
+uint64_t port_update_room(void) { return 0; }
 bool port_update_go(void) { return false; }
 void port_update_good(void) {}
 
@@ -246,6 +266,14 @@ static void touch(int x, int y, bool down)
     pthread_mutex_unlock(&finger_lock);
 }
 
+void port_touch_as(int x, int y, bool down)
+{
+    pthread_mutex_lock(&finger_lock);
+    if (down) finger = (port_point_t){(int16_t) x, (int16_t) y};
+    finger_down = down;
+    pthread_mutex_unlock(&finger_lock);
+}
+
 static void tap(int x, int y)
 {
     touch(x, y, true);
@@ -349,7 +377,13 @@ static int follow_commands(void)
             touch(x, y, true);
             run(90);
             touch(x, y, false);
-        } else if (sscanf(line, "busy %d %d", &x, &y) == 2) tap_busy(x, y);
+        } else if (sscanf(line, "press %x %d", (unsigned *) &x, &y) == 2) {
+            pad_held = (uint32_t) x;
+            run(y);
+            pad_held = 0;
+            run(60);
+        } else if (sscanf(line, "pads %d %d", &x, &y) == 2) pad_state = (port_pad_state_t) x, pad_near = y;
+        else if (sscanf(line, "busy %d %d", &x, &y) == 2) tap_busy(x, y);
         else if (sscanf(line, "down %d %d", &x, &y) == 2) touch(x, y, true);
         else if (sscanf(line, "freeze %d %d %d %d", &x, &y, &battery, &charging) == 4) foil_ui_freeze(x, y, battery, charging != 0);
         else if (sscanf(line, "go %d", &x) == 1) ui_go((screen_t) x);

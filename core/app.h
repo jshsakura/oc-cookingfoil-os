@@ -49,6 +49,7 @@ typedef struct {
     int wifi;        /* FOIL_WIFI_SAVES, _STAYS or _NEVER: see foil_net_use() */
     int turn;        /* how the tablet is held, in quarter turns to the right: 1 and 3 stand on a short side */
     int charge;      /* the battery's mark on the tablet, FOIL_CHARGE_*: only a guess tells there whether one is in */
+    bool blue;       /* the tablet listens for its game pad */
     int place;       /* where games go: 0 not asked yet, 1 inside the device, 2 the memory card */
     char last[112];  /* file of the game played last */
 } foil_settings_t;

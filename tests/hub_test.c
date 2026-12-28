@@ -51,6 +51,7 @@ bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int pe
     memset(sum, 0xab, 32);
     return fclose(f) == 0;
 }
+uint64_t port_update_room(void) { return free_space; }
 bool port_update_go(void) { return went = true; }
 void port_update_good(void) { said_good++; }
 void port_clock_set(int64_t seconds) { clock_was_set = seconds; }

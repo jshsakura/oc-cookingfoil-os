@@ -58,6 +58,8 @@ core/                   Shared OS, LVGL UI, engines, Hub client, Rust compressio
 rust/inkpress/          Rust block-compressed game & outline packer
 ports/esp32s3-round/    Waveshare ESP32-S3 1.75 / 1.75C firmware + 16MB/32MB partition tables
 ports/esp32s3-updater/  Compact 896KB safe Wi-Fi OTA updater (lives in ota_1)
+ports/esp32p4-tablet/   ESP32-P4 tablet firmware: 8.5MB for the system, 1.5MB for its updater
+ports/esp32p4-updater/  The same updater for the tablet, without the network
 ports/esp32p4-tablet/   ESP32-P4 7" tablet port (WIP)
 ports/host/             PC simulator & automated screen/unit tests
 ports/web/              WebAssembly browser preview build

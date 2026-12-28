@@ -8,17 +8,17 @@ use crate::frame::{is_tall, page_stage, EDGE, TOP};
 use crate::lv::*;
 use crate::text::Text;
 
-const GAP: i32 = 12;
+pub const GAP: i32 = 12;
 
 /// One card with rows in it, a hair between two.
-struct Card {
+pub struct Card {
     on: Obj,
     wide: i32,
     rows: i32,
     row: i32,
 }
 impl Card {
-    fn new(x: i32, y: i32, wide: i32, rows: i32, row: i32) -> Card {
+    pub fn new(x: i32, y: i32, wide: i32, rows: i32, row: i32) -> Card {
         Card { on: Obj::root().plate(x, y, wide, rows * row, theme().card, CARD), wide, rows: 0, row }
     }
     fn row(&mut self, icon: Fixed, name: &CStr, action: Option<Action>) -> Obj {
@@ -37,7 +37,7 @@ impl Card {
         r
     }
     /// What it is now, and an arrow where another page opens.
-    fn value(&mut self, icon: Fixed, name: &CStr, value: *const c_char, action: Action, opens: bool) {
+    pub fn value(&mut self, icon: Fixed, name: &CStr, value: *const c_char, action: Action, opens: bool) {
         // ui_word() only reads a C string, which `value` is, and what it gives back stays.
         self.shown(icon, name, unsafe { ui_word(value) }, action, opens)
     }
@@ -61,12 +61,12 @@ impl Card {
         }
     }
     /// A bar the finger pulls. `idle` when the device chooses for itself: any pull takes it over.
-    fn slider(&mut self, icon: Fixed, name: &CStr, percent: i32, is_idle: bool, is_sound: bool) {
+    pub fn slider(&mut self, icon: Fixed, name: &CStr, percent: i32, is_idle: bool, is_sound: bool) {
         let t = theme();
         let r = self.row(icon, name, None);
         // The track is taller than what is seen of it, for the finger.
         let k = r.plate(self.wide - 24 - BAR, (self.row - TRACK) / 2, BAR, TRACK, t.card, 0).opacity(0);
-        k.flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+        k.flag(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_USER_4).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
         unsafe { lv_obj_set_ext_click_area(k.0, 10) };
         k.plate(0, (TRACK - 8) / 2, BAR, 8, t.line, PILL);
         k.plate(0, (TRACK - 8) / 2, 8, 8, if is_idle { t.quiet } else { accent() }, PILL);
@@ -181,7 +181,7 @@ unsafe extern "C" fn ui_tab_settings(s: *const ui_set_t) {
         c.value(fixed!(foil_icon_net), c"Wi-Fi", s.wifi, go(S_WIFI), true);
     }
     if has_blue {
-        c.value(fixed!(foil_icon_blue), c"Bluetooth", s.blue, go(S_BLUE), true);
+        c.value(fixed!(foil_icon_games), c"Game pad", s.blue, go(S_BLUE), true);
     }
     c.value(fixed!(foil_icon_link), c"Hub", s.hub, go(S_HUB), true);
 

@@ -24,6 +24,9 @@ void ui_net_rim(void) { rim = foil_store_getting() >= 0 ? ui_rim(foil_store_prog
 /* Everything a network screen is drawn from, folded into one number. */
 static int stamp(void)
 {
+#ifdef FOIL_TABLET
+    if (ui_now() == S_BLUE) return ui_pad_stamp();
+#endif
     return (int) foil_wifi_state() | (int) foil_hub_state() << 4 | (int) foil_store_state() << 8 |
            (foil_store_getting() + 1) << 12 | foil_store_count() << 20 | (int) foil_blue_state() << 28;
 }

@@ -567,6 +567,15 @@ pub const FOIL_OWN_NO_VALUE: foil_own_state_t = 3;
 pub const FOIL_OWN_REFUSED: foil_own_state_t = 4;
 pub const FOIL_OWN_AWAY: foil_own_state_t = 5;
 pub type foil_own_state_t = core::ffi::c_uint;
+pub const PORT_PAD_NONE: port_pad_state_t = 0;
+pub const PORT_PAD_OFF: port_pad_state_t = 1;
+pub const PORT_PAD_BROKEN: port_pad_state_t = 2;
+pub const PORT_PAD_WAITING: port_pad_state_t = 3;
+pub const PORT_PAD_SEARCHING: port_pad_state_t = 4;
+pub const PORT_PAD_JOINING: port_pad_state_t = 5;
+pub const PORT_PAD_FAILED: port_pad_state_t = 6;
+pub const PORT_PAD_ON: port_pad_state_t = 7;
+pub type port_pad_state_t = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct foil_game_t {
@@ -599,6 +608,7 @@ pub struct foil_settings_t {
     pub wifi: core::ffi::c_int,
     pub turn: core::ffi::c_int,
     pub charge: core::ffi::c_int,
+    pub blue: bool,
     pub place: core::ffi::c_int,
     pub last: [core::ffi::c_char; 112usize],
 }
@@ -752,19 +762,24 @@ pub struct ui_moment_t {
     pub hour: u8,
     pub minute: u8,
 }
-pub const BLUE_PAIR: _bindgen_ty_18 = 0;
-pub const BLUE_ASK: _bindgen_ty_18 = 1;
-pub const BLUE_STOP: _bindgen_ty_18 = 2;
-pub const BLUE_FORGET: _bindgen_ty_18 = 3;
+pub const UI_PAD_POWER: _bindgen_ty_18 = 0;
+pub const UI_PAD_SEARCH: _bindgen_ty_18 = 1;
+pub const UI_PAD_FORGET: _bindgen_ty_18 = 2;
+pub const UI_PAD_PICK: _bindgen_ty_18 = 3;
 pub type _bindgen_ty_18 = core::ffi::c_uint;
-pub const UI_TALK_TOP: _bindgen_ty_19 = 78;
-pub const UI_TALK_FOOT: _bindgen_ty_19 = 78;
-pub const UI_TALK_X: _bindgen_ty_19 = 34;
-pub const UI_TALK_W: _bindgen_ty_19 = 560;
+pub const BLUE_PAIR: _bindgen_ty_19 = 0;
+pub const BLUE_ASK: _bindgen_ty_19 = 1;
+pub const BLUE_STOP: _bindgen_ty_19 = 2;
+pub const BLUE_FORGET: _bindgen_ty_19 = 3;
 pub type _bindgen_ty_19 = core::ffi::c_uint;
-pub const UI_DISK_KINDS: _bindgen_ty_20 = 6;
-pub const UI_DISK_WHATS: _bindgen_ty_20 = 8;
+pub const UI_TALK_TOP: _bindgen_ty_20 = 78;
+pub const UI_TALK_FOOT: _bindgen_ty_20 = 78;
+pub const UI_TALK_X: _bindgen_ty_20 = 34;
+pub const UI_TALK_W: _bindgen_ty_20 = 560;
 pub type _bindgen_ty_20 = core::ffi::c_uint;
+pub const UI_DISK_KINDS: _bindgen_ty_21 = 6;
+pub const UI_DISK_WHATS: _bindgen_ty_21 = 8;
+pub type _bindgen_ty_21 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ui_disk_part_t {
@@ -818,11 +833,11 @@ pub const SKY_RAIN: foil_sky_t = 5;
 pub const SKY_SNOW: foil_sky_t = 6;
 pub const SKY_STORM: foil_sky_t = 7;
 pub type foil_sky_t = core::ffi::c_uint;
-pub const FOIL_HOURS: _bindgen_ty_21 = 4;
-pub const FOIL_CITIES: _bindgen_ty_21 = 12;
-pub const FOIL_DAY_HOURS: _bindgen_ty_21 = 24;
-pub const FOIL_DAYS: _bindgen_ty_21 = 7;
-pub type _bindgen_ty_21 = core::ffi::c_uint;
+pub const FOIL_HOURS: _bindgen_ty_22 = 4;
+pub const FOIL_CITIES: _bindgen_ty_22 = 12;
+pub const FOIL_DAY_HOURS: _bindgen_ty_22 = 24;
+pub const FOIL_DAYS: _bindgen_ty_22 = 7;
+pub type _bindgen_ty_22 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct foil_weather_hour_t {
@@ -1134,6 +1149,15 @@ unsafe extern "C" {
         h: core::ffi::c_int,
         out: *mut u16,
     ) -> bool;
+    pub fn port_pad_state() -> port_pad_state_t;
+    pub fn port_pad_power(on: bool);
+    pub fn port_pad_search(on: bool);
+    pub fn port_pad_found(i: core::ffi::c_int) -> *const core::ffi::c_char;
+    pub fn port_pad_pick(i: core::ffi::c_int);
+    pub fn port_pad_name() -> *const core::ffi::c_char;
+    pub fn port_pad_forget();
+    pub fn port_pad_battery() -> core::ffi::c_int;
+    pub fn port_pad_held() -> u32;
     pub static mut foil_settings: foil_settings_t;
     pub fn foil_settings_save();
     pub static mut foil_games: [foil_game_t; 96usize];
