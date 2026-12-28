@@ -3,9 +3,11 @@
 //! stands the large one heads the board and is pushed along with it.
 
 use core::ffi::{c_void, CStr};
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::c::*;
 use crate::dash::{self, Dash, Item, Kind, MAX};
+use crate::lean::{self, Picture};
 use crate::lv::*;
 use crate::frame::{is_tall, EDGE};
 use crate::text::Text;
@@ -140,7 +142,96 @@ static REST: Kept<(i32, i32)> = Kept::new((0, 0));
 fn is_leaning() -> bool {
     LEAN.get().at != SCALE_ONE as i32
 }
-/// A part of the way there, a little past it and back.
+/// How far along it is so many ms after it set off: a little past the end, and back.
+fn along(ms: u32) -> f32 {
+    let t = (ms as f32 / LEAN_MS).min(1.0) - 1.0;
+    1.0 + t * t * (2.4 * t + 1.4)
+}
+
+/// One picture of the sweep: both cores take its rows by turns.
+struct Sweep<'a> {
+    picture: Picture<'a>,
+    scale: i32,
+    to: *mut u16,
+    across: usize,
+    next: AtomicUsize,
+}
+extern "C" fn sweep_rows(sweep: *mut c_void) {
+    const ROWS: usize = 24;
+    let s = unsafe { &*sweep.cast::<Sweep>() };
+    loop {
+        let from = s.next.fetch_add(ROWS, Ordering::Relaxed);
+        if from >= s.picture.h {
+            return;
+        }
+        for y in from..(from + ROWS).min(s.picture.h) {
+            // No two cores ever have the same row.
+            s.picture.row(y, s.scale, unsafe { core::slice::from_raw_parts_mut(s.to.add(y * s.across), s.picture.w) });
+        }
+    }
+}
+/// What is on the glass beside the dock comes to another size there. False where the glass cannot be written.
+fn sweep(to: i32) -> bool {
+    let (page, plan, across) = (stage(), plan(), screen_size().0);
+    let left = plan.stage.0 - MARGIN;
+    let (w, h) = ((across - left) as usize, page.page_h as usize);
+    let px = unsafe { foil_big_alloc(2 * w * h) }.cast::<u16>();
+    if px.is_null() {
+        return false;
+    }
+    let (began, mut is_shown) = (unsafe { lv_tick_get() }, false);
+    loop {
+        // The glass stands on its head: its last pixel comes first, and so is the picture taken.
+        let glass = unsafe { port_glass_hold(across - 1, h as i32 - 1) };
+        if glass.is_null() {
+            break;
+        }
+        if !is_shown {
+            for y in 0..h {
+                unsafe { core::ptr::copy_nonoverlapping(glass.add(y * across as usize), px.add(y * w), w) };
+            }
+            is_shown = true;
+        }
+        let gone = unsafe { lv_tick_get() }.wrapping_sub(began);
+        let picture = Picture {
+            px: unsafe { core::slice::from_raw_parts(px, w * h) },
+            w,
+            h,
+            middle: (across - 1 - middle().0, h as i32 - 1 - middle().1),
+            paper: paint::vinyl::plain(theme().paper),
+        };
+        let scale = lean::ONE + ((to - lean::ONE) as f32 * along(gone)) as i32;
+        let work = Sweep { picture, scale, to: glass, across: across as usize, next: AtomicUsize::new(0) };
+        unsafe {
+            port_both(Some(sweep_rows), (&raw const work).cast_mut().cast());
+            port_glass_free(0, h as i32);
+        }
+        if gone >= LEAN_MS as u32 {
+            break;
+        }
+    }
+    unsafe { foil_big_free(px.cast()) };
+    is_shown
+}
+/// The arranging begins or ends.
+fn set_mode(to: Mode) {
+    let was = is_editing();
+    MODE.set(to);
+    if was == is_editing() {
+        return;
+    }
+    let (one, size) = (SCALE_ONE as i32, if was { SCALE_ONE as i32 } else { LEANT });
+    // With no board to see it is of that size when it comes.
+    if BOARD_AT.get().is_none() || sweep(if was { one * one / LEANT } else { LEANT }) {
+        LEAN.set(Lean { at: size, from: size, to: size, since: 0 });
+        lean_all();
+    }
+}
+/// The point everything leans towards: the middle of what is seen beside the dock.
+fn middle() -> (i32, i32) {
+    ((plan().stage.0 + stage().page_w) / 2, stage().page_h / 2)
+}
+/// Where the glass cannot be written LVGL draws it on the way too: a PC is quick enough.
 fn lean() {
     let (mut l, now) = (LEAN.get(), unsafe { lv_tick_get() });
     let to = if is_editing() { LEANT } else { SCALE_ONE as i32 };
@@ -149,18 +240,16 @@ fn lean() {
     } else if l.at == l.to {
         return;
     }
-    let t = (now.wrapping_sub(l.since) as f32 / LEAN_MS).min(1.0) - 1.0;
-    l.at = l.from + ((l.to - l.from) as f32 * (1.0 + t * t * (2.4 * t + 1.4))) as i32;
-    if t == 0.0 {
+    let gone = now.wrapping_sub(l.since);
+    l.at = l.from + ((l.to - l.from) as f32 * along(gone)) as i32;
+    if gone >= LEAN_MS as u32 {
         l.at = l.to;
     }
     LEAN.set(l);
     lean_all();
 }
-/// All that leans does so towards one point, the middle of what is seen beside the dock.
 fn lean_all() {
-    let (at, page, plan) = (LEAN.get().at, stage(), plan());
-    let (x, y) = ((plan.stage.0 + page.page_w) / 2, page.page_h / 2);
+    let (at, plan, (x, y)) = (LEAN.get().at, plan(), middle());
     let board = (BOARD_AT.get(), plan.board.0 - MARGIN, plan.board.1);
     let big = if is_tall() { Obj::NONE } else { ON_STAGE.get().obj };
     for (o, left, top) in [board, (big, plan.stage.0, plan.stage.1)] {
@@ -230,7 +319,7 @@ unsafe extern "C" fn hold(_: *mut c_void) {
     foil_chime(CHIME_LIFT);
     // The finger that opened this must not also press what is under it.
     lv_indev_wait_release(lv_indev_active());
-    MODE.set(Mode::Editing);
+    set_mode(Mode::Editing);
     FULL.set(false);
     again();
 }
@@ -258,6 +347,7 @@ unsafe extern "C" fn rest(e: *mut c_void) {
     if (at.x - x).abs() + (at.y - y).abs() > 16 {
         CAME.set((-1000, -1000, since)); // it has moved: it plays until it is lifted
     } else if lv_tick_get().wrapping_sub(since) >= STILL_MS {
+        bits::unslide();
         hold(e);
     }
 }
@@ -721,7 +811,7 @@ extern "C" fn ui_tab_act(n: i32) {
     let mut d = DASH.get();
     let mut full = false;
     match n % STEP {
-        x if x == Do::Done as i32 => MODE.set(Mode::Still),
+        x if x == Do::Done as i32 => set_mode(Mode::Still),
         x if x == Do::Tray as i32 => {
             MODE.set(if MODE.get() == Mode::Tray { Mode::Editing } else { Mode::Tray });
             return turn();
@@ -751,7 +841,7 @@ extern "C" fn ui_tab_act(n: i32) {
         x if x == Do::Still as i32 => return,
         x if x == Do::Nod as i32 => return banner::nod(),
         x if x == Do::Arrange as i32 => {
-            MODE.set(Mode::Editing);
+            set_mode(Mode::Editing);
             unsafe { ui_go(S_MENU) };
         }
         x if x == Do::Ask as i32 => unsafe {
@@ -788,7 +878,7 @@ extern "C" fn ui_tab_act(n: i32) {
 /// Leaves the arranging. True when that was all a step back had to do.
 #[no_mangle]
 extern "C" fn ui_tab_back() -> bool {
-    MODE.set(match MODE.get() {
+    set_mode(match MODE.get() {
         Mode::Still => return false,
         Mode::Editing => Mode::Still,
         Mode::Tray => Mode::Editing,

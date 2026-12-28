@@ -33,6 +33,8 @@ mod games;
 mod home;
 #[cfg(not(test))]
 mod juke;
+#[cfg_attr(test, allow(dead_code))]
+mod lean;
 #[cfg(not(test))]
 mod lv;
 #[cfg(not(test))]

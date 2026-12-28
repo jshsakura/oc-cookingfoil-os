@@ -1213,6 +1213,7 @@ unsafe extern "C" {
     pub static foil_icon_home: lv_image_dsc_t;
     pub static foil_icon_games: lv_image_dsc_t;
     pub static foil_icon_media: lv_image_dsc_t;
+    pub static foil_icon_music: lv_image_dsc_t;
     pub static foil_icon_large: lv_image_dsc_t;
     pub static foil_icon_apps: lv_image_dsc_t;
     pub static foil_icon_search: lv_image_dsc_t;
@@ -1271,6 +1272,7 @@ unsafe extern "C" {
     pub static foil_sys_gbc: lv_image_dsc_t;
     pub static foil_sys_nes: lv_image_dsc_t;
     pub static foil_sys_w4: lv_image_dsc_t;
+    pub static foil_sys_music: lv_image_dsc_t;
     pub static foil_sys_gba: lv_image_dsc_t;
     pub static foil_sys_snes: lv_image_dsc_t;
     pub static foil_sys_sms: lv_image_dsc_t;

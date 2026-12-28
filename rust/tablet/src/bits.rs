@@ -150,12 +150,30 @@ pub fn signal(b: Obj, w: i32, h: i32) -> Action {
 fn level(kind: Kind) -> i32 {
     unsafe { if kind as u8 == Kind::Sound as u8 { foil_settings.volume } else { ui_lit() } }
 }
+/// What stood there before the finger came: a finger that only rests is not there to change it.
+static BEFORE: Kept<Option<(bool, i32)>> = Kept::new(None);
+/// The finger turned out to rest there.
+pub fn unslide() {
+    let Some((is_sound, was)) = BEFORE.replace(None) else { return };
+    unsafe {
+        if is_sound {
+            foil_settings.volume = was;
+        } else {
+            foil_settings.brightness = was;
+            port_brightness(was);
+        }
+    }
+}
 unsafe extern "C" fn slid(e: *mut c_void) {
     let track = Obj(lv_event_get_target(e));
     let is_sound = lv_event_get_user_data(e) as usize == Kind::Sound as usize;
     let code = lv_event_get_code(e);
     if code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST {
+        BEFORE.set(None);
         return foil_settings_save();
+    }
+    if code == LV_EVENT_PRESSED {
+        BEFORE.set(Some((is_sound, if is_sound { foil_settings.volume } else { foil_settings.brightness })));
     }
     let mut at = lv_point_t { x: 0, y: 0 };
     lv_indev_get_point(lv_indev_active(), &mut at);
@@ -229,6 +247,7 @@ pub fn slider(b: Obj, w: i32, h: i32, kind: Kind) -> Action {
         for code in [LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST] {
             track.on(code, slid, kind as usize);
         }
+        crate::home::holds_still(track);
     }
     go(S_SET)
 }

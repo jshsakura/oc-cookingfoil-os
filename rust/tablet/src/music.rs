@@ -7,7 +7,7 @@ use crate::c::*;
 use crate::dash::Kind;
 use crate::deck;
 use crate::frame::{is_tall, page_stage, EDGE, HEAD, TOP};
-use crate::home::{is_editing, Do};
+use crate::home::{holds_still, is_editing, Do};
 use crate::lv::*;
 use crate::parts;
 use crate::text::Text;
@@ -403,6 +403,8 @@ fn on_stage(b: Obj, w: i32, h: i32, n: &foil_music_now_t, action: Action) -> Act
     let player = deck::put(b, ((w - size) / 2, 20), (size, tall), t.card, n);
     if is_editing() {
         player.unflag(LV_OBJ_FLAG_CLICKABLE);
+    } else {
+        holds_still(player);
     }
     let (x, y, room) = (28, h - FOOT + 8, w - 56);
     if n.song.id[0] == 0 {
@@ -447,6 +449,8 @@ pub fn widget(b: Obj, w: i32, h: i32) -> Action {
     let player = deck::put(b, (x, y), size, t.card, n);
     if is_editing() {
         player.unflag(LV_OBJ_FLAG_CLICKABLE);
+    } else {
+        holds_still(player);
     }
     if !is_wide {
         return action;
