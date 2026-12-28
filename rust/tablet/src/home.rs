@@ -121,6 +121,59 @@ pub fn key_at_right() -> i32 {
 pub fn is_editing() -> bool {
     MODE.get() != Mode::Still
 }
+/// While arranging, the board and the stage lie a little deeper: they draw together as one, in SCALE_ONEths.
+const LEANT: i32 = SCALE_ONE as i32 * 94 / 100;
+const LEAN_MS: f32 = 300.0;
+/// How large they are drawn now, and from where and since when they are on their way.
+#[derive(Clone, Copy)]
+struct Lean {
+    at: i32,
+    from: i32,
+    to: i32,
+    since: u32,
+}
+const UPRIGHT: Lean = Lean { at: SCALE_ONE as i32, from: SCALE_ONE as i32, to: SCALE_ONE as i32, since: 0 };
+static LEAN: Kept<Lean> = Kept::new(UPRIGHT);
+/// What the finger went that was too little for a pixel of the board.
+static REST: Kept<(i32, i32)> = Kept::new((0, 0));
+
+fn is_leaning() -> bool {
+    LEAN.get().at != SCALE_ONE as i32
+}
+/// A part of the way there, a little past it and back.
+fn lean() {
+    let (mut l, now) = (LEAN.get(), unsafe { lv_tick_get() });
+    let to = if is_editing() { LEANT } else { SCALE_ONE as i32 };
+    if l.to != to {
+        l = Lean { from: l.at, to, since: now, ..l };
+    } else if l.at == l.to {
+        return;
+    }
+    let t = (now.wrapping_sub(l.since) as f32 / LEAN_MS).min(1.0) - 1.0;
+    l.at = l.from + ((l.to - l.from) as f32 * (1.0 + t * t * (2.4 * t + 1.4))) as i32;
+    if t == 0.0 {
+        l.at = l.to;
+    }
+    LEAN.set(l);
+    lean_all();
+}
+/// All that leans does so towards one point, the middle of what is seen beside the dock.
+fn lean_all() {
+    let (at, page, plan) = (LEAN.get().at, stage(), plan());
+    let (x, y) = ((plan.stage.0 + page.page_w) / 2, page.page_h / 2);
+    let board = (BOARD_AT.get(), plan.board.0 - MARGIN, plan.board.1);
+    let big = if is_tall() { Obj::NONE } else { ON_STAGE.get().obj };
+    for (o, left, top) in [board, (big, plan.stage.0, plan.stage.1)] {
+        if !o.is_none() {
+            unsafe {
+                lv_obj_set_style_transform_pivot_x(o.0, x - left, 0);
+                lv_obj_set_style_transform_pivot_y(o.0, y - top, 0);
+                lv_obj_set_style_transform_scale_x(o.0, at, 0);
+                lv_obj_set_style_transform_scale_y(o.0, at, 0);
+            }
+        }
+    }
+}
 pub fn is_full() -> bool {
     FULL.get()
 }
@@ -173,6 +226,8 @@ unsafe extern "C" fn hold(_: *mut c_void) {
     if is_editing() || cards::was_leafed() {
         return;
     }
+    // The page is drawn anew once the finger is gone; until then the sound and lean() tell that it was heard.
+    foil_chime(CHIME_LIFT);
     // The finger that opened this must not also press what is under it.
     lv_indev_wait_release(lv_indev_active());
     MODE.set(Mode::Editing);
@@ -184,9 +239,33 @@ pub fn holds(o: Obj) {
     o.on(LV_EVENT_LONG_PRESSED, hold, 0);
 }
 
+/// Where the finger came down on one that is played with, and when.
+static CAME: Kept<(i32, i32, u32)> = Kept::new((0, 0, 0));
+const STILL_MS: u32 = 700;
+/// On what is played with a finger that moves plays; one that rests on its place means the arranging here too.
+pub fn holds_still(o: Obj) {
+    for code in [LV_EVENT_PRESSED, LV_EVENT_LONG_PRESSED_REPEAT] {
+        o.on(code, rest, 0);
+    }
+}
+unsafe extern "C" fn rest(e: *mut c_void) {
+    let mut at = lv_point_t { x: 0, y: 0 };
+    lv_indev_get_point(lv_indev_active(), &mut at);
+    if lv_event_get_code(e) == LV_EVENT_PRESSED {
+        return CAME.set((at.x, at.y, lv_tick_get()));
+    }
+    let (x, y, since) = CAME.get();
+    if (at.x - x).abs() + (at.y - y).abs() > 16 {
+        CAME.set((-1000, -1000, since)); // it has moved: it plays until it is lifted
+    } else if lv_tick_get().wrapping_sub(since) >= STILL_MS {
+        hold(e);
+    }
+}
+
 /// One is taken up: it lies on the others, and they make way for it while it moves.
 fn take(i: usize, is_grip: bool) {
     unsafe { foil_chime(CHIME_LIFT) };
+    REST.set((0, 0));
     HAND.set(Some(Hand { i, was: DASH.get(), is_grip }));
     if let Some(at) = SHOWN.get().get(i) {
         unsafe {
@@ -284,6 +363,11 @@ fn carry() {
     let Some(at) = SHOWN.get().get(hand.i).copied() else { return };
     let mut by = lv_point_t { x: 0, y: 0 };
     unsafe { lv_indev_get_vect(lv_indev_active(), &mut by) };
+    // The board is drawn smaller than it is, so the finger goes further on it than on the glass.
+    let (one, at_now, rest) = (SCALE_ONE as i32, LEAN.get().at, REST.get());
+    let far = (by.x * one + rest.0, by.y * one + rest.1);
+    (by.x, by.y) = (far.0 / at_now, far.1 / at_now);
+    REST.set((far.0 % at_now, far.1 % at_now));
     by.y += push_along();
     if by.x == 0 && by.y == 0 {
         return;
@@ -595,6 +679,9 @@ extern "C" fn ui_tab_home() {
         lv_obj_update_layout(board.0);
         lv_obj_scroll_to_y(board.0, PUSHED.get().min(lv_obj_get_scroll_bottom(board.0)).max(0), false);
     }
+    if is_leaning() {
+        lean_all();
+    }
     COULD_ASK.set(can_ask());
     if can_ask() && !is_editing() {
         draw_ask();
@@ -723,6 +810,7 @@ extern "C" fn ui_tab_tick(now: screen_t) {
     }
     if now != S_MENU {
         MODE.set(Mode::Still);
+        LEAN.set(UPRIGHT);
         banner::tick(); // he stays while one talks to him
         if now == S_HOME {
             juke::tick();
@@ -730,8 +818,12 @@ extern "C" fn ui_tab_tick(now: screen_t) {
         return;
     }
     let pressed = unsafe { lv_indev_get_state(lv_indev_get_next(core::ptr::null_mut())) == LV_INDEV_STATE_PRESSED };
+    lean();
     if is_editing() {
         return glide();
+    }
+    if is_leaning() {
+        return; // what plays writes onto the glass itself, where it does not lie yet
     }
     if pressed {
         // Nothing is taken away under a finger, but what plays goes on.
