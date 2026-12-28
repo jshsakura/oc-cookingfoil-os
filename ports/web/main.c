@@ -139,28 +139,31 @@ void port_reveal(const port_box_t *from, const port_box_t *to, bool closing)
     reveal.state = DRAWING;
 }
 
-/* The round device's way (core/come.h), over the same two pictures. */
+/* The round device's way (core/come.h), over the same two pictures and the one before as it was. */
+static uint16_t before[SIDE * SIDE];
 static struct {
     enum { COME_STILL, COME_DRAWING, COME_COMING } state;
     foil_come_t shape;
     int64_t began;
 } come;
 
-static void come_piece(void *ctx, int x, int y, int w, int h, int from_x, int from_y)
+static void come_piece(void *ctx, int x, int y, int w, int h)
 {
     (void) ctx;
     for (int row = 0; row < h; row++) {
         uint16_t *to = glass + (y + row) * W + x;
-        memcpy(to, frame + (from_y + row) * W + from_x, (size_t) w * 2);
+        foil_come_row(&come.shape, x, y + row, w, to, 1, before + (y + row) * W + x, frame + (y + row) * W + x, 1, false);
     }
 }
 
 bool port_revealing(void) { return reveal.state != STILL || come.state != COME_STILL; }
-bool port_come(int how, const port_box_t *from)
+void port_come_drop(void) {}
+bool port_come(const port_box_t *from)
 {
     if (W != SIDE || H != SIDE) return false;
     memcpy(glass, frame, (size_t) (W * H) * 2);
-    foil_come_begin(&come.shape, (foil_come_how_t) how, SIDE, from->x1, from->y1, from->x2, from->y2);
+    memcpy(before, frame, sizeof before);
+    foil_come_begin(&come.shape, SIDE, from->x1, from->y1, from->x2, from->y2);
     come.began = port_us();
     come.state = COME_DRAWING;
     return true;
@@ -184,7 +187,7 @@ EMSCRIPTEN_KEEPALIVE void web_turn(void) { foil_ui_turn(); }
 static const uint16_t *shown(void)
 {
     if (come.state != COME_STILL) {
-        const int64_t part = (port_us() - come.began) / foil_come_ms(come.shape.how);
+        const int64_t part = (port_us() - come.began) / FOIL_COME_MS;
         if (come.state == COME_COMING) foil_come_step(&come.shape, part > 1000 ? 1000 : (int) part, come_piece, NULL);
         /* A second without a picture: there was nothing to draw. */
         if (part < 1000 || (come.state == COME_DRAWING && part < 3000)) return glass;

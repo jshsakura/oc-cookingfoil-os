@@ -116,31 +116,37 @@ static struct {
     enum { COME_STILL, COME_DRAWING, COME_MOVING } state;
     foil_come_t shape;
     int64_t began;
-    uint16_t *glass;
+    uint16_t *glass, *before;
 } come;
 bool port_revealing(void) { return come.state != COME_STILL; }
-static void come_piece(void *ctx, int x, int y, int w, int h, int from_x, int from_y)
+static void come_piece(void *ctx, int x, int y, int w, int h)
 {
     (void) ctx;
-    if ((x | y | w | h) & 1 || w * h > W * FOIL_COME_SHEET) abort(); /* the panel would not take it */
+    if ((x | y | w | h) & 1 || w * h > W * FOIL_COME_BAND) abort(); /* the panel would not take it */
+    int first;
+    if (!foil_come_trim(come.before + y * W + x, frame + y * W + x, 1, W, w, h, &first, &w)) return;
+    x += first;
     for (int row = 0; row < h; row++) {
         uint16_t *to = come.glass + (y + row) * W + x;
-        memcpy(to, frame + (from_y + row) * W + from_x, (size_t) w * 2);
+        foil_come_row(&come.shape, x, y + row, w, to, 1, come.before + (y + row) * W + x, frame + (y + row) * W + x, 1, false);
     }
 }
 static void come_tick(void)
 {
     if (come.state != COME_MOVING) return;
-    const int part = (int) ((port_us() - come.began) / foil_come_ms(come.shape.how));
+    const int part = (int) ((port_us() - come.began) / FOIL_COME_MS);
     foil_come_step(&come.shape, part, come_piece, NULL);
     if (part >= 1000) come.state = COME_STILL;
 }
-bool port_come(int how, const port_box_t *from)
+void port_come_drop(void) {}
+bool port_come(const port_box_t *from)
 {
     if (W != H || !round_screen || getenv("FOIL_NO_COME")) return false;
     if (!come.glass) come.glass = malloc((size_t) W * H * 2);
+    if (!come.before) come.before = malloc((size_t) W * H * 2);
     if (come.state != COME_MOVING) memcpy(come.glass, frame, (size_t) W * H * 2);
-    foil_come_begin(&come.shape, (foil_come_how_t) how, W, from->x1, from->y1, from->x2, from->y2);
+    memcpy(come.before, come.glass, (size_t) W * H * 2);
+    foil_come_begin(&come.shape, W, from->x1, from->y1, from->x2, from->y2);
     come.state = COME_DRAWING;
     return true;
 }

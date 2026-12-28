@@ -231,9 +231,8 @@ static bool turning; /* the same screen with something else on it */
 static lv_area_t came_from[S_PLACE + 1];
 #endif
 
-/* Where the finger was, for what is not a button; and what each screen of the round device came out of. */
+/* Where the finger was, for what is not a button. */
 static struct { lv_point_t at; uint32_t since; bool any; } touched;
-static port_box_t opened_at[S_SPOT + 1];
 
 static void step_game(int by)
 {
@@ -902,31 +901,24 @@ static void measure(void)
     ui.y = (h - ui.stage) / 2;
 }
 
-/* How the round device goes from the screen that is on to `s`. True when it does so by itself. */
-static bool come_in(screen_t s, bool turned)
+/* The round device goes from the screen that is on to `s` in one way only, there and back: it spreads out of what was
+ * touched. True when it does so. */
+static bool come_in(screen_t s)
 {
     enum { SPOT = 30 }; /* where nothing was pressed that has a size */
     const int mid = ui.stage / 2;
     const port_box_t middle = {mid - SPOT, mid - SPOT, mid + SPOT, mid + SPOT};
     if (ui_wide() || frozen.on || s == S_NONE || s == S_PLAY) return false;
-    if (turned) return port_come(FOIL_COME_OPEN, &middle);
-    if (now == S_NONE || now == s) return false;
-    switch (arrive) {
-    case LV_SCREEN_LOAD_ANIM_MOVE_LEFT: return port_come(FOIL_COME_LEFT, &middle);
-    case LV_SCREEN_LOAD_ANIM_MOVE_RIGHT: return port_come(FOIL_COME_RIGHT, &middle);
-    case LV_SCREEN_LOAD_ANIM_MOVE_TOP: return port_come(FOIL_COME_UP, &middle);
-    case LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM: return port_come(FOIL_COME_DOWN, &middle);
-    default: break;
-    }
-    if (leaving) return port_come(FOIL_COME_CLOSE, opened_at[now].x2 ? &opened_at[now] : &middle);
+    /* A game is not drawn by the interface, so it cannot mix with it. */
+    if (now == S_NONE || now == s || now == S_PLAY) return false;
     const bool fresh = touched.any && lv_tick_elaps(touched.since) < PRESS_MS;
     const lv_area_t *box = &pressed.box;
+    port_box_t from = middle;
     /* The button itself, if it was one that brought us here and not a finger on a drawn place. */
-    if (fresh && pressed.any && touched.since - pressed.at < 5) opened_at[s] = (port_box_t) {box->x1, box->y1, box->x2 + 1, box->y2 + 1};
-    else if (fresh) opened_at[s] = (port_box_t) {touched.at.x - SPOT, touched.at.y - SPOT, touched.at.x + SPOT, touched.at.y + SPOT};
-    else opened_at[s] = middle;
+    if (fresh && pressed.any && touched.since - pressed.at < 5) from = (port_box_t) {box->x1, box->y1, box->x2 + 1, box->y2 + 1};
+    else if (fresh) from = (port_box_t) {touched.at.x - SPOT, touched.at.y - SPOT, touched.at.x + SPOT, touched.at.y + SPOT};
     touched.any = false;
-    return port_come(FOIL_COME_OPEN, &opened_at[s]);
+    return port_come(&from);
 }
 
 #ifdef FOIL_TABLET
@@ -1055,7 +1047,7 @@ static void build(screen_t s)
     turning = false;
 #endif
     /* A game draws straight onto the panel, so nothing may still be sliding when it starts. */
-    const bool comes = old && come_in(s, other_way && now != S_PLAY);
+    const bool comes = old && !other_way && come_in(s);
     leaving = false;
     const bool moving = !comes && arrive != LV_SCREEN_LOAD_ANIM_NONE && old && now != S_NONE && now != S_PLAY && s != S_PLAY && !frozen.on;
     const bool rising = moving && arrive == LV_SCREEN_LOAD_ANIM_FADE_IN;
@@ -1088,6 +1080,7 @@ static void start_game(int index)
 #ifdef FOIL_TABLET
     foil_widget_opens(g->file);
 #endif
+    port_come_drop();
     if (!foil_play_start(g, &l, true)) return ui_fail(foil_engine_error());
     hush();
     snprintf(foil_settings.last, sizeof foil_settings.last, "%s", g->file);

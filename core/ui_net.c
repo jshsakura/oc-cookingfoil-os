@@ -497,7 +497,7 @@ void ui_store_screen(void)
     const bool ready = shelf_ready() && foil_store_state() == FOIL_STORE_READY, failed = shelf_ready() && foil_store_state() == FOIL_STORE_FAILED;
     for (int i = 0; i < SYSTEM_COUNT; i++) {
         const bool on = i == store_at;
-        const int side = on ? 80 : 66;
+        enum { side = 72 }; /* the picked one differs by its colour alone */
         lv_obj_t *disc = ui_box(ui.root, PLACE[i][0] - side / 2, PLACE[i][1] - side / 2, side, side, on ? BUTTER : ui.T->card, R_PILL);
         ui_press(disc, BUTTER_DOWN, ACT(A_SHOP, i));
         lv_obj_center(ui_picture(disc, SYSTEMS[i].image));
@@ -526,6 +526,10 @@ void ui_store_screen(void)
         lv_obj_t *kinds = ui_group(ui.root, 8);
         small_button(kinds, shelf_order == FOIL_BY_RATING, "Top rated", ACT(A_SHELF, 0));
         small_button(kinds, shelf_order == FOIL_BY_AGE, music(store_at) ? "New songs" : "New", ACT(A_SHELF, 1));
+        /* Both as wide as the wider one. */
+        lv_obj_update_layout(kinds);
+        const int32_t a = lv_obj_get_width(lv_obj_get_child(kinds, 0)), b = lv_obj_get_width(lv_obj_get_child(kinds, 1));
+        for (int i = 0; i < 2; i++) lv_obj_set_width(lv_obj_get_child(kinds, i), LV_MAX(a, b));
         lv_obj_align(kinds, LV_ALIGN_TOP_MID, 0, ui.y + P(204));
     } else if (count) {
         ui_line(212, 300, "On this device", &foil_text_20, ui.T->quiet);

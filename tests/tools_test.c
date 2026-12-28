@@ -53,15 +53,19 @@ static void wait_for(foil_rec_state_t state)
 static uint32_t came[466 * 466];
 static int came_wrong, came_sent;
 static foil_come_t coming_in;
-static void came_piece(void *ctx, int x, int y, int w, int h, int from_x, int from_y)
+static void came_piece(void *ctx, int x, int y, int w, int h)
 {
     (void) ctx;
-    came_wrong += ((x | y | w | h) & 1) || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > 466 || y + h > 466 || w * h > 466 * 24;
+    came_wrong += ((x | y | w | h) & 1) || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > 466 || y + h > 466 || h > 24;
     if (came_wrong) return;
     came_sent += w * h;
+    static uint16_t old[466], new[466], out[466];
+    memset(old, 0x11, sizeof old);
+    memset(new, 0xee, sizeof new);
     for (int row = 0; row < h; row++) {
         uint32_t *at = &came[(y + row) * 466 + x];
-        for (int i = 0; i < w; i++) at[i] = 2 + (uint32_t) ((from_y + row) * 466 + from_x + i);
+        foil_come_row(&coming_in, x, y + row, w, out, 1, old, new, 1, true);
+        for (int i = 0; i < w; i++) at[i] = out[i] == 0xeeee ? 2 + (uint32_t) ((y + row) * 466 + x + i) : 1;
     }
 }
 static uint32_t plain_keys;
@@ -107,14 +111,15 @@ static void coming(void)
 {
     static const int places[][4] = {{203, 203, 263, 263}, {-10, 203, 50, 263}, {60, 300, 406, 372}, {0, 0, 466, 466}, {301, 77, 302, 78}, {430, 280, 500, 460}};
     int missing = 0, most = 0;
-    for (int how = FOIL_COME_OPEN; how <= FOIL_COME_DOWN; how++) {
+    {
         for (int p = 0; p < 6; p++) {
             memset(came, 0, sizeof came);
-            came_sent = 0;
-            foil_come_begin(&coming_in, (foil_come_how_t) how, 466, places[p][0], places[p][1], places[p][2], places[p][3]);
-            for (int part = 0; part <= 1000; part += 37 + p) foil_come_step(&coming_in, part, came_piece, NULL);
-            foil_come_step(&coming_in, 1000, came_piece, NULL);
-            if (how <= FOIL_COME_CLOSE && came_sent > most) most = came_sent;
+            foil_come_begin(&coming_in, 466, places[p][0], places[p][1], places[p][2], places[p][3]);
+            for (int part = 0; part < 1000 + 60; part += 60) { /* about sixty pictures a second */
+                came_sent = 0;
+                foil_come_step(&coming_in, part, came_piece, NULL);
+                if (came_sent > most) most = came_sent;
+            }
             for (int y = 0; y < 466; y++) {
                 for (int x = 0; x < 466; x++) {
                     const int dx = 2 * x - 465, dy = 2 * y - 465;
@@ -123,10 +128,15 @@ static void coming(void)
             }
         }
     }
-    printf("COME missing=%d sent=%d%% of the glass\n", missing, most * 100 / (466 * 466));
+    printf("COME missing=%d sent=%d%% of the glass at most\n", missing, most * 100 / (466 * 466));
     check(!came_wrong, "a screen comes in by pieces the panel takes");
-    check(most < 466 * 466 * 2, "and a circle sends less than two whole pictures");
+    check(most < 466 * 466, "and no step sends as much as the whole picture");
     check(!missing, "at the end all of it is there");
+    uint16_t before[3][10] = {0}, next[3][10] = {0};
+    int first, count;
+    check(!foil_come_trim(before[0], next[0], 1, 10, 10, 3, &first, &count), "two pictures that are the same send nothing");
+    next[1][3] = next[2][6] = 7;
+    check(foil_come_trim(before[0], next[0], 1, 10, 10, 3, &first, &count) && first == 2 && count == 6, "or only the columns that differ");
 }
 
 /* A picture sent in pieces to a glass held four ways: put together it is the whole one turned, and a finger comes back

@@ -585,49 +585,103 @@ static void IRAM_ATTR flush_turned(lv_display_t *display, const lv_area_t *area,
 
 static uint16_t *strip; /* room for GAME_LINES rows on their way to the panel */
 
-/* A screen that comes in (core/come.h). It is drawn into `next`, as the panel has it, and sent bit by bit; the panel
- * itself still shows the one before. The room for it is only taken for that long. */
+/* A screen that comes in (core/come.h). It is drawn into `next`, as the panel has it, and mixed bit by bit with the one
+ * before. The picture that came last is kept, with whatever is drawn on it since: it is the one before of the next time.
+ * Where it is missing, after a game, that screen is drawn once more. */
 static struct {
-    enum { STILL, DRAWING, COMING } state;
+    enum { STILL, KEEPING, DRAWING, COMING } state;
     foil_come_t shape;
-    uint16_t *next;
+    uint16_t *before, *next, *kept;
+    bool sending;
     int64_t began;
     int steps, worst_us;
 } come;
 
-/* With the panel held. */
-static void come_piece(void *ctx, int x, int y, int w, int h, int from_x, int from_y)
+/* It is over, and `is` is what the glass shows. */
+static void come_over(uint16_t *is)
 {
-    (void) ctx;
+    heap_caps_free(is == come.next ? come.before : come.next);
+    come.next = come.before = NULL;
+    come.kept = is;
+    come.state = STILL;
+}
+
+void port_come_drop(void)
+{
+    if (come.state != STILL) return;
+    heap_caps_free(come.kept);
+    come.kept = NULL;
+}
+
+/* Where the interface's pixel x, y lies in a picture of the whole glass as the panel has it, and the ways on from there. */
+static int come_place(int x, int y, int *along, int *down)
+{
+    const foil_turned_t t = foil_turned(quarters, SIZE, x, y, 1, 1);
+    *along = quarters == 0 ? 1 : quarters == 2 ? -1 : quarters == 1 ? -SIZE : SIZE;
+    *down = quarters == 0 ? SIZE : quarters == 2 ? -SIZE : quarters == 1 ? 1 : -1;
+    return t.y * SIZE + t.x;
+}
+
+static void come_sent(void)
+{
+    if (come.sending) xSemaphoreTake(panel_done, pdMS_TO_TICKS(500));
+    come.sending = false;
+}
+
+/* With the panel held. One half of the strip is on its way while the other is mixed. */
+static void come_piece(void *ctx, int x, int y, int w, int h)
+{
+    _Static_assert(FOIL_COME_BAND * 2 <= GAME_LINES, "two pieces have room in the strip");
+    int *turn = ctx, along, down, first;
+    int at = come_place(x, y, &along, &down);
+    if (!foil_come_trim(come.before + at, come.next + at, along, down, w, h, &first, &w)) return;
+    x += first, at += first * along;
     const foil_turned_t to = foil_turned(quarters, SIZE, x, y, w, h);
-    const foil_turned_t from = foil_turned(quarters, SIZE, from_x, from_y, w, h);
-    for (int row = 0; row < to.h; row++) memcpy(strip + row * to.w, come.next + (from.y + row) * SIZE + from.x, (size_t) to.w * 2);
-    push(to.x, to.y, to.w, to.h, strip);
+    uint16_t *half = strip + (*turn ^= 1) * GAME_MAX_W * FOIL_COME_BAND;
+    for (int row = 0; row < h; row++) {
+        foil_come_row(&come.shape, x, y + row, w, half + to.first + row * to.down, to.along, come.before + at + row * down, come.next + at + row * down, along, true);
+    }
+    come_sent();
+    keep_shot(to.x, to.y, to.w, to.h, half);
+    come.sending = esp_lcd_panel_draw_bitmap(panel, to.x, to.y, to.x + to.w, to.y + to.h, half) == ESP_OK;
 }
 
 /* False when it is all there. */
 static bool come_further(int part)
 {
     xSemaphoreTake(panel_lock, portMAX_DELAY);
-    foil_come_step(&come.shape, part, come_piece, NULL);
+    int turn = 0;
+    foil_come_step(&come.shape, part, come_piece, &turn);
+    come_sent();
     window.stale = true;
     xSemaphoreGive(panel_lock);
     if (part < 1000) return true;
-    come.state = STILL;
-    heap_caps_free(come.next);
-    come.next = NULL;
+    come_over(come.next);
     return false;
 }
 
 bool port_revealing(void) { return come.state != STILL; }
 
-bool port_come(int how, const port_box_t *from)
+bool port_come(const port_box_t *from)
 {
     if (come.state == COMING) come_further(1000);
     if (!strip) return false;
-    if (!come.next) come.next = heap_caps_malloc(SIZE * SIZE * 2, MALLOC_CAP_SPIRAM);
-    if (!come.next) return false;
-    foil_come_begin(&come.shape, (foil_come_how_t) how, SIZE, from->x1, from->y1, from->x2, from->y2);
+    if (come.state == DRAWING) return true; /* asked for twice before anything was drawn */
+    come.next = heap_caps_malloc(SIZE * SIZE * 2, MALLOC_CAP_SPIRAM);
+    come.before = come.kept ? come.kept : heap_caps_malloc(SIZE * SIZE * 2, MALLOC_CAP_SPIRAM);
+    if (!come.next || !come.before) {
+        heap_caps_free(come.next);
+        heap_caps_free(come.before);
+        come.next = come.before = come.kept = NULL;
+        return false;
+    }
+    if (!come.kept) {
+        come.state = KEEPING;
+        lv_obj_invalidate(lv_screen_active());
+        lv_refr_now(NULL);
+    }
+    come.kept = NULL;
+    foil_come_begin(&come.shape, SIZE, from->x1, from->y1, from->x2, from->y2);
     come.began = esp_timer_get_time();
     come.steps = come.worst_us = 0;
     come.state = DRAWING;
@@ -641,14 +695,12 @@ bool board_come(void)
     if (come.state == DRAWING) {
         /* It was never drawn: as if nothing had been asked for. */
         if (now - come.began > 1000000) {
-            come.state = STILL;
-            heap_caps_free(come.next);
-            come.next = NULL;
+            come_over(come.before);
             lv_obj_invalidate(lv_screen_active());
         }
         return false;
     }
-    const int64_t part = (now - come.began) / foil_come_ms(come.shape.how);
+    const int64_t part = (now - come.began) / FOIL_COME_MS;
     const bool more = come_further(part > 1000 ? 1000 : (int) part);
     const int took = (int) (esp_timer_get_time() - now);
     come.steps++;
@@ -657,27 +709,31 @@ bool board_come(void)
     return more;
 }
 
-static void come_draw(lv_display_t *display, const lv_area_t *area, const uint16_t *pixels)
+/* What the interface drew, into a picture of the whole glass as the panel has it. */
+static void come_copy(uint16_t *picture, const lv_area_t *area, const uint16_t *pixels)
 {
     const int w = lv_area_get_width(area), h = lv_area_get_height(area);
-    const foil_turned_t t = foil_turned(quarters, SIZE, area->x1, area->y1, w, h);
-    /* The same walk as on the way to the panel, only that the rows are those of the whole glass. */
-    const int along = quarters == 0 ? 1 : quarters == 2 ? -1 : quarters == 1 ? -SIZE : SIZE;
-    const int down = quarters == 0 ? SIZE : quarters == 2 ? -SIZE : quarters == 1 ? 1 : -1;
-    uint16_t *first = come.next + t.y * SIZE + t.x + t.first / t.w * SIZE + t.first % t.w;
+    int along, down;
+    uint16_t *first = picture + come_place(area->x1, area->y1, &along, &down);
     for (int y = 0; y < h; y++) {
         uint16_t *to = first + y * down;
         for (int x = 0; x < w; x++, to += along) *to = __builtin_bswap16(*pixels++);
     }
-    if (lv_display_flush_is_last(display)) come.state = COMING, come.began = esp_timer_get_time();
+}
+
+static void come_draw(lv_display_t *display, const lv_area_t *area, const uint16_t *pixels)
+{
+    come_copy(come.state == KEEPING ? come.before : come.next, area, pixels);
+    if (come.state == DRAWING && lv_display_flush_is_last(display)) come.state = COMING, come.began = esp_timer_get_time();
     lv_display_flush_ready(display);
 }
 
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
     const int w = lv_area_get_width(area), h = lv_area_get_height(area);
-    if (come.state == DRAWING) return come_draw(display, area, (const uint16_t *) pixels);
+    if (come.state == DRAWING || come.state == KEEPING) return come_draw(display, area, (const uint16_t *) pixels);
     if (come.state == COMING) come_further(1000);
+    if (come.kept) come_copy(come.kept, area, (const uint16_t *) pixels);
     if (quarters) return flush_turned(display, area, (const uint16_t *) pixels);
     lv_draw_sw_rgb565_swap(pixels, (uint32_t) (w * h));
     /* Not waited for: the next piece is drawn into the other buffer while this one goes
@@ -723,6 +779,7 @@ void port_turn(int to)
     if (to == quarters) return;
     /* With the panel held nothing is on its way out of either buffer. */
     xSemaphoreTake(panel_lock, portMAX_DELAY);
+    port_come_drop();
     quarters = to & 3;
     window.stale = true;
     lv_display_set_buffers(ui_display, ui_buffer, quarters ? NULL : ui_other, SIZE * UI_LINES * 2, LV_DISPLAY_RENDER_MODE_PARTIAL);

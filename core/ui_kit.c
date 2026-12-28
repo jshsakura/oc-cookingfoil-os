@@ -390,7 +390,7 @@ void ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action)
 {
     static const int16_t ACROSS[12] = {0, 500, 866, 1000, 866, 500, 0, -500, -866, -1000, -866, -500};
     static const int16_t DOWN[12] = {-1000, -866, -500, 0, 500, 866, 1000, 866, 500, 0, -500, -866};
-    const int hour = i < 9 ? i : i + 1, size = on ? 74 : 66, reach = 186; /* nine o'clock is the way back; the rest keep 14 off the rim */
+    const int hour = i < 9 ? i : i + 1, size = 68, reach = 186; /* nine o'clock is the way back; the rest keep 14 off the rim */
     lv_obj_t *disc = ui_box(ui.root, BASE / 2 + reach * ACROSS[hour] / 1000 - size / 2, BASE / 2 + reach * DOWN[hour] / 1000 - size / 2,
                             size, size, on ? BUTTER : ui.T->card, R_PILL);
     ui_press(disc, on ? BUTTER_DOWN : ui.T->line, action);
