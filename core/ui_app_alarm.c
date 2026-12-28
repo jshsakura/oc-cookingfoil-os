@@ -76,7 +76,7 @@ static void save(void)
         n += snprintf(all + n, sizeof all - (size_t) n, "%02d:%02d %d %d\n", alarms.one[i].hour, alarms.one[i].minute, alarms.one[i].on, alarms.one[i].daily);
     }
     path_of(path, sizeof path);
-    if (!foil_write_file(path, all, (size_t) n)) ui_fail("저장하지 못했습니다. 저장 공간을 확인해 주세요");
+    if (!foil_write_file(path, all, (size_t) n)) ui_fail("Could not save. Please check the storage");
     plan();
 }
 
@@ -141,26 +141,26 @@ lv_obj_t *ui_wheel(lv_obj_t *card, int x, int count, int at, lv_event_cb_t turne
 
 static void set_one(void)
 {
-    lv_obj_t *l = ui_list("알람");
+    lv_obj_t *l = ui_list("Alarms");
     lv_obj_t *card = ui_box(l, 0, 0, 342, 158, ui.T->card, R_LARGE);
     alarms.hour = ui_wheel(card, -78, 24, alarms.one[alarms.open].hour, turned);
     alarms.minute = ui_wheel(card, 78, 60, alarms.one[alarms.open].minute, turned);
     lv_obj_align(ui_text(card, ":", ui_font(56), ui.T->ink), LV_ALIGN_CENTER, 0, -P(4));
     ui_lead(&foil_icon_clock);
-    ui_row_switch(l, "켜기", alarms.one[alarms.open].on, ACT(A_TOOL, L_ON));
+    ui_row_switch(l, "On", alarms.one[alarms.open].on, ACT(A_TOOL, L_ON));
     ui_lead(&foil_icon_again);
-    ui_row_switch(l, "매일 반복", alarms.one[alarms.open].daily, ACT(A_TOOL, L_DAILY));
+    ui_row_switch(l, "Every day", alarms.one[alarms.open].daily, ACT(A_TOOL, L_DAILY));
     ui_app_trash(L_DELETE);
 }
 
 static void ringing(void)
 {
     char words[16];
-    ui_head("알람");
+    ui_head("Alarms");
     snprintf(words, sizeof words, "%d:%02d", alarms.one[alarms.which].hour, alarms.one[alarms.which].minute);
     ui_line(128, 400, words, ui_font(118), ui.T->ink);
     ui_lead(&foil_icon_check);
-    ui_button(128, 300, 210, 60, "확인", ACT(A_TOOL, L_OK));
+    ui_button(128, 300, 210, 60, "OK", ACT(A_TOOL, L_OK));
 }
 
 static void alarm_screen(void)
@@ -168,15 +168,15 @@ static void alarm_screen(void)
     alarms.hour = alarms.minute = NULL;
     if (alarms.ringing) return ringing();
     if (alarms.open >= 0) return set_one();
-    lv_obj_t *l = ui_list("알람");
+    lv_obj_t *l = ui_list("Alarms");
     for (int i = 0; i < alarms.count; i++) {
         char words[16];
         snprintf(words, sizeof words, "%d:%02d", alarms.one[i].hour, alarms.one[i].minute);
         ui_lead(&foil_icon_clock);
-        ui_row(l, words, !alarms.one[i].on ? "꺼짐" : alarms.one[i].daily ? "매일" : "한 번만", ACT(A_TOOL, i));
+        ui_row(l, words, !alarms.one[i].on ? "Off" : alarms.one[i].daily ? "Daily" : "Once", ACT(A_TOOL, i));
     }
-    if (alarms.count && !foil_settings.volume) ui_section(l, "소리가 꺼져 있어 화면으로만 알립니다");
-    if (!alarms.count) ui_app_empty(&foil_icon_alarm, "오른쪽 + 버튼을 누르면\n알람을 추가할 수 있습니다");
+    if (alarms.count && !foil_settings.volume) ui_section(l, "Sound is off: alarms only show");
+    if (!alarms.count) ui_app_empty(&foil_icon_alarm, "Press the plus on the right\nto set an alarm");
     ui_app_modes();
     if (alarms.count < ALARMS) ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, L_ADD));
 }
@@ -215,7 +215,7 @@ static void alarm_tick(bool showing)
             if (!alarms.ringing) {
                 char words[16];
                 snprintf(words, sizeof words, "%d:%02d", alarms.one[alarms.which].hour, alarms.one[alarms.which].minute);
-                ui_notice(&foil_icon_alarm, "놓친 알람", words, ACT(A_NOTICE, 2), CHIME_REPLY, true);
+                ui_notice(&foil_icon_alarm, "Missed alarm", words, ACT(A_NOTICE, 2), CHIME_REPLY, true);
             }
         }
         if (!alarms.ringing) ui_again();
@@ -247,4 +247,4 @@ static int64_t alarm_due(void)
     return port_us() + (wait > 0 ? wait : 0) * 1000000 + 200000;
 }
 
-const ui_app_t ui_app_alarm = {&foil_icon_alarm, "알람", alarm_screen, alarm_key, alarm_tick, alarm_due, alarm_back, NULL};
+const ui_app_t ui_app_alarm = {&foil_icon_alarm, "Alarms", alarm_screen, alarm_key, alarm_tick, alarm_due, alarm_back, NULL};

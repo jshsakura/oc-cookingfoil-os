@@ -27,7 +27,7 @@ static void days_key(int key)
 
 static void days_screen(void)
 {
-    static const char *const WEEK[7] = {"일", "월", "화", "수", "목", "금", "토"};
+    static const char *const WEEK[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     static const char *const MONTHS[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
     const struct tm now = ui_time();
     const int months = (now.tm_year + 1900) * 12 + now.tm_mon + off, year = months / 12, month = months % 12;
@@ -63,7 +63,7 @@ static void days_screen(void)
     ui_app_modes();
 }
 
-const ui_app_t ui_app_days = {&foil_icon_cal, "달력", days_screen, days_key, NULL, NULL, NULL, days_turn};
+const ui_app_t ui_app_days = {&foil_icon_cal, "Calendar", days_screen, days_key, NULL, NULL, NULL, days_turn};
 
 /* ------------------------------------------------------------------ elsewhere */
 
@@ -74,17 +74,17 @@ static void world_screen(void)
     struct tm here = ui_time();
     minute = here.tm_min;
     if (here.tm_year <= 124) {
-        ui_head("세계 시계");
-        ui_app_empty(&foil_icon_world, "시간을 동기화하고 있습니다");
+        ui_head("World clock");
+        ui_app_empty(&foil_icon_world, "Setting the time");
         return ui_app_modes();
     }
     const int64_t now = mktime(&here);
-    lv_obj_t *l = ui_list("세계 시계");
+    lv_obj_t *l = ui_list("World clock");
     for (int i = 0; i < FOIL_ZONES; i++) {
         const struct tm there = foil_zone_time(i, now);
         const int days = there.tm_year != here.tm_year ? there.tm_year - here.tm_year : there.tm_yday - here.tm_yday;
         char words[48];
-        snprintf(words, sizeof words, "%s%s%d:%02d", days ? ui_word(days > 0 ? "내일" : "어제") : "", days ? "  " : "", there.tm_hour, there.tm_min);
+        snprintf(words, sizeof words, "%s%s%d:%02d", days ? ui_word(days > 0 ? "Tomorrow" : "Yesterday") : "", days ? "  " : "", there.tm_hour, there.tm_min);
         ui_lead(there.tm_hour >= 6 && there.tm_hour < 18 ? &foil_icon_sun : &foil_icon_moon);
         ui_row(l, foil_zone_name(i), words, NULL);
     }
@@ -96,4 +96,4 @@ static void world_tick(bool showing)
     if (showing && ui_time().tm_min != minute) ui_again();
 }
 
-const ui_app_t ui_app_world = {&foil_icon_world, "세계 시계", world_screen, NULL, world_tick, NULL, NULL, NULL};
+const ui_app_t ui_app_world = {&foil_icon_world, "World clock", world_screen, NULL, world_tick, NULL, NULL, NULL};

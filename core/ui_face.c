@@ -21,8 +21,8 @@
 
 /* Kept by number in the settings. */
 enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR };
-static const char *const NAMES[FOIL_LOCKS] = {"디지털 시계", "hiphop", "아날로그 시계", "날씨 시계", "큰 숫자", "테두리 시계", "시간별 날씨", "상세 날씨"};
-static const char *const DAYS[7] = {"일", "월", "화", "수", "목", "금", "토"};
+static const char *const NAMES[FOIL_LOCKS] = {"Digits", "hiphop", "Hands", "Weather clock", "Tall digits", "Orbit", "Hourly sky", "Air"};
+static const char *const DAYS[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
 /* What changes with the minute. Whatever a face does not have stays NULL. */
 static struct {
@@ -31,7 +31,7 @@ static struct {
     bool resting;
 } f;
 
-const char *ui_face_name(int which) { return which >= 0 && which < FOIL_LOCKS ? NAMES[which] : "끔"; }
+const char *ui_face_name(int which) { return which >= 0 && which < FOIL_LOCKS ? NAMES[which] : "No clock"; }
 
 static lv_obj_t *at(lv_obj_t *o, int x, int y)
 {
@@ -196,7 +196,7 @@ static void face_weather(void)
     at(state_row(QUIET), 0, 188);
     if (!foil_weather(&w)) {
         at(ui_picture(f.all, ui_sky(SKY_PARTLY, false)), 0, -100);
-        at(ui_text(f.all, "아직 날씨 정보가 없습니다", &foil_text_20, QUIET), 0, -20);
+        at(ui_text(f.all, "No weather yet", &foil_text_20, QUIET), 0, -20);
         return;
     }
     at(ui_picture(f.all, ui_sky(w.sky, false)), 0, -152);
@@ -294,7 +294,7 @@ static bool sky_known(foil_weather_t *w)
 {
     if (foil_weather(w)) return true;
     at(ui_picture(f.all, ui_sky(SKY_PARTLY, false)), 0, -100);
-    at(ui_text(f.all, "아직 날씨 정보가 없습니다", &foil_text_20, QUIET), 0, -20);
+    at(ui_text(f.all, "No weather yet", &foil_text_20, QUIET), 0, -20);
     at(time_row(62, PALE, BUTTER), 0, 102);
     day_row(152, &foil_text_20, BUTTER, INK, QUIET);
     return false;
@@ -315,7 +315,7 @@ static void face_hours(void)
     lv_obj_t *band = at(ui_box(f.all, 0, 0, BASE, 128, TRACK, 0), 0, 8);
     for (int i = 0; i < FOIL_HOURS; i++) {
         const int x = (i * 2 - FOIL_HOURS + 1) * 50;
-        snprintf(words, sizeof words, ui_word("%d시"), w.next[i].hour);
+        snprintf(words, sizeof words, ui_word("%d:00"), w.next[i].hour);
         lv_obj_align(ui_text(band, words, &foil_text_20, QUIET), LV_ALIGN_CENTER, P(x), P(-40));
         lv_obj_align(ui_picture(band, ui_sky(w.next[i].sky, true)), LV_ALIGN_CENTER, P(x), P(-4));
         snprintf(words, sizeof words, "%d°", w.next[i].temp);
@@ -331,8 +331,8 @@ static void face_air(void)
     foil_weather_t w;
     if (!sky_known(&w)) return;
     const struct { const char *name, *form; int value; uint32_t color; const lv_image_dsc_t *icon; } four[4] = {
-        {"체감", "%d°", w.feels, BUTTER, &foil_icon_warm}, {"비", "%d%%", w.rain, 0x7cc4f4, &foil_icon_rain},
-        {"습도", "%d%%", w.humidity, 0x7fd6a8, &foil_icon_drop}, {"바람", "%dkm/h", w.wind, PALE, &foil_icon_wind}};
+        {"Feels", "%d°", w.feels, BUTTER, &foil_icon_warm}, {"Rain", "%d%%", w.rain, 0x7cc4f4, &foil_icon_rain},
+        {"Humidity", "%d%%", w.humidity, 0x7fd6a8, &foil_icon_drop}, {"Wind", "%dkm/h", w.wind, PALE, &foil_icon_wind}};
     at(ui_box(f.all, 0, 0, 4, BASE, TRACK, 0), 0, 0);
     at(ui_box(f.all, 0, 0, BASE, 4, TRACK, 0), 0, 0);
     for (int i = 0; i < 4; i++) {
@@ -361,7 +361,7 @@ static void say(lv_obj_t *label, const char *words)
 static void date_words(const struct tm *tm, char *out, size_t size)
 {
     static const char *const MONTHS[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-    if (tm->tm_year <= 124) snprintf(out, size, "%s", ui_word("시간을 동기화하고 있습니다"));
+    if (tm->tm_year <= 124) snprintf(out, size, "%s", ui_word("Setting the time"));
     else if (foil_settings.lang) snprintf(out, size, "%s, %s %d", ui_word(DAYS[tm->tm_wday]), MONTHS[tm->tm_mon], tm->tm_mday);
     else snprintf(out, size, "%d월 %d일 %s요일", tm->tm_mon + 1, tm->tm_mday, DAYS[tm->tm_wday]);
 }
@@ -460,7 +460,7 @@ static void chooser(int kind)
     ui_press(apply, BUTTER_DOWN, ACT(A_GO, S_SET));
     lv_obj_t *row = ui_group(apply, 6);
     ui_icon(row, &foil_icon_check, INK);
-    ui_text(row, "적용", &foil_text_20, INK);
+    ui_text(row, "Apply", &foil_text_20, INK);
     lv_obj_center(row);
     lv_obj_align(apply, LV_ALIGN_CENTER, 0, P(195));
 }
@@ -475,7 +475,7 @@ void ui_face_screen(bool resting, bool choosing, void *action)
     f.all = ui_box(ui.root, 0, 0, BASE, BASE, NIGHT, 0);
     lv_obj_set_style_bg_opa(f.all, LV_OPA_TRANSP, 0);
     switch (f.kind) {
-    case -1: at(ui_text(f.all, "화면만 꺼집니다", &foil_bold_25, QUIET), 0, 0); break;
+    case -1: at(ui_text(f.all, "Only the screen turns off", &foil_bold_25, QUIET), 0, 0); break;
     case F_HIPHOP: face_hiphop(); break;
     case F_HANDS: face_hands(); break;
     case F_ORBIT: face_orbit(); break;

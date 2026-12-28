@@ -193,12 +193,12 @@ static void write_down(const uint8_t *wav, size_t size, bool korean)
     free(a.text);
     if (words[0]) finish(FOIL_VOICE_DONE, words);
     else if (status == 0) finish(FOIL_VOICE_FAILED, SAY_UNREACHABLE);
-    else if (status == 200 || status == 422) finish(FOIL_VOICE_FAILED, "음성이 들리지 않았습니다. 조금 더 가까이에서 말해 주세요");
-    else if (status == 404) finish(FOIL_VOICE_FAILED, "이 허브는 아직 음성 입력을 지원하지 않습니다");
-    else if (status == 503) finish(FOIL_VOICE_FAILED, "허브에 음성 인식이 설정되지 않았습니다");
+    else if (status == 200 || status == 422) finish(FOIL_VOICE_FAILED, "No voice was heard. Speak a little closer");
+    else if (status == 404) finish(FOIL_VOICE_FAILED, "This hub cannot write down speech yet");
+    else if (status == 503) finish(FOIL_VOICE_FAILED, "The hub has no speech engine set up");
     else if (status == 429) finish(FOIL_VOICE_FAILED, SAY_BUSY);
     else if (status == 401 || status == 403) finish(FOIL_VOICE_FAILED, SAY_DENIED);
-    else finish(FOIL_VOICE_FAILED, "음성을 인식하지 못했습니다. 다시 말해 주세요");
+    else finish(FOIL_VOICE_FAILED, "That could not be written down. Say it again");
 }
 
 void step_voice(void)
@@ -215,7 +215,7 @@ void step_voice(void)
     uint8_t *wav = foil_big_alloc(HEAD + MOST * 2);
     if (!wav || !foil_mic_open()) {
         foil_big_free(wav);
-        return finish(FOIL_VOICE_FAILED, "마이크를 켜지 못했습니다");
+        return finish(FOIL_VOICE_FAILED, "The microphone did not start");
     }
     const uint32_t bytes = (uint32_t) listen((int16_t *) (wav + HEAD)) * 2;
     foil_mic_close();
@@ -224,7 +224,7 @@ void step_voice(void)
     if (!cancel) voice.state = FOIL_VOICE_WRITING;
     let();
     if (cancel) finish(FOIL_VOICE_IDLE, "");
-    else if (!bytes) finish(FOIL_VOICE_FAILED, "마이크를 켜지 못했습니다");
+    else if (!bytes) finish(FOIL_VOICE_FAILED, "The microphone did not start");
     else {
         wav_head(wav, bytes);
         write_down(wav, HEAD + bytes, korean);

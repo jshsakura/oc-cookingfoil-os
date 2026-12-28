@@ -22,7 +22,7 @@ const lv_image_dsc_t *ui_sky(int sky, bool small)
 
 const char *ui_sky_words(int sky)
 {
-    static const char *const WORDS[8] = {"맑음", "맑은 밤", "구름 조금", "흐림", "안개", "비", "눈", "뇌우"};
+    static const char *const WORDS[8] = {"Clear", "Clear night", "Partly cloudy", "Cloudy", "Fog", "Rain", "Snow", "Storm"};
     return WORDS[sky & 7];
 }
 
@@ -51,8 +51,8 @@ static void weather_screen(void)
     if (!foil_weather(&w)) {
         lv_obj_align(ui_picture(ui.root, ui_sky(SKY_PARTLY, false)), LV_ALIGN_TOP_MID, 0, ui.y + P(130));
         const bool up = wifi_seen == FOIL_WIFI_UP || wifi_seen == FOIL_WIFI_JOINING;
-        ui_line(226, 320, up ? "날씨를 불러오고 있습니다" : "아직 날씨 정보가 없습니다", &foil_bold_25, ui.T->ink);
-        if (!up) ui_words(268, 300, "와이파이에 연결되면\n바로 나타납니다", ui.T->quiet);
+        ui_line(226, 320, up ? "Getting the weather" : "No weather yet", &foil_bold_25, ui.T->ink);
+        if (!up) ui_words(268, 300, "It appears once\nWi-Fi is connected", ui.T->quiet);
         return;
     }
     lv_obj_t *now = ui_group(ui.root, 14);
@@ -60,7 +60,7 @@ static void weather_screen(void)
     snprintf(words, sizeof words, "%d°", w.temp);
     ui_text(now, words, ui_font(84), ui.T->ink);
     lv_obj_align(now, LV_ALIGN_TOP_MID, 0, ui.y + P(84));
-    snprintf(words, sizeof words, ui_word("%s, 체감 %d°"), ui_word(ui_sky_words(w.sky)), w.feels);
+    snprintf(words, sizeof words, ui_word("%s, feels %d°"), ui_word(ui_sky_words(w.sky)), w.feels);
     ui_line(190, 340, words, &foil_bold_25, ui.T->ink);
     lv_obj_t *row = ui_group(ui.root, 6);
     snprintf(words, sizeof words, "%d° / %d°", w.low, w.high);
@@ -73,7 +73,7 @@ static void weather_screen(void)
     lv_obj_t *card = ui_box(ui.root, 73, 278, 320, 110, ui.T->card, R_LARGE);
     for (int i = 0; i < FOIL_HOURS; i++) {
         const int x = 80 * i + 40 - 160;
-        snprintf(words, sizeof words, ui_word("%d시"), w.next[i].hour);
+        snprintf(words, sizeof words, ui_word("%d:00"), w.next[i].hour);
         lv_obj_align(ui_text(card, words, &foil_text_20, ui.T->quiet), LV_ALIGN_TOP_MID, P(x), P(10));
         lv_obj_align(ui_picture(card, ui_sky(w.next[i].sky, true)), LV_ALIGN_TOP_MID, P(x), P(38));
         snprintf(words, sizeof words, "%d°", w.next[i].temp);
@@ -99,4 +99,4 @@ static void weather_tick(bool showing)
     if (seen != foil_weather_seen() || (!foil_weather(&w) && wifi_seen != foil_wifi_state())) ui_again();
 }
 
-const ui_app_t ui_app_weather = {&foil_icon_sky, "날씨", weather_screen, weather_key, weather_tick, NULL, NULL, NULL};
+const ui_app_t ui_app_weather = {&foil_icon_sky, "Weather", weather_screen, weather_key, weather_tick, NULL, NULL, NULL};

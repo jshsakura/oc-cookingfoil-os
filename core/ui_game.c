@@ -65,7 +65,7 @@ static void top(lv_obj_t *list, const foil_game_t *g, bool saved)
     lv_obj_t *row = ui_group(side, 8);
     ui_size_words(g->size, words, sizeof words);
     ui_text(row, words, &foil_text_20, ui.T->quiet);
-    if (saved) ui_text(row, "세이브", &foil_text_20, ui.T->good);
+    if (saved) ui_text(row, "Saves", &foil_text_20, ui.T->good);
 }
 
 /* Who, when and what kind, then the words. */
@@ -74,25 +74,25 @@ static void below(lv_obj_t *list, bool waiting)
     char released[32], players[16];
     const char *rows[6][2];
     int n = 0;
-    if (about.genres[0]) rows[n][0] = "장르", rows[n++][1] = about.genres;
-    if (about.developer[0]) rows[n][0] = "개발사", rows[n++][1] = about.developer;
+    if (about.genres[0]) rows[n][0] = "Genre", rows[n++][1] = about.genres;
+    if (about.developer[0]) rows[n][0] = "Made by", rows[n++][1] = about.developer;
     if (about.released) {
         const int y = about.released / 10000, m = about.released / 100 % 100, d = about.released % 100;
         if (m && d) snprintf(released, sizeof released, "%d.%d.%d", y, m, d);
         else snprintf(released, sizeof released, "%d", y);
-        rows[n][0] = "출시", rows[n++][1] = released;
+        rows[n][0] = "Released", rows[n++][1] = released;
     }
     if (about.players) {
-        snprintf(players, sizeof players, ui_word("%d명"), about.players);
-        rows[n][0] = "인원", rows[n++][1] = players;
+        snprintf(players, sizeof players, ui_word("%dP"), about.players);
+        rows[n][0] = "Players", rows[n++][1] = players;
     }
-    if (about.version[0]) rows[n][0] = "버전", rows[n++][1] = about.version;
-    if (about.chip[0]) rows[n][0] = "칩", rows[n++][1] = about.chip;
+    if (about.version[0]) rows[n][0] = "Version", rows[n++][1] = about.version;
+    if (about.chip[0]) rows[n][0] = "Chip", rows[n++][1] = about.chip;
     if (n) {
         lv_obj_t *card = ui_box(list, 0, 0, 342, 24 + n * 34, ui.T->card, R_LARGE);
         for (int i = 0; i < n; i++) fact(card, i, rows[i][0], rows[i][1]);
     }
-    const char *words = about.text[0] ? about.text : waiting ? "게임 정보를 불러오고 있습니다" : n ? "" : "게임 정보가 없습니다";
+    const char *words = about.text[0] ? about.text : waiting ? "Getting the game's details" : n ? "" : "No details saved yet";
     if (!words[0]) return;
     lv_obj_t *text = ui_text(list, words, &foil_text_20, about.text[0] ? ui.T->ink : ui.T->quiet);
     lv_obj_set_width(text, P(342));
@@ -105,18 +105,18 @@ static void below(lv_obj_t *list, bool waiting)
 static void owned(lv_obj_t *list, int index, bool armed, bool saved)
 {
     if (armed) {
-        lv_obj_t *ask = ui_text(list, saved ? "세이브는 남겨 둘 수 있습니다" : "이 게임을 기기에서 삭제합니다", &foil_text_20, ui.T->ink);
+        lv_obj_t *ask = ui_text(list, saved ? "You can keep the save" : "This deletes the game from the device", &foil_text_20, ui.T->ink);
         lv_obj_set_width(ask, P(342));
         lv_obj_set_style_text_align(ask, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_t *in = ui_band(list, 60);
-        ui_quiet_button(in, 0, 167, NULL, saved ? "게임만 삭제" : "삭제", ALERT, ACT(A_ERASE, index * 2));
-        if (saved) ui_quiet_button(in, 175, 167, NULL, "모두 삭제", ALERT, ACT(A_ERASE, index * 2 + 1));
-        else ui_quiet_button(in, 175, 167, NULL, "취소", ui.T->ink, ACT(A_DELETE, index));
+        ui_quiet_button(in, 0, 167, NULL, saved ? "Game only" : "Delete", ALERT, ACT(A_ERASE, index * 2));
+        if (saved) ui_quiet_button(in, 175, 167, NULL, "Save too", ALERT, ACT(A_ERASE, index * 2 + 1));
+        else ui_quiet_button(in, 175, 167, NULL, "Cancel", ui.T->ink, ACT(A_DELETE, index));
         return;
     }
     lv_obj_t *in = ui_band(list, 60 + CAP_LIFT);
     ui_lead(&foil_icon_play);
-    ui_button_in(in, 0, 0, 268, 60, saved ? "이어하기" : "시작하기", ACT(A_PLAY, index));
+    ui_button_in(in, 0, 0, 268, 60, saved ? "Continue" : "Play", ACT(A_PLAY, index));
     ui_quiet_button(in, 282, 60, &foil_icon_trash, NULL, ALERT, ACT(A_DELETE, index));
 }
 
@@ -173,14 +173,14 @@ void ui_item_screen(int armed)
     if (getting == item_at) {
         snprintf(arriving, sizeof arriving, "%s", g.file);
     } else if (mine >= 0 && !strcasecmp(arriving, g.file)) {
-        lv_obj_t *done = ui_text(l, "다운로드가 완료되었습니다", &foil_text_20, ui.T->good);
+        lv_obj_t *done = ui_text(l, "Download complete", &foil_text_20, ui.T->good);
         lv_obj_set_width(done, P(342));
         lv_obj_set_style_text_align(done, LV_TEXT_ALIGN_CENTER, 0);
     } else {
         arriving[0] = 0;
     }
     if (item->kind == FOIL_KIND_FIRMWARE) {
-        lv_obj_t *how = ui_text(l, "컴퓨터로 기기에 설치하는\n펌웨어입니다", &foil_text_20, ui.T->ink);
+        lv_obj_t *how = ui_text(l, "This is firmware, put on\nthe device from a computer", &foil_text_20, ui.T->ink);
         lv_obj_set_width(how, P(342));
         lv_obj_set_style_text_align(how, LV_TEXT_ALIGN_CENTER, 0);
     } else if (mine >= 0) {
@@ -189,10 +189,10 @@ void ui_item_screen(int armed)
         lv_obj_t *in = ui_band(l, 60 + CAP_LIFT);
         if (getting == item_at) {
             ui_lead(&foil_icon_stop);
-            ui_button_in(in, 0, 0, 342, 60, "취소", ACT(A_CANCEL, 0));
+            ui_button_in(in, 0, 0, 342, 60, "Cancel", ACT(A_CANCEL, 0));
         } else {
             ui_lead(&foil_icon_down);
-            ui_button_in(in, 0, 0, 342, 60, "받기", ACT(A_GET, item_at));
+            ui_button_in(in, 0, 0, 342, 60, "Get", ACT(A_GET, item_at));
         }
     }
     below(l, waiting);

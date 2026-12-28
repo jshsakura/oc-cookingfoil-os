@@ -41,13 +41,13 @@ bool foil_gb_tinted(void) { return opened && gnuboy_get_hwtype() != GB_HW_CGB; }
 static bool gb_open(const char *path, const char *save)
 {
     if (gnuboy_init(FOIL_RATE, GB_AUDIO_STEREO_S16, GB_PIXEL_565_LE, NULL, on_audio) < 0) {
-        foil_engine_fail("메모리가 부족합니다");
+        foil_engine_fail("Out of memory");
         return false;
     }
     gnuboy_set_soundbuffer(mix, sizeof mix / sizeof *mix);
     if (gnuboy_load_rom_file(path) < 0) {
         gnuboy_free_rom();
-        foil_engine_fail("게임 파일을 읽지 못했습니다");
+        foil_engine_fail("The game file could not be read");
         return false;
     }
     snprintf(sram_path, sizeof sram_path, "%s.sav", save);
@@ -126,7 +126,7 @@ static void gb_close(void)
 
 const foil_engine_t foil_engine_gb = {
     .id = "gb",
-    .label = "게임보이",
+    .label = "Game Boy",
     .extensions = "gb gbc",
     .width = GB_WIDTH,
     .height = GB_HEIGHT,

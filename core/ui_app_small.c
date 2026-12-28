@@ -33,7 +33,7 @@ static void count_key(int key)
 
 static void count_screen(void)
 {
-    ui_head("카운터");
+    ui_head("Counter");
     lv_obj_t *disc = ui_box(ui.root, 133, 86, 200, 200, ui.T->card, R_PILL);
     ui_press(disc, ui.T->line, ACT(A_TOOL, C_MORE));
     count.show = ui_text(disc, "", ui_font(84), ui.T->ink);
@@ -48,7 +48,7 @@ static void count_screen(void)
     ui_rim_tab(false, &foil_icon_again, ACT(A_TOOL, C_CLEAR));
 }
 
-const ui_app_t ui_app_count = {&foil_icon_count, "카운터", count_screen, count_key, NULL, NULL, NULL, NULL};
+const ui_app_t ui_app_count = {&foil_icon_count, "Counter", count_screen, count_key, NULL, NULL, NULL, NULL};
 
 /* ------------------------------------------------------------------ the light */
 
@@ -98,7 +98,7 @@ static void light_tick(bool showing)
     }
 }
 
-const ui_app_t ui_app_light = {&foil_icon_light, "손전등", light_screen, light_key, light_tick, NULL, NULL, NULL};
+const ui_app_t ui_app_light = {&foil_icon_light, "Flashlight", light_screen, light_key, light_tick, NULL, NULL, NULL};
 
 /* ------------------------------------------------------------------- utilities folder */
 
@@ -106,7 +106,7 @@ static const ui_app_t *const UTILS[] = {&ui_app_dice, &ui_app_light};
 
 static void utils_screen(void)
 {
-    lv_obj_t *l = ui_list("유틸리티");
+    lv_obj_t *l = ui_list("Utilities");
     for (int i = 0; i < (int) (sizeof UTILS / sizeof *UTILS); i++) {
         ui_lead(UTILS[i]->image);
         ui_row(l, UTILS[i]->name, "", ACT(A_TOOL, i));
@@ -118,4 +118,4 @@ static void utils_key(int key)
     if (key >= 0 && key < (int) (sizeof UTILS / sizeof *UTILS)) ui_app_show(UTILS[key]);
 }
 
-const ui_app_t ui_app_utils = {&foil_icon_dice, "유틸리티", utils_screen, utils_key, NULL, NULL, NULL, NULL};
+const ui_app_t ui_app_utils = {&foil_icon_dice, "Utilities", utils_screen, utils_key, NULL, NULL, NULL, NULL};

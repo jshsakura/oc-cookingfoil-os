@@ -200,7 +200,7 @@ static void remind_save(void)
     remind_path(path, sizeof path);
     const bool good = foil_write_file(path, all, n);
     foil_big_free(all);
-    if (!good) ui_fail("저장하지 못했습니다. 저장 공간을 확인해 주세요");
+    if (!good) ui_fail("Could not save. Please check the storage");
 }
 
 static void words_of(const char *words, char out[72])
@@ -239,7 +239,7 @@ const char *ui_remind_when(char kind, const char *words)
     struct tm then, today;
     localtime_r(&at, &then);
     localtime_r(&now, &today);
-    const int n = then.tm_yday == today.tm_yday ? 0 : snprintf(out, sizeof out, "%s ", ui_word("내일"));
+    const int n = then.tm_yday == today.tm_yday ? 0 : snprintf(out, sizeof out, "%s ", ui_word("Tomorrow"));
     snprintf(out + n, sizeof out - (size_t) n, "%d:%02d", then.tm_hour, then.tm_min);
     return out;
 }
@@ -305,10 +305,10 @@ static void turned(lv_event_t *e)
 static void remind_screen(void)
 {
     if (ui_time().tm_year <= 124) {
-        ui_head("미리 알림");
-        return ui_app_empty(&foil_icon_clock, "시간을 맞춘 뒤에\n쓸 수 있습니다");
+        ui_head("Reminder");
+        return ui_app_empty(&foil_icon_clock, "This needs the clock\nto be set");
     }
-    lv_obj_t *l = ui_list("미리 알림");
+    lv_obj_t *l = ui_list("Reminder");
     lv_obj_t *t = ui_text(l, "", &foil_text_20, ui.T->quiet);
     lv_label_set_text(t, remind.words);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
@@ -316,23 +316,23 @@ static void remind_screen(void)
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
     if (find(remind.kind, remind.words) >= 0) {
         ui_lead(&foil_icon_trash);
-        ui_row(l, "알림 지우기", ui_remind_when(remind.kind, remind.words), ACT(A_TOOL, M_DROP));
+        ui_row(l, "Remove alert", ui_remind_when(remind.kind, remind.words), ACT(A_TOOL, M_DROP));
     }
     ui_lead(&foil_icon_timer);
-    ui_row(l, "10분 뒤", "", ACT(A_TOOL, M_SOON));
+    ui_row(l, "In 10 minutes", "", ACT(A_TOOL, M_SOON));
     ui_lead(&foil_icon_timer);
-    ui_row(l, "1시간 뒤", "", ACT(A_TOOL, M_HOUR));
+    ui_row(l, "In an hour", "", ACT(A_TOOL, M_HOUR));
     ui_lead(&foil_icon_moon);
-    ui_row(l, "저녁 7시", "", ACT(A_TOOL, M_EVENING));
+    ui_row(l, "At 7 PM", "", ACT(A_TOOL, M_EVENING));
     ui_lead(&foil_icon_sun);
-    ui_row(l, "아침 9시", "", ACT(A_TOOL, M_MORNING));
-    ui_section(l, "시간 고르기");
+    ui_row(l, "At 9 AM", "", ACT(A_TOOL, M_MORNING));
+    ui_section(l, "Pick a time");
     lv_obj_t *card = ui_box(l, 0, 0, 342, 158, ui.T->card, R_LARGE);
     remind.wheel = ui_wheel(card, -78, 24, remind.hour, turned);
     ui_wheel(card, 78, 60, remind.minute, turned);
     lv_obj_align(ui_text(card, ":", ui_font(56), ui.T->ink), LV_ALIGN_CENTER, 0, -P(4));
     ui_lead(&foil_icon_check);
-    ui_row(l, "이 시간에 알리기", "", ACT(A_TOOL, M_HERE));
+    ui_row(l, "Remind me then", "", ACT(A_TOOL, M_HERE));
 }
 
 static void remind_tick(bool showing)
@@ -347,7 +347,7 @@ static void remind_tick(bool showing)
     for (int i = 0; i < remind.count; i++) {
         if (remind.one[i].at > now) continue;
         const bool note = remind.one[i].kind == 'n';
-        ui_notice(note ? &foil_icon_note : &foil_icon_todo, "미리 알림", remind.one[i].words, ACT(A_NOTICE, note ? 0 : 1), CHIME_CALL, true);
+        ui_notice(note ? &foil_icon_note : &foil_icon_todo, "Reminder", remind.one[i].words, ACT(A_NOTICE, note ? 0 : 1), CHIME_CALL, true);
         take_out(i--);
         changed = true;
     }
@@ -364,4 +364,4 @@ static int64_t remind_due(void)
     return port_us() + (wait > 0 ? wait : 0) * 1000000 + 200000;
 }
 
-const ui_app_t ui_app_remind = {&foil_icon_clock, "미리 알림", remind_screen, remind_key, remind_tick, remind_due, remind_back, NULL};
+const ui_app_t ui_app_remind = {&foil_icon_clock, "Reminder", remind_screen, remind_key, remind_tick, remind_due, remind_back, NULL};

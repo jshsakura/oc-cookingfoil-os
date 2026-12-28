@@ -92,7 +92,7 @@ static void done(const char *heading, const char *name, const char *words)
 /* When the radio is on, as three segments of one pill. */
 static void radio_modes(int y)
 {
-    static const char *const NAMES[FOIL_WIFI_MODES] = {"자동", "항상", "끄기"};
+    static const char *const NAMES[FOIL_WIFI_MODES] = {"Auto", "Always", "Turn off"};
     lv_obj_t *all = ui_box(ui.root, 73, y, 320, 56, ui.T->card, R_PILL);
     for (int i = 0; i < FOIL_WIFI_MODES; i++) {
         const bool on = i == foil_settings.wifi;
@@ -105,31 +105,31 @@ static void radio_modes(int y)
 /* A network is saved: whether it is on right now, and when it should be. */
 static void saved_network(foil_wifi_state_t wifi)
 {
-    static const char *const WHEN[FOIL_WIFI_MODES] = {"필요할 때만 켜서\n배터리를 아낍니다", "켜져 있는 동안\n계속 연결합니다", "다시 켤 때까지\n연결하지 않습니다"};
-    title("와이파이");
+    static const char *const WHEN[FOIL_WIFI_MODES] = {"On only when needed,\nto save the battery", "Connected as long as\nthe screen is on", "Not connected until\nyou turn it on"};
+    title("Wi-Fi");
     lv_obj_t *mark = ui_box(ui.root, 201, 92, 64, 64, wifi == FOIL_WIFI_UP ? BUTTER : ui.T->card, R_PILL);
     lv_obj_center(ui_icon(mark, wifi == FOIL_WIFI_OFF ? &foil_icon_cut : &foil_icon_net, wifi == FOIL_WIFI_UP ? INK : ui.T->quiet));
     ui_line(168, 300, foil_wifi_name(), ui_font(29), ui.T->ink);
-    ui_words(208, 300, wifi == FOIL_WIFI_UP ? "연결되었습니다" : wifi == FOIL_WIFI_ASLEEP ? "쉬는 중" : "꺼짐", ui.T->quiet);
+    ui_words(208, 300, wifi == FOIL_WIFI_UP ? "Connected." : wifi == FOIL_WIFI_ASLEEP ? "Asleep" : "Off", ui.T->quiet);
     radio_modes(244);
     static char missed[60]; /* what was asked for by hand did not work, and this one was taken instead */
-    snprintf(missed, sizeof missed, ui_word("%s에\n연결하지 못했습니다"), foil_wifi_missed());
+    snprintf(missed, sizeof missed, ui_word("Could not join\n%s"), foil_wifi_missed());
     ui_words(312, 300, foil_wifi_missed()[0] ? missed : WHEN[foil_settings.wifi], ui.T->quiet);
     ui_lead(&foil_icon_net);
-    ui_link(378, "저장한 와이파이", ACT(A_GO, S_SPOTS));
+    ui_link(378, "Saved Wi-Fi", ACT(A_GO, S_SPOTS));
 }
 
 void ui_spots_screen(void)
 {
-    lv_obj_t *l = ui_list("저장한 와이파이");
+    lv_obj_t *l = ui_list("Saved Wi-Fi");
     char name[33];
     for (int i = 0; foil_wifi_spot(i, name); i++) {
         const foil_wifi_state_t wifi = foil_wifi_state();
         ui_lead(&foil_icon_net);
-        ui_row(l, name, i ? "" : wifi == FOIL_WIFI_UP ? "연결됨" : wifi == FOIL_WIFI_JOINING ? "연결 중" : "", ACT(A_SPOT, i));
+        ui_row(l, name, i ? "" : wifi == FOIL_WIFI_UP ? "Connected" : wifi == FOIL_WIFI_JOINING ? "Connecting" : "", ACT(A_SPOT, i));
     }
     ui_lead(&foil_icon_plus);
-    ui_row(l, "와이파이 추가", "", ACT(A_WIFI_SETUP, 0));
+    ui_row(l, "Add Wi-Fi", "", ACT(A_WIFI_SETUP, 0));
 }
 
 static char spot[33]; /* by name: the order changes while they are tried */
@@ -145,16 +145,16 @@ void ui_spot_act(bool use)
 void ui_spot_screen(void)
 {
     const bool here = foil_wifi_state() == FOIL_WIFI_UP && !strcmp(spot, foil_wifi_name());
-    title("와이파이");
+    title("Wi-Fi");
     ringed(&foil_icon_net, 104, here ? ui.T->good : ui.T->quiet);
     ui_line(184, 320, spot, ui_font(29), ui.T->ink);
-    ui_words(224, 300, here ? "연결되었습니다" : "가까이에 있으면\n저절로 연결합니다", ui.T->quiet);
+    ui_words(224, 300, here ? "Connected." : "Joined by itself\nwhen it is near", ui.T->quiet);
     if (!here) {
         ui_lead(&foil_icon_net);
-        ui_button(118, 300, 230, 60, "지금 연결", ACT(A_SPOT_USE, 0));
+        ui_button(118, 300, 230, 60, "Join now", ACT(A_SPOT_USE, 0));
     }
     ui_lead(&foil_icon_trash);
-    ui_link(376, "지우기", ACT(A_SPOT_DROP, 0));
+    ui_link(376, "Remove", ACT(A_SPOT_DROP, 0));
 }
 
 void ui_wifi_screen(const char *head)
@@ -162,12 +162,12 @@ void ui_wifi_screen(const char *head)
     rim = NULL;
     switch (foil_wifi_state()) {
     case FOIL_WIFI_SETUP:
-        title("와이파이 설정");
+        title("Wi-Fi setup");
         qr(foil_wifi_setup_qr(), 86, 164);
         /* The phone's own camera: the hub's page has one too, which knows only the code of the next step. */
         char how[120];
         const char *page = foil_wifi_setup_page();
-        snprintf(how, sizeof how, ui_word("휴대폰 기본 카메라로 찍습니다\n안 열리면 주소창에 %s"), !strncmp(page, "http://", 7) ? page + 7 : page);
+        snprintf(how, sizeof how, ui_word("Scan with the phone's own camera\nIf nothing opens, go to %s"), !strncmp(page, "http://", 7) ? page + 7 : page);
         ui_words(290, 330, how, ui.T->quiet);
         lv_obj_t *names = ui_group(ui.root, 6);
         ui_chip(names, foil_wifi_setup_name(), ui.T->card, ui.T->ink);
@@ -176,21 +176,21 @@ void ui_wifi_screen(const char *head)
         lv_obj_set_style_pad_row(names, P(4), 0);
         lv_obj_align(names, LV_ALIGN_TOP_MID, 0, ui.y + P(366));
         break;
-    case FOIL_WIFI_JOINING: waiting(head, "와이파이에 연결하고 있습니다"); break;
+    case FOIL_WIFI_JOINING: waiting(head, "Joining Wi-Fi"); break;
     case FOIL_WIFI_UP: case FOIL_WIFI_ASLEEP: case FOIL_WIFI_OFF: saved_network(foil_wifi_state()); break;
     default:
         title(head);
         ringed(&foil_icon_signal, 88, ui.T->quiet);
-        ui_line(166, 320, foil_wifi_state() == FOIL_WIFI_FAILED ? "와이파이를 연결하지 못했습니다" : "와이파이 연결이 필요합니다",
+        ui_line(166, 320, foil_wifi_state() == FOIL_WIFI_FAILED ? "Could not join Wi-Fi" : "Wi-Fi is needed",
                 &foil_bold_25, ui.T->ink);
-        ui_words(208, 300, "휴대폰으로 이 기기를\n집 와이파이에 연결합니다", ui.T->quiet);
+        ui_words(208, 300, "Use your phone to put this\ndevice on your Wi-Fi", ui.T->quiet);
         ui_lead(&foil_icon_phone);
-        ui_button(108, 300, 250, 60, "휴대폰으로 설정", ACT(A_WIFI_SETUP, 0));
+        ui_button(108, 300, 250, 60, "Set up by phone", ACT(A_WIFI_SETUP, 0));
         if (foil_wifi_spots()) {
             ui_lead(&foil_icon_net);
-            ui_link(378, "저장한 와이파이", ACT(A_GO, S_SPOTS));
+            ui_link(378, "Saved Wi-Fi", ACT(A_GO, S_SPOTS));
         } else {
-            ui_words(376, 260, "저장된 게임은\n와이파이 없이도 할 수 있습니다", ui.T->quiet);
+            ui_words(376, 260, "Games on the device work without it", ui.T->quiet);
         }
         break;
     }
@@ -199,9 +199,9 @@ void ui_wifi_screen(const char *head)
 const char *ui_blue_word(void)
 {
     switch (foil_blue_state()) {
-    case FOIL_BLUE_NONE: return "없음";
-    case FOIL_BLUE_PAIRING: case FOIL_BLUE_ASKING: return "연결 중";
-    default: return foil_blue_known() ? "연결됨" : "연결 안 됨";
+    case FOIL_BLUE_NONE: return "None";
+    case FOIL_BLUE_PAIRING: case FOIL_BLUE_ASKING: return "Connecting";
+    default: return foil_blue_known() ? "Connected" : "Not connected";
     }
 }
 
@@ -218,7 +218,7 @@ void ui_blue_act(int which)
 /* A picture, a line, two quiet lines and one thing to press. */
 static void blue_offer(const char *line, const char *words, const char *press, int which)
 {
-    title("블루투스");
+    title("Bluetooth");
     ringed(&foil_icon_blue, 88, ui.T->quiet);
     ui_line(166, 340, line, &foil_bold_25, ui.T->ink);
     ui_words(208, 320, words, ui.T->quiet);
@@ -231,41 +231,41 @@ void ui_blue_screen(void)
     rim = NULL;
     switch (foil_blue_state()) {
     case FOIL_BLUE_PAIRING:
-        title("블루투스 연결");
+        title("Pair by Bluetooth");
         ringed(&foil_icon_blue, 104, ui.T->ink);
         ui_spinner(BASE / 2 - 46, 90, 92);
         ui_line(200, 340, foil_blue_name(), &foil_bold_25, ui.T->ink);
-        ui_words(244, 340, "휴대폰 설정의 블루투스에서\n이 이름을 누릅니다", ui.T->quiet);
-        ui_words(312, 300, "연결할지 물어보면\n허용합니다", ui.T->quiet);
+        ui_words(244, 340, "Open Bluetooth in the phone's\nSettings and tap this name", ui.T->quiet);
+        ui_words(312, 300, "Allow pairing\nwhen it asks", ui.T->quiet);
         ui_lead(&foil_icon_stop);
-        ui_link(380, "취소", ACT(A_BLUE, BLUE_STOP));
+        ui_link(380, "Cancel", ACT(A_BLUE, BLUE_STOP));
         break;
     case FOIL_BLUE_ASKING:
-        title("블루투스");
+        title("Bluetooth");
         ringed(&foil_icon_blue, 148, ui.T->ink);
         ui_spinner(BASE / 2 - 46, 134, 92);
-        ui_words(244, 300, "휴대폰에 시간을 묻고 있습니다", ui.T->quiet);
+        ui_words(244, 300, "Asking the phone the time", ui.T->quiet);
         break;
     case FOIL_BLUE_IDLE:
-        done("블루투스", foil_blue_told() ? "시간을 맞췄습니다" : "휴대폰과 연결되었습니다", "켤 때마다 스스로 맞춥니다");
+        done("Bluetooth", foil_blue_told() ? "The clock is set" : "Paired with a phone", "Set again at every start");
         ui_lead(&foil_icon_clock);
-        ui_button(118, 300, 230, 60, "시간 맞추기", ACT(A_BLUE, BLUE_ASK));
+        ui_button(118, 300, 230, 60, "Sync time", ACT(A_BLUE, BLUE_ASK));
         ui_lead(&foil_icon_stop);
-        ui_link(372, "연결 지우기", ACT(A_BLUE, BLUE_FORGET));
+        ui_link(372, "Forget the phone", ACT(A_BLUE, BLUE_FORGET));
         break;
     case FOIL_BLUE_LOST:
-        blue_offer("시간을 받지 못했습니다", "휴대폰의 블루투스를 켜고\n가까이에 둡니다", "다시 시도", foil_blue_known() ? BLUE_ASK : BLUE_PAIR);
+        blue_offer("No time came", "Turn on the phone's Bluetooth\nand keep it close", "Try again", foil_blue_known() ? BLUE_ASK : BLUE_PAIR);
         if (!foil_blue_known()) break;
         ui_lead(&foil_icon_again);
-        ui_link(372, "새로 연결", ACT(A_BLUE, BLUE_PAIR));
+        ui_link(372, "Pair anew", ACT(A_BLUE, BLUE_PAIR));
         break;
     case FOIL_BLUE_NONE:
-        title("블루투스");
+        title("Bluetooth");
         ringed(&foil_icon_blue, 148, ui.T->quiet);
-        ui_words(244, 300, "이 기기에는 블루투스가 없습니다", ui.T->quiet);
+        ui_words(244, 300, "This device has no Bluetooth", ui.T->quiet);
         break;
     default:
-        blue_offer("휴대폰을 연결합니다", "와이파이가 없어도\n휴대폰이 시간을 알려 줍니다", "연결하기", BLUE_PAIR);
+        blue_offer("Pair your phone", "It tells the device the time,\nno Wi-Fi needed", "Pair", BLUE_PAIR);
         break;
     }
 }
@@ -279,56 +279,56 @@ static void hub_typed(const char *text)
 
 void ui_hub_type(void)
 {
-    ui_keys_begin_latin("허브 주소", foil_hub_address(), hub_typed);
+    ui_keys_begin_latin("Hub address", foil_hub_address(), hub_typed);
     ui_go(S_KEYS);
 }
 
 void ui_hub_screen(void)
 {
     rim = NULL;
-    if (foil_wifi_state() != FOIL_WIFI_UP) return ui_wifi_screen("허브");
+    if (foil_wifi_state() != FOIL_WIFI_UP) return ui_wifi_screen("Hub");
     switch (foil_hub_state()) {
-    case FOIL_HUB_ASKING: waiting("허브", "허브에 연결하고 있습니다"); break;
+    case FOIL_HUB_ASKING: waiting("Hub", "Asking the hub"); break;
     case FOIL_HUB_WAITING:
-        title("기기 연결");
+        title("Pair device");
         qr(foil_hub_pair_qr(), 90, 168);
-        ui_words(296, 300, "휴대폰으로 찍어 승인해 주세요", ui.T->quiet);
+        ui_words(296, 300, "Scan with your phone to allow", ui.T->quiet);
         lv_obj_align(ui_text(ui.root, foil_hub_pair_code(), ui_font(42), ui.T->ink), LV_ALIGN_TOP_MID, 0, ui.y + P(332));
         ui_lead(&foil_icon_stop);
-        ui_link(394, "취소", ACT(A_HUB_FORGET, 0));
+        ui_link(394, "Cancel", ACT(A_HUB_FORGET, 0));
         break;
     case FOIL_HUB_READY:
-        done("허브", foil_hub_address(), "이 기기가 연결되었습니다");
+        done("Hub", foil_hub_address(), "This device is paired");
         ui_lead(&foil_icon_store);
-        ui_button(118, 300, 230, 60, "스토어 열기", ACT(A_GO, S_STORE));
+        ui_button(118, 300, 230, 60, "Open store", ACT(A_GO, S_STORE));
         ui_lead(&foil_icon_stop);
-        ui_link(372, "연결 끊기", ACT(A_HUB_FORGET, 0));
+        ui_link(372, "Disconnect", ACT(A_HUB_FORGET, 0));
         break;
     case FOIL_HUB_NONE:
-        title("허브");
+        title("Hub");
         if (!foil_hub_address()[0]) {
-            ui_line(160, 320, "허브 주소가 없습니다", &foil_bold_25, ui.T->ink);
-            ui_words(202, 300, "게임을 받아 올 허브의\n주소를 입력합니다", ui.T->quiet);
+            ui_line(160, 320, "No hub address", &foil_bold_25, ui.T->ink);
+            ui_words(202, 300, "Type the address of the hub\nyour games come from", ui.T->quiet);
             ui_lead(&foil_icon_keys);
-            ui_button(118, 300, 230, 60, "주소 입력", ACT(A_HUB_ADDRESS, 0));
+            ui_button(118, 300, 230, 60, "Type address", ACT(A_HUB_ADDRESS, 0));
             ui_lead(&foil_icon_phone);
-            ui_link(372, "휴대폰으로 설정", ACT(A_WIFI_SETUP, 0));
+            ui_link(372, "Set up by phone", ACT(A_WIFI_SETUP, 0));
             break;
         }
-        ui_line(160, 320, "이 기기를 허브에 연결합니다", &foil_bold_25, ui.T->ink);
+        ui_line(160, 320, "Connect this device to the hub", &foil_bold_25, ui.T->ink);
         lv_obj_align(ui_chip(ui.root, foil_hub_address(), ui.T->card, ui.T->quiet), LV_ALIGN_TOP_MID, 0, ui.y + P(208));
         ui_lead(&foil_icon_link);
-        ui_button(128, 300, 210, 60, "기기 연결", ACT(A_PAIR, 0));
-        ui_link(372, "주소 바꾸기", ACT(A_HUB_ADDRESS, 0));
+        ui_button(128, 300, 210, 60, "Pair device", ACT(A_PAIR, 0));
+        ui_link(372, "Change address", ACT(A_HUB_ADDRESS, 0));
         break;
     default:
-        title("허브");
-        ui_line(160, 320, foil_hub_state() == FOIL_HUB_DENIED ? "승인되지 않았습니다" : "허브에 연결할 수 없습니다", &foil_bold_25,
+        title("Hub");
+        ui_line(160, 320, foil_hub_state() == FOIL_HUB_DENIED ? "Pairing was refused" : "The hub is out of reach", &foil_bold_25,
                 ui.T->ink);
         ui_words(202, 300, foil_hub_error(), ui.T->quiet);
         ui_lead(&foil_icon_again);
-        ui_button(128, 300, 210, 60, "다시 시도", ACT(A_PAIR, 0));
-        ui_link(372, "주소 바꾸기", ACT(A_HUB_ADDRESS, 0));
+        ui_button(128, 300, 210, 60, "Try again", ACT(A_PAIR, 0));
+        ui_link(372, "Change address", ACT(A_HUB_ADDRESS, 0));
         break;
     }
 }
@@ -337,7 +337,7 @@ void ui_hub_screen(void)
 static const struct {
     const char *id, *name;
     const lv_image_dsc_t *image;
-} SYSTEMS[] = {{"gb", "게임보이", &foil_sys_gb}, {"gbc", "게임보이 컬러", &foil_sys_gbc}, {"nes", "패미컴", &foil_sys_nes}, {"w4", "홈브류", &foil_sys_w4}};
+} SYSTEMS[] = {{"gb", "Game Boy", &foil_sys_gb}, {"gbc", "Game Boy Color", &foil_sys_gbc}, {"nes", "NES", &foil_sys_nes}, {"w4", "Homebrew", &foil_sys_w4}};
 enum { SYSTEM_COUNT = sizeof SYSTEMS / sizeof *SYSTEMS };
 static int shop; /* which of them is open */
 static int page, art_seen;
@@ -364,7 +364,7 @@ static void found(const char *text)
 void ui_store_find(void)
 {
     shop = -1;
-    ui_keys_begin("검색", "", found);
+    ui_keys_begin("Search", "", found);
     ui_go(S_KEYS);
 }
 
@@ -377,7 +377,7 @@ void ui_shop_find(int clear)
         ui_again();
         return;
     }
-    ui_keys_begin("검색", foil_store_query(), found);
+    ui_keys_begin("Search", foil_store_query(), found);
     ui_go(S_KEYS);
 }
 
@@ -485,7 +485,7 @@ void ui_store_screen(void)
     rim = NULL;
     if (!shelf_ready()) foil_store_shelf(SYSTEMS[store_at].id, shelf_order);
     if (!shelf_ready() || !can_browse()) {
-        if (foil_wifi_state() != FOIL_WIFI_UP) return ui_wifi_screen("스토어");
+        if (foil_wifi_state() != FOIL_WIFI_UP) return ui_wifi_screen("Store");
         if (foil_hub_state() != FOIL_HUB_READY) return ui_hub_screen();
     }
     art_seen = foil_art_arrivals();
@@ -503,8 +503,8 @@ void ui_store_screen(void)
     ui_press(all, BUTTER, ACT(A_SHOP, store_at));
     lv_obj_set_ext_click_area(all, P(6));
     char words[48];
-    if (ready && foil_store_total()) snprintf(words, sizeof words, ui_word("목록 %d"), foil_store_total());
-    else snprintf(words, sizeof words, "%s", ui_word("목록"));
+    if (ready && foil_store_total()) snprintf(words, sizeof words, ui_word("List %d"), foil_store_total());
+    else snprintf(words, sizeof words, "%s", ui_word("List"));
     lv_obj_t *in = ui_group(all, 6);
     lv_obj_add_flag(in, LV_OBJ_FLAG_EVENT_BUBBLE);
     ui_icon(in, &foil_icon_bars, ui.T->ink);
@@ -515,21 +515,21 @@ void ui_store_screen(void)
     const int count = again ? own_games(-1) : ready ? shelf_count() : 0;
     if (again) {
         lv_obj_t *line = ui_group(ui.root, 8);
-        small_button(line, true, "허브에 다시 연결", ACT(A_PAIR, 1));
+        small_button(line, true, "Pair again", ACT(A_PAIR, 1));
         lv_obj_align(line, LV_ALIGN_TOP_MID, 0, ui.y + P(count ? 204 : 330));
-        if (!count) ui_words(232, 300, "허브에 한 번 더 연결하면\n홈브류를 받을 수 있습니다", ui.T->quiet);
+        if (!count) ui_words(232, 300, "Pair with the hub once more\nto get homebrew", ui.T->quiet);
     } else if (ready && foil_store_count()) {
         lv_obj_t *kinds = ui_group(ui.root, 8);
-        small_button(kinds, shelf_order == FOIL_BY_RATING, "추천", ACT(A_SHELF, 0));
-        small_button(kinds, shelf_order == FOIL_BY_AGE, "새 게임", ACT(A_SHELF, 1));
+        small_button(kinds, shelf_order == FOIL_BY_RATING, "Top rated", ACT(A_SHELF, 0));
+        small_button(kinds, shelf_order == FOIL_BY_AGE, "New", ACT(A_SHELF, 1));
         lv_obj_align(kinds, LV_ALIGN_TOP_MID, 0, ui.y + P(204));
     } else if (count) {
-        ui_line(212, 300, "이 기기에 있는 게임", &foil_text_20, ui.T->quiet);
+        ui_line(212, 300, "On this device", &foil_text_20, ui.T->quiet);
     }
     if (foil_store_getting() >= 0) rim = ui_rim(foil_store_progress());
     if (!count && !again) {
         if (!ready && !failed) ui_spinner(BASE / 2 - 28, 262, 56);
-        ui_words(ready || failed ? 268 : 336, 300, failed ? "목록을 불러오지 못했습니다" : ready ? "허브에 게임을 넣으면\n여기에 나타납니다" : foil_store_getting() >= 0 ? "다운로드가 끝나면\n목록을 불러옵니다" : "목록을 불러오고 있습니다", ui.T->quiet);
+        ui_words(ready || failed ? 268 : 336, 300, failed ? "The list did not arrive" : ready ? "Add Game Boy or custom\ngames on the hub" : foil_store_getting() >= 0 ? "The list loads when\nthe download is done" : "Getting the list", ui.T->quiet);
     }
     const int pages = (count + ON_SHELF - 1) / ON_SHELF;
     if (shelf_at >= pages) shelf_at = 0;
@@ -593,30 +593,30 @@ void ui_shop_screen(void)
     /* Read first: a poster that lands while the cards are built must still bring a redraw. */
     art_seen = foil_art_arrivals();
 
-    const char *head = foil_store_query()[0] ? foil_store_query() : shop < 0 ? "스토어" : SYSTEMS[shop].name;
+    const char *head = foil_store_query()[0] ? foil_store_query() : shop < 0 ? "Store" : SYSTEMS[shop].name;
     if (!can_browse()) {
-        if (foil_wifi_state() != FOIL_WIFI_UP) return ui_wifi_screen("스토어");
+        if (foil_wifi_state() != FOIL_WIFI_UP) return ui_wifi_screen("Store");
         if (foil_hub_state() != FOIL_HUB_READY) return ui_hub_screen();
     }
     if (repair(shop)) {
         title(head);
-        ui_line(160, 320, "홈브류", &foil_bold_25, ui.T->ink);
-        ui_words(202, 300, "허브에 한 번 더 연결하면\n홈브류를 받을 수 있습니다", ui.T->quiet);
+        ui_line(160, 320, "Homebrew", &foil_bold_25, ui.T->ink);
+        ui_words(202, 300, "Pair with the hub once more\nto get homebrew", ui.T->quiet);
         ui_lead(&foil_icon_link);
-        ui_button(128, 300, 210, 60, "다시 연결", ACT(A_PAIR, 1));
+        ui_button(128, 300, 210, 60, "Connect again", ACT(A_PAIR, 1));
         return;
     }
     switch (foil_store_state()) {
     case FOIL_STORE_IDLE:
         foil_store_refresh();
         /* fall through */
-    case FOIL_STORE_LOADING: waiting(head, "목록을 불러오고 있습니다"); return;
+    case FOIL_STORE_LOADING: waiting(head, "Getting the list"); return;
     case FOIL_STORE_FAILED:
         title(head);
-        ui_line(160, 320, "목록을 불러오지 못했습니다", &foil_bold_25, ui.T->ink);
+        ui_line(160, 320, "The list did not arrive", &foil_bold_25, ui.T->ink);
         ui_words(202, 300, foil_hub_error(), ui.T->quiet);
         ui_lead(&foil_icon_again);
-        ui_button(128, 300, 210, 60, "다시 시도", ACT(A_REFRESH, 0));
+        ui_button(128, 300, 210, 60, "Try again", ACT(A_REFRESH, 0));
         return;
     default: break;
     }
@@ -648,12 +648,12 @@ void ui_shop_screen(void)
         }
         lv_obj_align(row, LV_ALIGN_TOP_MID, 0, ui.y + P(400));
     } else if (foil_store_query()[0]) {
-        ui_line(190, 320, "검색 결과가 없습니다", &foil_bold_25, ui.T->ink);
+        ui_line(190, 320, "No game by that name", &foil_bold_25, ui.T->ink);
     } else {
-        ui_line(180, 320, "받을 수 있는 게임이 없습니다", &foil_bold_25, ui.T->ink);
-        ui_words(222, 300, "허브에 게임을 넣으면\n여기에 나타납니다", ui.T->quiet);
+        ui_line(180, 320, "No games to get", &foil_bold_25, ui.T->ink);
+        ui_words(222, 300, "Add Game Boy or custom\ngames on the hub", ui.T->quiet);
         ui_lead(&foil_icon_again);
-        ui_button(128, 306, 210, 60, "새로 고침", ACT(A_REFRESH, 0));
+        ui_button(128, 306, 210, 60, "Refresh", ACT(A_REFRESH, 0));
     }
     /* The right rim looks for a game by name; with words in, the same tab takes them out again. */
     const bool found = foil_store_query()[0] != 0;
@@ -669,7 +669,7 @@ void ui_net_tick(void)
         char file[112];
         foil_store_arrived(file);
         for (int i = 0; i < foil_game_count; i++) {
-            if (!strcmp(foil_games[i].file, file)) ui_notice(&foil_icon_games, "게임을 추가했습니다", foil_games[i].name, ACT(A_DETAIL, i), CHIME_DONE, false);
+            if (!strcmp(foil_games[i].file, file)) ui_notice(&foil_icon_games, "Game added", foil_games[i].name, ACT(A_DETAIL, i), CHIME_DONE, false);
         }
     }
     /* Games were packed, or a picture was found in one. */

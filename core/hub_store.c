@@ -412,7 +412,7 @@ static void load_list(bool behind)
     if (apps && !known) {
         /* The hub would answer with the apps of what it takes this device for. */
         net.store = FOIL_STORE_FAILED;
-        say("홈브류를 받으려면 허브에 다시 연결해야 합니다.");
+        say("Pair with the hub again to get homebrew.");
         unlock();
         return;
     }
@@ -515,8 +515,8 @@ static void load_list(bool behind)
         free(entries);
         net.store = FOIL_STORE_FAILED;
         /* A hub without a retro folder answers 404: paired all the same. */
-        if (status == 404 && apps) say("허브에 홈브류가 준비되어 있지 않습니다.");
-        else if (status == 404) say("허브에 레트로 게임이 준비되어 있지 않습니다.");
+        if (status == 404 && apps) say("The hub has no homebrew ready.");
+        else if (status == 404) say("The hub has no retro games ready.");
         else if (status == 200) say(SAY_BROKEN);
         else refused(status);
     }
@@ -639,11 +639,11 @@ static void fetch(void)
         keep(net.arrived, sizeof net.arrived, e.item.file);
         net.progress = 100;
     } else if (!cancelled) {
-        if (f.disk_full) say("게임을 저장하지 못했습니다. 저장 공간을 확인해 주세요.");
+        if (f.disk_full) say("The game could not be saved. Please check the storage.");
         else if (status == 401 || status == 403) hub_fails(FOIL_HUB_DENIED, SAY_DENIED);
-        else if (other) say("파일이 손상되어 삭제했습니다. 다시 받아 주세요.");
-        else if (status == 404) say("허브에서 이 게임을 찾지 못했습니다. 목록을 새로 고쳐 주세요.");
-        else say("다운로드를 완료하지 못했습니다. 다시 시도해 주세요.");
+        else if (other) say("The file was damaged and removed. Please get it again.");
+        else if (status == 404) say("The hub no longer has this game. Please refresh the list.");
+        else say("The download did not finish. Please try again.");
     }
     net.getting = -1;
     net.cancel = false;
@@ -846,9 +846,9 @@ bool foil_store_get(int index)
     } else if (!online) {
         say(SAY_OFFLINE);
     } else if (!there) {
-        say("SD카드가 없습니다. 저장 공간에서 저장 위치를 바꿔 주세요.");
+        say("No SD card. Change where games go in Storage.");
     } else if (free_bytes < (uint64_t) net.entries[index].item.size + SPARE_BYTES) {
-        say("저장 공간이 부족합니다. 게임을 삭제한 뒤 다시 시도해 주세요.");
+        say("Not enough storage. Delete a game and try again.");
     } else {
         net.getting = index;
         net.cancel = false;
@@ -993,9 +993,9 @@ static const char *fetch_update(bool *again)
     uint64_t total = 0, room = 0;
     port_storage_usage(&total, &room);
     const uint32_t mine = port_update_size();
-    if (!mine) return "이 기기에서는\n업데이트할 수 없습니다";
-    if (!u.size || strlen(u.sha) != 64) return "허브의 업데이트 정보가\n올바르지 않습니다";
-    if (room < (uint64_t) u.size + UPDATE_SPARE) return "저장 공간이 부족합니다.\n5MB를 비워 주세요";
+    if (!mine) return "This device cannot\nbe updated here";
+    if (!u.size || strlen(u.sha) != 64) return "The hub's update\nis not complete";
+    if (room < (uint64_t) u.size + UPDATE_SPARE) return "Not enough room.\nMake 5 MB free";
     /* A small board may not have room for both. Then a new version that does not start is mended over USB. */
     const bool both = room >= (uint64_t) u.size + mine + UPDATE_SPARE;
 
@@ -1005,7 +1005,7 @@ static const char *fetch_update(bool *again)
     const call_t c = call_now();
     image_t i = {.a = {.epoch = c.epoch}, .size = u.size, .share = both ? COPY_FROM : 100, .file = fopen(path, "wb")};
     const int64_t began = port_us();
-    if (!i.file) return "저장 공간에\n쓰지 못했습니다";
+    if (!i.file) return "Could not write\nto the storage";
     foil_sha256_begin(&i.sum);
     snprintf(call, sizeof call, "/api/homebrew/%s/download", u.id);
     const int status = hub_call(&c, "GET", call, NULL, image_piece, stop_stale, &i);
@@ -1017,20 +1017,20 @@ static const char *fetch_update(bool *again)
     lock();
     *again = c.epoch == net.epoch;
     unlock();
-    if (!closed || status != 200 || i.received != i.size) return "다운로드하지 못했습니다.\n다시 시도해 주세요";
-    if (strcasecmp(sum, u.sha)) return "받은 파일이\n손상되었습니다";
+    if (!closed || status != 200 || i.received != i.size) return "The download failed.\nTry again";
+    if (strcasecmp(sum, u.sha)) return "The file came\nbroken";
     *again = false;
 
     update_path("old.bin", path, sizeof path);
     const int64_t copying = port_us();
-    if (both && !port_update_keep(path, digest, keep_progress)) return "지금 버전을\n보관하지 못했습니다";
+    if (both && !port_update_keep(path, digest, keep_progress)) return "This version could\nnot be kept aside";
     if (both) note_speed("copy", mine, port_us() - copying, port_us() - copying);
     hex(digest, old);
     if (!both) old[0] = 0;
     /* The first updater knew only an address and fetched from it; the lines for it stay. */
     const int n = snprintf(body, sizeof body, "step=install\nnew=%s\nold=%s\nurl=%s%s\ntoken=%s\nsha256=%s\n", sum, old, hub, call, token, sum);
     snprintf(path, sizeof path, "%s/config/update.conf", port_data_dir());
-    if (n <= 0 || (size_t) n >= sizeof body || !foil_write_file(path, body, (size_t) n)) return "저장 공간에\n쓰지 못했습니다";
+    if (n <= 0 || (size_t) n >= sizeof body || !foil_write_file(path, body, (size_t) n)) return "Could not write\nto the storage";
     return NULL;
 }
 
@@ -1066,7 +1066,7 @@ static void get_update(void)
                 usleep(100000);
             }
         }
-        error = "허브 연결을 확인해\n주세요";
+        error = "Please check the hub\nconnection";
         if (look_for_update(true)) {
             foil_update_t u;
             foil_update_state(&u);
@@ -1108,7 +1108,7 @@ void step_update(void)
     lock();
     upd.checking = false;
     upd.failed = true;
-    upd.why = up ? "허브 연결을 확인해\n주세요" : "와이파이 연결을\n확인해 주세요";
+    upd.why = up ? "Please check the hub\nconnection" : "Please check the Wi-Fi\nconnection";
     unlock();
 }
 
@@ -1149,7 +1149,7 @@ const char *foil_update_settle(void)
     drop_update();
     snprintf(path, sizeof path, "%s/config/update.conf", port_data_dir());
     remove(path);
-    if (!strcmp(step, "trying")) return "업데이트를 마쳤습니다";
-    if (!strcmp(step, "restored")) return "새 버전이 켜지지 않아\n이전 버전으로\n되돌렸습니다";
-    return "업데이트를 설치하지\n못했습니다. 이전 버전을\n그대로 사용합니다";
+    if (!strcmp(step, "trying")) return "The update is in";
+    if (!strcmp(step, "restored")) return "The new version did\nnot start, so the old\none is back";
+    return "The update was not\ninstalled. This is\nstill the old version";
 }

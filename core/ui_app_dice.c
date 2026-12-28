@@ -50,7 +50,7 @@ static void dice_screen(void)
     static const int SIDE[MOST] = {150, 128, 100}, GAP = 14;
     static const int8_t AT[PIPS][2] = {{-1, -1}, {-1, 0}, {-1, 1}, {0, 0}, {1, -1}, {1, 0}, {1, 1}};
     const int side = SIDE[dice.count - 1], left = (BASE - side * dice.count - GAP * (dice.count - 1)) / 2;
-    ui_head("주사위");
+    ui_head("Dice");
     for (int d = 0; d < dice.count; d++) {
         lv_obj_t *o = ui_box(ui.root, left + d * (side + GAP), 176 - side / 2, side, side, ui.T->card, side / 5);
         ui_press(o, BUTTER, ACT(A_TOOL, THROW));
@@ -84,4 +84,4 @@ static void dice_tick(bool showing)
     show();
 }
 
-const ui_app_t ui_app_dice = {&foil_icon_dice, "주사위", dice_screen, dice_key, dice_tick, NULL, NULL, NULL};
+const ui_app_t ui_app_dice = {&foil_icon_dice, "Dice", dice_screen, dice_key, dice_tick, NULL, NULL, NULL};

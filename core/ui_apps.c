@@ -15,9 +15,9 @@ static const struct {
     const lv_image_dsc_t *image;
     const ui_app_t *way[WAYS];
 } RING[APP_SLOTS] = {
-    {"메모", &foil_icon_note, {&ui_app_note, &ui_app_rec, &ui_app_todo}},
-    {"시계", &foil_icon_alarm, {&ui_app_alarm, &ui_app_days, &ui_app_world}},
-    {"타이머", &foil_icon_timer, {&ui_app_timer, &ui_app_watch, &ui_app_pomo, &ui_app_count}},
+    {"Notes", &foil_icon_note, {&ui_app_note, &ui_app_rec, &ui_app_todo}},
+    {"Clock", &foil_icon_alarm, {&ui_app_alarm, &ui_app_days, &ui_app_world}},
+    {"Timer", &foil_icon_timer, {&ui_app_timer, &ui_app_watch, &ui_app_pomo, &ui_app_count}},
     {.way = {&ui_app_weather}},
     {.way = {&ui_app_calc}},
     {.way = {&ui_app_ftp}},
@@ -87,20 +87,20 @@ bool ui_apps_choose(int which)
 
 /* In the order of the ring. */
 static const char *const ABOUT[APP_SLOTS] = {
-    "메모, 음성 메모,\n할 일을 관리합니다",
-    "알람, 달력,\n세계 시간을 봅니다",
-    "타이머, 스톱워치,\n뽀모도로, 카운터",
-    "지금 날씨와\n몇 시간 뒤 하늘",
-    "기본 사칙연산과\n공학용 계산기",
-    "와이파이 FTP로\n파일을 주고받습니다",
-    "다른 컴퓨터에\n접속합니다",
-    "주사위, 손전등",
+    "Notes, voice memos\nand to-do list",
+    "Alarms, calendar\nand world clocks",
+    "Timer, stopwatch,\npomodoro, counter",
+    "The sky now and\nin a few hours",
+    "Standard and\nscientific calculator",
+    "Transfer files over\nWi-Fi FTP",
+    "Sign in to\nanother computer",
+    "Dice and flashlight",
 };
 
 void ui_apps_screen(void)
 {
     for (int i = 0; i < APP_SLOTS; i++) ui_ring_disc(i, i == at, image_of(i), ACT(A_APP, i));
-    const ui_ring_item_t it = {.image = image_of(at), .name = RING[at].name ? RING[at].name : RING[at].way[0]->name, .value = "", .hint = "열기", .about = ABOUT[at], .action = ACT(A_APP, at)};
+    const ui_ring_item_t it = {.image = image_of(at), .name = RING[at].name ? RING[at].name : RING[at].way[0]->name, .value = "", .hint = "Open", .about = ABOUT[at], .action = ACT(A_APP, at)};
     ui_ring_lens(&it);
 }
 
@@ -141,7 +141,7 @@ void ui_app_trash(int key)
     lv_obj_set_style_bg_color(tab, C(ALERT), 0);
     lv_obj_set_style_image_recolor(lv_obj_get_child(tab, 0), lv_color_white(), 0);
     ui_foot(392);
-    ui_line(410, 250, "한 번 더 누르면 삭제됩니다", &foil_text_20, ui_frame_mark());
+    ui_line(410, 250, "Press again to delete", &foil_text_20, ui_frame_mark());
 }
 
 void ui_app_empty(const lv_image_dsc_t *image, const char *words)

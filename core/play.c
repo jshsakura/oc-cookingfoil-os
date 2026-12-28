@@ -143,7 +143,7 @@ static bool open_game(void)
 {
     engine = foil_engine_for(game_path);
     if (!engine) {
-        foil_engine_fail("실행할 수 없는 파일입니다");
+        foil_engine_fail("This file cannot run");
         return false;
     }
     /* A picture over the whole glass takes 434 KB, so each game gets only what it shows. */
@@ -159,7 +159,7 @@ static bool open_game(void)
     if (want_resume) engine->resume();
     if (!speaker(true)) {
         engine->close();
-        foil_engine_fail("소리를 켜지 못했습니다");
+        foil_engine_fail("The sound did not start");
         return false;
     }
     return true;

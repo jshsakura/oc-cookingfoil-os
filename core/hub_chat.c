@@ -177,11 +177,11 @@ bool step_chat(void)
     char reply[REPLY_MAX] = "";
     if (status == 200 && f.a.text && foil_json_string(foil_json_member(f.a.text + f.line, "reply"), reply, sizeof reply) && reply[0]) finish(FOIL_CHAT_DONE, reply);
     else if (status == 0) finish(FOIL_CHAT_FAILED, SAY_UNREACHABLE);
-    else if (status == 404) finish(FOIL_CHAT_FAILED, "이 허브는 아직 대화를 지원하지 않습니다");
-    else if (status == 503) finish(FOIL_CHAT_FAILED, "허브에 대화 모델이 설정되지 않았습니다");
+    else if (status == 404) finish(FOIL_CHAT_FAILED, "This hub cannot talk yet");
+    else if (status == 503) finish(FOIL_CHAT_FAILED, "The hub has no model set up to talk");
     else if (status == 429) finish(FOIL_CHAT_FAILED, SAY_BUSY);
     else if (status == 401 || status == 403) finish(FOIL_CHAT_FAILED, SAY_DENIED);
-    else finish(FOIL_CHAT_FAILED, "답변을 받지 못했습니다. 잠시 후 다시 시도해 주세요");
+    else finish(FOIL_CHAT_FAILED, "No answer came. Ask again in a moment");
     free(f.a.text);
     return true;
 }

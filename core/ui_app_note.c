@@ -82,7 +82,7 @@ static void written(const char *text)
         if (notes.open >= 0) snprintf(name, sizeof name, "%s", notes.name[notes.open]);
         else next_name(name);
         note_path(name, path, sizeof path);
-        if (!foil_write_file(path, text, strlen(text))) return ui_fail("저장하지 못했습니다. 저장 공간을 확인해 주세요");
+        if (!foil_write_file(path, text, strlen(text))) return ui_fail("Could not save. Please check the storage");
         look();
         if (notes.open >= 0) snprintf(notes.text, sizeof notes.text, "%s", text);
     }
@@ -93,11 +93,11 @@ static void note_key(int key)
 {
     char path[200];
     if (key == N_ADD) {
-        ui_keys_begin_long("새 메모", "", written);
+        ui_keys_begin_long("New note", "", written);
         return ui_go(S_KEYS);
     }
     if (key == N_EDIT) {
-        ui_keys_begin_long("메모", notes.text, written);
+        ui_keys_begin_long("Notes", notes.text, written);
         return ui_go(S_KEYS);
     }
     if (key == N_REMIND) return ui_remind_ask('n', notes.text);
@@ -118,7 +118,7 @@ static void note_key(int key)
 
 static void one_note(void)
 {
-    lv_obj_t *l = ui_list("메모");
+    lv_obj_t *l = ui_list("Notes");
     lv_obj_t *card = ui_box(l, 0, 0, 342, 100, ui.T->card, R_LARGE);
     lv_obj_set_height(card, LV_SIZE_CONTENT);
     lv_obj_set_style_min_height(card, P(150), 0);
@@ -132,10 +132,10 @@ static void one_note(void)
     if (strlen(notes.text) < 396) {
         ui_press(card, ui.T->line, ACT(A_TOOL, N_EDIT));
         ui_lead(&foil_icon_keys);
-        ui_row(l, "편집", "", ACT(A_TOOL, N_EDIT));
+        ui_row(l, "Edit", "", ACT(A_TOOL, N_EDIT));
     }
     ui_lead(&foil_icon_clock);
-    ui_row(l, "미리 알림", ui_remind_when('n', notes.text), ACT(A_TOOL, N_REMIND));
+    ui_row(l, "Reminder", ui_remind_when('n', notes.text), ACT(A_TOOL, N_REMIND));
     ui_app_trash(N_DELETE);
 }
 
@@ -143,9 +143,9 @@ static void note_screen(void)
 {
     if (!notes.read) notes.open = -1, look();
     if (notes.open >= 0) return one_note();
-    lv_obj_t *l = ui_list("메모");
-    for (int i = 0; i < notes.count; i++) ui_row(l, notes.title[i][0] ? notes.title[i] : "빈 메모", "", ACT(A_TOOL, i));
-    if (!notes.count) ui_app_empty(&foil_icon_note, "오른쪽 + 버튼을 누르면\n메모를 추가할 수 있습니다");
+    lv_obj_t *l = ui_list("Notes");
+    for (int i = 0; i < notes.count; i++) ui_row(l, notes.title[i][0] ? notes.title[i] : "Empty note", "", ACT(A_TOOL, i));
+    if (!notes.count) ui_app_empty(&foil_icon_note, "Press the plus on the right\nto write a note");
     if (notes.count < NOTES) ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, N_ADD));
     ui_app_modes();
 }
@@ -164,7 +164,7 @@ static bool note_back(void)
     return true;
 }
 
-const ui_app_t ui_app_note = {&foil_icon_note, "메모", note_screen, note_key, note_tick, NULL, note_back, NULL};
+const ui_app_t ui_app_note = {&foil_icon_note, "Notes", note_screen, note_key, note_tick, NULL, note_back, NULL};
 
 /* ------------------------------------------------------------------ things to do */
 
@@ -209,7 +209,7 @@ static void todo_save(void)
     todo_path(path, sizeof path);
     const bool good = foil_write_file(path, all, n);
     free(all);
-    if (!good) ui_fail("저장하지 못했습니다. 저장 공간을 확인해 주세요");
+    if (!good) ui_fail("Could not save. Please check the storage");
 }
 
 static void todo_written(const char *text)
@@ -226,7 +226,7 @@ static void todo_written(const char *text)
 static void todo_key(int key)
 {
     if (key == T_ADD) {
-        ui_keys_begin("새 할 일", "", todo_written);
+        ui_keys_begin("New to-do", "", todo_written);
         return ui_go(S_KEYS);
     }
     if (key >= T_REMIND) return ui_remind_ask('t', todo.item[key - T_REMIND].text);
@@ -249,7 +249,7 @@ static void todo_screen(void)
 {
     if (!todo.read) todo_load();
     int done = 0;
-    lv_obj_t *l = ui_list("할 일");
+    lv_obj_t *l = ui_list("To-do");
     for (int i = 0; i < todo.count; i++) {
         done += todo.item[i].done;
         ui_lead(todo.item[i].done ? &foil_icon_check : &foil_icon_open);
@@ -270,11 +270,11 @@ static void todo_screen(void)
         lv_obj_set_style_image_recolor(lv_obj_get_child(badge, 0), C(INK), 0);
         lv_obj_set_style_text_color(lv_obj_get_child(front, 1), C(ui.T->quiet), 0);
     }
-    if (!todo.count) ui_app_empty(&foil_icon_todo, "오른쪽 + 버튼을 누르면\n할 일을 추가할 수 있습니다");
+    if (!todo.count) ui_app_empty(&foil_icon_todo, "Press the plus on the right\nto add something to do");
     /* Once everything is done there is only one thing left to do. */
     if (todo.count && done == todo.count) ui_app_trash(T_SWEEP);
     else ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, T_ADD));
     ui_app_modes();
 }
 
-const ui_app_t ui_app_todo = {&foil_icon_todo, "할 일", todo_screen, todo_key, NULL, NULL, NULL, NULL};
+const ui_app_t ui_app_todo = {&foil_icon_todo, "To-do", todo_screen, todo_key, NULL, NULL, NULL, NULL};

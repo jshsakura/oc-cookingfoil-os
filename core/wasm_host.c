@@ -13,7 +13,7 @@ bool foil_wasm_up(void)
                                        .realloc_func = (void *) foil_wasm_realloc,
                                        .free_func = (void *) foil_wasm_free},
     };
-    if (!up && !(up = wasm_runtime_full_init(&args))) foil_engine_fail("메모리가 부족합니다");
+    if (!up && !(up = wasm_runtime_full_init(&args))) foil_engine_fail("Out of memory");
     return up;
 }
 

@@ -7,8 +7,8 @@ static const struct {
     int minutes; /* ahead of Greenwich, in winter */
     summer_t summer;
 } ZONES[FOIL_ZONES] = {
-    {"서울", 540, NONE}, {"도쿄", 540, NONE}, {"베이징", 480, NONE}, {"싱가포르", 480, NONE}, {"방콕", 420, NONE}, {"두바이", 240, NONE},
-    {"파리", 60, EUROPE}, {"런던", 0, EUROPE}, {"뉴욕", -300, AMERICA}, {"시카고", -360, AMERICA}, {"로스앤젤레스", -480, AMERICA}, {"호놀룰루", -600, NONE},
+    {"Seoul", 540, NONE}, {"Tokyo", 540, NONE}, {"Beijing", 480, NONE}, {"Singapore", 480, NONE}, {"Bangkok", 420, NONE}, {"Dubai", 240, NONE},
+    {"Paris", 60, EUROPE}, {"London", 0, EUROPE}, {"New York", -300, AMERICA}, {"Chicago", -360, AMERICA}, {"Los Angeles", -480, AMERICA}, {"Honolulu", -600, NONE},
 };
 
 const char *foil_zone_name(int which) { return ZONES[which].name; }

@@ -791,11 +791,11 @@ void ui_size_words(uint64_t bytes, char *out, int size)
 
 const char *ui_system_words(const foil_game_t *game)
 {
-    if (strcmp(game->system, "nes") == 0) return "패미컴";
+    if (strcmp(game->system, "nes") == 0) return "NES";
     const char *dot = strrchr(game->file, '.');
-    if (dot && !strcasecmp(dot, ".bin")) return "펌웨어";
-    if (strcmp(game->system, "gb") != 0) return "홈브류";
-    return dot && (dot[3] == 'c' || dot[3] == 'C') ? "게임보이 컬러" : "게임보이";
+    if (dot && !strcasecmp(dot, ".bin")) return "Firmware";
+    if (strcmp(game->system, "gb") != 0) return "Homebrew";
+    return dot && (dot[3] == 'c' || dot[3] == 'C') ? "Game Boy Color" : "Game Boy";
 }
 
 /* A tab on the rim: the way back, the way to the menu, in a game or out of one. One shape for all.

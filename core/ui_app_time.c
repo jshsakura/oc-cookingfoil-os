@@ -68,7 +68,7 @@ static void span_draw(span_t *s, bool with_rim)
 static void go_button(const span_t *s, int key)
 {
     ui_lead(s->running ? &foil_icon_stop : &foil_icon_play);
-    ui_button(128, 300, 210, 60, s->running ? "멈춤" : s->left < s->whole ? "계속" : "시작", ACT(A_TOOL, key));
+    ui_button(128, 300, 210, 60, s->running ? "Stop" : s->left < s->whole ? "Resume" : "Start", ACT(A_TOOL, key));
 }
 
 /* ------------------------------------------------------------------ the stopwatch */
@@ -113,13 +113,13 @@ static void watch_key(int key)
 
 static void watch_screen(void)
 {
-    ui_head("스톱워치");
+    ui_head("Stopwatch");
     watch.time = ui_line(104, 400, "", ui_font(118), ui.T->ink);
     watch.tenth = ui_line(232, 200, "", ui_font(42), BUTTER);
     watch.shown = -1;
     watch_show();
     ui_lead(watch.running ? &foil_icon_stop : &foil_icon_play);
-    ui_button(128, 300, 210, 60, watch.running ? "멈춤" : watch.kept ? "계속" : "시작", ACT(A_TOOL, 0));
+    ui_button(128, 300, 210, 60, watch.running ? "Stop" : watch.kept ? "Resume" : "Start", ACT(A_TOOL, 0));
     ui_app_modes();
     if (!watch.running && watch.kept) {
         ui_rim_tab(false, &foil_icon_again, ACT(A_TOOL, 1));
@@ -134,7 +134,7 @@ static void watch_tick(bool showing)
     if (watch.running) lv_display_trigger_activity(NULL);
 }
 
-const ui_app_t ui_app_watch = {&foil_icon_watch, "스톱워치", watch_screen, watch_key, watch_tick, NULL, NULL, NULL};
+const ui_app_t ui_app_watch = {&foil_icon_watch, "Stopwatch", watch_screen, watch_key, watch_tick, NULL, NULL, NULL};
 
 /* ------------------------------------------------------------------ the timer */
 
@@ -164,18 +164,18 @@ static void timer_key(int key)
 static void timer_screen(void)
 {
     static const int MORE[3] = {1, 5, 10};
-    ui_head("타이머");
+    ui_head("Timer");
     span_draw(&timer, timer.running || timer.left < timer.whole);
     if (timer.rang) {
-        ui_line(240, 300, "시간이 다 되었습니다", &foil_text_20, ui.T->quiet);
+        ui_line(240, 300, "Time is up", &foil_text_20, ui.T->quiet);
         ui_lead(&foil_icon_check);
-        ui_button(128, 300, 210, 60, "확인", ACT(A_TOOL, T_CLEAR));
+        ui_button(128, 300, 210, 60, "OK", ACT(A_TOOL, T_CLEAR));
         return;
     }
     if (!timer.running) {
         for (int i = 0; i < 3; i++) {
             char words[16];
-            snprintf(words, sizeof words, "+%d%s", MORE[i], ui_word("분"));
+            snprintf(words, sizeof words, "+%d%s", MORE[i], ui_word("m"));
             lv_obj_t *more = ui_box(ui.root, 97 + i * 94, 234, 84, 48, ui.T->card, R_PILL);
             ui_press(more, ui.T->line, ACT(A_TOOL, MORE[i]));
             lv_obj_center(ui_text(more, words, &foil_text_20, ui.T->ink));
@@ -199,7 +199,7 @@ static void timer_tick(bool showing)
 
 static int64_t timer_due(void) { return timer.running ? timer.until : 0; }
 
-const ui_app_t ui_app_timer = {&foil_icon_timer, "타이머", timer_screen, timer_key, timer_tick, timer_due, NULL, NULL};
+const ui_app_t ui_app_timer = {&foil_icon_timer, "Timer", timer_screen, timer_key, timer_tick, timer_due, NULL, NULL};
 
 /* ------------------------------------------------------------------ the pomodoro */
 
@@ -207,7 +207,7 @@ enum { WORK, REST, LONG_REST };
 enum { P_GO, P_SKIP, P_CLEAR };
 enum { ROUNDS = 4 };
 static const int PHASE_MINUTES[3] = {25, 5, 15};
-static const char *const PHASE_NAME[3] = {"집중", "쉬는 시간", "긴 휴식"};
+static const char *const PHASE_NAME[3] = {"Focus", "Break", "Long break"};
 
 static struct {
     span_t span;
@@ -251,7 +251,7 @@ static void pomo_screen(void)
 {
     const span_t *s = &pomo.span;
     const bool begun = s->running || s->left < s->whole;
-    ui_head("뽀모도로");
+    ui_head("Pomodoro");
     span_draw(&pomo.span, begun);
     /* Which turn it is, then the four rounds as beads: full ones are behind. */
     lv_obj_t *row = ui_group(ui.root, 10);
@@ -287,4 +287,4 @@ static void pomo_tick(bool showing)
 
 static int64_t pomo_due(void) { return pomo.span.running ? pomo.span.until : 0; }
 
-const ui_app_t ui_app_pomo = {&foil_icon_tomato, "뽀모도로", pomo_screen, pomo_key, pomo_tick, pomo_due, NULL, NULL};
+const ui_app_t ui_app_pomo = {&foil_icon_tomato, "Pomodoro", pomo_screen, pomo_key, pomo_tick, pomo_due, NULL, NULL};

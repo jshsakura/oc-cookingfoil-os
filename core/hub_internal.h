@@ -107,11 +107,11 @@ static inline bool is_homebrew(const char *id) { return (!strncmp(id, "m-", 2) &
 /* The hub's last answer about homebrew, whole: the pages of the apps are read from it. */
 static inline void homebrew_path(char *out, size_t size) { snprintf(out, size, "%s/config/homebrew.json", port_data_dir()); }
 
-#define SAY_UNREACHABLE "허브에 연결하지 못했습니다. 주소와 네트워크를 확인해 주세요."
-#define SAY_DENIED "허브가 이 기기를 거절했습니다. 허브에서 기기 상태를 확인해 주세요."
-#define SAY_BUSY "허브에 요청이 많습니다. 잠시 후 다시 시도해 주세요."
-#define SAY_OFFLINE "와이파이에 연결되지 않았습니다."
-#define SAY_BROKEN "허브의 응답이 올바르지 않습니다. 주소를 확인해 주세요."
+#define SAY_UNREACHABLE "Cannot reach the hub. Check its address and the network."
+#define SAY_DENIED "The hub refused this device. Check its state on the hub."
+#define SAY_BUSY "The hub is busy. Try again in a moment."
+#define SAY_OFFLINE "Wi-Fi is not connected."
+#define SAY_BROKEN "The hub's answer is not right. Check the address."
 
 
 /* In hub.c. */

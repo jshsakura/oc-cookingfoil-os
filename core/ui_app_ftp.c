@@ -399,10 +399,10 @@ static void ftp_screen(void)
     wifi_seen = foil_wifi_state();
     const bool wifi = wifi_seen == FOIL_WIFI_UP;
     seen_transfers = atomic_load(&transfers);
-    lv_obj_t *l = ui_list("파일 서버");
+    lv_obj_t *l = ui_list("File server");
 
     if (!wifi && !on) {
-        ftp_note(l, wifi_seen == FOIL_WIFI_JOINING ? "와이파이에 연결하고 있습니다" : "와이파이에 연결한 뒤\n파일 서버를 켤 수 있습니다");
+        ftp_note(l, wifi_seen == FOIL_WIFI_JOINING ? "Joining Wi-Fi" : "Connect to Wi-Fi first\nto start the file server");
         return;
     }
 
@@ -411,7 +411,7 @@ static void ftp_screen(void)
     ui_press(btn, on ? ALERT : BUTTER_DOWN, ACT(A_TOOL, K_TOGGLE));
     lv_obj_t *row = ui_group(btn, 8);
     ui_icon(row, on ? &foil_icon_stop : &foil_icon_net, on ? 0xffffff : INK);
-    ui_text(row, on ? "서버 끄기" : "FTP 켜기", &foil_text_20, on ? 0xffffff : INK);
+    ui_text(row, on ? "Stop server" : "Start FTP", &foil_text_20, on ? 0xffffff : INK);
     lv_obj_center(row);
 
     if (on) {
@@ -419,12 +419,12 @@ static void ftp_screen(void)
         snprintf(addr, sizeof addr, "ftp://%s:%d", ip_text, FTP_PORT);
         snprintf(cnt, sizeof cnt, "%d", seen_transfers);
         ui_lead(&foil_icon_net);
-        ui_row(l, "주소", addr, NULL);
+        ui_row(l, "Address", addr, NULL);
         ui_lead(&foil_icon_box);
-        ui_row(l, "전송 횟수", cnt, NULL);
-        ftp_note(l, "익명 로그인으로 게임·세이브\n폴더에 바로 접속합니다");
+        ui_row(l, "Transfers", cnt, NULL);
+        ftp_note(l, "Connect anonymously to access\ngames and saves");
     } else {
-        ftp_note(l, "같은 와이파이의 PC나 폰에서\nUSB 없이 파일을 주고받습니다");
+        ftp_note(l, "Transfer files from a PC or phone\non the same Wi-Fi without USB");
     }
 }
 
@@ -454,4 +454,4 @@ static bool ftp_back(void)
     return false;
 }
 
-const ui_app_t ui_app_ftp = {&foil_icon_save, "파일 서버", ftp_screen, ftp_key, ftp_tick, NULL, ftp_back, NULL};
+const ui_app_t ui_app_ftp = {&foil_icon_save, "File server", ftp_screen, ftp_key, ftp_tick, NULL, ftp_back, NULL};

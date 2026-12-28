@@ -69,7 +69,7 @@ static bool nes_open(const char *path, const char *save)
     image = foil_rom_whole(path, ROM_MAX, &size);
     if (!image || !whole_cartridge(image, size)) {
         nes_close();
-        foil_engine_fail("게임 파일을 읽지 못했습니다");
+        foil_engine_fail("The game file could not be read");
         return false;
     }
     video = foil_big_alloc(VIDEO_BYTES);
@@ -77,12 +77,12 @@ static bool nes_open(const char *path, const char *save)
     nes = video && colors ? nes_init(SYS_DETECT, FOIL_RATE, true, NULL) : NULL;
     if (!nes) {
         nes_close();
-        foil_engine_fail("메모리가 부족합니다");
+        foil_engine_fail("Out of memory");
         return false;
     }
     if (!insert(path, size)) {
         nes_close();
-        foil_engine_fail("실행할 수 없는 파일입니다");
+        foil_engine_fail("This file cannot run");
         return false;
     }
     snprintf(sram_path, sizeof sram_path, "%s.sav", save);
@@ -197,7 +197,7 @@ static bool nes_resume(void)
 
 const foil_engine_t foil_engine_nes = {
     .id = "nes",
-    .label = "패미컴",
+    .label = "NES",
     .extensions = "nes",
     .width = NES_SCREEN_WIDTH,
     .height = NES_SCREEN_HEIGHT,

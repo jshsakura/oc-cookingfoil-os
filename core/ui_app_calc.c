@@ -44,7 +44,7 @@ static void calc_show(void)
 {
     char note[48] = "";
     if (calc.broken) {
-        snprintf(note, sizeof note, "%s", ui_word("계산할 수 없습니다"));
+        snprintf(note, sizeof note, "%s", ui_word("Math error"));
     } else if (calc.op) {
         char held[24];
         number_words(calc.held, held, sizeof held);
@@ -161,7 +161,7 @@ static void calc_screen(void)
                    {{"DEG", K_RAD}, {"%", K_PCT}, {"n!", K_FACT}, {"C", K_CLEAR}}};
 
     const bool dark = (ui.T->paper >> 8 & 255) < 128;
-    ui_head("계산기");
+    ui_head("Calculator");
     calc.show = ui_line(70, 330, "", ui_font(40), ui.T->ink);
     calc.note = ui_line(118, 300, "", &foil_text_20, ui.T->quiet);
     for (int row = 0; row < 4; row++) {
@@ -180,7 +180,7 @@ static void calc_screen(void)
     /* Mode switch pill at the bottom: standard <-> scientific. */
     lv_obj_t *mode = ui_box(ui.root, BASE / 2 - 64, 396, 128, 36, calc.sci ? BUTTER : ui.T->card, R_PILL);
     ui_press(mode, calc.sci ? BUTTER_DOWN : ui.T->line, ACT(A_TOOL, K_MODE));
-    lv_obj_center(ui_text(mode, calc.sci ? "기본" : "공학용", &foil_text_20, calc.sci ? INK : ui.T->ink));
+    lv_obj_center(ui_text(mode, calc.sci ? "Basic" : "Scientific", &foil_text_20, calc.sci ? INK : ui.T->ink));
 
     /* The answer is asked for on the right rim, across from the way back. */
     lv_obj_t *equals = ui_box(ui.root, BASE - 50, 191, 84, 84, BUTTER, R_PILL);
@@ -190,4 +190,4 @@ static void calc_screen(void)
     calc_show();
 }
 
-const ui_app_t ui_app_calc = {&foil_icon_calc, "계산기", calc_screen, calc_key, NULL, NULL, NULL, NULL};
+const ui_app_t ui_app_calc = {&foil_icon_calc, "Calculator", calc_screen, calc_key, NULL, NULL, NULL, NULL};

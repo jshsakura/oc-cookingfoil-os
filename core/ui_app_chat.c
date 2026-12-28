@@ -19,7 +19,7 @@
 enum { TURNS = 20, K_TYPE = 1000, K_CLEAR, K_SPEAK, K_SEND, K_DROP, K_NEW, K_READY }; /* below 1000, a conversation */
 
 /* Questions to start from. A press only writes one into the keyboard: nothing goes out by a stray touch. */
-static const char *const READY[] = {"오늘 할 만한 게임 추천해 줘", "최근에 하던 게임 알려 줘", "새로 들어온 게임 있어?", "한글로 나온 게임 찾아 줘"};
+static const char *const READY[] = {"What should I play today?", "What did I play last?", "Any new games?", "Find games in Korean"};
 enum { READY_COUNT = sizeof READY / sizeof *READY };
 
 static FOIL_FAR struct {
@@ -79,7 +79,7 @@ static void ask(const char *text)
     if (!foil_chat_ask(text, foil_settings.lang == 0, before, said)) return;
     const int kept = foil_chats_ask(talk.id, text);
     if (kept) talk.id = kept;
-    else ui_fail("저장하지 못했습니다. 저장 공간을 확인해 주세요");
+    else ui_fail("Could not save. Please check the storage");
     talk.asked = talk.id;
     add(true, false, text);
     foil_chime(CHIME_SEND);
@@ -96,7 +96,7 @@ static void asked(const char *text)
 
 static void write(const char *start)
 {
-    ui_keys_begin_long("물어보기", start, asked);
+    ui_keys_begin_long("Ask", start, asked);
     ui_go(S_KEYS);
 }
 
@@ -201,10 +201,10 @@ static const char *said(void)
 /* Speaking: the lens listens, its foot sends, the rim is the time there is. */
 static void voice_screen(void)
 {
-    static const char *const SAYS[] = {[FOIL_VOICE_STARTING] = "준비하고 있습니다", [FOIL_VOICE_LISTENING] = "듣고 있습니다",
-                                       [FOIL_VOICE_WRITING] = "음성을 인식하고 있습니다"};
+    static const char *const SAYS[] = {[FOIL_VOICE_STARTING] = "Getting ready", [FOIL_VOICE_LISTENING] = "Listening",
+                                       [FOIL_VOICE_WRITING] = "Writing it down"};
     const bool hears = talk.heard == FOIL_VOICE_LISTENING;
-    lv_obj_t *lens = ui_lens("보내기", hears ? ACT(A_TOOL, K_SEND) : NULL);
+    lv_obj_t *lens = ui_lens("Send", hears ? ACT(A_TOOL, K_SEND) : NULL);
     if (hears) {
         lv_obj_align(ui_icon(lens, &foil_icon_talk, ui.T->ink), LV_ALIGN_TOP_MID, 0, P(28));
         for (int i = 0; i < 5; i++) {
@@ -260,7 +260,7 @@ static void ask_bar(bool busy)
     /* As low as a bar this wide goes before the glass cuts its corners. */
     lv_obj_t *bar = ui_box(ui.root, 133, CHAT_FOOT + 8, 200, 38, ui.T->paper, R_PILL);
     lv_obj_align(ui_icon(bar, &foil_icon_keys, ui.T->quiet), LV_ALIGN_LEFT_MID, P(12), 0);
-    lv_obj_align(ui_text(bar, "메시지 입력", &foil_text_20, ui.T->quiet), LV_ALIGN_LEFT_MID, P(48), 0);
+    lv_obj_align(ui_text(bar, "Message", &foil_text_20, ui.T->quiet), LV_ALIGN_LEFT_MID, P(48), 0);
     lv_obj_t *mic = ui_box(bar, 164, 2, 34, 34, busy ? ui.T->card : BUTTER, R_PILL);
     lv_obj_center(ui_icon(mic, &foil_icon_mic, busy ? ui.T->quiet : INK));
     if (busy) return;
@@ -272,9 +272,9 @@ static void ask_bar(bool busy)
 
 static void list_screen(void)
 {
-    lv_obj_t *l = ui_list("대화");
+    lv_obj_t *l = ui_list("Talk");
     for (int i = 0; i < foil_chats_count(); i++) ui_row(l, foil_chats_title(i), "", ACT(A_TOOL, i));
-    if (!foil_chats_count()) ui_app_empty(&foil_icon_chat, "오른쪽 + 버튼을 누르면\n새 대화를 시작합니다");
+    if (!foil_chats_count()) ui_app_empty(&foil_icon_chat, "Press plus on the right\nto start a talk");
     ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, K_NEW));
 }
 
@@ -311,7 +311,7 @@ static void chat_screen(void)
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
     /* The hub speaks first, so the room is never empty. */
     if (!talk.count) {
-        bubble(list, false, false, ui_word(ready ? "무엇이든 물어보세요" : "허브에 연결되면 대화할 수 있습니다"));
+        bubble(list, false, false, ui_word(ready ? "Ask anything" : "Talk needs the hub"));
         for (int i = 0; ready && i < READY_COUNT; i++) {
             lv_obj_t *q = ui_box(list, 0, 0, 342, 46, ui.T->card, R_PILL);
             ui_press(q, BUTTER, ACT(A_TOOL, K_READY + i));
@@ -407,4 +407,4 @@ static bool chat_back(void)
     return true;
 }
 
-const ui_app_t ui_app_chat = {&foil_icon_chat, "대화", chat_screen, chat_key, chat_tick, NULL, chat_back, NULL};
+const ui_app_t ui_app_chat = {&foil_icon_chat, "Talk", chat_screen, chat_key, chat_tick, NULL, chat_back, NULL};

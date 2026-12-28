@@ -78,16 +78,16 @@ void ui_touch_screen(void)
     if (fit.done || fit.failed) {
         lv_obj_t *badge = ui_box(ui.root, BASE / 2 - 32, 70, 64, 64, fit.done ? BUTTER : ui.T->card, R_PILL);
         lv_obj_center(ui_icon(badge, fit.done ? &foil_icon_check : &foil_icon_aim, INK));
-        lv_obj_align(ui_text(ui.root, fit.done ? "터치 보정을 마쳤습니다" : "터치 보정에 실패했습니다", ui_font(31), ui.T->ink),
+        lv_obj_align(ui_text(ui.root, fit.done ? "Calibration done" : "Calibration failed", ui_font(31), ui.T->ink),
                      LV_ALIGN_TOP_MID, 0, ui.y + P(150));
-        ui_words(206, 320, fit.done ? "터치 위치를 바로잡았습니다" : "원의 가운데를 눌러 보정합니다", ui.T->quiet);
+        ui_words(206, 320, fit.done ? "Presses now land where you press" : "Press the middle of each circle and try again", ui.T->quiet);
         ui_lead(fit.done ? &foil_icon_check : &foil_icon_again);
-        if (fit.done) ui_button(138, 300, 190, 60, "확인", ACT(A_GO, S_SET));
-        else ui_button(128, 300, 210, 60, "다시 하기", ACT(A_GO, S_TOUCH));
+        if (fit.done) ui_button(138, 300, 190, 60, "OK", ACT(A_GO, S_SET));
+        else ui_button(128, 300, 210, 60, "Do it again", ACT(A_GO, S_TOUCH));
         return;
     }
     const int x = SPOT[fit.step][0], y = SPOT[fit.step][1], ring = 68, dot = 12;
-    ui_words(fit.step ? 196 : 316, 300, "원의 가운데를\n눌러 주세요", ui.T->quiet);
+    ui_words(fit.step ? 196 : 316, 300, "Press the middle\nof the circle", ui.T->quiet);
     lv_obj_t *marks = ui_group(ui.root, 8);
     for (int i = 0; i < SPOTS; i++) ui_box(marks, 0, 0, 10, 10, i < fit.step ? BUTTER : ui.T->line, R_PILL);
     lv_obj_align(marks, LV_ALIGN_TOP_MID, 0, ui.y + P(fit.step == 3 ? 400 : 56));

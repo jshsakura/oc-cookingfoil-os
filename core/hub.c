@@ -250,7 +250,7 @@ void refused(int status)
 {
     if (status == 401 || status == 403 || status == 409) hub_fails(FOIL_HUB_DENIED, SAY_DENIED);
     else if (status == 429) hub_fails(FOIL_HUB_UNREACHABLE, SAY_BUSY);
-    else if (status == 404) hub_fails(FOIL_HUB_UNREACHABLE, "허브에서 기기 연결이 꺼져 있습니다.");
+    else if (status == 404) hub_fails(FOIL_HUB_UNREACHABLE, "Device pairing is off on the hub.");
     else hub_fails(FOIL_HUB_UNREACHABLE, status ? SAY_BROKEN : SAY_UNREACHABLE);
 }
 
@@ -551,7 +551,7 @@ static void step_hub(int64_t now)
     /* Asking is bounded too: a hub that says "approved" but hands no token must not loop. */
     if ((net.hub == FOIL_HUB_WAITING || net.hub == FOIL_HUB_ASKING) && now >= net.pair_until) {
         net.pair_qr[0] = net.pair_code[0] = 0;
-        hub_fails(FOIL_HUB_NONE, "연결 시간이 초과되었습니다. 다시 시도해 주세요.");
+        hub_fails(FOIL_HUB_NONE, "Pairing timed out. Please try again.");
         poll = false;
     }
     /* Once after joining, and again from time to time while the hub does not answer. */
@@ -612,7 +612,7 @@ void foil_net_start(void)
     foil_games_halves(false);
     if (!port_net_spawn(work)) {
         lock();
-        say("네트워크를 시작하지 못했습니다. 기기를 다시 켜 주세요.");
+        say("The network did not start. Please restart the device.");
         unlock();
     }
 }
@@ -835,7 +835,7 @@ void foil_hub_pair_begin(void)
     lock();
     const bool busy = net.hub == FOIL_HUB_ASKING || net.hub == FOIL_HUB_WAITING || net.hub == FOIL_HUB_READY;
     if (!net.saved.hub[0]) {
-        say("허브 주소가 없습니다.");
+        say("No hub address.");
     } else if (!busy) {
         /* "Try again" after a hub that did not answer keeps the pairing; only a refused one is redone. */
         if (net.saved.token[0] && net.hub == FOIL_HUB_DENIED) drop_pairing();

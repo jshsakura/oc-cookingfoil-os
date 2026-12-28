@@ -233,7 +233,7 @@ static bool call(const char *name)
     const uint32_t n = wasm_func_get_param_count(f, instance);
     if (n * 2 > sizeof cells / sizeof *cells) return true;
     if (wasm_runtime_call_wasm(exec, f, n, cells)) return true;
-    foil_engine_fail("게임이 멈췄습니다: %s", wasm_runtime_get_exception(instance));
+    foil_engine_fail("The game stopped: %s", wasm_runtime_get_exception(instance));
     return false;
 }
 
@@ -247,7 +247,7 @@ static bool w4_open(const char *path, const char *save)
     size_t size = 0;
     cart = foil_rom_whole(path, CART_MAX, &size);
     if (!cart) {
-        foil_engine_fail("게임 파일을 읽지 못했습니다");
+        foil_engine_fail("The game file could not be read");
         return false;
     }
     snprintf(disk_path, sizeof disk_path, "%s.disk", save);
@@ -264,7 +264,7 @@ static bool w4_open(const char *path, const char *save)
     if (module && foil_wasm_imports_only(module, MODULE)) instance = wasm_runtime_instantiate(module, WASM_STACK, 0, why, sizeof why);
     if (instance) exec = wasm_runtime_create_exec_env(instance, WASM_STACK);
     if (!exec || !(memory || power_on(instance))) {
-        foil_engine_fail("실행할 수 없는 게임입니다%s%s", why[0] ? ": " : "", why);
+        foil_engine_fail("This game cannot run%s%s", why[0] ? ": " : "", why);
         w4_close();
         return false;
     }
@@ -319,7 +319,7 @@ static int w4_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
 
     if (!(memory[AT_FLAGS] & 1)) w4_framebufferClear();
     if (update && !wasm_runtime_call_wasm(exec, update, 0, NULL)) {
-        foil_engine_fail("게임이 멈췄습니다: %s", wasm_runtime_get_exception(instance));
+        foil_engine_fail("The game stopped: %s", wasm_runtime_get_exception(instance));
         return -1;
     }
     w4_apuTick();
@@ -346,7 +346,7 @@ static bool w4_resume(void) { return false; }
 
 const foil_engine_t foil_engine_w4 = {
     .id = "w4",
-    .label = "홈브류",
+    .label = "Homebrew",
     .extensions = "wasm",
     .width = SIZE,
     .height = SIZE,

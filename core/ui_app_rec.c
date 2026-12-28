@@ -153,31 +153,31 @@ static void rec_screen(void)
     rec.shown = foil_rec_state();
     if (!rec.read) rec.page = LIST, look();
     if (rec.page == LIST) {
-        lv_obj_t *l = ui_list("음성 메모");
+        lv_obj_t *l = ui_list("Voice notes");
         for (int i = 0; i < rec.count; i++) {
             title(rec.name[i], words, sizeof words);
             clock_words(rec.length[i], time, sizeof time);
             ui_lead(&foil_icon_play);
             ui_row(l, words, time, ACT(A_TOOL, i));
         }
-        if (!rec.count) ui_app_empty(&foil_icon_wave, "오른쪽 마이크 버튼을 누르면\n바로 녹음합니다");
+        if (!rec.count) ui_app_empty(&foil_icon_wave, "Press the microphone\non the right to record");
         if (rec.count < MOST) ui_rim_tab(false, &foil_icon_mic, ACT(A_TOOL, R_ADD));
         ui_app_modes();
         return;
     }
     if (rec.page == HEAR && rec.shown == FOIL_REC_FAILED) {
-        ui_head("음성 메모");
-        return ui_app_empty(&foil_icon_wave, "마이크를 켜지 못했습니다");
+        ui_head("Voice notes");
+        return ui_app_empty(&foil_icon_wave, "The microphone did not start");
     }
     if (rec.page == HEAR) {
-        ui_head("음성 메모");
-        lens("저장", rec.shown == FOIL_REC_HEARING);
-        ui_line(374, 300, rec.shown == FOIL_REC_HEARING ? "녹음하고 있습니다" : "준비하고 있습니다", &foil_text_20, ui.T->quiet);
+        ui_head("Voice notes");
+        lens("Save", rec.shown == FOIL_REC_HEARING);
+        ui_line(374, 300, rec.shown == FOIL_REC_HEARING ? "Recording" : "Getting ready", &foil_text_20, ui.T->quiet);
         ui_rim_tab(false, &foil_icon_stop, ACT(A_TOOL, R_DROP));
     } else {
         title(rec.name[rec.open], words, sizeof words);
         ui_head(words);
-        lens(rec.shown == FOIL_REC_PLAYING ? "멈춤" : "듣기", rec.shown == FOIL_REC_PLAYING);
+        lens(rec.shown == FOIL_REC_PLAYING ? "Stop" : "Listen", rec.shown == FOIL_REC_PLAYING);
         ui_app_trash(R_DELETE);
     }
     if (rec.shown == FOIL_REC_HEARING || rec.shown == FOIL_REC_PLAYING) rec.rim = ui_rim(0);
@@ -210,4 +210,4 @@ static bool rec_back(void)
     return true;
 }
 
-const ui_app_t ui_app_rec = {&foil_icon_wave, "음성 메모", rec_screen, rec_key, rec_tick, NULL, rec_back, NULL};
+const ui_app_t ui_app_rec = {&foil_icon_wave, "Voice notes", rec_screen, rec_key, rec_tick, NULL, rec_back, NULL};

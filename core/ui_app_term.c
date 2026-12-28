@@ -79,7 +79,7 @@ static void connect(void)
         *colon = 0;
     }
     if (!t.term) t.term = malloc(sizeof *t.term);
-    if (!t.term) return ui_fail("메모리가 부족합니다");
+    if (!t.term) return ui_fail("Out of memory");
     term_start(t.term, COLS, ROWS);
     foil_shell_open(host, port, t.user, t.password, COLS, ROWS);
 }
@@ -88,10 +88,10 @@ static void term_key(int key)
 {
     const bool arrows = t.term && term_app_cursor(t.term);
     switch (key) {
-    case K_HOST: ui_keys_begin("주소", t.host, got_host); return ui_go(S_KEYS);
-    case K_USER: ui_keys_begin("사용자", t.user, got_user); return ui_go(S_KEYS);
-    case K_PASS: ui_keys_begin("비밀번호", "", got_pass); return ui_go(S_KEYS);
-    case K_TYPE: ui_keys_begin("명령", "", got_line); return ui_go(S_KEYS);
+    case K_HOST: ui_keys_begin("Address", t.host, got_host); return ui_go(S_KEYS);
+    case K_USER: ui_keys_begin("User", t.user, got_user); return ui_go(S_KEYS);
+    case K_PASS: ui_keys_begin("Password", "", got_pass); return ui_go(S_KEYS);
+    case K_TYPE: ui_keys_begin("Command", "", got_line); return ui_go(S_KEYS);
     case K_GO: connect(); break;
     case K_TRUST: foil_shell_trust(true); break;
     case K_REFUSE: foil_shell_trust(false); break;
@@ -224,12 +224,12 @@ static void field(int y, const lv_image_dsc_t *image, const char *name, const ch
 static const char *why(void)
 {
     switch (foil_shell_error()) {
-    case FOIL_SHELL_NO_NETWORK: return "주소를 찾을 수 없습니다";
-    case FOIL_SHELL_REFUSED: return "서버가 연결을 거부했습니다";
-    case FOIL_SHELL_TIMEOUT: return "서버가 응답하지 않습니다";
-    case FOIL_SHELL_AUTH: return "사용자 이름이나 비밀번호가 틀렸습니다";
-    case FOIL_SHELL_HOST_KEY: return "서버 키를 신뢰하지 않아 연결을 취소했습니다";
-    case FOIL_SHELL_PROTOCOL: return "SSH로 연결할 수 없는 서버입니다";
+    case FOIL_SHELL_NO_NETWORK: return "That address was not found";
+    case FOIL_SHELL_REFUSED: return "The server refuses the connection";
+    case FOIL_SHELL_TIMEOUT: return "The server does not answer";
+    case FOIL_SHELL_AUTH: return "Wrong user or password";
+    case FOIL_SHELL_HOST_KEY: return "Not connected: the server's key was not trusted";
+    case FOIL_SHELL_PROTOCOL: return "This server cannot be spoken to over SSH";
     default: return "";
     }
 }
@@ -237,35 +237,35 @@ static const char *why(void)
 static void form(bool failed)
 {
     char stars[24] = "";
-    ui_head("터미널");
+    ui_head("Terminal");
     load();
     for (size_t i = 0; i < strlen(t.password) && i < 12; i++) strcat(stars, "*");
-    field(82, &foil_icon_globe, "주소", t.host, K_HOST);
-    field(146, &foil_icon_info, "사용자", t.user, K_USER);
-    field(210, &foil_icon_link, "비밀번호", stars, K_PASS);
+    field(82, &foil_icon_globe, "Address", t.host, K_HOST);
+    field(146, &foil_icon_info, "User", t.user, K_USER);
+    field(210, &foil_icon_link, "Password", stars, K_PASS);
     if (failed) ui_words(274, 300, why(), ALERT);
     if (t.host[0] && t.user[0]) {
         ui_lead(&foil_icon_next);
-        ui_button(128, failed ? 340 : 300, 210, 60, "연결", ACT(A_TOOL, K_GO));
+        ui_button(128, failed ? 340 : 300, 210, 60, "Connect", ACT(A_TOOL, K_GO));
     }
 }
 
 static void ask(void)
 {
     const bool changed = foil_shell_key_changed();
-    ui_head("터미널");
-    ui_line(84, 320, changed ? "서버 키가 바뀌었습니다" : "처음 연결하는 서버입니다", &foil_bold_25, changed ? ALERT : ui.T->ink);
+    ui_head("Terminal");
+    ui_line(84, 320, changed ? "The server's key has changed" : "A server not seen before", &foil_bold_25, changed ? ALERT : ui.T->ink);
     /* The key as the server's own `ssh-keygen -lf` prints it, so the two can be held side by side. */
     lv_obj_t *key = ui_text(ui.root, foil_shell_fingerprint(), &foil_mono_15, ui.T->ink);
     lv_obj_set_width(key, P(280));
     lv_obj_set_style_text_align(key, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(key, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_align(key, LV_ALIGN_TOP_MID, 0, ui.y + P(128));
-    ui_words(196, 300, changed ? "다른 서버가 끼어들었을 수 있습니다.\n서버를 재설치하지 않았다면 취소해 주세요" : "서버에 표시된 키와 같은지 확인해 주세요", ui.T->quiet);
+    ui_words(196, 300, changed ? "Someone may be in between.\nStop unless the server was set up anew" : "Trust it if the server shows the same key", ui.T->quiet);
     ui_lead(&foil_icon_check);
-    ui_button(128, 280, 210, 60, "신뢰하고 연결", ACT(A_TOOL, K_TRUST));
+    ui_button(128, 280, 210, 60, "Trust and connect", ACT(A_TOOL, K_TRUST));
     ui_lead(&foil_icon_stop);
-    ui_link(360, "취소", ACT(A_TOOL, K_REFUSE));
+    ui_link(360, "Cancel", ACT(A_TOOL, K_REFUSE));
 }
 
 static void session(bool open)
@@ -282,7 +282,7 @@ static void session(bool open)
     lv_obj_add_event_cb(t.grid, grid_draw, LV_EVENT_DRAW_MAIN_END, NULL);
     if (!open) {
         ui_lead(&foil_icon_again);
-        ui_button(128, 336, 210, 56, "다시 연결", ACT(A_TOOL, K_GO));
+        ui_button(128, 336, 210, 56, "Connect again", ACT(A_TOOL, K_GO));
         return;
     }
     int x = PANEL_X + 4;
@@ -294,7 +294,7 @@ static void session(bool open)
         x += KEYS[i].w + 6;
     }
     ui_lead(&foil_icon_leave);
-    ui_link(390, "연결 끊기", ACT(A_TOOL, K_CLOSE));
+    ui_link(390, "Disconnect", ACT(A_TOOL, K_CLOSE));
     /* The right rim opens the keyboard for a line. */
     lv_obj_t *type = ui_rim_tab(false, &foil_icon_bars, ACT(A_TOOL, K_TYPE));
     lv_obj_set_style_bg_color(type, C(BUTTER), 0);
@@ -307,11 +307,11 @@ static void term_screen(void)
     t.shown = foil_shell_state();
     switch (t.shown) {
     case FOIL_SHELL_CONNECTING:
-        ui_head("터미널");
+        ui_head("Terminal");
         ui_spinner(193, 150, 80);
-        ui_line(260, 320, "연결하고 있습니다", &foil_text_20, ui.T->quiet);
+        ui_line(260, 320, "Connecting...", &foil_text_20, ui.T->quiet);
         ui_lead(&foil_icon_stop);
-        ui_link(330, "취소", ACT(A_TOOL, K_CLOSE));
+        ui_link(330, "Cancel", ACT(A_TOOL, K_CLOSE));
         break;
     case FOIL_SHELL_ASK_HOST_KEY: ask(); break;
     case FOIL_SHELL_OPEN: session(true); break;
@@ -330,4 +330,4 @@ static void term_tick(bool showing)
     if (showing && foil_shell_state() != t.shown) ui_again();
 }
 
-const ui_app_t ui_app_term = {&foil_icon_term, "터미널", term_screen, term_key, term_tick, NULL, NULL, NULL};
+const ui_app_t ui_app_term = {&foil_icon_term, "Terminal", term_screen, term_key, term_tick, NULL, NULL, NULL};
