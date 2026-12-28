@@ -11,9 +11,11 @@ use crate::home::ground;
 use crate::juke::PASTELS;
 use crate::lv::*;
 use crate::paper::Paper;
+
 use crate::play::{self, Hand, Life, Look, Tank};
 use crate::music;
 use crate::text::Text;
+use crate::view;
 
 const FRAME_MS: u32 = 33;
 /// After a pause nothing moves further than this at once.
@@ -56,7 +58,7 @@ pub fn drop(kind: Kind) {
 
 /// Does a finger on it play with it? Then it neither turns the page nor starts the arranging.
 pub fn is_played(kind: Kind) -> bool {
-    matches!(kind, Kind::Breath | Kind::Life | Kind::Stars | Kind::Eyes | Kind::Fish | Kind::Bars | Kind::Wind | Kind::Humid)
+    matches!(kind, Kind::Breath | Kind::Life | Kind::Stars | Kind::Eyes | Kind::Fish | Kind::Bars | Kind::Wind | Kind::Humid | Kind::Scene | Kind::Planets)
 }
 /// Such a one: only a short tap still opens what it stands for.
 pub fn plays(b: Obj, action: Action) {
@@ -124,6 +126,8 @@ struct Now {
     is_loud: bool,
     wind: f32,
     wet: f32,
+    day: view::Day,
+    date: i32,
 }
 impl Now {
     fn read(dt: f32) -> Now {
@@ -142,7 +146,35 @@ impl Now {
             is_loud: music::now().playing,
             wind: air.as_ref().map_or(4, |n| n.wind) as f32,
             wet: air.as_ref().map_or(0, |n| n.humidity) as f32 / 100.0,
+            day: day(air.as_ref()),
+            date: date(),
         }
+    }
+}
+
+fn date() -> i32 {
+    let now = moment();
+    if now.set { crate::paper::day_number(unsafe { ui_year() }, now.month as i32, now.day as i32) } else { 20_815 }
+}
+/// What the view is told: noon and a clear sky until more is known.
+fn day(air: Option<&foil_weather_t>) -> view::Day {
+    let now = moment();
+    let of = |minutes: i32, or: f32| if minutes > 0 { minutes as f32 / 60.0 } else { or };
+    let sky = match air.map_or(SKY_CLEAR, |n| n.sky) {
+        SKY_CLOUDY | SKY_PARTLY => view::Sky::Cloudy,
+        SKY_FOG => view::Sky::Fog,
+        SKY_RAIN => view::Sky::Rain,
+        SKY_SNOW => view::Sky::Snow,
+        SKY_STORM => view::Sky::Storm,
+        _ => view::Sky::Clear,
+    };
+    view::Day {
+        hour: if now.set { now.hour as f32 + now.minute as f32 / 60.0 } else { 12.0 },
+        rise: of(air.map_or(0, |n| n.sunrise), 6.5),
+        set: of(air.map_or(0, |n| n.sunset), 18.5),
+        sky,
+        wind: air.map_or(6, |n| n.wind).clamp(0, 40) as f32,
+        moon: crate::paper::moon_age(date()),
     }
 }
 
@@ -272,6 +304,8 @@ fn draw(toy: &Toy, now: &Now) {
         Kind::Breath => play::breath(&mut p, hand, s),
         Kind::Life => play::life(&mut p, unsafe { &mut *LIFE.0.get() }, look, hand, now.finger.filter(|_| hand.is_down), now.seed, now.dt),
         Kind::Stars => play::stars(&mut p, hand, s),
+        Kind::Scene => view::view(&mut p, &now.day, hand, s),
+        Kind::Planets => view::planets(&mut p, now.date, hand, s),
         Kind::Eyes => play::eyes(&mut p, hand, now.finger, s),
         Kind::Fish => {
             let tank = unsafe { &mut *TANK.0.get() };

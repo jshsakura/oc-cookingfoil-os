@@ -588,11 +588,12 @@ void ui_app_empty(const lv_image_dsc_t *image, const char *words);
 void ui_app_call(void);
 bool ui_app_back(void);
 bool ui_app_turn(int by);
-extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils, ui_app_music, ui_app_news, ui_app_paint, ui_app_piano;
+extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils, ui_app_music, ui_app_news, ui_app_paint, ui_app_piano, ui_app_own;
 #ifdef FOIL_TABLET
 /* What several fingers do at once; the app that is open wants them for itself; the next place of the menu, or the one before. */
 void ui_hand_tick(screen_t now);
 bool ui_app_hands(void);
+void ui_own_show(int index); /* sets up one of the owner's own widgets */
 void ui_tab_dock_step(int by);
 /* Opens the clock to be set by hand. */
 void ui_clock_ask(void);

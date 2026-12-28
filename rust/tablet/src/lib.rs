@@ -38,6 +38,8 @@ mod lv;
 #[cfg(not(test))]
 mod news;
 #[cfg(not(test))]
+mod own;
+#[cfg(not(test))]
 mod parts;
 #[cfg(not(test))]
 mod music;
@@ -56,7 +58,7 @@ mod feed;
 mod hand;
 mod tune;
 #[cfg(not(test))]
-use paint::{paper, play, stage, vinyl};
+use paint::{paper, play, stage, view, vinyl};
 #[cfg(not(test))]
 mod toys;
 #[cfg(not(test))]

@@ -5,6 +5,7 @@ use core::ffi::{c_char, CStr};
 use crate::c::*;
 use crate::dash::Kind;
 use crate::frame::{clock_words, status};
+use crate::own;
 use crate::news;
 use crate::store::as_game;
 use crate::home::{ground, holds, is_editing, key_at_right, Do, GAP};
@@ -108,6 +109,11 @@ pub fn face(kind: Kind) -> (Fixed, &'static CStr) {
         Kind::Fish => (fixed!(foil_icon_drop), c"Fish tank"),
         Kind::Bars => (fixed!(foil_icon_wave), c"Sound bars"),
         Kind::Moni => (fixed!(foil_icon_chat), c"Moni"),
+        Kind::Scene => (fixed!(foil_icon_sky), c"Living view"),
+        Kind::Planets => (fixed!(foil_icon_globe), c"Planets today"),
+        Kind::Photo => (fixed!(foil_icon_view), c"Photo frame"),
+        Kind::Desk => (fixed!(foil_icon_cal), c"The day at a glance"),
+        Kind::Own1 | Kind::Own2 | Kind::Own3 | Kind::Own4 => (fixed!(foil_icon_globe), c"My data"),
         _ => (fixed!(foil_icon_wifi), c"Network and storage"),
     }
 }
@@ -139,6 +145,12 @@ pub fn block(kind: Kind) -> Option<*const theme_t> {
 pub fn open(kind: Kind) {
     if let Some(n) = kind.foil() {
         return open_foil(n);
+    }
+    if let Some(n) = kind.own() {
+        return unsafe { ui_own_show(n) };
+    }
+    if kind == Kind::Photo {
+        return unsafe { foil_photo_next() };
     }
     let app = match kind {
         Kind::Weather => &raw const ui_app_weather,
@@ -208,8 +220,13 @@ pub fn stamp(kind: Kind, now: &ui_moment_t) -> u32 {
     if let Some(n) = kind.foil() {
         return unsafe { foil_widget_look(n) };
     }
+    if let Some(n) = kind.own() {
+        return own::stamp(n);
+    }
     unsafe {
         match kind {
+            Kind::Photo => own::photo_stamp(),
+            Kind::Desk => own::desk_stamp(now),
             Kind::Clock if HANDS.get() => ui_second() as u32 | (status::minute(now) as u32) << 8 | 1 << 31,
             Kind::Clock => status::minute(now) as u32 | (now.day as u32) << 16 | (foil_weather_seen() as u32) << 24,
             Kind::World | Kind::Flip | Kind::Hours => status::minute(now) as u32 | (now.day as u32) << 16,
@@ -270,7 +287,16 @@ pub fn fill(b: Obj, kind: Kind, w: i32, h: i32) -> Action {
     if let Some(n) = kind.foil() {
         return foil(b, w, h, kind, n);
     }
+    if let Some(n) = kind.own() {
+        return own::value(b, w, h, kind, n);
+    }
     match kind {
+        Kind::Photo => own::photo(b, w, h),
+        Kind::Desk => own::desk(b, w, h),
+        Kind::Scene | Kind::Planets => {
+            toys::put(b, kind, w, h);
+            if kind == Kind::Scene { airs::opens() } else { act(A_DASH, Do::Still as i32) }
+        }
         Kind::Moni => banner::fill(b, w, h),
         Kind::Status => status_line(b, w),
         Kind::Clock => clock(b, w, h),

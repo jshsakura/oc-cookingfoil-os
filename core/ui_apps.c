@@ -316,8 +316,14 @@ static void each(void (*visit)(const ui_app_t *app, bool showing), bool showing)
     visit(&ui_app_remind, showing && shown == &ui_app_remind);
     visit(&ui_app_light, showing && shown == &ui_app_light);
     visit(&ui_app_dice, showing && shown == &ui_app_dice);
+#ifdef FOIL_TABLET
+    visit(&ui_app_own, showing && shown == &ui_app_own);
+#endif
     visit(&ui_app_chat, showing && shown == &ui_app_chat);
     /* A page of the settings that is made like an app, while it is open. */
+#ifdef FOIL_TABLET
+    if (shown == &ui_app_own) return;
+#endif
     if (showing && shown != &ui_app_chat && shown != &ui_app_light && shown != &ui_app_dice && place_of(shown) < 0) visit(shown, true);
 }
 

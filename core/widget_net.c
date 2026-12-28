@@ -189,8 +189,6 @@ static bool wake(const uint8_t mac[6])
     return foil_wifi_state() == FOIL_WIFI_UP && port_wake(mac);
 }
 
-void foil_widget_net_start(void)
-{
-    static const foil_app_net_t NET = {start, look, end, wake};
-    foil_app_net(&NET);
-}
+static const foil_app_net_t NET = {start, look, end, wake};
+const foil_app_net_t *foil_widget_net(void) { return &NET; }
+void foil_widget_net_start(void) { foil_app_net(&NET); }

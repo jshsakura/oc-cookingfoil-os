@@ -728,5 +728,8 @@ fn play() {
     banner::tick();
     if !unsafe { port_revealing() } {
         toys::tick();
+        if DASH.get().has(Kind::Photo) {
+            crate::own::photo_wanted();
+        }
     }
 }
