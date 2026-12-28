@@ -1,4 +1,6 @@
 #include "engine.h"
+#include "core_engine.h"
+#include "core_file.h"
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -43,14 +45,21 @@ static bool has_word(const char *list, const char *word)
     return false;
 }
 
-const foil_engine_t *foil_engine_for(const char *path)
+bool foil_engine_reads(const foil_engine_t *engine, const char *path)
 {
     const char *dot = path ? strrchr(path, '.') : NULL;
     char ext[8] = {0};
-    if (!dot || !dot[1] || strlen(dot + 1) >= sizeof ext) return NULL;
+    if (!dot || !dot[1] || strlen(dot + 1) >= sizeof ext) return false;
     for (int i = 0; dot[1 + i]; i++) ext[i] = (char) tolower((unsigned char) dot[1 + i]);
+    return has_word(engine->extensions, ext);
+}
+
+const foil_engine_t *foil_engine_for(const char *path)
+{
+    const foil_engine_t *plugged = foil_core_engine_for(path);
+    if (plugged || (plugged = foil_core_file_for(path)) != NULL) return plugged;
     for (size_t i = 0; i < sizeof engines / sizeof *engines; i++) {
-        if (has_word(engines[i]->extensions, ext)) return engines[i];
+        if (foil_engine_reads(engines[i], path)) return engines[i];
     }
     return NULL;
 }
@@ -65,6 +74,15 @@ void *foil_big_alloc(size_t size)
 }
 
 void foil_big_free(void *p) { free(p); }
+
+size_t foil_big_left(void)
+{
+#ifdef ESP_PLATFORM
+    return heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+#else
+    return 1u << 30;
+#endif
+}
 
 /* The interpreter runs no faster from the chip's own memory (measured on the round
  * board: 32.0 ms against 32.1 ms a frame), and that memory is what Wi-Fi needs. */

@@ -1,0 +1,9 @@
+[package]
+name = "foilcore"
+version = "0.1.0"
+edition = "2021"
+description = "What a console's core needs to be one of CookingFoil OS: core/foil_core.h from the Rust side"
+
+[features]
+# The runner for a PC. Never for a device.
+run = []

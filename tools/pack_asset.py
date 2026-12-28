@@ -16,8 +16,9 @@ def packed(data):
     return best
 
 
-for name in sys.argv[2:]:
-    data = Path(name).read_bytes()
-    out = packed(data)
-    Path(sys.argv[1], Path(name).name + ".lz").write_bytes(out)
-    print(Path(name).name, len(data), "->", len(out))
+if __name__ == "__main__":
+    for name in sys.argv[2:]:
+        data = Path(name).read_bytes()
+        out = packed(data)
+        Path(sys.argv[1], Path(name).name + ".lz").write_bytes(out)
+        print(Path(name).name, len(data), "->", len(out))

@@ -8,10 +8,6 @@
 #include "bios.h"
 #include "squeeze.h"
 
-#ifdef ESP_PLATFORM
-#include "esp_heap_caps.h"
-#endif
-
 #define ROM_MOST (32u << 20)
 /* The most sound one frame can bring: a frame of 535 and what the core holds back. */
 #define SOUND_MOST 800
@@ -35,13 +31,9 @@ u32 gpsp_rom_read(u32 at, void *out, u32 size) { return rom ? (u32) foil_rom_rea
 
 void *gpsp_rom_room(u32 size, bool first)
 {
-#ifdef ESP_PLATFORM
     /* The screen, the network and a spot being written need some too. The core brings in the
        parts of a larger game as they are used. */
-    if (!first && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < size + (3u << 20)) return NULL;
-#else
-    (void) first;
-#endif
+    if (!first && foil_big_left() < size + (3u << 20)) return NULL;
     return foil_big_alloc(size);
 }
 

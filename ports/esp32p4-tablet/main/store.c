@@ -18,6 +18,9 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+#include "engine.h"
 #include "port.h"
 #include "sd_pwr_ctrl_by_on_chip_ldo.h"
 #include "sdkconfig.h"
@@ -182,6 +185,44 @@ static void folders(const char *home)
     }
 }
 
+/* A storage that cannot be read is made anew, and what the person had set would be gone with it: how the glass was
+ * fitted, the network, the hub, the home. So each start puts the few small files that hold it aside in another
+ * partition, and takes from there one that is missing. */
+static void spare(void)
+{
+    static const char *const FILES[] = {"foil.conf", "net.conf", "dash.conf"};
+    enum { MOST = 1500 };
+    nvs_handle_t aside;
+    char path[64], *now = malloc(MOST), *then = malloc(MOST);
+    if (!now || !then || nvs_flash_init() != ESP_OK || nvs_open("spare", NVS_READWRITE, &aside) != ESP_OK) {
+        ESP_LOGW(TAG, "the settings have no copy");
+        free(now), free(then);
+        return;
+    }
+    for (size_t i = 0; i < sizeof FILES / sizeof *FILES; i++) {
+        size_t had = MOST;
+        snprintf(path, sizeof path, FLASH "/config/%s", FILES[i]);
+        const bool has = nvs_get_blob(aside, FILES[i], then, &had) == ESP_OK;
+        struct stat st;
+        if (stat(path, &st) != 0) {
+            /* It is written over by renaming: cut short there, the new one lies beside. */
+            char beside[72];
+            snprintf(beside, sizeof beside, "%s.new", path);
+            const bool good = rename(beside, path) == 0 || (has && errno == ENOENT && foil_write_file(path, then, had));
+            if (good) ESP_LOGW(TAG, "%s was put back", FILES[i]);
+            continue;
+        }
+        FILE *f = fopen(path, "rb");
+        const size_t n = f ? fread(now, 1, MOST, f) : 0;
+        if (f) fclose(f);
+        if (!n || n == MOST || (has && had == n && !memcmp(now, then, n))) continue;
+        if (nvs_set_blob(aside, FILES[i], now, n) != ESP_OK) ESP_LOGW(TAG, "%s has no copy", FILES[i]);
+    }
+    nvs_commit(aside);
+    nvs_close(aside);
+    free(now), free(then);
+}
+
 void store_start(void)
 {
     const esp_vfs_fat_mount_config_t mount = {.format_if_mount_failed = true, .max_files = 6, .allocation_unit_size = 4096};
@@ -190,6 +231,7 @@ void store_start(void)
     on_card = store_card_mount();
 #endif
     folders(FLASH);
+    spare();
     if (on_card && !is_usable()) {
         ESP_LOGW(TAG, "the card takes no files, so the device keeps its own");
         on_card = false;

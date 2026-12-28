@@ -1,9 +1,0 @@
-[scheme:foil_large]
-entries:
-    bss -> extern_ram
-    common -> extern_ram
-
-[mapping:foil_cores]
-archive: libfoil_cores.a
-entries:
-    * (foil_large)

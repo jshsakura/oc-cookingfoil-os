@@ -16,6 +16,8 @@ required-features = ["tool"]
 tool = ["dep:kurbo"]
 # The tablet's screens, in the same library: two of them would each carry Rust's own core.
 tablet = ["dep:tablet"]
+# The consoles of rust/cores, each core-<its folder>: ports/rust.cmake asks for them.
+core-demo = ["dep:demo-core"]
 
 [profile.release]
 opt-level = 3
@@ -33,3 +35,4 @@ panic = "abort"
 [dependencies]
 kurbo = { version = "0.13.2", optional = true }
 tablet = { path = "../tablet", optional = true }
+demo-core = { path = "../cores/demo", optional = true }

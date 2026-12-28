@@ -8,7 +8,7 @@
 #define AGAIN_US 60000000LL
 /* Asked system by system: among the newest of all systems there may be none that this device can run. */
 static const char *const SYSTEMS[] = {"gb", "gbc", "nes",
-#ifdef FOIL_CORES
+#if defined(FOIL_CORES) || defined(FOIL_CORE_FILES)
     "gba", "snes", "sms", "gg", "pce", "lynx",
 #endif
 };

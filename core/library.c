@@ -1,3 +1,4 @@
+#include "core_file.h"
 #include "app.h"
 
 #include <ctype.h>
@@ -173,6 +174,7 @@ static void scan(bool card)
 
 void foil_library_scan(void)
 {
+    foil_core_files_look();
     foil_game_count = 0;
     scan(false);
     scan(true);

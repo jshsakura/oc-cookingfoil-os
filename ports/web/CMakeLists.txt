@@ -40,7 +40,7 @@ set_source_files_properties(${ROOT}/core/engine_nes.c ${NES} PROPERTIES INCLUDE_
 include(${ROOT}/ports/rust.cmake)
 foil_rust(rust TABLET)
 
-add_library(engines STATIC ${ROOT}/core/engine.c ${ROOT}/core/engine_gb.c ${ROOT}/core/engine_w4.c
+add_library(engines STATIC ${ROOT}/core/engine.c ${ROOT}/core/core_engine.c ${ROOT}/core/core_file.c ${ROOT}/core/keep.c ${ROOT}/core/engine_gb.c ${ROOT}/core/engine_w4.c
   ${ROOT}/core/engine_nes.c ${ROOT}/core/engine_app.c ${ROOT}/core/hub_json.c ${ROOT}/core/widget_conf.c ${ROOT}/core/sha256.c ${ROOT}/core/wasm_host.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/squeeze.c ${ROOT}/core/rom.c ${GB} ${W4} ${NES})
 target_include_directories(engines PUBLIC ${ROOT}/core
   PRIVATE ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4)

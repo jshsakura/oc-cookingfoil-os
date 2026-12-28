@@ -69,6 +69,8 @@ typedef struct {
     void (*close)(void);
 } foil_engine_t;
 
+/* Whether it reads files that end so. */
+bool foil_engine_reads(const foil_engine_t *engine, const char *path);
 /* NULL when no engine reads this kind of file. */
 const foil_engine_t *foil_engine_for(const char *path);
 
@@ -92,6 +94,8 @@ extern _Atomic bool foil_spot_give_up;
 /* PSRAM on the device, the ordinary heap elsewhere. */
 void *foil_big_alloc(size_t size);
 void foil_big_free(void *p);
+/* How much of it is free; plenty where nobody counts. */
+size_t foil_big_left(void);
 
 /* The colours a Game Boy game without any of its own is shown in; from any screen, also while one waits. */
 enum { FOIL_GB_PALETTES = 8 };

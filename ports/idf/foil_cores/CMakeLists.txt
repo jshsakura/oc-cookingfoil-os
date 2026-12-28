@@ -1,4 +1,6 @@
-# The engines for the tablet alone (ports/cores.cmake). On any other board this is empty.
+# The larger consoles (ports/cores.cmake), each as a file of its own that the system reads only while one of its
+# games is open: build/cores/<name>.core (tools/core_file.py, core/core_file.h). None of them is in the firmware.
+# On a board that cannot run such a file this is empty.
 get_filename_component(ROOT ${CMAKE_CURRENT_LIST_DIR}/../../.. ABSOLUTE)
 idf_build_get_property(target IDF_TARGET)
 if(NOT target STREQUAL "esp32p4")
@@ -10,10 +12,28 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
   include(${ROOT}/ports/cores.cmake)
   foil_cores(CORES)
 endif()
-# What the cores keep between frames lies in the large memory (linker.lf): of the chip's own
-# there is little, and it would be gone even while no game runs.
-idf_component_register(SRCS ${CORES} PRIV_INCLUDE_DIRS ${ROOT}/core LDFRAGMENTS linker.lf)
-target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-format-truncation)
-# They read games and take memory through foil, which in turn lists them.
-idf_component_get_property(foil foil COMPONENT_LIB)
-target_link_libraries(${COMPONENT_LIB} INTERFACE ${foil})
+idf_component_register(SRCS ${CORES} PRIV_INCLUDE_DIRS ${ROOT}/core)
+# It may lie anywhere, so all it says about where is said from where it stands.
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-format-truncation -mcmodel=medany -O2 -mno-save-restore)
+
+set(place ${CMAKE_BINARY_DIR}/cores)
+file(MAKE_DIRECTORY ${place})
+set(files)
+function(foil_core_file name)
+  list(JOIN ARGN "," engines)
+  add_custom_command(OUTPUT ${place}/${name}.core
+    COMMAND python3 ${ROOT}/tools/core_file.py ${place}/${name}.core --chip ${target} --cc ${CMAKE_C_COMPILER}
+      "--flags=-mabi=ilp32f -march=rv32imafc_zicsr_zifencei_zaamo_zalrsc_xesploop_xespv" --names ${engines} $<TARGET_FILE:${COMPONENT_LIB}>
+    DEPENDS ${COMPONENT_LIB} ${ROOT}/tools/core_file.py ${ROOT}/core/core_host.h VERBATIM)
+  set(files ${files} ${place}/${name}.core PARENT_SCOPE)
+endfunction()
+foil_core_file(gba foil_engine_gba)
+foil_core_file(pce foil_engine_pce)
+foil_core_file(lynx foil_engine_lynx)
+if(EXISTS ${ROOT}/third_party/private/engine_snes.c)
+  foil_core_file(snes foil_engine_snes)
+endif()
+if(EXISTS ${ROOT}/third_party/private/engine_sms.c)
+  foil_core_file(sms foil_engine_sms foil_engine_gg)
+endif()
+add_custom_target(foil_core_files ALL DEPENDS ${files})
