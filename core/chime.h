@@ -13,6 +13,7 @@
 typedef enum {
     CHIME_TAP, CHIME_OPEN, CHIME_BACK, CHIME_ON, CHIME_OFF, /* what a finger does */
     CHIME_SEND, CHIME_REPLY, CHIME_FAIL,                    /* the talk */
+    CHIME_UNLOCK,                                           /* the lock screen gives way */
     CHIME_DONE, CHIME_PLUG,                                 /* what happens by itself */
     CHIME_LEVEL,                                            /* how loud it is now; also with the effects off */
     CHIME_CALL,                                             /* an alarm; also with the effects off */

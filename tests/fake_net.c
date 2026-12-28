@@ -197,6 +197,15 @@ int foil_voice_used(void) { return voice_at / 15; }
 const char *foil_voice_words(void) { return "어제 하던 게임 뭐였지?"; }
 void foil_voice_taken(void) { voice = FOIL_VOICE_IDLE; }
 
+#include "hub_speak.h"
+/* Read out for a few seconds. */
+static foil_speak_state_t speaks;
+static int speak_at;
+void foil_speak(const char *text, bool korean) { (void) text; (void) korean; speaks = FOIL_SPEAK_WAITING; speak_at = 0; }
+void foil_speak_stop(void) { speaks = FOIL_SPEAK_IDLE; }
+foil_speak_state_t foil_speak_state(void) { if (speaks != FOIL_SPEAK_IDLE && ++speak_at > 60) speaks = speak_at < 600 ? FOIL_SPEAK_TALKING : FOIL_SPEAK_IDLE; return speaks; }
+const char *foil_speak_why(void) { return ""; }
+
 /* The hub here has nothing newer. */
 void foil_update_check(void) {}
 void foil_update_state(foil_update_t *out) { *out = (foil_update_t) {.ready = !getenv("FOIL_FAKE_CHECKING"), .checking = getenv("FOIL_FAKE_CHECKING") != NULL, .progress = -1, .staged = getenv("FOIL_FAKE_STAGED") != NULL}; }

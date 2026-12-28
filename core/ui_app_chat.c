@@ -4,6 +4,7 @@
  * running in as they come. The
  * conversations are kept on the device (chats.h): first comes the list of them, where nothing
  * can be asked, and a press opens one with its last turns.
+ * A question that was spoken has its answer read out loud, and so has any answer that is pressed.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,10 +14,11 @@
 #include "chime.h"
 #include "hub.h"
 #include "hub_chat.h"
+#include "hub_speak.h"
 #include "hub_voice.h"
 #include "ui_kit.h"
 
-enum { TURNS = 20, K_TYPE = 1000, K_CLEAR, K_SPEAK, K_SEND, K_DROP, K_NEW, K_READY }; /* below 1000, a conversation */
+enum { TURNS = 20, K_TYPE = 1000, K_CLEAR, K_SPEAK, K_SEND, K_DROP, K_NEW, K_HUSH, K_READY, K_HEAR = K_READY + 10 }; /* below 1000, a conversation */
 
 /* Questions to start from. A press only writes one into the keyboard: nothing goes out by a stray touch. */
 static const char *const READY[] = {"What should I play today?", "What did I play last?", "Any new games?", "Find games in Korean"};
@@ -40,10 +42,13 @@ static FOIL_FAR struct {
     int said;
     bool running;
     uint32_t stepped;
+    bool aloud;  /* the question was spoken, and so will be its answer */
+    foil_speak_state_t reads;
+    int32_t keep; /* where the thread is scrolled to, when only what is read has changed; or -1 */
     /* While a question is spoken instead of typed. */
     foil_voice_state_t heard;
     lv_obj_t *bars[5], *rim;
-} talk;
+} talk = {.keep = -1};
 
 static void add(bool mine, bool failed, const char *text)
 {
@@ -81,6 +86,7 @@ static void ask(const char *text)
     if (kept) talk.id = kept;
     else ui_fail("Could not save. Please check the storage");
     talk.asked = talk.id;
+    talk.aloud = false;
     add(true, false, text);
     foil_chime(CHIME_SEND);
     talk.live[0] = 0;
@@ -100,6 +106,14 @@ static void write(const char *start)
     ui_go(S_KEYS);
 }
 
+/* Reads one answer out, or stops when it is being read. */
+static void hear_out(int turn)
+{
+    if (foil_speak_state() == FOIL_SPEAK_WAITING || foil_speak_state() == FOIL_SPEAK_TALKING) foil_speak_stop();
+    else if (!foil_settings.volume) ui_fail("The sound is all the way down");
+    else foil_speak(talk.turn[turn].text, foil_settings.lang == 0);
+}
+
 static void chat_key(int key)
 {
     if (key == K_TYPE) {
@@ -114,6 +128,9 @@ static void chat_key(int key)
     }
     if (key == K_NEW) open_one(0);
     if (key >= 0 && key < K_TYPE && key < foil_chats_count()) open_one(foil_chats_id(key));
+    if (key == K_HUSH) foil_speak_stop();
+    if (key >= K_HEAR && key < K_HEAR + talk.count) return hear_out(key - K_HEAR);
+    if (key == K_SPEAK) foil_speak_stop();
     if (key == K_SPEAK && foil_chat_state() != FOIL_CHAT_ASKING && !talk.running) foil_voice_begin(foil_settings.lang == 0);
     if (key == K_SEND) return foil_voice_end();
     if (key == K_DROP) return foil_voice_cancel();
@@ -244,7 +261,7 @@ static bool voice_tick(bool showing)
     const foil_voice_state_t state = foil_voice_state();
     if (state == FOIL_VOICE_IDLE && talk.heard == state) return false;
     if (state != FOIL_VOICE_IDLE && !showing) return foil_voice_cancel(), true;
-    if (state == FOIL_VOICE_DONE) ask(foil_voice_words());
+    if (state == FOIL_VOICE_DONE) ask(foil_voice_words()), talk.aloud = foil_chat_state() == FOIL_CHAT_ASKING;
     if (state == FOIL_VOICE_FAILED) add(false, true, foil_voice_words());
     if (state == FOIL_VOICE_DONE || state == FOIL_VOICE_FAILED) return foil_voice_taken(), ui_again(), true;
     lv_display_trigger_activity(NULL);
@@ -330,12 +347,16 @@ static void chat_screen(void)
         const bool last = talk.running && !asking && i == talk.count - 1;
         lv_obj_t *words = bubble(list, talk.turn[i].mine, talk.turn[i].failed, last ? said() : talk.turn[i].text);
         if (last) talk.words = words;
+        if (!talk.turn[i].mine && !talk.turn[i].failed && ready) ui_press(lv_obj_get_parent(words), ui.T->paper, ACT(A_TOOL, K_HEAR + i));
     }
     if (asking) talk.words = bubble(list, false, false, talk.said ? said() : NULL);
     lv_obj_update_layout(list);
-    if (talk.count) lv_obj_scroll_to_y(list, LV_COORD_MAX, LV_ANIM_OFF);
+    if (talk.count) lv_obj_scroll_to_y(list, talk.keep >= 0 ? talk.keep : LV_COORD_MAX, LV_ANIM_OFF);
+    talk.keep = -1;
     if (ready && !ui_wide()) ask_bar(full);
-    if (talk.count && !busy) ui_app_trash(K_CLEAR);
+    talk.reads = foil_speak_state();
+    if (talk.reads != FOIL_SPEAK_IDLE) ui_rim_tab(false, &foil_icon_stop, ACT(A_TOOL, K_HUSH));
+    else if (talk.count && !busy) ui_app_trash(K_CLEAR);
 }
 
 #define STEP_MS 40
@@ -359,11 +380,29 @@ static void run_in(void)
     if (lv_obj_get_height(talk.words) != tall) lv_obj_scroll_to_y(talk.list, LV_COORD_MAX, LV_ANIM_OFF);
 }
 
+/* True when the page is out of date. What is read out stops when nobody is here any more. */
+static bool speak_tick(bool showing)
+{
+    const foil_speak_state_t reads = foil_speak_state();
+    if (reads == FOIL_SPEAK_IDLE && talk.reads == reads) return false;
+    if (reads == FOIL_SPEAK_IDLE) foil_speak_stop(); /* it came to its end: the memory goes back */
+    if (!showing || talk.listed) return foil_speak_stop(), talk.reads = FOIL_SPEAK_IDLE, false;
+    if (reads == FOIL_SPEAK_FAILED) {
+        ui_fail(foil_speak_why());
+        return foil_speak_stop(), talk.reads = FOIL_SPEAK_IDLE, false;
+    }
+    lv_display_trigger_activity(NULL);
+    if (reads == talk.reads) return false;
+    if (talk.list && !talk.running) talk.keep = lv_obj_get_scroll_y(talk.list);
+    return true;
+}
+
 static void chat_tick(bool showing)
 {
     /* The network is there by the time the question is asked. */
     if (showing) foil_net_use();
     if (voice_tick(showing)) return;
+    if (speak_tick(showing)) return ui_again();
     const foil_chat_state_t state = foil_chat_state();
     if (state == FOIL_CHAT_DONE || state == FOIL_CHAT_FAILED) {
         const bool failed = state == FOIL_CHAT_FAILED;
@@ -372,6 +411,8 @@ static void chat_tick(bool showing)
         if (talk.asked == talk.id) add(false, failed, foil_chat_reply());
         foil_chat_taken();
         if (showing) foil_chime(failed ? CHIME_FAIL : CHIME_REPLY);
+        if (showing && here && !failed && talk.aloud && talk.count && foil_settings.volume) foil_speak(talk.turn[talk.count - 1].text, foil_settings.lang == 0);
+        talk.aloud = false;
         snprintf(talk.live, sizeof talk.live, "%s", failed || !here || !talk.count ? "" : talk.turn[talk.count - 1].text);
         talk.running = showing && here && !failed;
         /* What was shown is a beginning of the answer, but not surely cut at the same letter. */

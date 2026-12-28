@@ -127,9 +127,9 @@ file(GLOB ASSETS ${ROOT}/ui/assets/*.c)
 file(GLOB UI ${ROOT}/core/ui*.c)
 list(APPEND UI ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c)
 # FOIL_EXTRA adds sources from outside the tree, such as a stand-in for the network.
-set(NET ${ROOT}/core/hub.c ${ROOT}/core/widget_net.c ${ROOT}/core/hub_store.c ${ROOT}/core/hub_art.c ${ROOT}/core/hub_chat.c ${ROOT}/core/hub_voice.c ${ROOT}/core/hub_about.c ${ROOT}/core/hub_weather.c ${ROOT}/core/hub_blue.c ${ROOT}/core/weather.c ${ROOT}/core/net_console.c net.c)
+set(NET ${ROOT}/core/hub.c ${ROOT}/core/widget_net.c ${ROOT}/core/hub_store.c ${ROOT}/core/hub_art.c ${ROOT}/core/hub_chat.c ${ROOT}/core/hub_voice.c ${ROOT}/core/hub_speak.c ${ROOT}/core/hub_about.c ${ROOT}/core/hub_weather.c ${ROOT}/core/hub_blue.c ${ROOT}/core/weather.c ${ROOT}/core/net_console.c net.c)
 find_package(CURL REQUIRED)
-add_executable(hub_test ${ROOT}/tests/hub_test.c ${ROOT}/core/chime.c ${ROOT}/core/hangul.c ${ROOT}/core/library.c ${NET})
+add_executable(hub_test ${ROOT}/tests/hub_test.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/hangul.c ${ROOT}/core/library.c ${NET})
 target_compile_definitions(hub_test PRIVATE UPDATE_PAUSE_MS=200 FOIL_NET_IDLE_MS=400 FOIL_PAIR_POLL_MS=100 FOIL_TESTS="${ROOT}/tests")
 target_compile_options(hub_test PRIVATE -Wall -Wextra)
 target_link_libraries(hub_test engines art CURL::libcurl pthread)
@@ -139,7 +139,7 @@ foreach(wrapped port_wifi_fixed_name port_wifi_state port_wifi_join port_wifi_le
 endforeach()
 
 # Widgets and the network: a server inside the test, and a widget that asks it.
-add_executable(widget_test ${ROOT}/tests/widget_test.c ${ROOT}/core/hangul.c ${ROOT}/core/chime.c ${ROOT}/core/library.c ${NET})
+add_executable(widget_test ${ROOT}/tests/widget_test.c ${ROOT}/core/recorder.c ${ROOT}/core/hangul.c ${ROOT}/core/chime.c ${ROOT}/core/library.c ${NET})
 target_compile_definitions(widget_test PRIVATE FOIL_TESTS="${ROOT}/tests")
 target_compile_options(widget_test PRIVATE -Wall -Wextra)
 target_link_libraries(widget_test engines art CURL::libcurl pthread m)

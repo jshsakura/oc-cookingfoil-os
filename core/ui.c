@@ -141,6 +141,12 @@ static uint32_t rest_since;
 
 const char *ui_waiting_game(void) { return foil_play_state() == FOIL_PLAY_PAUSED && picked < foil_game_count ? foil_games[picked].name : NULL; }
 
+/* Heard when the lock screen is opened, and not when a clock put up by hand is left. */
+static void unlocked(void)
+{
+    if (now == S_CLOCK && !choosing && lock_back != S_NONE) foil_chime(CHIME_UNLOCK);
+}
+
 /* One lock screen on or back. After the last comes none at all: the glass just goes out. */
 static void next_face(int by)
 {
@@ -310,7 +316,10 @@ static void on_swipe(lv_event_t *e)
         break;
     case S_CLOCK:
         if (choosing) next_face(dir == LV_DIR_LEFT || dir == LV_DIR_TOP ? 1 : -1);
-        else if (dir == LV_DIR_TOP) go(lock_back != S_NONE ? lock_back : S_MENU, how);
+        else if (dir == LV_DIR_TOP) {
+            unlocked();
+            go(lock_back != S_NONE ? lock_back : S_MENU, how);
+        }
         break;
     case S_PLAY: case S_PAUSE: case S_TOUCH: case S_NONE: break;
     case S_SHOP:
@@ -1087,6 +1096,7 @@ static void press_sound(int act, int n)
 {
     switch (act) {
     case A_VOLUME: case A_EFFECTS: case A_PLAY: break; /* the first two have their own */
+    case A_LOCK: break; /* it only lights up; what is heard is the lock giving way */
     case A_BACK: foil_chime(CHIME_BACK); break;
     case A_GO:
         if (n != S_PLAY) foil_chime(CHIME_OPEN);
@@ -1511,6 +1521,7 @@ void foil_ui_key(foil_key_t key, bool long_press)
             go(S_CLOCK, LV_SCREEN_LOAD_ANIM_FADE_IN);
         }
     } else {
+        unlocked();
         stop_setup();
         peeking = now != S_CLOCK && now != S_MESSAGE && now != S_TOUCH;
         under = peeking ? now : S_NONE;

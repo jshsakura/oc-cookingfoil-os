@@ -451,9 +451,6 @@ static lv_obj_t *busy_lens(const char *hint)
     lv_obj_t *foot = ui_group(lens, 8);
     lv_obj_t *a = ring_arc(0, 0, P(22), P(4));
     lv_obj_set_parent(a, foot);
-    lv_obj_set_style_bg_opa(a, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(a, 0, 0);
-    lv_obj_set_style_pad_all(a, 0, 0);
     lv_obj_set_style_arc_opa(a, LV_OPA_20, LV_PART_MAIN);
     lv_obj_set_style_arc_color(a, C(INK), LV_PART_MAIN);
     lv_obj_set_style_arc_color(a, C(INK), LV_PART_INDICATOR);
@@ -610,6 +607,10 @@ static lv_obj_t *ring_arc(int x, int y, int size, int width)
     lv_obj_remove_style(a, NULL, LV_PART_KNOB);
     lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_size(a, size, size);
+    /* Only the ring: a theme gives it a ground, and round the rim that would cover the whole page. */
+    lv_obj_set_style_bg_opa(a, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(a, 0, 0);
+    lv_obj_set_style_pad_all(a, 0, 0);
     lv_obj_set_pos(a, x, y);
     lv_arc_set_bg_angles(a, 0, 360);
     lv_arc_set_rotation(a, 270);
