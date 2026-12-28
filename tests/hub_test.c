@@ -328,7 +328,7 @@ static void slots(void)
     radio = PORT_WIFI_FAILED, usleep(200000);
     radio = PORT_WIFI_FAILED;
     WAIT(!update_now().checking);
-    check(update_now().failed && !update_now().ready && update_now().why && strstr(update_now().why, "와이파이"), "and says that there is no network, not that this is the newest");
+    check(update_now().failed && !update_now().ready && update_now().why && strstr(update_now().why, "Wi-Fi"), "and says that there is no network, not that this is the newest");
 
     for (int i = 0; i < 6; i++) {
         snprintf(name, sizeof name, "more-%d", i);
