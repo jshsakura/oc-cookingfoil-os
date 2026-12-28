@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <time.h>
 
+#include "hub.h"
 #include "port.h"
 #include "zones.h"
 
@@ -47,13 +48,42 @@ static void set_key(int key)
     ui_again();
 }
 
+/* A network keeps it right by itself: then there is nothing to set, and what is set by hand would not last. */
+static bool is_kept(void) { return foil_wifi_state() == FOIL_WIFI_UP && ui_time().tm_year + 1900 >= FIRST_YEAR; }
+static int drawn = -1;
+
+static void kept_screen(void)
+{
+    static const char *const DAYS[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    const struct tm now = ui_time();
+    char words[64];
+    drawn = now.tm_min;
+    snprintf(words, sizeof words, "%d:%02d", now.tm_hour, now.tm_min);
+    lv_obj_align(ui_text(ui.root, words, ui_font(96), ui.T->ink), LV_ALIGN_CENTER, 0, P(-54));
+    snprintf(words, sizeof words, "%d. %d. %d. (%s)", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, ui_word(DAYS[now.tm_wday]));
+    lv_obj_align(ui_text(ui.root, words, &foil_bold_25, ui.T->ink), LV_ALIGN_CENTER, 0, P(22));
+    lv_obj_t *row = ui_group(ui.root, 8);
+    ui_icon(row, &foil_icon_wifi, ui.T->good);
+    ui_text(row, "Set by itself over the internet", &foil_text_20, ui.T->quiet);
+    lv_obj_align(row, LV_ALIGN_CENTER, 0, P(74));
+}
+
+static void set_tick(bool showing)
+{
+    static bool was;
+    if (!showing) return;
+    const bool kept = is_kept();
+    if (kept != was || (kept && ui_time().tm_min != drawn)) was = kept, ui_again();
+}
+
 static void set_screen(void)
 {
     enum { KEY = 58 };
     const int WIDE = ui_tall() ? 78 : 104, STEP = ui_tall() ? 84 : 114, LEFT = (466 - STEP * FIELDS + STEP - WIDE) / 2;
     static const char *const NAMES[FIELDS] = {"Year", "Month", "Day", "Hour", "Minute"};
     if (!is_open) take_over();
-    ui_head("Set the clock");
+    ui_head("Date and time");
+    if (is_kept()) return kept_screen();
     for (int i = 0; i < FIELDS; i++) {
         const int x = LEFT + i * STEP;
         char words[8];
@@ -69,7 +99,7 @@ static void set_screen(void)
         }
     }
     ui_lead(&foil_icon_check);
-    ui_button(128, 336, 210, 60, "Set", ACT(A_TOOL, K_SAVE));
+    ui_button(128, 336, 210, 60, "Save", ACT(A_TOOL, K_SAVE));
 }
 
 void ui_clock_ask(void)
@@ -78,5 +108,7 @@ void ui_clock_ask(void)
     ui_app_show(&ui_app_set);
 }
 
-static const ui_app_t ui_app_set = {&foil_icon_clock, "Set the clock", set_screen, set_key, NULL, NULL, NULL, NULL};
+static const ui_app_t ui_app_set = {&foil_icon_clock, "Date and time", set_screen, set_key, set_tick, NULL, NULL, NULL};
+
+const ui_app_t *ui_app_set_page(void) { return &ui_app_set; }
 #endif

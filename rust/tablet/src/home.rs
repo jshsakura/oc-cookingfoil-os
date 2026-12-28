@@ -830,22 +830,21 @@ pub fn draw_dock(lit: Option<usize>) {
     }
     for (i, row) in crate::frame::DOCK.iter().enumerate() {
         // Clear, so that the light is seen gliding under them.
-        let (x, y) = place(i);
-        let (x, w, h) = if tall { (x, step, size.1) } else { (4, wide - 8, step - 8) };
-        let k = dock.plate(x, y, w, h, t.line, 14).opacity(0);
+        let (x, y) = light(i);
+        let k = dock.plate(x, y, LIGHT, LIGHT, t.line, 16).opacity(0);
         // The lit one leads a step up from what lies further in; at home it ends the arranging.
         let to = match lit {
             Some(0) if i == 0 => Do::Done.action(0),
             Some(on) if on == i && !unsafe { ui_at_place() } => act(A_UP, 0),
             _ => row.to,
         };
-        k.press(t.line, to);
+        k.press(if lit == Some(i) { accent_down() } else { t.line }, to);
         unsafe { ui_sinks(k.0) };
-        let image = k.icon_duo_small(row.image, 28, w / 2, -10);
+        let image = k.icon_duo_small(row.image, 28, LIGHT / 2, -10);
         if lit == Some(i) {
             image.tint(INK, INK);
         }
-        k.text(row.name, bold(15), if lit == Some(i) { INK } else { t.ink }).align(LV_ALIGN_BOTTOM_MID, 0, -11);
+        k.text(row.name, bold(15), if lit == Some(i) { INK } else { t.ink }).align(LV_ALIGN_BOTTOM_MID, 0, -7);
     }
 }
 

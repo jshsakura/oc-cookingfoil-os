@@ -247,7 +247,7 @@ pub fn tick() {
     LAST.set(ms);
     let now = Now::read(gone.min(LONGEST_MS) as f32 / 1000.0);
     let size = screen_size();
-    let view = crate::home::view();
+    let view = if crate::locks::is_on() { (0, size.1) } else { crate::home::view() };
     let mut whole = [false; MOST];
     let mut corners = [(0, 0); MOST];
     let mut moving = [None; MOST];

@@ -371,6 +371,9 @@ static void date_words(const struct tm *tm, char *out, size_t size)
 
 void ui_face_tick(void)
 {
+#ifdef FOIL_TABLET
+    if (ui_wide()) return ui_tab_lock_tick();
+#endif
     /* New weather is a new picture. */
     if (f.sky != foil_weather_seen()) {
         f.sky = foil_weather_seen();
@@ -470,6 +473,9 @@ static void chooser(int kind)
 
 void ui_face_screen(bool resting, bool choosing, void *action)
 {
+#ifdef FOIL_TABLET
+    if (ui_wide()) return ui_tab_lock(choosing, action);
+#endif
     memset(&f, 0, sizeof f);
     f.kind = choosing && !foil_settings.rest_clock ? -1 : foil_settings.lock;
     f.shown = -1;

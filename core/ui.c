@@ -161,6 +161,15 @@ static void unlocked(void)
 /* One lock screen on or back. After the last comes none at all: the glass just goes out. */
 static void next_face(int by)
 {
+#ifdef FOIL_TABLET
+    if (ui_wide()) {
+        const int count = ui_tab_lock_count();
+        foil_settings.face = (foil_settings.face % count + by + count) % count;
+        foil_settings_save();
+        ui_again();
+        return;
+    }
+#endif
     const int at = ((foil_settings.rest_clock ? foil_settings.lock : FOIL_LOCKS) + by + FOIL_LOCKS + 1) % (FOIL_LOCKS + 1);
     foil_settings.rest_clock = at < FOIL_LOCKS;
     if (at < FOIL_LOCKS) foil_settings.lock = at;
@@ -822,7 +831,7 @@ static void settings(void)
     ui_row(l, "Language", foil_settings.lang ? "English" : "한국어", ACT(A_LANG, 0));
 #ifdef FOIL_TABLET
     ui_lead(&foil_icon_watch);
-    ui_row(l, "Set the clock", "", ACT(A_CLOCK, 0));
+    ui_row(l, "Date and time", "", ACT(A_CLOCK, 0));
 #endif
     ui_lead(ui_wide() ? &foil_icon_moon : &foil_icon_clock);
     if (ui_wide()) {
@@ -1478,13 +1487,20 @@ void ui_do(void *action)
     case A_CHARGE: foil_settings.charge = (foil_settings.charge + 1) % FOIL_CHARGE_MODES; goto changed;
     case A_LANG: foil_settings.lang = !foil_settings.lang; goto changed;
     case A_REST:
-        if (ui_wide()) {
-            static const int AFTER[] = {1, 5, 30, 0};
-            int i = 0;
-            while (i < 3 && AFTER[i] != foil_settings.dark) i++;
-            foil_settings.dark = AFTER[(i + 1) % 4];
+#ifdef FOIL_TABLET
+        if (n == 3) {
+            ui_app_show(&ui_app_weather);
+            ui_app_key(0); /* the cities */
+            break;
+        }
+        if (n) {
+            static const int AFTER[2][4] = {{1, 5, 30, 0}, {0, 10, 30, 60}};
+            int *which = n == 1 ? &foil_settings.dark : &foil_settings.off, i = 0;
+            while (i < 3 && AFTER[n - 1][i] != *which) i++;
+            *which = AFTER[n - 1][(i + 1) % 4];
             goto changed;
         }
+#endif
         /* Chosen by looking: the lock screens themselves, one after another. */
         choosing = true;
         lock_back = S_SET;
@@ -1732,6 +1748,7 @@ static void rest_wide(uint32_t after_ms)
 {
     static uint32_t looked;
     const uint32_t still = lv_display_get_inactive_time(NULL);
+    if (foil_settings.off && still > (uint32_t) foil_settings.off * 60000) return nap();
     if (!resting) {
         if (after_ms && still > after_ms) rest();
         return;

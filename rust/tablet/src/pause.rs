@@ -49,7 +49,7 @@ unsafe extern "C" fn ui_tab_pause(picture: *const c_char, colors: *const c_char,
     let (first, last) = (room - rows * row - row * 3 / 2, row * 3 / 2);
     key(x, top, w, first, fixed!(foil_icon_play), c"Keep playing", true, go(S_PLAY));
 
-    let mut c = Card::new(x, top + first + GAP, w, rows, row);
+    let mut c = Card::new(Obj::root(), x, top + first + GAP, w, rows, row);
     let by_itself = foil_settings.brightness == 0;
     c.slider(fixed!(foil_icon_sound), c"Sound", foil_settings.volume, false, true);
     c.slider(fixed!(foil_icon_sun), c"Brightness", if by_itself { ui_lit() } else { foil_settings.brightness }, by_itself, false);

@@ -58,6 +58,7 @@ fn place_of(s: screen_t) -> Option<usize> {
         S_STORE | S_SHOP | S_ITEM => 3,
         S_HOME | S_DETAIL | S_SAVES | S_PAUSE => 4,
         S_APP if unsafe { ui_app_playing() } => 5,
+        S_APP if unsafe { ui_app_setting() } => 6,
         S_APPS | S_APP => 2,
         S_KEYS => return KEYS_OF.get(),
         _ => 6,
@@ -94,6 +95,7 @@ pub fn page_stage() {
 extern "C" fn ui_tab_frame(s: screen_t) {
     let (w, h) = screen_size();
     home::forget();
+    crate::locks::forget();
     juke::forget();
     store::forget();
     game::forget();
@@ -144,7 +146,7 @@ pub mod status {
 
 pub fn clock_words(now: &ui_moment_t) -> Text<16> {
     match now.set {
-        true => Text::new().num(now.hour as i32, 1).add(b":").num(now.minute as i32, 2),
+        true => Text::new().num(if unsafe { foil_settings.ampm } { (now.hour as i32 + 11) % 12 + 1 } else { now.hour as i32 }, 1).add(b":").num(now.minute as i32, 2),
         false => Text::new().add(b"--:--"),
     }
 }

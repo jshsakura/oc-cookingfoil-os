@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.2.19" /* every release moves the last number by one; the others move only when the owner says so */
+#define FOIL_VERSION "0.2.20" /* every release moves the last number by one; the others move only when the owner says so */
 /* What a person is shown: a build of one's own also says when it was made, or two of them look the same. */
 #ifdef FOIL_BUILD
 #define FOIL_VERSION_WORDS FOIL_VERSION " (" FOIL_BUILD ")"
@@ -39,8 +39,10 @@ typedef struct {
     bool effects;    /* the system's own sounds: see chime.h */
     int tone;        /* what those are struck on, FOIL_TONE_* */
     bool rest_clock; /* left alone, the device shows its lock screen instead of going dark */
-    int dark;        /* on the tablet, which has no lock screen: minutes until the light goes out, 0 for never */
+    int dark;        /* on the tablet: minutes until it shows its clock, 0 for never */
+    int off;         /* and until the light goes out over the clock there, 0 for not while it has a cable */
     int lock;        /* which lock screen, 0..FOIL_LOCKS-1; see ui_face.c */
+    int face;        /* and which on the tablet, that has its own; see locks.rs */
     bool ampm, date; /* on every lock screen: hours to twelve with AM or PM on a label, and the date */
     bool sky;        /* the weather, on the lock screens that are not about it */
     int palette;     /* the colours of a game made without any: see engine_gb.c */

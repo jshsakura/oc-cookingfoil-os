@@ -38,8 +38,13 @@ pub const KINDS: [Kind; 93] = [
     Foil1, Foil2, Foil3, Foil4, Foil5, Foil6, Foil7, Foil8,
 ];
 
-/// Offered before the others: they make the most of the stage, or show what no other can.
-pub const SHOWY: [Kind; 16] = [Scene, Desk, Photo, Planets, Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12];
+/// What is offered, in this order: few, each worth a look every day, and no two that tell the same. The others are
+/// toys, or only open an app; one that lies on a home already stays there.
+pub const OFFERED: [Kind; 39] = [
+    Moni, Scene, Photo, Desk, Planets, Clock, Weather, Days, Todo, Music, Resume, Games, Fresh, Poster, News, Note,
+    World, Flip, Week, Timer, Graph, Rain, Sound, Bright, Storage, Download, Status,
+    Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12,
+];
 /// The places for widgets that come as files (core/widget.h).
 pub const FOILS: [Kind; 8] = [Foil1, Foil2, Foil3, Foil4, Foil5, Foil6, Foil7, Foil8];
 
@@ -529,6 +534,14 @@ fn parse(line: &[u8]) -> Option<Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_offered_is_there_once() {
+        for (i, k) in OFFERED.iter().enumerate() {
+            assert!(KINDS.contains(k) && !OFFERED[..i].contains(k), "{k:?}");
+        }
+        assert!(Dash::first().items().iter().all(|it| OFFERED.contains(&it.kind)), "the first home has nothing one cannot put back");
+    }
 
     fn check_sound(d: &Dash) {
         let mut seen = 0;

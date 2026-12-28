@@ -567,6 +567,11 @@ typedef struct {
     bool light_by_itself;
 } ui_set_t;
 void ui_tab_settings(const ui_set_t *s);
+/* The time over the whole glass, in one of so many ways. While one is chosen the keys for it stand under it. */
+void ui_tab_lock(bool choosing, void *action);
+void ui_tab_lock_tick(void);
+int ui_tab_lock_count(void);
+bool ui_app_setting(void); /* the page of the date and time is shown */
 void ui_tab_sound(int n); /* of an A_DASH press */
 /* The file server: its address while it is on, and what to say under it. */
 void ui_tab_server(const char *address, const char *head, const char *words, const char *count, const char *key, void *action, bool on);
@@ -648,6 +653,7 @@ void ui_own_show(int index); /* sets up one of the owner's own widgets */
 void ui_tab_dock_step(int by);
 /* Opens the clock to be set by hand. */
 void ui_clock_ask(void);
+const ui_app_t *ui_app_set_page(void);
 /* Types the hub's address on the device itself. */
 void ui_hub_ask(void);
 #endif

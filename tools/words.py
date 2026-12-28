@@ -26,6 +26,7 @@ TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|\'(?:\\[^\n\']+|[^\\\'\n])\'|c?"' + BODY
 # Korean that stays in the code: it is written for that language only.
 KOREAN_ONLY = {
     None: {"%d월 %d일 %s요일", "%d년 %d월", "한국어"},  # the date is put together per language, and a language names itself
+    "locks.rs": {" 분", " 시", "구", "낮", "네", "다섯", "두", "밤", "사", "삼", "새벽", "세", "십", "아침", "아홉", "여덟", "여섯", "열", "열두", "열한", "오", "육", "이", "일", "일곱", "저녁", "정각", "칠", "팔", "한"},  # the time as it is said
     "widgets.rs": {"일 ", "월 ", "일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"},  # the Korean date in full
 }
 # Said only by the cores of third_party/private, which is not in this repository.

@@ -18,8 +18,8 @@ pub struct Card {
     row: i32,
 }
 impl Card {
-    pub fn new(x: i32, y: i32, wide: i32, rows: i32, row: i32) -> Card {
-        Card { on: Obj::root().plate(x, y, wide, rows * row, theme().card, CARD), wide, rows: 0, row }
+    pub fn new(on: Obj, x: i32, y: i32, wide: i32, rows: i32, row: i32) -> Card {
+        Card { on: on.plate(x, y, wide, rows * row, theme().card, CARD), wide, rows: 0, row }
     }
     fn row(&mut self, icon: Fixed, name: &CStr, action: Option<Action>) -> Obj {
         let t = theme();
@@ -124,72 +124,106 @@ unsafe extern "C" fn pulled(e: *mut c_void) {
     lay(k, percent);
 }
 
+const ROW: i32 = 66;
+/// The name of a group over its card.
+const NAME: i32 = 40;
+
+/// The cards of one column, one under the other, each with what it is about over it.
+struct Column {
+    on: Obj,
+    x: i32,
+    y: i32,
+    wide: i32,
+}
+impl Column {
+    fn group(&mut self, name: &CStr, rows: i32) -> Card {
+        self.on.text(name, bold(18), theme().quiet).pos(self.x + 10, self.y + 10);
+        let c = Card::new(self.on, self.x, self.y + NAME, self.wide, rows, ROW);
+        self.y += NAME + rows * ROW + GAP;
+        c
+    }
+}
+/// So many minutes, or what it says instead of none.
+fn minutes(n: i32, none: &'static CStr) -> Text<48> {
+    if n == 0 { Text::new().add(word(none).to_bytes()) } else { Text::new().form(word(c"After %d min"), Text::<8>::new().num(n, 1).bytes()) }
+}
+
 /// # Safety
 /// `s` and its words live while this is drawn; `blue` may be null.
 #[no_mangle]
 unsafe extern "C" fn ui_tab_settings(s: *const ui_set_t) {
     let s = &*s;
     page_stage();
+    let page = stage();
     let has_blue = !s.blue.is_null();
-    let links = if has_blue { 3 } else { 2 };
-    // Two columns of two cards, or all four one under the other. Either way they reach to the foot of the page.
+    // Two columns that are pushed up and down together, or one after the other on a glass that stands.
+    let on = Obj::root().plate(0, 0, page.page_w, page.page_h, theme().paper, 0).flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scroll_dir(on.0, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(on.0, LV_SCROLLBAR_MODE_OFF);
     let tall = is_tall();
-    let all = stage().page_w - 2 * EDGE;
+    let all = page.page_w - 2 * EDGE;
     let wide = if tall { all } else { (all - GAP) / 2 };
-    let row_of = |rows: i32, cards: i32| (stage().page_h - 2 * TOP - (cards - 1) * GAP) / rows;
-    let (left_row, right_row) = if tall { let row = row_of(13 + links, 4); (row, row) } else { (row_of(8, 2), row_of(links + 5, 2)) };
+    let mut col = Column { on, x: EDGE, y: TOP - 8, wide };
 
-    // What is pulled stands together; what is picked from a few stands under it.
-    let row = left_row;
-    let mut c = Card::new(EDGE, TOP, wide, 4, row);
-    c.slider(fixed!(foil_icon_sound), c"Sound", s.volume, false, true);
-    c.value(fixed!(foil_icon_media), c"Sound effects", s.sounds, act(A_EFFECTS, 1), false);
+    let mut c = col.group(c"Display", 4);
     c.slider(fixed!(foil_icon_sun), c"Brightness", s.light, s.light_by_itself, false);
     c.switch(1, fixed!(foil_icon_light), c"Auto brightness", s.light_by_itself, act(A_BRIGHT, 2));
-
-    let y = TOP + 4 * row + GAP;
-    let mut c = Card::new(EDGE, y, wide, 4, row);
     let r = c.row(fixed!(foil_icon_paint), c"Theme", None);
     for (i, (&paper, &mark)) in (0..).zip(s.paper.iter().zip(&s.mark)) {
         const SIDE: i32 = 28;
         let is_on = i == s.theme;
-        let k = r.plate(wide - 20 - (8 - i) * (SIDE + 6) + 6, (row - SIDE) / 2, SIDE, SIDE, paper, PILL).outline(if is_on { accent() } else { theme().line }, if is_on { 3 } else { 2 });
+        let k = r.plate(wide - 20 - (8 - i) * (SIDE + 6) + 6, (ROW - SIDE) / 2, SIDE, SIDE, paper, PILL).outline(if is_on { accent() } else { theme().line }, if is_on { 3 } else { 2 });
         k.plate(0, 0, 10, 10, mark, PILL).center();
-        unsafe { lv_obj_set_ext_click_area(k.0, 4) };
+        lv_obj_set_ext_click_area(k.0, 4);
         k.press(paper, act(A_THEME, i + 1));
     }
-    let r = c.row(fixed!(foil_icon_again), c"Rotate screen", None);
+    let r = c.row(fixed!(foil_icon_again), c"Rotation", None);
     for (i, name) in (0..).zip([c"0°", c"90°", c"180°", c"270°"]) {
         const KEY: (i32, i32, i32) = (58, 34, 4); // wide, high, and the gap to the next
         let is_on = i == s.turned;
-        let k = r.plate(wide - 20 - (4 - i) * (KEY.0 + KEY.2) + KEY.2, (row - KEY.1) / 2, KEY.0, KEY.1, if is_on { accent() } else { theme().line }, PILL);
+        let k = r.plate(wide - 20 - (4 - i) * (KEY.0 + KEY.2) + KEY.2, (ROW - KEY.1) / 2, KEY.0, KEY.1, if is_on { accent() } else { theme().line }, PILL);
         k.own_text(name.as_ptr(), bold(18), if is_on { INK } else { theme().ink }).center();
-        unsafe { lv_obj_set_ext_click_area(k.0, 2) };
+        lv_obj_set_ext_click_area(k.0, 2);
         if !is_on {
             k.press(theme().paper, act(A_TURN, i + 1));
         }
     }
-    c.value(fixed!(foil_icon_moon), c"Clock screen", s.dark, act(A_REST, 0), false);
-    c.value(fixed!(foil_icon_globe), c"Language", s.language, act(A_LANG, 0), false);
 
-    let (x, y) = if tall { (EDGE, y + 4 * row + GAP) } else { (EDGE + wide + GAP, TOP) };
-    let row = right_row;
-    let mut c = Card::new(x, y, wide, links, row);
+    let mut c = col.group(c"When nobody uses it", 3);
+    c.value(fixed!(foil_icon_clock), c"Clock screen", crate::locks::name().as_ptr(), act(A_REST, 0), true);
+    c.shown(fixed!(foil_icon_watch), c"Clock comes on", minutes(foil_settings.dark, c"Never").as_ptr(), act(A_REST, 1), false);
+    c.shown(fixed!(foil_icon_moon), c"Screen off", minutes(foil_settings.off, c"Stays on").as_ptr(), act(A_REST, 2), false);
+
+    let mut c = col.group(c"Sound", 2);
+    c.slider(fixed!(foil_icon_sound), c"Volume", s.volume, false, true);
+    c.value(fixed!(foil_icon_media), c"Sound effects", s.sounds, act(A_EFFECTS, 1), false);
+
+    if !tall {
+        (col.x, col.y) = (EDGE + wide + GAP, TOP - 8);
+    }
+    let mut c = col.group(c"Connections", if has_blue { 3 } else { 2 });
     if foil_wifi_state() == FOIL_WIFI_UP {
         c.shown(fixed!(foil_icon_net), c"Wi-Fi", s.wifi, go(S_WIFI), true); // the network's own name
     } else {
         c.value(fixed!(foil_icon_net), c"Wi-Fi", s.wifi, go(S_WIFI), true);
     }
     if has_blue {
-        c.value(fixed!(foil_icon_games), c"Game pad", s.blue, go(S_BLUE), true);
+        c.value(fixed!(foil_icon_blue), c"Bluetooth", s.blue, go(S_BLUE), true);
     }
     c.value(fixed!(foil_icon_link), c"Hub", s.hub, go(S_HUB), true);
 
-    let mut c = Card::new(x, y + links * row + GAP, wide, 5, row);
-    c.value(fixed!(foil_icon_watch), c"Set the clock", c"".as_ptr(), act(A_CLOCK, 0), true);
-    c.value(fixed!(foil_icon_power), c"Battery icon", s.charge, act(A_CHARGE, 0), false);
+    let mut c = col.group(c"Time and place", 4);
+    c.value(fixed!(foil_icon_cal), c"Date and time", if foil_wifi_state() == FOIL_WIFI_UP { c"Auto" } else { c"" }.as_ptr(), act(A_CLOCK, 0), true);
+    c.value(fixed!(foil_icon_clock), c"Hours", if foil_settings.ampm { c"AM and PM" } else { c"24 hours" }.as_ptr(), act(A_MARK, 0), false);
+    c.value(fixed!(foil_icon_sky), c"Weather for", crate::sky::place().as_ptr(), act(A_REST, 3), true);
+    c.value(fixed!(foil_icon_globe), c"Language", s.language, act(A_LANG, 0), false);
+
+    let mut c = col.group(c"Device", 4);
     c.value(fixed!(foil_icon_box), c"Storage", s.room, go(S_STORAGE), true);
+    c.value(fixed!(foil_icon_power), c"Battery icon", s.charge, act(A_CHARGE, 0), false);
     c.value(fixed!(foil_icon_aim), c"Touch calibration", c"".as_ptr(), go(S_TOUCH), true);
     let newer = Text::<48>::new().form(word(c"New: %s"), CStr::from_ptr(s.newer).to_bytes());
     c.value(fixed!(foil_icon_info), c"Version", if *s.newer != 0 { newer.as_ptr() } else { s.version }, go(S_VERSION), true);
+    // Room under the last card.
+    on.plate(0, col.y.max(page.page_h), 10, 6, theme().paper, 0);
 }

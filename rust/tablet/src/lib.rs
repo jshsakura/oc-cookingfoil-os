@@ -36,6 +36,8 @@ mod juke;
 #[cfg_attr(test, allow(dead_code))]
 mod lean;
 #[cfg(not(test))]
+mod locks;
+#[cfg(not(test))]
 mod lv;
 #[cfg(not(test))]
 mod news;

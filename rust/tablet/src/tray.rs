@@ -14,7 +14,7 @@ const GAP: i32 = 12;
 const TILE_H: i32 = 190;
 /// So far a finger goes before it is told whether it pushes the pictures along or takes one.
 const FAR: i32 = 14;
-const MOST: usize = dash::KINDS.len();
+const MOST: usize = dash::FOILS.len() + dash::OFFERED.len();
 
 #[derive(Clone, Copy)]
 struct Tile {
@@ -47,6 +47,9 @@ pub fn forget() {
 
 /// The size it is shown at: small ones as they are placed most, others as they come.
 fn cells_of(kind: Kind) -> (u8, u8) {
+    if matches!(kind, Kind::Week | Kind::Days | Kind::News | Kind::Graph | Kind::World) {
+        return (4, 3); // small they leave out what they are for
+    }
     let (w, h) = kind.least();
     if w <= 2 && h <= 3 { (2, 3) } else { kind.start() }
 }
@@ -62,13 +65,11 @@ pub fn draw(d: &Dash, (x, y, w, h): (i32, i32, i32, i32)) {
     let wide = if is_tall() { (w - 4 * GAP) / 3 } else { (w - 3 * GAP) / 2 };
     WIDE.set(wide);
     // Those that somebody put here come first: they are few, and what one looks for after fetching them.
-    let (own, others): (&[Kind], &[Kind]) = (&dash::FOILS, &dash::KINDS[..MOST - dash::FOILS.len()]);
-    let rest = others.iter().filter(|k| !dash::SHOWY.contains(k));
     // Of those that nothing was picked for yet one is enough.
     let mut has_spare = false;
     let mut is_offered = |k: Kind| !d.has(k) && widgets::is_here(k) && (!crate::own::is_unset(k) || !core::mem::replace(&mut has_spare, true));
     let mut tiles = [None; MOST];
-    let shown = own.iter().chain(&dash::SHOWY).chain(rest).copied().filter(|&k| is_offered(k));
+    let shown = dash::FOILS.iter().chain(&dash::OFFERED).copied().filter(|&k| is_offered(k));
     for (n, (tile, kind)) in tiles.iter_mut().zip(shown).enumerate() {
         let (across, down) = if is_tall() { (n as i32 / 2, n as i32 % 2) } else { (n as i32 % 2, n as i32 / 2) };
         let b = g.plate(GAP + across * (wide + GAP), GAP + down * (TILE_H + GAP), wide, TILE_H, t.card, CARD).flag(LV_OBJ_FLAG_CLICKABLE);

@@ -220,7 +220,7 @@ pub fn fill(b: Obj, w: i32, h: i32) -> Action {
     }
     BANNER.set(now);
     rise(&now);
-    if can_ask() {
+    if can_ask() && !crate::locks::is_on() {
         draw_ask(b, w, h, him_at);
     }
     if is_editing() { Do::Still.action(0) } else { Do::Nod.action(0) }

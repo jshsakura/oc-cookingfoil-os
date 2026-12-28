@@ -77,9 +77,11 @@ void ui_kit_start(void)
     lv_style_transition_dsc_init(&spring, moved, lv_anim_path_overshoot, SPRING_MS, 0, NULL);
     lv_style_init(&held);
 #ifdef FOIL_TABLET
+    if (!ui_wide()) { /* there a key keeps its shape and only changes its colour: smaller, a square one looked round */
     lv_style_set_transform_width(&held, -P(7));
     lv_style_set_transform_height(&held, -P(5));
     lv_style_set_translate_y(&held, P(4));
+    }
 #else
     lv_style_set_transform_width(&held, -P(5));
     lv_style_set_transform_height(&held, -P(3));
@@ -1155,7 +1157,8 @@ lv_obj_t *ui_rim_tab(bool left, const lv_image_dsc_t *icon, void *action)
 void ui_sinks(lv_obj_t *key)
 {
     lv_obj_set_style_bg_opa(key, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_set_ext_click_area(key, 4);
+    lv_obj_set_ext_click_area(key, 9);
+    lv_obj_add_flag(key, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
 }
 
 static void slide_to(void *o, int32_t y) { lv_obj_set_y(o, y); }

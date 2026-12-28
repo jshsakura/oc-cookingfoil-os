@@ -330,7 +330,7 @@ pub fn fill(b: Obj, kind: Kind, w: i32, h: i32) -> Action {
         Kind::News => news::widget(b, w, h, key_room()),
         Kind::Days => days(b, w, h),
         Kind::World if is_narrow => opener(b, w, h, kind),
-        Kind::World => world(b, h),
+        Kind::World => world(b, w, h),
         Kind::Today => today(b, w, h),
         Kind::Note => note(b, w, h),
         Kind::Todo if is_narrow && is_line => opener(b, w, h, kind),
@@ -495,7 +495,7 @@ fn clock(b: Obj, w: i32, h: i32) -> Action {
 }
 
 /// The day in full where there is room for it.
-fn day_words(now: &ui_moment_t) -> Text<48> {
+pub fn day_words(now: &ui_moment_t) -> Text<48> {
     if unsafe { foil_settings.lang } != 0 {
         return Text::new().add(date_words(now).bytes());
     }
@@ -658,7 +658,7 @@ fn days(b: Obj, w: i32, h: i32) -> Action {
     if h < 220 || w < NARROW {
         let (day, name) = (Text::<16>::new().num(now.day as i32, 1), WEEK[now.weekday as usize % 7]);
         let ink = if now.weekday == 0 { ALERT } else { t.ink };
-        if w > NARROW {
+        if w > 300 {
             b.text_at(day.as_ptr(), bold(60), ink).align(LV_ALIGN_LEFT_MID, 28 + key_room(), 0);
             b.text_at(date_words(&now).as_ptr(), plain(), t.quiet).align(LV_ALIGN_RIGHT_MID, -26, 0);
         } else {
@@ -672,6 +672,7 @@ fn days(b: Obj, w: i32, h: i32) -> Action {
     let cell = (w - 24) / 7;
     let weeks = (first + count + 6) / 7;
     let tall = (h - 24) / (weeks + 1);
+    let letters = if cell >= 70 && tall >= 60 { 28 } else { 18 };
     let mid = |x: i32| 12 + x * cell + cell / 2 - w / 2;
     for (i, name) in (0..).zip(WEEK) {
         b.text(name, bold(16), if i == 0 { ALERT } else { t.quiet }).align(LV_ALIGN_TOP_MID, mid(i), 14);
@@ -681,15 +682,15 @@ fn days(b: Obj, w: i32, h: i32) -> Action {
         let y = 12 + (at / 7 + 1) * tall;
         let is_today = d == now.day as i32;
         if is_today {
-            b.plate(0, 0, 32, 28, accent(), PILL).unflag(LV_OBJ_FLAG_CLICKABLE).align(LV_ALIGN_TOP_MID, mid(at % 7), y - 3);
+            b.plate(0, 0, letters + 14, letters + 10, accent(), PILL).unflag(LV_OBJ_FLAG_CLICKABLE).align(LV_ALIGN_TOP_MID, mid(at % 7), y - 3);
         }
         let ink = if is_today { INK } else if at % 7 == 0 { ALERT } else { t.ink };
-        b.text_at(Text::<16>::new().num(d, 1).as_ptr(), bold(18), ink).align(LV_ALIGN_TOP_MID, mid(at % 7), y);
+        b.text_at(Text::<16>::new().num(d, 1).as_ptr(), bold(letters), ink).align(LV_ALIGN_TOP_MID, mid(at % 7), y);
     }
     action
 }
 
-fn world(b: Obj, h: i32) -> Action {
+fn world(b: Obj, w: i32, h: i32) -> Action {
     let t = theme();
     let action = Do::Open.action(Kind::World as i32);
     if !moment().set {
@@ -704,8 +705,11 @@ fn world(b: Obj, h: i32) -> Action {
         let minute = unsafe { ui_world_minute(i, &mut name) };
         let mid = 12 + i * tall + tall / 2 - h / 2;
         let is_day = (360..1080).contains(&minute);
-        b.icon_small(if is_day { fixed!(foil_icon_sun) } else { fixed!(foil_icon_moon) }, if is_day { GOLD } else { t.quiet }, 34 + key_room(), mid);
-        b.text_at(name, plain(), t.ink).align(LV_ALIGN_LEFT_MID, 58 + key_room(), mid);
+        let has_sky = w >= 260; // or the name would run into the time
+        if has_sky {
+            b.icon_small(if is_day { fixed!(foil_icon_sun) } else { fixed!(foil_icon_moon) }, if is_day { GOLD } else { t.quiet }, 34 + key_room(), mid);
+        }
+        b.text_at(name, plain(), t.ink).align(LV_ALIGN_LEFT_MID, if has_sky { 58 } else { 18 } + key_room(), mid);
         let time = Text::<16>::new().num(minute / 60, 1).add(b":").num(minute % 60, 2);
         b.text_at(time.as_ptr(), bold(24), t.ink).align(LV_ALIGN_RIGHT_MID, if i == 0 { -22 - key_room() } else { -22 }, mid);
     }

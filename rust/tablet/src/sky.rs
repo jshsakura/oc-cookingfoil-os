@@ -30,6 +30,10 @@ static CHOOSING: Kept<bool> = Kept::new(false);
 fn key(n: i32) -> Action {
     act(A_TOOL, n)
 }
+/// Where the weather is told for.
+pub fn place() -> &'static CStr {
+    city(unsafe { foil_settings.city })
+}
 fn city(i: i32) -> &'static CStr {
     unsafe { foil_cities.get(i as usize).map_or(c"", |c| CStr::from_ptr(c.name)) }
 }

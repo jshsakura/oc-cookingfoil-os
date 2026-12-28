@@ -294,6 +294,7 @@ bool ui_app_turn(int by)
 bool ui_app_talking(void) { return shown == &ui_app_chat; }
 #ifdef FOIL_TABLET
 bool ui_app_hands(void) { return shown == &ui_app_paint || shown == &ui_app_piano; }
+bool ui_app_setting(void) { return shown == ui_app_set_page(); }
 bool ui_app_playing(void) { return shown == &ui_app_music; }
 #endif
 
