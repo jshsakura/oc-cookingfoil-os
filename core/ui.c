@@ -694,7 +694,7 @@ static void settings(void)
     const ui_set_t s = {
         .theme = foil_settings.theme,
         .language = foil_settings.lang ? "English" : "한국어",
-        .turned = foil_settings.tall ? "Portrait" : "Landscape",
+        .turned = foil_settings.turn,
         .dark = foil_settings.dark ? after : "Never",
         .wifi = net == FOIL_WIFI_UP ? foil_wifi_name() : net == FOIL_WIFI_JOINING ? "Connecting" : net == FOIL_WIFI_ASLEEP ? "Asleep" : "Off",
         .blue = foil_blue_state() != FOIL_BLUE_NONE ? ui_blue_word() : NULL,
@@ -886,31 +886,33 @@ static void measure(void)
 
 #ifdef FOIL_TABLET
 /* Turns the glass if it does not stand that way already. */
-static bool stand(bool tall)
+static bool stand(int turn)
 {
-    static bool standing;
-    if (!ui_wide() || tall == standing) return false;
-    standing = tall;
-    port_turn(tall);
+    static int standing;
+    if (!ui_wide() || turn == standing) return false;
+    standing = turn;
+    port_turn(turn);
     measure();
     memset(came_from, 0, sizeof came_from); /* places on a glass that lay otherwise */
     pressed.any = false;
     return true;
 }
 
-void foil_ui_turn(void)
+/* To one of the four ways, or without one between lying and standing. */
+static void hold(int way)
 {
     foil_play_layout_t l;
     if (!ui_wide()) return;
-    foil_settings.tall = !foil_settings.tall;
+    foil_settings.turn = way >= 0 ? way & 3 : foil_settings.turn ^ 1;
     foil_settings_save();
     if (now == S_PLAY && foil_play_engine()) {
-        stand(foil_settings.tall);
+        stand(foil_settings.turn);
         ui_play_layout(foil_play_engine(), &l);
         foil_play_move(&l);
     }
     ui_again();
 }
+void foil_ui_turn(void) { hold(-1); }
 #endif
 
 static screen_t building;
@@ -922,7 +924,7 @@ static void build(screen_t s)
 #ifdef FOIL_TABLET
     const int was_x = ui.page_x;
     /* Fingers are matched to the glass as it was built. */
-    const bool turned = stand(foil_settings.tall && s != S_TOUCH);
+    const bool turned = stand(s == S_TOUCH ? 0 : foil_settings.turn);
 #endif
     ui.T = &THEMES[foil_settings.theme];
     ui_accent = ACCENTS[foil_settings.theme];
@@ -1304,7 +1306,7 @@ void ui_do(void *action)
         next_view();
         goto changed;
 #ifdef FOIL_TABLET
-    case A_TURN: foil_ui_turn(); break;
+    case A_TURN: hold(n - 1); break;
 #endif
     case A_LANG: foil_settings.lang = !foil_settings.lang; goto changed;
     case A_REST:

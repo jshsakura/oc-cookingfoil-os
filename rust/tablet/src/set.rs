@@ -150,7 +150,17 @@ unsafe extern "C" fn ui_tab_settings(s: *const ui_set_t) {
         unsafe { lv_obj_set_ext_click_area(k.0, 4) };
         k.press(paper, act(A_THEME, i + 1));
     }
-    c.value(fixed!(foil_icon_large), c"Orientation", s.turned, act(A_TURN, 0), false);
+    let r = c.row(fixed!(foil_icon_again), c"Rotate screen", None);
+    for (i, name) in (0..).zip([c"0°", c"90°", c"180°", c"270°"]) {
+        const KEY: (i32, i32, i32) = (58, 34, 4); // wide, high, and the gap to the next
+        let is_on = i == s.turned;
+        let k = r.plate(wide - 20 - (4 - i) * (KEY.0 + KEY.2) + KEY.2, (row - KEY.1) / 2, KEY.0, KEY.1, if is_on { accent() } else { theme().line }, PILL);
+        k.own_text(name.as_ptr(), bold(18), if is_on { INK } else { theme().ink }).center();
+        unsafe { lv_obj_set_ext_click_area(k.0, 2) };
+        if !is_on {
+            k.press(theme().paper, act(A_TURN, i + 1));
+        }
+    }
     c.value(fixed!(foil_icon_moon), c"Screen off", s.dark, act(A_REST, 0), false);
     c.value(fixed!(foil_icon_globe), c"Language", s.language, act(A_LANG, 0), false);
 

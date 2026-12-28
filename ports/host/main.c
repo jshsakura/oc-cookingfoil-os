@@ -110,10 +110,11 @@ void port_audio_write(const int16_t *stereo, int frames)
 void port_audio_close(void) {}
 void port_reveal(const port_box_t *from, const port_box_t *to, bool closing) { (void) from, (void) to, (void) closing; }
 bool port_revealing(void) { return false; }
-void port_turn(bool tall)
+/* A picture on a screen is always the right way up, so only its shape changes. */
+void port_turn(int quarters)
 {
     lv_display_t *d = lv_display_get_default();
-    if ((H > W) == tall) return;
+    if ((H > W) == (quarters & 1)) return;
     const int w = H;
     H = W, W = w;
     window.zoom = 0;

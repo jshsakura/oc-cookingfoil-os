@@ -52,7 +52,7 @@ void foil_settings_load(void)
         else if (!strcmp(line, "volume")) foil_settings.volume = clamp(atoi(eq), 0, 100);
         else if (!strcmp(line, "effects")) foil_settings.effects = atoi(eq) != 0;
         else if (!strcmp(line, "clock")) foil_settings.rest_clock = atoi(eq) != 0;
-        else if (!strcmp(line, "tall")) foil_settings.tall = atoi(eq) != 0;
+        else if (!strcmp(line, "tall")) foil_settings.turn = atoi(eq) & 3; /* named so when it was only yes or no */
         else if (!strcmp(line, "dark")) foil_settings.dark = clamp(atoi(eq), 0, 60);
         else if (!strcmp(line, "lock")) {
             /* For a while two clocks came a second time, as 8 and 9, with AM or PM on them. */
@@ -85,7 +85,7 @@ void foil_settings_save(void)
     conf_path(path, sizeof path);
     const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\neffects=%d\nclock=%d\ndark=%d\nlock=%d\nampm=%d\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\nradio=%d\ntall=%d\nplace=%d\ntouch=%d,%d,%d,%d\nlast=%s\n",
                            foil_settings.theme, foil_settings.pad, foil_settings.big, foil_settings.brightness,
-                           foil_settings.volume, foil_settings.effects, foil_settings.rest_clock, foil_settings.dark, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.tall, foil_settings.place, foil_settings.touch[0], foil_settings.touch[1],
+                           foil_settings.volume, foil_settings.effects, foil_settings.rest_clock, foil_settings.dark, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.turn, foil_settings.place, foil_settings.touch[0], foil_settings.touch[1],
                            foil_settings.touch[2], foil_settings.touch[3], foil_settings.last);
     foil_write_file(path, text, (size_t) n);
 }

@@ -73,11 +73,11 @@ static i2s_chan_handle_t speaker_wire;
 static SemaphoreHandle_t panel_lock, touch_lock;
 /* What the panel shows, from its own first pixel: our last one. */
 static uint16_t *glass;
-/* What is drawn on. Lying it is the glass itself. Standing it is a picture of its own, laid out in the same
- * way from its last pixel, and sync_rows() turns what changed onto the glass. */
+/* What is drawn on. As it was built it is the glass itself. Held any other way it is a picture of its own, laid out
+ * in the same way from its last pixel, and sync_rows() turns what changed onto the glass. */
 static uint16_t *seen_on;
+static int quarters; /* to the right: how it is held */
 static int wide = WIDTH, high = HEIGHT;
-static inline bool standing(void) { return high > wide; }
 
 /* ----------------------------------------------------------------------- panel */
 
@@ -95,8 +95,8 @@ unsigned board_refreshes(void) { return atomic_load(&refreshes); }
 /* The place of our pixel (x, y); the pixels to its right lie before it. */
 static inline uint16_t *spot(int x, int y) { return seen_on + (high - 1 - y) * wide + (wide - 1 - x); }
 
-/* The rows of the standing picture, from its own first row `from`, a quarter turn onto the glass: its right side
- * comes to lie on top. */
+/* The rows of a turned picture, from its own first row `from`, onto the glass. After one quarter its right side comes
+ * to lie on top, after three its left. */
 static void turn_rows(int from, int h)
 {
     static ppa_client_handle_t turner;
@@ -106,21 +106,24 @@ static void turn_rows(int from, int h)
         asked = true;
         if (ppa_register_client(&client, &turner) != ESP_OK) turner = NULL;
     }
+    static const ppa_srm_rotation_angle_t ANGLE[] = {PPA_SRM_ROTATION_ANGLE_0, PPA_SRM_ROTATION_ANGLE_90, PPA_SRM_ROTATION_ANGLE_180, PPA_SRM_ROTATION_ANGLE_270};
     const ppa_srm_oper_config_t job = {
         .in = {.buffer = seen_on, .pic_w = (uint32_t) wide, .pic_h = (uint32_t) high, .block_w = (uint32_t) wide, .block_h = (uint32_t) h,
                .block_offset_y = (uint32_t) from, .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
-        .out = {.buffer = glass, .buffer_size = WIDTH * HEIGHT * 2, .pic_w = WIDTH, .pic_h = HEIGHT, .block_offset_x = (uint32_t) from,
-                .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
-        .rotation_angle = PPA_SRM_ROTATION_ANGLE_90,
+        .out = {.buffer = glass, .buffer_size = WIDTH * HEIGHT * 2, .pic_w = WIDTH, .pic_h = HEIGHT, .block_offset_x = quarters == 1 ? (uint32_t) from : quarters == 3 ? (uint32_t) (WIDTH - from - h) : 0,
+                .block_offset_y = quarters == 2 ? (uint32_t) (HEIGHT - from - h) : 0, .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
+        .rotation_angle = ANGLE[quarters],
         .scale_x = 1,
         .scale_y = 1,
         .mode = PPA_TRANS_MODE_BLOCKING,
     };
     if (turner && ppa_do_scale_rotate_mirror(turner, &job) == ESP_OK) return;
-    for (int row = 0; row < HEIGHT; row++) {
-        uint16_t *to = glass + row * WIDTH + from;
-        const uint16_t *at = seen_on + from * wide + (wide - 1 - row);
-        for (int i = 0; i < h; i++, at += wide) to[i] = *at;
+    for (int y = from; y < from + h; y++) {
+        const uint16_t *at = seen_on + y * wide;
+        /* Where its first pixel lies on the glass, and how far on the next one. */
+        uint16_t *to = quarters == 1 ? glass + (HEIGHT - 1) * WIDTH + y : quarters == 3 ? glass + (WIDTH - 1 - y) : glass + (HEIGHT - y) * WIDTH - 1;
+        const int step = quarters == 1 ? -WIDTH : quarters == 3 ? WIDTH : -1;
+        for (int i = 0; i < wide; i++, to += step) *to = at[i];
     }
     esp_cache_msync(glass, WIDTH * HEIGHT * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
 }
@@ -129,7 +132,7 @@ static void turn_rows(int from, int h)
 static void sync_rows(int y, int h)
 {
     if (h <= 0) return;
-    if (standing()) return turn_rows(high - y - h, h);
+    if (quarters) return turn_rows(high - y - h, h);
     esp_cache_msync(spot(wide - 1, y + h - 1), (size_t) h * (size_t) wide * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
 }
 
@@ -226,7 +229,11 @@ static void print_row(int row)
     static char text[WIDTH * 2 * 4 / 3 + 8];
     const uint8_t *data = (const uint8_t *) line;
     const int size = wide * 2;
-    for (int x = 0; x < wide; x++) line[x] = __builtin_bswap16(standing() ? glass[x * WIDTH + (WIDTH - 1 - row)] : *spot(x, row)); /* from the glass itself */
+    for (int x = 0; x < wide; x++) { /* from the glass itself */
+        const uint16_t *at = quarters == 0 ? spot(x, row) : quarters == 1 ? glass + x * WIDTH + (WIDTH - 1 - row)
+                           : quarters == 2 ? glass + row * WIDTH + x : glass + (HEIGHT - 1 - x) * WIDTH + row;
+        line[x] = __builtin_bswap16(*at);
+    }
     int n = 0;
     for (int i = 0; i < size; i += 3) {
         const uint32_t three = (uint32_t) data[i] << 16 | (i + 1 < size ? data[i + 1] << 8 : 0) | (i + 2 < size ? data[i + 2] : 0);
@@ -473,8 +480,9 @@ int port_touch(port_point_t *points, int max)
         came = esp_timer_get_time();
     } else {
         for (; n < seen_count && n < max; n++) {
-            points[n] = seen[n];
-            if (standing()) points[n] = (port_point_t){(int16_t) (HEIGHT - 1 - seen[n].y), seen[n].x};
+            const int16_t x = seen[n].x, y = seen[n].y;
+            points[n] = quarters == 0 ? seen[n] : quarters == 1 ? (port_point_t){(int16_t) (HEIGHT - 1 - y), x}
+                      : quarters == 2 ? (port_point_t){(int16_t) (WIDTH - 1 - x), (int16_t) (HEIGHT - 1 - y)} : (port_point_t){y, (int16_t) (WIDTH - 1 - x)};
         }
     }
     xSemaphoreGive(touch_lock);
@@ -607,16 +615,17 @@ void port_reveal(const port_box_t *from, const port_box_t *to, bool closing)
     reveal.steps = reveal.worst_us = 0;
 }
 
-void port_turn(bool tall)
+void port_turn(int to)
 {
-    static uint16_t *upright;
-    if (tall == standing()) return;
-    if (tall && !upright) upright = heap_caps_aligned_calloc(128, 1, WIDTH * HEIGHT * 2, MALLOC_CAP_SPIRAM);
-    if (tall && !upright) return;
+    static uint16_t *own;
+    if (to == quarters) return;
+    if (to && !own) own = heap_caps_aligned_calloc(128, 1, WIDTH * HEIGHT * 2, MALLOC_CAP_SPIRAM);
+    if (to && !own) return;
     xSemaphoreTake(panel_lock, portMAX_DELAY);
-    wide = tall ? HEIGHT : WIDTH;
-    high = tall ? WIDTH : HEIGHT;
-    seen_on = tall ? upright : glass;
+    quarters = to;
+    wide = to & 1 ? HEIGHT : WIDTH;
+    high = to & 1 ? WIDTH : HEIGHT;
+    seen_on = to ? own : glass;
     window.zoom = 0;
     reveal.state = STILL;
     memset(seen_on, 0, WIDTH * HEIGHT * 2);
