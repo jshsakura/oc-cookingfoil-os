@@ -363,7 +363,7 @@ static void date_words(const struct tm *tm, char *out, size_t size)
     static const char *const MONTHS[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
     if (tm->tm_year <= 124) snprintf(out, size, "%s", ui_word("Setting the time"));
     else if (foil_settings.lang) snprintf(out, size, "%s, %s %d", ui_word(DAYS[tm->tm_wday]), MONTHS[tm->tm_mon], tm->tm_mday);
-    else snprintf(out, size, "%d월 %d일 %s요일", tm->tm_mon + 1, tm->tm_mday, DAYS[tm->tm_wday]);
+    else snprintf(out, size, "%d월 %d일 %s요일", tm->tm_mon + 1, tm->tm_mday, ui_word(DAYS[tm->tm_wday]));
 }
 
 void ui_face_tick(void)

@@ -166,7 +166,7 @@ static int find(const char *name)
 }
 
 /* How often the hub was asked for a list so far, and how often it said nothing changed. */
-static bool korean(const char *text);
+static bool sentence(const char *text);
 static int asked(int *same)
 {
     char path[300], line[8];
@@ -379,14 +379,14 @@ static void update(void)
     check(foil_update_go() && went, "and starts the updater");
 
     const char *words = foil_update_settle();
-    check(said_good == 2 && words && strstr(words, "못했습니다"), "an update that was never written is told");
+    check(said_good == 2 && words && strstr(words, "This is\nstill the old"), "an update that was never written is told");
     check(file_size("update/new.bin") < 0 && file_size("update/old.bin") < 0 && file_size("config/update.conf") < 0, "and nothing is left");
     write_step("step=trying");
     words = foil_update_settle();
-    check(words && strstr(words, "마쳤습니다"), "one that works too");
+    check(words && strstr(words, "The update is in"), "one that works too");
     write_step("step=restored");
     words = foil_update_settle();
-    check(words && strstr(words, "되돌렸습니다"), "and one that went back");
+    check(words && strstr(words, "one is back"), "and one that went back");
     check(!foil_update_settle() && said_good == 5, "and then nothing more");
     update_changes();
 }
@@ -433,14 +433,15 @@ static void homebrew(void)
     snprintf(path, sizeof path, "games/%s", foil_store_item(bad)->file);
     foil_store_get(bad);
     WAIT(foil_store_getting() < 0);
-    check(file_size(path) == -1 && korean(foil_hub_error()), "one with another sum is thrown away");
+    check(file_size(path) == -1 && sentence(foil_hub_error()), "one with another sum is thrown away");
 
     foil_store_open("*", "a");
     WAIT(foil_store_state() == FOIL_STORE_READY);
     check(find("Snake") >= 0, "a search through everything finds homebrew too");
 }
 
-static bool korean(const char *text) { return text[0] && (unsigned char) text[0] >= 0x80; }
+/* A sentence for a person, and not a code or nothing. */
+static bool sentence(const char *text) { return text[0] >= 'A' && text[0] <= 'Z' && strchr(text, ' '); }
 
 static int again(void)
 {
@@ -542,7 +543,7 @@ int main(int argc, char **argv)
     check(foil_hub_state() == FOIL_HUB_ASKING, "pairing waits while the network comes up");
     radio = PORT_WIFI_FAILED;
     WAIT(foil_hub_state() == FOIL_HUB_UNREACHABLE);
-    check(foil_wifi_state() == FOIL_WIFI_FAILED && foil_hub_state() == FOIL_HUB_UNREACHABLE && korean(foil_hub_error()),
+    check(foil_wifi_state() == FOIL_WIFI_FAILED && foil_hub_state() == FOIL_HUB_UNREACHABLE && sentence(foil_hub_error()),
           "and fails with words when it does not");
 
     /* on battery the radio is there only for those who need it */
@@ -584,7 +585,7 @@ int main(int argc, char **argv)
     foil_hub_pair_begin();
     WAIT(foil_hub_state() == FOIL_HUB_UNREACHABLE);
     check(foil_hub_state() == FOIL_HUB_UNREACHABLE, "a hub that is not there is unreachable");
-    check(korean(foil_hub_error()), "and the reason is in Korean");
+    check(sentence(foil_hub_error()), "and the reason is said in words");
 
     /* pairing */
     foil_hub_set_address(address);
@@ -617,7 +618,7 @@ int main(int argc, char **argv)
     /* no room */
     free_space = SMALL_SIZE + 256 * 1024 - 1;
     check(!foil_store_get(small) && foil_store_getting() == -1, "a fetch without room is refused");
-    check(korean(foil_hub_error()), "and says so");
+    check(sentence(foil_hub_error()), "and says so");
     free_space = SMALL_SIZE + 256 * 1024;
 
     /* a list on its way */
@@ -646,7 +647,7 @@ int main(int argc, char **argv)
     /* onto a memory card, when that is where games go */
     snprintf(card, sizeof card, "%s/card", data);
     foil_settings.place = 2;
-    check(!foil_store_get(small) && strstr(foil_hub_error(), "SD카드가 없습니다"), "without the card nothing is fetched, and it says why");
+    check(!foil_store_get(small) && strstr(foil_hub_error(), "No SD card"), "without the card nothing is fetched, and it says why");
     char folder[300];
     mkdir(card, 0777), snprintf(folder, sizeof folder, "%s/games", card), mkdir(folder, 0777);
     card_in = true, free_space = 0;
@@ -696,7 +697,7 @@ int main(int argc, char **argv)
     usleep(20000);
     foil_voice_end();
     WAIT(foil_voice_state() >= FOIL_VOICE_DONE);
-    check(foil_voice_state() == FOIL_VOICE_FAILED && strstr(foil_voice_words(), "들리지 않았습니다"), "silence is said to be silence");
+    check(foil_voice_state() == FOIL_VOICE_FAILED && strstr(foil_voice_words(), "No voice was heard"), "silence is said to be silence");
     foil_voice_taken();
     foil_voice_begin(true);
     WAIT(foil_voice_state() == FOIL_VOICE_LISTENING);
