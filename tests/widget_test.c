@@ -28,6 +28,9 @@ static char data[64];
 const char *port_data_dir(void) { return data; }
 port_card_t port_card(void) { return PORT_CARD_NONE; }
 const char *port_card_dir(void) { return NULL; }
+bool port_audio_open(void) { return false; }
+void port_audio_write(const int16_t *stereo, int frames) { (void) stereo, (void) frames; }
+void port_audio_close(void) {}
 void port_card_usage(uint64_t *total, uint64_t *free_bytes) { *total = *free_bytes = 0; }
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes) { *total = 18u << 20, *free_bytes = 15u << 20; }
 uint32_t port_update_size(void) { return 0; }

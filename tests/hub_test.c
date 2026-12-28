@@ -18,6 +18,7 @@
 #include "hub_blue.h"
 #include "hub_about.h"
 #include "hub_chat.h"
+#include "hub_speak.h"
 #include "hub_voice.h"
 #include "net_console.h"
 #include "port.h"
@@ -102,9 +103,17 @@ int port_mic_read(int16_t *mono, int frames)
     return frames;
 }
 void port_mic_close(void) { mic_open = false; }
-bool port_audio_open(void) { return true; }
-void port_audio_write(const int16_t *stereo, int frames) { (void) stereo, (void) frames; }
-void port_audio_close(void) {}
+/* The speaker: how many blocks of a voice it was given, whether in their order, and that nobody plays into a closed one. */
+static _Atomic bool horn, horn_broken;
+static _Atomic int heard_blocks, heard_wrong, horn_ms;
+bool port_audio_open(void) { if (horn_broken || horn) return false; return horn = true; }
+void port_audio_write(const int16_t *stereo, int frames)
+{
+    if (frames != 1010) return;
+    if (!horn || stereo[2] != ++heard_blocks) heard_wrong++;
+    if (horn_ms) usleep(horn_ms * 1000);
+}
+void port_audio_close(void) { horn = false; }
 static void check(bool good, const char *what)
 {
     printf("%-52s %s\n", what, good ? "ok" : "WRONG");
@@ -705,6 +714,52 @@ int main(int argc, char **argv)
     WAIT(foil_voice_state() == FOIL_VOICE_IDLE);
     check(foil_voice_state() == FOIL_VOICE_IDLE && !mic_open, "cancel throws it away");
     mic_silent = false;
+
+    /* an answer read out loud */
+    foil_settings.volume = 100;
+    foil_speak("all 700", true);
+    check(foil_speak_state() == FOIL_SPEAK_WAITING, "an answer waits for its sound");
+    WAIT(foil_speak_state() == FOIL_SPEAK_IDLE);
+    check(heard_blocks == 700 && !heard_wrong && !horn, "all of it is heard in its order, across the pieces of memory, and the speaker is let go");
+    heard_blocks = 0;
+    foil_speak("all 3", true);
+    WAIT(foil_speak_state() == FOIL_SPEAK_IDLE);
+    check(heard_blocks == 3 && !heard_wrong, "a word shorter than what is waited for is heard too");
+    heard_blocks = 0;
+    foil_speak("slow 40", true);
+    WAIT(foil_speak_state() == FOIL_SPEAK_TALKING);
+    check(foil_speak_state() == FOIL_SPEAK_TALKING && heard_blocks < 40, "it begins before all of it is there");
+    WAIT(foil_speak_state() == FOIL_SPEAK_IDLE);
+    check(heard_blocks == 40 && !heard_wrong, "and waits for what is late");
+    heard_blocks = 0, horn_ms = 5;
+    foil_speak("all 700", true);
+    WAIT(heard_blocks > 3);
+    foil_speak_stop();
+    const int until = heard_blocks;
+    check(!horn && foil_speak_state() == FOIL_SPEAK_IDLE, "stopped, the speaker is free at once");
+    usleep(50000);
+    check(heard_blocks == until && until < 700, "and nothing more is heard");
+    heard_blocks = 0;
+    foil_speak("slow 700", true);
+    WAIT(heard_blocks > 1);
+    foil_speak("all 20", true);
+    heard_blocks = 0;
+    WAIT(foil_speak_state() == FOIL_SPEAK_IDLE);
+    check(heard_blocks == 20 && !heard_wrong && !horn, "another one takes its place");
+    heard_blocks = 0, horn_ms = 0;
+    foil_speak("cut 30", true);
+    WAIT(foil_speak_state() == FOIL_SPEAK_IDLE);
+    check(heard_blocks == 30 && !heard_wrong, "what came before the line broke is still said");
+    foil_speak("none", true);
+    WAIT(foil_speak_state() == FOIL_SPEAK_FAILED);
+    check(foil_speak_state() == FOIL_SPEAK_FAILED && strstr(foil_speak_why(), "no voice"), "a hub without a voice says so");
+    horn_broken = true;
+    foil_speak("all 20", true);
+    WAIT(foil_speak_state() == FOIL_SPEAK_FAILED);
+    check(foil_speak_state() == FOIL_SPEAK_FAILED, "and so does a speaker that does not start");
+    horn_broken = false;
+    foil_speak_stop();
+    check(foil_speak_state() == FOIL_SPEAK_IDLE, "which is taken back");
 
     /* a typed question, with what was said before */
     static char wide[1801];

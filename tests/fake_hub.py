@@ -103,6 +103,28 @@ class Hub(BaseHTTPRequestHandler):
             return self.reply(422, {"error": "empty", "code": "empty_audio"})
         self.reply(200, {"text": "들은 말 %d" % ((len(wav) - 44) // 2)})
 
+    def voice(self, asked):
+        """`blocks` blocks of sound, each beginning with its number; "slow" ones a moment apart, "cut" ends too soon."""
+        if not self.paired():
+            return self.reply(401, {"error": "no-credentials"})
+        if asked["text"] == "none" or asked["lang"] != "ko":
+            return self.reply(503, {"error": "reading aloud is not set up", "code": "not_configured"})
+        how, blocks = asked["text"].split()
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Content-Length", str(60 + int(blocks) * 256 + (1000 if how == "cut" else 0)))
+        self.end_headers()
+        try:
+            self.wfile.write(b"RIFF" + bytes(56))
+            for i in range(int(blocks)):
+                self.wfile.write(struct.pack("<hBB", i + 1, 0, 0) + bytes(252))
+                if how == "slow":
+                    self.wfile.flush()
+                    time.sleep(0.02)
+        except OSError:
+            pass
+        self.close_connection = True
+
     def do_POST(self):
         raw = self.rfile.read(int(self.headers["Content-Length"]))
         if urlparse(self.path).path == "/api/device/chat":
@@ -111,6 +133,8 @@ class Hub(BaseHTTPRequestHandler):
             return self.reply(200, {"reply": "%s|%d|%s" % (asked["message"], len(said), "/".join("%s:%s" % (t["role"], t["text"]) for t in said)[-60:])})
         if urlparse(self.path).path == "/api/device/speech":
             return self.speech(raw)
+        if urlparse(self.path).path == "/api/device/voice":
+            return self.voice(json.loads(raw))
         body = json.loads(raw)
         if urlparse(self.path).path != "/api/pair/request":
             return self.reply(404, {"error": "not found"})

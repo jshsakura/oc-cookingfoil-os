@@ -11,6 +11,7 @@
 #include "hub_art.h"
 #include "card.h"
 #include "hub_chat.h"
+#include "hub_speak.h"
 #include "hub_voice.h"
 #include "hub_about.h"
 #include "hub_internal.h"
@@ -650,6 +651,7 @@ static void *work(void *unused)
         step_about();
         step_voice();
         step_chat();
+        step_speak();
         if (foil_store_getting() < 0) step_weather();
 #ifdef FOIL_TABLET
         if (foil_store_getting() < 0) step_rows();
