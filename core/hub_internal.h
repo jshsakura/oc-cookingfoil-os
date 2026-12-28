@@ -133,6 +133,10 @@ int hub_call(const call_t *c, const char *method, const char *path, const char *
 #define ETAG_MAX 80
 int hub_get_newer(const call_t *c, const char *path, char etag[ETAG_MAX], bool (*sink)(void *, const uint8_t *, size_t),
                   bool (*stop)(void *), void *ctx);
+/* A GET of what comes after the first `from` bytes: 206, or 200 with all of it from one that cannot. `said` is the status
+ * even if the answer broke off. */
+int hub_get_from(const call_t *c, const char *path, uint32_t from, int *said, bool (*sink)(void *, const uint8_t *, size_t),
+                 bool (*stop)(void *), void *ctx);
 /* The same with a body that is not JSON. */
 typedef struct {
     const void *data;

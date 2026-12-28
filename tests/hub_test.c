@@ -294,6 +294,22 @@ static void write_step(const char *step)
     fclose(f);
 }
 
+/* The way breaks off again and again: each try goes on behind the last, and one that cannot starts anew. */
+static void update_breaks(const char *how)
+{
+    char path[300];
+    foil_update_settle();
+    foil_update_check();
+    WAIT(!update_now().checking && update_now().ready);
+    snprintf(path, sizeof path, "%s/%s", data, how);
+    FILE *f = fopen(path, "w");
+    if (f) fclose(f);
+    foil_update_start();
+    WAIT(update_now().progress < 0);
+    check(update_now().staged && !update_now().error && file_size("update/new.bin") == 508, how);
+    remove(path);
+}
+
 /* The hub gets another version between the look and the download: the wrong one is never kept,
  * and the right one is there in the end without anyone asking twice. */
 static void update_changes(void)
@@ -470,6 +486,8 @@ static void update(void)
     check(words && strstr(words, "one is back"), "and one that went back");
     check(!foil_update_settle() && said_good == 5, "and then nothing more");
     update_changes();
+    update_breaks("cuts");
+    update_breaks("whole");
 }
 
 /* The hub's own list of apps for this kind of device. */

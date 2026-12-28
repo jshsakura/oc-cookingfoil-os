@@ -188,12 +188,12 @@ bool stop_stale(void *ctx)
 }
 
 /* One request with this device's headers. The HTTP status, or 0 when there was no answer. */
-static int exchange(const call_t *c, const char *method, const char *path, const hub_body_t *body, char *etag,
+static int exchange(const call_t *c, const char *method, const char *path, const hub_body_t *body, char *etag, uint32_t from, int *said,
                     bool (*sink)(void *, const uint8_t *, size_t), bool (*stop)(void *), void *ctx)
 {
-    char url[400], device[90], token[120], secret[90], type[60], known[ETAG_MAX + 20];
+    char url[400], device[90], token[120], secret[90], type[60], known[ETAG_MAX + 20], range[32];
     snprintf(url, sizeof url, "%s%s", c->base, path);
-    const char *headers[7];
+    const char *headers[8];
     int n = 0;
     headers[n++] = foil_settings.lang ? "Accept-Language: en" : "Accept-Language: ko";
     if (body) {
@@ -213,12 +213,17 @@ static int exchange(const call_t *c, const char *method, const char *path, const
         snprintf(known, sizeof known, "If-None-Match: %s", etag);
         headers[n++] = known;
     }
+    if (from) {
+        snprintf(range, sizeof range, "Range: bytes=%lu-", (unsigned long) from);
+        headers[n++] = range;
+    }
     headers[n] = NULL;
     const port_http_request_t request = {.method = method, .url = url, .headers = headers, .body = body ? body->data : NULL,
                                          .size = body ? body->size : 0, .wait_ms = body ? body->wait_ms : 0,
                                          .sink = sink, .stop = stop, .ctx = ctx};
     port_http_response_t response = {0};
     const bool whole = port_http(&request, &response);
+    if (said) *said = response.status;
     const int64_t when = http_date(response.date);
     if (when) port_clock_set(when);
     if (etag && whole && response.status == 200) snprintf(etag, ETAG_MAX, "%s", response.etag);
@@ -228,13 +233,19 @@ static int exchange(const call_t *c, const char *method, const char *path, const
 int hub_send(const call_t *c, const char *method, const char *path, const hub_body_t *body,
              bool (*sink)(void *, const uint8_t *, size_t), bool (*stop)(void *), void *ctx)
 {
-    return exchange(c, method, path, body, NULL, sink, stop, ctx);
+    return exchange(c, method, path, body, NULL, 0, NULL, sink, stop, ctx);
 }
 
 int hub_get_newer(const call_t *c, const char *path, char etag[ETAG_MAX], bool (*sink)(void *, const uint8_t *, size_t),
                   bool (*stop)(void *), void *ctx)
 {
-    return exchange(c, "GET", path, NULL, etag, sink, stop, ctx);
+    return exchange(c, "GET", path, NULL, etag, 0, NULL, sink, stop, ctx);
+}
+
+int hub_get_from(const call_t *c, const char *path, uint32_t from, int *said, bool (*sink)(void *, const uint8_t *, size_t),
+                 bool (*stop)(void *), void *ctx)
+{
+    return exchange(c, "GET", path, NULL, NULL, from, said, sink, stop, ctx);
 }
 
 int hub_call(const call_t *c, const char *method, const char *path, const char *body,

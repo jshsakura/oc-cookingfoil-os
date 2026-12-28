@@ -1028,6 +1028,7 @@ typedef struct {
     int64_t disk;
     uint32_t size, received;
     foil_sha256_t sum;
+    char want[65]; /* the file this is a part of, by its sum */
 } image_t;
 
 static bool image_piece(void *ctx, const uint8_t *data, size_t size)
@@ -1053,8 +1054,18 @@ static void keep_progress(int percent)
     unlock();
 }
 
+/* What came of a file whose way broke off stays, and the next try goes on behind it. */
+static void image_begin(image_t *i, const foil_update_t *u)
+{
+    if (i->received && !strcasecmp(i->want, u->sha) && i->size == u->size) return;
+    drop_update();
+    *i = (image_t) {.size = u->size};
+    snprintf(i->want, sizeof i->want, "%s", u->sha);
+    foil_sha256_begin(&i->sum);
+}
+
 /* The new version, whole and checked, and a copy of the running one: only then is the updater asked to do anything. */
-static const char *fetch_update(bool *again)
+static const char *fetch_update(image_t *i, bool *again)
 {
     foil_update_t u;
     char path[200], call[96], hub[128], token[96], body[640], sum[65], old[65];
@@ -1064,8 +1075,8 @@ static const char *fetch_update(bool *again)
     snprintf(hub, sizeof hub, "%s", net.saved.hub);
     snprintf(token, sizeof token, "%s", net.saved.token);
     unlock();
-    drop_update();
-    const uint64_t room = port_update_room();
+    image_begin(i, &u);
+    const uint64_t room = port_update_room() + i->received; /* what is here already has its room */
     const uint32_t mine = port_update_size();
     if (!mine) return "This device cannot\nbe updated here";
     if (!u.size || strlen(u.sha) != 64) return "The hub's update\nis not complete";
@@ -1077,21 +1088,35 @@ static const char *fetch_update(bool *again)
     mkdir(path, 0777);
     update_path("new.bin", path, sizeof path);
     const call_t c = call_now();
-    image_t i = {.a = {.epoch = c.epoch}, .size = u.size, .share = both ? COPY_FROM : 100, .file = fopen(path, "wb")};
+    const uint32_t from = i->received;
+    i->a.epoch = c.epoch;
+    i->share = both ? COPY_FROM : 100;
+    i->disk = 0;
+    i->file = fopen(path, from ? "ab" : "wb");
     const int64_t began = port_us();
-    if (!i.file) return "Could not write\nto the storage";
-    foil_sha256_begin(&i.sum);
+    if (!i->file) return "Could not write\nto the storage";
+    /* A piece that was not written whole lies behind what was counted. */
+    if (fseek(i->file, 0, SEEK_END) != 0 || ftell(i->file) != (long) from) {
+        fclose(i->file);
+        i->received = 0, *again = true;
+        return "Could not write\nto the storage";
+    }
     snprintf(call, sizeof call, "/api/homebrew/%s/download", u.id);
-    const int status = hub_call(&c, "GET", call, NULL, image_piece, stop_stale, &i);
-    const bool closed = fclose(i.file) == 0;
-    note_speed("update", i.received, port_us() - began, i.disk);
-    uint8_t digest[32];
-    foil_sha256_end(&i.sum, digest);
-    hex(digest, sum);
+    int said = 0;
+    hub_get_from(&c, call, from, &said, image_piece, stop_stale, i);
+    const bool closed = fclose(i->file) == 0, whole = i->received == i->size;
+    note_speed("update", i->received - from, port_us() - began, i->disk);
     lock();
     *again = c.epoch == net.epoch;
     unlock();
-    if (!closed || status != 200 || i.received != i.size) return "The download failed.\nTry again";
+    const int right = from ? 206 : 200;
+    /* Whatever is not the rest of this very file cannot be gone on from. */
+    if (!closed || (said && said != right)) i->received = 0;
+    if (!closed || said != right || !whole) return "The download failed.\nTry again";
+    uint8_t digest[32];
+    foil_sha256_end(&i->sum, digest);
+    hex(digest, sum);
+    i->received = 0;
     if (strcasecmp(sum, u.sha)) return "The file came\nbroken";
     *again = false;
 
@@ -1121,21 +1146,26 @@ static bool look_for_update(bool fetching)
     return good;
 }
 
-#define UPDATE_TRIES 4
+#define UPDATE_TRIES 4 /* in a row that bring nothing new */
+#define UPDATE_MOST 40
 #ifndef UPDATE_PAUSE_MS
 #define UPDATE_PAUSE_MS 15000
 #endif
 
 /* The hub may have got a newer version since it was last asked, and for a moment its list and its
  * file may belong to two versions. So it is asked anew before every try, and what did not come
- * whole or does not match is fetched again before anyone hears of it. */
+ * whole goes on where it broke off, or is fetched again if it does not match, before anyone hears of it. */
 static void get_update(void)
 {
     const char *error = NULL;
-    for (int i = 0; i < UPDATE_TRIES; i++) {
+    static image_t image;
+    image.received = 0;
+    for (int i = 0, all = 0; i < UPDATE_TRIES && all < UPDATE_MOST; i++, all++) {
         bool again = true;
-        if (i) {
-            for (int ms = 0; ms < UPDATE_PAUSE_MS; ms += 100) {
+        const uint32_t had = image.received;
+        if (all) {
+            /* A way that brings something is soon taken again. */
+            for (int ms = 0; ms < (i ? UPDATE_PAUSE_MS : UPDATE_PAUSE_MS / 5); ms += 100) {
                 foil_net_use();
                 usleep(100000);
             }
@@ -1148,10 +1178,10 @@ static void get_update(void)
                 error = NULL;
                 break;
             }
-            error = fetch_update(&again);
+            error = fetch_update(&image, &again);
         }
         if (!error || !again) break;
-        drop_update();
+        if (image.received > had) i = -1;
     }
     if (error) drop_update();
     lock();

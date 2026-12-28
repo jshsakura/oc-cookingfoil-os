@@ -103,6 +103,23 @@ class Hub(BaseHTTPRequestHandler):
             return self.reply(422, {"error": "empty", "code": "empty_audio"})
         self.reply(200, {"text": "들은 말 %d" % ((len(wav) - 44) // 2)})
 
+    def broken_off(self, body, always):
+        """A hundred bytes of what was asked for, then the line goes dead. Not `always`: only the first time, and from then on
+        all of it whatever part is asked for."""
+        part = self.headers.get("Range", "")
+        start = int(part[6:-1]) if always and part else 0
+        cut = always or not part
+        self.send_response(206 if start else 200)
+        self.send_header("Content-Length", str(len(body) - start))
+        if start:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, len(body) - 1, len(body)))
+        self.end_headers()
+        if cut and not always:
+            state["firsts"] = state.get("firsts", 0) + 1
+            cut = state["firsts"] == 1
+        self.wfile.write(body[start:start + 100] if cut else body[start:])
+        self.close_connection = True
+
     def voice(self, asked):
         """`blocks` blocks of sound, each beginning with its number; "slow" ones a moment apart, "cut" ends too soon."""
         if not self.paired():
@@ -189,6 +206,8 @@ class Hub(BaseHTTPRequestHandler):
         if url.path.startswith("/api/homebrew/m-") and url.path.endswith("/download"):
             if "4444" in url.path and "newer" in state["words"]():
                 return self.reply(200, NEW_FIRM, "application/octet-stream")
+            if "4444" in url.path and ("cuts" in state["words"]() or "whole" in state["words"]()):
+                return self.broken_off(CART, "cuts" in state["words"]())
             if "7777" in url.path:
                 return self.reply(200, FOIL, "application/octet-stream")
             return self.reply(200, CART + (b"2" if "2222" in url.path else b""), "application/octet-stream")
