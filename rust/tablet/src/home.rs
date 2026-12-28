@@ -186,6 +186,7 @@ pub fn holds(o: Obj) {
 
 /// One is taken up: it lies on the others, and they make way for it while it moves.
 fn take(i: usize, is_grip: bool) {
+    unsafe { foil_chime(CHIME_LIFT) };
     HAND.set(Some(Hand { i, was: DASH.get(), is_grip }));
     if let Some(at) = SHOWN.get().get(i) {
         unsafe {
@@ -197,6 +198,7 @@ fn take(i: usize, is_grip: bool) {
 /// It is put down: it goes to its place, and the others close up from below.
 fn put_down() {
     let Some(hand) = HAND.replace(None) else { return };
+    unsafe { foil_chime(CHIME_DROP) };
     if hand.is_grip {
         // It was drawn out to where the finger was, which need not be the size it has now.
         let mut shown = SHOWN.get();
@@ -599,6 +601,29 @@ extern "C" fn ui_tab_home() {
     }
     if !is_editing() {
         unsafe { ui_push_watch(board.0, view().0, view().1) };
+    }
+}
+
+/// What such a press sounds like.
+#[no_mangle]
+extern "C" fn ui_tab_sound(n: i32) {
+    static TAPS: Kept<i32> = Kept::new(0);
+    let taps = TAPS.replace(TAPS.get().wrapping_add(1));
+    let is = |to: Do| n % STEP == to as i32;
+    unsafe {
+        if is(Do::Add) || is(Do::Stage) {
+            foil_chime(CHIME_ADD);
+        } else if is(Do::Drop) || is(Do::Reset) {
+            foil_chime(CHIME_REMOVE);
+        } else if is(Do::Poke) || is(Do::Nod) {
+            foil_chime_step(CHIME_POKE, taps);
+        } else if is(Do::Open) || is(Do::Ask) || is(Do::Story) || is(Do::Tray) {
+            foil_chime(CHIME_OPEN);
+        } else if is(Do::Done) || is(Do::Tick) {
+            foil_chime(CHIME_ON);
+        } else {
+            foil_chime_step(CHIME_TAP, taps);
+        }
     }
 }
 

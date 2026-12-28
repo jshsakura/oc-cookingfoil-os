@@ -36,6 +36,7 @@ typedef struct {
     int brightness;  /* 10..100, or 0 to follow the hour */
     int volume;      /* 0..100 */
     bool effects;    /* the system's own sounds: see chime.h */
+    int tone;        /* what those are struck on, FOIL_TONE_* */
     bool rest_clock; /* left alone, the device shows its lock screen instead of going dark */
     int dark;        /* on the tablet, which has no lock screen: minutes until the light goes out, 0 for never */
     int lock;        /* which lock screen, 0..FOIL_LOCKS-1; see ui_face.c */

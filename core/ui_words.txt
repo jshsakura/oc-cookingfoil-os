@@ -750,3 +750,8 @@
 "LVGL stars on GitHub" "LVGL 깃허브 별"
 "Newest Bitcoin block" "비트코인 블록 번호"
 "An address of your own" "직접 적는 주소"
+"Bell" "종"
+"Wood" "나무"
+"Water drop" "물방울"
+"Game console" "게임기"
+"Music box" "오르골"

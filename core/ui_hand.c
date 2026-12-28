@@ -6,6 +6,7 @@
 
 #include <math.h>
 
+#include "chime.h"
 #include "fingers.h"
 #include "ui_kit.h"
 
@@ -44,6 +45,7 @@ void ui_hand_tick(screen_t now)
         if (now != S_MENU) ui_do(ACT(A_GO, S_MENU));
     } else if (fabsf(x - from.x) > SIDEWAYS && fabsf(x - from.x) > 1.5f * fabsf(y - from.y)) {
         from.is_done = true;
+        foil_chime(CHIME_PAGE);
         ui_tab_dock_step(x < from.x ? 1 : -1);
     }
 }

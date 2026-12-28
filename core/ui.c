@@ -708,7 +708,7 @@ static void settings(void)
         .blue = foil_blue_state() != FOIL_BLUE_NONE ? ui_blue_word() : NULL,
         .hub = foil_hub_state() == FOIL_HUB_READY ? "Connected" : "Not connected",
         .charge = (const char *const[]) {"Auto", "Always", "Hidden"}[foil_settings.charge], .room = words, .version = FOIL_VERSION, .newer = upd.available ? upd.version : "",
-        .light = lit(), .volume = foil_settings.volume, .light_by_itself = !foil_settings.brightness, .effects = foil_settings.effects,
+        .light = lit(), .volume = foil_settings.volume, .light_by_itself = !foil_settings.brightness, .sounds = foil_settings.effects ? (const char *const[FOIL_TONES]) {"Bell", "Wood", "Water drop", "Game console", "Music box"}[foil_settings.tone] : "Off",
     };
     ui_set_t with = s;
     for (int i = 0; i < FOIL_THEMES; i++) with.paper[i] = THEMES[i].card, with.mark[i] = ACCENTS[i];
@@ -1110,15 +1110,22 @@ static void up(void)
 /* What a press sounds like. What starts a game is silent: the game takes the speaker that moment. */
 static void press_sound(int act, int n)
 {
+    static int taps;
     switch (act) {
     case A_VOLUME: case A_EFFECTS: case A_PLAY: break; /* the first two have their own */
     case A_LOCK: break; /* it only lights up; what is heard is the lock giving way */
     case A_BACK: foil_chime(CHIME_BACK); break;
     case A_GO:
-        if (n != S_PLAY) foil_chime(CHIME_OPEN);
+        if (n != S_PLAY) foil_chime_step(CHIME_OPEN, n); /* every place has a note of its own */
         break;
     case A_APP: case A_DETAIL: case A_ITEM: case A_SHOP: case A_SHOW: case A_SPOT: foil_chime(CHIME_OPEN); break;
-    default: foil_chime(CHIME_TAP); break;
+    case A_KEY: ui_keys_sound(n); break;
+    case A_TICK: foil_chime(CHIME_ON); break;
+#ifdef FOIL_TABLET
+    case A_DASH: ui_tab_sound(n); break;
+#endif
+    case A_THEME: foil_chime_step(CHIME_TAP, n); break;
+    default: foil_chime_step(CHIME_TAP, taps++); break;
     }
 }
 
@@ -1384,6 +1391,13 @@ void ui_do(void *action)
         goto changed;
     case A_NOTICE: ui_app_show(n == 0 ? &ui_app_note : n == 1 ? &ui_app_todo : &ui_app_alarm); break;
     case A_EFFECTS:
+        if (n) { /* one after the other, and none at the end */
+            const int next = foil_settings.effects ? foil_settings.tone + 1 : 0;
+            foil_settings.effects = next < FOIL_TONES;
+            foil_settings.tone = next % FOIL_TONES;
+            foil_chime(CHIME_ADD);
+            goto changed;
+        }
         if (foil_settings.effects) foil_chime(CHIME_OFF);
         foil_settings.effects = !foil_settings.effects;
         if (foil_settings.effects) foil_chime(CHIME_ON);

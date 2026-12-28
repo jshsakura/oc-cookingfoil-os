@@ -12,6 +12,10 @@
 
 typedef enum {
     CHIME_TAP, CHIME_OPEN, CHIME_BACK, CHIME_ON, CHIME_OFF, /* what a finger does */
+    CHIME_KEY, CHIME_ERASE,                                 /* writing */
+    CHIME_PAGE,                                             /* several fingers turn to the next place */
+    CHIME_LIFT, CHIME_DROP, CHIME_ADD, CHIME_REMOVE,        /* a widget in the hand, and on or off the home */
+    CHIME_POKE,                                             /* a widget that is played with */
     CHIME_SEND, CHIME_REPLY, CHIME_FAIL,                    /* the talk */
     CHIME_UNLOCK,                                           /* the lock screen gives way */
     CHIME_DONE, CHIME_PLUG,                                 /* what happens by itself */
@@ -20,8 +24,13 @@ typedef enum {
     CHIMES,
 } foil_chime_t;
 
+/* What they are struck on: foil_settings.tone. */
+enum { FOIL_TONE_BELL, FOIL_TONE_WOOD, FOIL_TONE_WATER, FOIL_TONE_GAME, FOIL_TONE_BOX, FOIL_TONES };
+
 /* Never waits. */
 void foil_chime(foil_chime_t which);
+/* The same a few steps up or down a scale without a sour note, so that ten keys in a row are no drill. */
+void foil_chime_step(foil_chime_t which, int step);
 /* One note of a struck string, whatever is said of the effects. Several sound together. */
 void foil_chime_note(int hertz);
 /* Until the speaker is let go. Before the chip sleeps. */

@@ -425,6 +425,7 @@ void ui_keys_begin_long(const char *title, const char *initial, void (*done)(con
 void ui_keys_english(void);
 void ui_keys_screen(void);
 void ui_keys_key(int n);
+void ui_keys_sound(int n);
 /* The heading says which page asked: the store shows this when it has no network to use. */
 void ui_wifi_screen(const char *head);
 /* The networks that are kept, and the page of one of them. */
@@ -528,13 +529,14 @@ typedef struct {
 void ui_tab_disk(const ui_disk_t *disk);
 /* The settings, all of them on one page. Words are ours in English, or a name as it is. */
 typedef struct {
-    const char *language, *dark, *wifi, *blue, *hub, *room, *version, *newer, *charge;
+    const char *language, *dark, *wifi, *blue, *hub, *room, *version, *newer, *charge, *sounds;
     int light, volume; /* percent */
     int theme, turned; /* turned: quarters to the right */
     uint32_t paper[FOIL_THEMES], mark[FOIL_THEMES]; /* what each looks like */
-    bool light_by_itself, effects;
+    bool light_by_itself;
 } ui_set_t;
 void ui_tab_settings(const ui_set_t *s);
+void ui_tab_sound(int n); /* of an A_DASH press */
 /* The file server: its address while it is on, and what to say under it. */
 void ui_tab_server(const char *address, const char *head, const char *words, const char *count, const char *key, void *action, bool on);
 void ui_tab_piece(lv_obj_t *on, int ring, int thick, int from, int to, uint32_t color); /* of that ring */

@@ -143,7 +143,7 @@ unsafe extern "C" fn ui_tab_settings(s: *const ui_set_t) {
     let row = left_row;
     let mut c = Card::new(EDGE, TOP, wide, 4, row);
     c.slider(fixed!(foil_icon_sound), c"Sound", s.volume, false, true);
-    c.switch(0, fixed!(foil_icon_media), c"Sound effects", s.effects, act(A_EFFECTS, 0));
+    c.value(fixed!(foil_icon_media), c"Sound effects", s.sounds, act(A_EFFECTS, 1), false);
     c.slider(fixed!(foil_icon_sun), c"Brightness", s.light, s.light_by_itself, false);
     c.switch(1, fixed!(foil_icon_light), c"Auto brightness", s.light_by_itself, act(A_BRIGHT, 2));
 
