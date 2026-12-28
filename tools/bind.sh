@@ -6,12 +6,12 @@ set -e
 cd "$(dirname "$0")/.."
 out=${1:-rust/tablet/src/c.rs}
 [ $# -gt 0 ] && shift
-names='ui|ui_(accent|accent_down|letter|text_width|home_dir|lit|sheet|year|second|play_game|show_game|on_action|box|group|text|icon|icon_duo|press|shade|font|word|chip|tile|tile_art|tile_color|picture|sky|slide|slide_x|canvas|image_pixels|turn|code|note_latest|todo_(count|item|tick)|timer_(left|toggle)|world_minute|month|since|keys_english|item_pick|battery|spinner|battery_now|lead|button_in'
+names='ui|ui_(dot_shape|accent|accent_down|letter|text_width|home_dir|lit|sheet|year|second|play_game|show_game|on_action|box|group|text|icon|icon_duo|press|shade|font|word|chip|tile|tile_art|tile_color|picture|sky|slide|slide_x|canvas|image_pixels|turn|code|note_latest|todo_(count|item|tick)|timer_(left|toggle)|world_minute|month|since|keys_english|item_pick|battery|spinner|battery_now|lead|button_in'
 names="$names|storage_now|size_words|system_words|plays|go|do|sleep|sky_words|again|now|moment|frozen|keys_begin|keys_begin_long|wifi_screen|hub_screen|app_show|app_talking|chat_open|chat_begin|push_watch|push_tick|app_playing|at_place|on_card|page_card|sinks|tab_piece)|UI_TALK_[A-Z]+|LV_TEXT_ALIGN_CENTER|foil_weather_drop|ui_app_(weather|chat|note|todo|timer|days|music|news|world|alarm|dice|calc|pomo|watch|rec|term|paint|piano)"
 names="$names|foil_(chime|text_20|word_20|mark|icon_[a-z]+|sys_[a-z0-9]+|games|game_count|settings|settings_save|cities|weather|weather_seen|art_arrivals|shrink_done|wifi_state|wifi_name|hub_state|game_has_save|play_state)"
 names="$names|foil_(art|store_(item|getting|progress|open|shelf|order|system|query|state|count|total|repair|refresh)|hub_error|art_(want|has)|about_(open|read|seen)|read_file|write_file|big_free|big_alloc)|port_(data_dir|brightness|revealing|glass_hold|glass_free|both)|CHIME_[A-Z]+|FOIL_ART_SIDE|foil_banner(_parts)?|BANNER_[A-Z]+|foil_hub_address"
 names="$names|foil_(feed|story|row|widget)[a-z_]*|FOIL_(FEED|ROW)[A-Z_]*|foil_music_[a-z_]+|foil_chime_step|foil_own_[a-z]+|foil_photo_?[a-z]*|FOIL_OWN_[A-Z]+|ui_own_show|FOIL_(SLEEVE|LABEL|MUSIC_[A-Z]+)"
-names="$names|port_pad_[a-z]+|PORT_PAD_[A-Z]+|UI_PAD_[A-Z]+"
+names="$names|FOIL_KIND_SONG|port_pad_[a-z]+|PORT_PAD_[A-Z]+|UI_PAD_[A-Z]+"
 names="$names|lv_(color_hex|font_get_line_height|image_create|image_set_src|image_set_scale|image_get_src_width|image_get_src_height|image_set_inner_align|label_set_text|label_set_long_mode)"
 names="$names|lv_(tick_get|event_get_target|event_get_code|event_get_user_data|indev_active|indev_get_vect|indev_get_point|indev_get_next|indev_get_state|indev_wait_release)"
 names="$names|lv_obj_(update_layout|get_width|get_height|get_coords|invalidate|set_width|set_scroll_dir|set_scrollbar_mode|get_scroll_y|get_scroll_bottom|scroll_to_y|scroll_to_x|scroll_by|set_style_(text_line_space|pad_bottom|transform_(pivot|scale)_[xy]))"

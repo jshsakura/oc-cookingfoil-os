@@ -476,6 +476,7 @@ void ui_slide_x(lv_obj_t *o, int from, int to, int ms);
 /* The first letter of a name, large, on a square of colour. */
 void ui_letter(uint16_t *pixels, int side, const char *name, uint32_t color, uint32_t ink);
 int ui_text_width(const char *text, const lv_font_t *font);
+int ui_dot_shape(void); /* how much wider than high a dot of the glass is as it was built, in thousandths; 1000 is square */
 /* Starts a game, or goes on with the one that waits; and opens its page. */
 void ui_play_game(int index, bool waits);
 void ui_show_game(int index);
@@ -571,6 +572,7 @@ void ui_disc_open(const char *file);
 void ui_item_song(int what); /* a press on the page of a song: 1 plays it, 0 deletes it; 2 opens the player */
 void ui_tab_music(void);
 void ui_tab_music_key(int n);
+void ui_tab_song(const char *file); /* the player opens and plays this one of the folder `music` */
 void ui_tab_music_tick(bool showing);
 bool ui_tab_music_back(void);
 void ui_tab_news(void);

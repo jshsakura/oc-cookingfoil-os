@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use crate::c::*;
 use crate::lv::*;
 use crate::text::Text;
-use crate::vinyl::{self, Arm, Disc, Flight, Guide, Moves, Plan, Scene, Tones, COVER, PIXELS, SPAN, START};
+use crate::vinyl::{self, Arm, Disc, Flight, Guide, Moves, Plan, Scene, Tones, COVER, HIGHEST, PIXELS, SPAN, START, TALLEST, WIDEST};
 
 /// 33 1/3 turns a minute, in degrees a second.
 const TURNS: f32 = 200.0;
@@ -43,6 +43,8 @@ struct Change {
 struct Deck {
     obj: Obj,
     place: (i32, i32),
+    /// How high it is on the glass.
+    tall: usize,
     plan: Option<Plan>,
     ground: u32,
     /// How far the record is turned, and how fast it turns, 1 being as it should.
@@ -85,7 +87,7 @@ struct Deck {
     labels: [Obj; 3],
 }
 const NEW: Deck = Deck {
-    obj: Obj::NONE, place: (0, 0), plan: None, ground: 0, turned: 20.0, speed: 0.0, arm: 0.0, arm_speed: 0.0, lift: 0.0, lift_speed: 0.0,
+    obj: Obj::NONE, place: (0, 0), tall: 0, plan: None, ground: 0, turned: 20.0, speed: 0.0, arm: 0.0, arm_speed: 0.0, lift: 0.0, lift_speed: 0.0,
     drawn: -9.0, grip: Grip::Nothing, down: (0.0, 0.0), moved: false, last: 0.0, last_ms: 0, flick: 0.0, points: 0.0, free: 0.0, fine: false,
     snapped: false, guide: 0.0, lamp: 0.0, dial: -90.0, song: 0, at: 0, face: None, change: None, came: 0, clock: 0.0, rumble: RUMBLE_S,
     was_down: false, put: None, still: false, labels: [Obj::NONE; 3],
@@ -98,6 +100,8 @@ struct Canvas {
     bed: [u16; PIXELS],
     shaded: [u16; PIXELS],
     out: [u16; PIXELS],
+    /// That as the glass gets it, where its dots are not square.
+    seen: [u16; WIDEST * TALLEST],
     light: [u8; vinyl::ROUND],
     way: [u8; vinyl::ROUND],
     arm: [u32; vinyl::ARM],
@@ -141,11 +145,18 @@ fn place(arm: f32, fine: bool, n: &foil_music_now_t) -> Option<i32> {
     Some((far * n.song.seconds as f32 * 1000.0) as i32)
 }
 
+/// How much higher than wide a round thing has to be on this glass to be seen round, in thousandths.
+pub fn shape() -> i32 {
+    let dot = unsafe { ui_dot_shape() };
+    if crate::frame::is_tall() { 1_000_000 / dot } else { dot }
+}
+
 /// Stands the player in this box of a plate of the colour `ground`.
 pub fn put(on: Obj, (x, y): (i32, i32), (w, h): (i32, i32), ground: u32, n: &foil_music_now_t) -> Obj {
     let Some(c) = canvas() else { return Obj::NONE };
     let mut d = DECK.get();
-    let plan = Plan::new(w as usize, h as usize);
+    let tall = h.min(HIGHEST as i32 * shape() / 1000);
+    let plan = Plan::new(w as usize, ((tall * 1000 + shape() / 2) / shape()) as usize);
     if d.plan != Some(plan) || d.ground != ground {
         (d.plan, d.ground, d.drawn) = (Some(plan), ground, -9.0);
         vinyl::bed(&plan, ground, &mut c.bed);
@@ -159,11 +170,12 @@ pub fn put(on: Obj, (x, y): (i32, i32), (w, h): (i32, i32), ground: u32, n: &foi
         // It ran while nobody looked: no need to set off now.
         (d.speed, d.arm, d.lamp, d.dial, d.was_down) = (n.pitch, goal(&d, n), 1.0, 0.0, true);
     }
-    let obj = Obj(unsafe { ui_canvas(on.0, c.out.as_ptr(), plan.w as i32, plan.h as i32) }).pos(x, y);
+    let obj = Obj(unsafe { ui_canvas(on.0, if tall as usize == plan.h { &c.out[..] } else { &c.seen[..] }.as_ptr(), plan.w as i32, tall) }).pos(x, y);
     obj.flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
     for code in [LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST, LV_EVENT_DELETE] {
         obj.on(code, touched, 0);
     }
+    d.tall = tall as usize;
     (d.obj, d.place, d.still, d.grip, d.guide) = (obj, (x, y), false, Grip::Nothing, 0.0);
     d.labels = [accent(), PAPER, INK].map(|color| tag(obj, color));
     DECK.set(d);
@@ -373,6 +385,9 @@ fn paint(d: &mut Deck, n: &foil_music_now_t) {
     };
     let scene = Scene { bed: &c.bed, shaded: &c.shaded, light: &c.light, way: &c.way, tones: unsafe { &*TONES.at() }, arm: &c.arm, cover: &c.face };
     vinyl::frame(&plan, &scene, &m, &mut c.out);
+    if d.tall != plan.h {
+        vinyl::stretch(&c.out, plan.w, plan.h, &mut c.seen, d.tall);
+    }
 }
 const FOIL_PITCH: f32 = 0.08;
 
@@ -388,7 +403,7 @@ fn tags(d: &Deck, n: &foil_music_now_t) {
         Obj(lv_obj_get_child(o.0, 0)).words(words.as_ptr());
         let wide = ui_text_width(words.as_ptr(), bold(14)) + 18;
         lv_obj_set_width(o.0, wide);
-        o.pos(x as i32 - wide, y as i32).unflag(LV_OBJ_FLAG_HIDDEN);
+        o.pos(x as i32 - wide, y as i32 * shape() / 1000).unflag(LV_OBJ_FLAG_HIDDEN);
     };
     let clock = |ms: i32, tenths: bool| {
         let t = Text::<24>::new().num(ms / 60000, 1).add(b":").num(ms / 1000 % 60, 2);
@@ -413,7 +428,7 @@ fn finger(d: &Deck, plan: &Plan) -> ((f32, f32), (f32, f32)) {
         lv_indev_get_point(lv_indev_active(), &mut p);
         lv_obj_get_coords(d.obj.0, &mut a);
     }
-    let (x, y) = ((p.x - a.x1) as f32, (p.y - a.y1) as f32);
+    let (x, y) = ((p.x - a.x1) as f32, ((p.y - a.y1) * 1000 / shape()) as f32);
     ((x - plan.x, y - plan.y), (x, y))
 }
 

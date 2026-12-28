@@ -124,7 +124,7 @@ pub fn is_editing() -> bool {
     MODE.get() != Mode::Still
 }
 /// While arranging, the board and the stage lie a little deeper: they draw together as one, in SCALE_ONEths.
-const LEANT: i32 = SCALE_ONE as i32 * 94 / 100;
+const LEANT: i32 = SCALE_ONE as i32 * 86 / 100;
 const LEAN_MS: f32 = 300.0;
 /// How large they are drawn now, and from where and since when they are on their way.
 #[derive(Clone, Copy)]
@@ -510,7 +510,7 @@ fn draw_widget(i: usize, it: &Item) -> Shown {
     if !is_editing() {
         return Shown { obj: b, stamp, size: (w, h), ..NOT_SHOWN };
     }
-    b.flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN).outline(theme().line, 2);
+    b.flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
     for code in [LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST] {
         b.on(code, drag, i);
     }
@@ -526,6 +526,10 @@ pub fn draw_stage() {
     } else {
         fill_widget(Obj::root(), kind, at, None)
     };
+    if is_editing() {
+        // It is not arranged here, so it steps back.
+        b.plate(0, 0, at.2, at.3, 0, CARD).opacity(130).unflag(LV_OBJ_FLAG_CLICKABLE);
+    }
     ON_STAGE.set(Shown { obj: b, stamp, size: (at.2, at.3), ..NOT_SHOWN });
 }
 /// A card and what is on it. `at` is its place on the board, none is the stage.
@@ -607,6 +611,19 @@ fn draw_tray(d: &Dash) {
         if widgets::is_makers_name(kind, name) {
             line.words(name.as_ptr()); // past the dictionary
         }
+    }
+}
+
+/// Above all that has drawn together: what this is and how it is done.
+fn draw_title() {
+    let (t, (x, y)) = (theme(), middle());
+    let row = Obj::root().row(12);
+    row.text(c"Edit widgets", bold(22), accent());
+    row.text(c"Drag to move, pull the corner to resize", plain(), t.quiet);
+    unsafe {
+        lv_obj_update_layout(row.0);
+        let (w, h) = (lv_obj_get_width(row.0), lv_obj_get_height(row.0));
+        row.pos(x - w / 2, (y - y * LEANT / SCALE_ONE as i32 - h) / 2 + 2);
     }
 }
 
@@ -746,6 +763,11 @@ extern "C" fn ui_tab_home() {
     let (left, top, _) = plan().board;
     let board = Obj::root().plate(left - MARGIN, top, page.page_w - left + MARGIN, foot - top, t.paper, 0).opacity(0);
     board.flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    if is_editing() {
+        draw_title();
+        board.outline(accent(), 3);
+        unsafe { lv_obj_set_style_radius(board.0, CARD + MARGIN, 0) };
+    }
     unsafe {
         lv_obj_set_scroll_dir(board.0, LV_DIR_VER);
         lv_obj_set_scrollbar_mode(board.0, LV_SCROLLBAR_MODE_OFF);

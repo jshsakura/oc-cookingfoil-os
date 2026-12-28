@@ -2,6 +2,7 @@
 
 use core::ffi::{c_char, CStr};
 
+#[derive(Clone, Copy)]
 pub struct Text<const N: usize> {
     bytes: [u8; N],
     n: usize,

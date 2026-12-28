@@ -84,6 +84,8 @@ if(CONFIG_IDF_TARGET_ESP32P4)
   foil_rust(rust TABLET)
   # By these it knows its own firmware on the hub: another board's would not start here.
   target_compile_definitions(${COMPONENT_LIB} PRIVATE FOIL_CORE_FILES=1)
+  # 154.58 x 86.42 mm for 1024 x 600: its dots are not square.
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE FOIL_DOT_SHAPE=1048)
   target_compile_definitions(${COMPONENT_LIB} PUBLIC FOIL_TABLET=2 FOIL_BOARD="ws-p4-lcd-7b" FOIL_CHIP="esp32p4")
 else()
   foil_rust(rust MUSIC)

@@ -1412,6 +1412,7 @@ unsafe extern "C" {
         text: *const core::ffi::c_char,
         font: *const lv_font_t,
     ) -> core::ffi::c_int;
+    pub fn ui_dot_shape() -> core::ffi::c_int;
     pub fn ui_play_game(index: core::ffi::c_int, waits: bool);
     pub fn ui_show_game(index: core::ffi::c_int);
     pub fn ui_canvas(

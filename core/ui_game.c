@@ -178,7 +178,7 @@ void ui_item_song(int what)
     const foil_store_item_t *item = foil_store_item(item_at);
     char path[340];
     if (!item || item->kind != FOIL_KIND_SONG) return;
-    if (what) return ui_disc_open(item->file);
+    if (what) return ui_wide() ? ui_tab_song(item->file) : ui_disc_open(item->file);
     foil_music_drop(); /* it may be the one that plays */
     if (foil_song_path(item->file, path, sizeof path) && remove(path) != 0) ui_fail("Could not delete it");
     foil_music_refresh();
