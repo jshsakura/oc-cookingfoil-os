@@ -10,12 +10,14 @@
 #include "ui_kit.h"
 
 #define WINDOW 0x24242b
+#define TURBO 0xff7033 /* a key that presses itself */
 #define DPAD_REACH 14
 #define KEY_REACH 10
 #define SMALL_REACH 4 /* they stand close together */
 
 static struct {
     foil_play_layout_t at;
+    uint32_t tinted; /* the keys that wear the colour of turbo */
     lv_obj_t *a, *b, *l, *r, *x, *y, *start, *select, *arm[4]; /* arms: left, right, up, down */
 } keys;
 
@@ -213,6 +215,23 @@ static foil_rect_t around(const foil_rect_t *a, const foil_rect_t *b)
     return (foil_rect_t){(int16_t) x, (int16_t) y, (int16_t) (r - x), (int16_t) (t - y)};
 }
 
+/* What a press looks like: a thumb covers the key, so a ring stands out round it. */
+static void ringed(lv_obj_t *o, uint32_t pressed)
+{
+    const bool dark = (ui.T->paper >> 8 & 255) < 128 || ui_wide();
+    lv_obj_set_style_bg_color(o, C(pressed), LV_STATE_PRESSED);
+    lv_obj_set_style_outline_width(o, P(5), LV_STATE_PRESSED);
+    lv_obj_set_style_outline_color(o, dark ? lv_color_white() : C(INK), LV_STATE_PRESSED);
+    lv_obj_set_style_outline_opa(o, LV_OPA_COVER, LV_STATE_PRESSED);
+}
+
+/* With room for that ring. */
+static foil_rect_t roomy(foil_rect_t r)
+{
+    const int more = P(8);
+    return (foil_rect_t){(int16_t) (r.x - more), (int16_t) (r.y - more), (int16_t) (r.w + more * 2), (int16_t) (r.h + more * 2)};
+}
+
 /* A cap on a darker base, so it has an edge to sink onto. */
 static lv_obj_t *key(lv_obj_t *d, const foil_rect_t *box, const foil_rect_t *r, uint32_t color, const char *words,
                      const lv_font_t *font, uint32_t ink)
@@ -221,8 +240,15 @@ static lv_obj_t *key(lv_obj_t *d, const foil_rect_t *box, const foil_rect_t *r, 
     part(d, x, y + P(CAP_LIFT), r->w, r->h, ui_shade(color, 68), LV_RADIUS_CIRCLE);
     lv_obj_t *k = part(d, x, y, r->w, r->h, color, LV_RADIUS_CIRCLE);
     ui_cap_look(k, ui_shade(color, 88));
+    ringed(k, ui_shade(color, 72));
     lv_obj_center(ui_text(k, words, font, ink));
     return k;
+}
+
+static lv_obj_t *lone_key(const foil_rect_t *r, int order, uint32_t color, const char *words, const lv_font_t *font, uint32_t ink)
+{
+    const foil_rect_t box = roomy(*r);
+    return key(deck(box, order), &box, r, color, words, font, ink);
 }
 
 /* The cross. Where it is wider than it is tall the arms keep one thickness. */
@@ -239,7 +265,7 @@ static void cross(const foil_rect_t *r)
     const int at[4][4] = {{0, sy, sx, t}, {sx + t, sy, r->w - sx - t, t}, {sx, 0, t, sy}, {sx, sy + t, t, r->h - sy - t}};
     for (int i = 0; i < 4; i++) {
         keys.arm[i] = part(d, at[i][0], at[i][1], at[i][2], at[i][3], color, round);
-        ui_cap_look(keys.arm[i], ui_shade(color, 80) + 0x202024);
+        ui_cap_look(keys.arm[i], BUTTER);
         lv_obj_t *g = part(keys.arm[i], 0, 0, i < 2 ? thin : groove, i < 2 ? groove : thin, mark, thin / 2);
         lv_obj_set_style_bg_opa(g, LV_OPA_40, 0);
         lv_obj_center(g);
@@ -256,7 +282,7 @@ static lv_obj_t *east_key(const foil_rect_t *r, const char *words, const lv_imag
     foil_rect_t box = *r;
     box.w = (int16_t) (box.w + P(20));
     lv_obj_t *o = raw(&box, ground, P(14));
-    lv_obj_set_style_bg_color(o, C(dark ? ui.T->line : ui_shade(ground, 80) + 0x141418), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(o, C(BUTTER), LV_STATE_PRESSED);
     lv_obj_t *mark = icon ? ui_icon(o, icon, ink) : ui_text(o, words, ui_font(11), ink);
     lv_obj_update_layout(mark);
     lv_obj_align(mark, LV_ALIGN_LEFT_MID, (r->w - lv_obj_get_width(mark)) / 2, 0);
@@ -303,7 +329,7 @@ static lv_obj_t *bare_key(const foil_rect_t *r, const lv_image_dsc_t *icon)
 static lv_obj_t *round_key(const foil_rect_t *r, const char *name)
 {
     lv_obj_t *o = raw(r, BUTTER, LV_RADIUS_CIRCLE);
-    lv_obj_set_style_bg_color(o, C(ui_shade(BUTTER, 78)), LV_STATE_PRESSED);
+    ringed(o, ui_shade(BUTTER, 72));
     lv_obj_center(ui_text(o, name, ui_font(20), INK));
     return o;
 }
@@ -362,8 +388,8 @@ static void side_keys(const foil_play_layout_t *l)
         keys.start = east_key(&l->start, "START", foil_settings.big ? &foil_icon_begin : NULL);
         if (l->select.w) keys.select = east_key(&l->select, "SELECT", foil_settings.big ? &foil_icon_pick : NULL);
     } else if (l->start.w) {
-        keys.start = key(deck(l->start, 2), &l->start, &l->start, ui.T->pill, "START", ui_font(12), ui.T->pill_text);
-        if (l->select.w) keys.select = key(deck(l->select, 2), &l->select, &l->select, ui.T->pill, "SELECT", ui_font(12), ui.T->pill_text);
+        keys.start = lone_key(&l->start, 2, ui.T->pill, "START", ui_font(12), ui.T->pill_text);
+        if (l->select.w) keys.select = lone_key(&l->select, 2, ui.T->pill, "SELECT", ui_font(12), ui.T->pill_text);
     }
 }
 
@@ -465,6 +491,7 @@ void ui_play_screen(void)
         const foil_rect_t other = around(&l->x, &l->y);
         pair = around(&pair, &other);
     }
+    pair = roomy(pair);
     lv_obj_t *d = deck(pair, 1);
     const lv_font_t *font = ui_font(l->x.w ? 20 : 28);
     keys.b = key(d, &pair, &l->b, BUTTER, "B", font, INK);
@@ -474,8 +501,8 @@ void ui_play_screen(void)
         keys.y = key(d, &pair, &l->y, ui.T->pill, "Y", font, ui.T->pill_text);
     }
     if (l->l.w) {
-        keys.l = key(deck(l->l, 0), &l->l, &l->l, ui.T->pill, "L", ui_font(20), ui.T->pill_text);
-        keys.r = key(deck(l->r, 1), &l->r, &l->r, ui.T->pill, "R", ui_font(20), ui.T->pill_text);
+        keys.l = lone_key(&l->l, 0, ui.T->pill, "L", ui_font(20), ui.T->pill_text);
+        keys.r = lone_key(&l->r, 1, ui.T->pill, "R", ui_font(20), ui.T->pill_text);
     }
     side_keys(l);
     charge_draw(l);
@@ -493,6 +520,18 @@ static void hold(lv_obj_t *o, bool on)
     else lv_obj_remove_state(o, LV_STATE_PRESSED);
 }
 
+static void tint(uint32_t turbo)
+{
+    const struct { lv_obj_t *key; uint32_t bit, own; } all[] = {{keys.a, FOIL_PAD_A, BUTTER}, {keys.b, FOIL_PAD_B, BUTTER}, {keys.x, FOIL_PAD_X, ui.T->pill}, {keys.y, FOIL_PAD_Y, ui.T->pill}};
+    for (int i = 0; i < 4 && turbo != keys.tinted; i++) {
+        if (!all[i].key || !((turbo ^ keys.tinted) & all[i].bit)) continue;
+        const uint32_t color = turbo & all[i].bit ? TURBO : all[i].own;
+        lv_obj_set_style_bg_color(all[i].key, C(color), 0);
+        lv_obj_set_style_bg_color(all[i].key, C(ui_shade(color, 72)), LV_STATE_PRESSED);
+    }
+    keys.tinted = turbo;
+}
+
 /* The game reads fingers by itself, several at once; this only makes the keys under them sink. */
 void ui_play_tick(void)
 {
@@ -503,6 +542,7 @@ void ui_play_tick(void)
     charge_tick();
     /* One that presses itself goes up and down for the eye too, slower than it does for the game. */
     const uint32_t turbo = foil_play_turbo(), beat = lv_tick_get() / 150 & 1 ? turbo : 0;
+    tint(turbo);
     if (!l->dpad.w) {
         const uint32_t pad = (foil_play_pressed() & ~turbo) | beat;
         hold(keys.a, pad & FOIL_PAD_A);
