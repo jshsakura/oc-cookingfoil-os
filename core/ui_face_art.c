@@ -14,6 +14,7 @@
 #define RGB(r, g, b) (uint16_t) (((r) &0xf8) << 8 | ((g) &0xfc) << 3 | (b) >> 3)
 #define WHITE RGB(255, 255, 255)
 #define TICK 90
+#define QUICK 55 /* the radar, whose light has to flow */
 
 static struct {
     foil_canvas_t c;
@@ -21,6 +22,7 @@ static struct {
     lv_obj_t *image;
     lv_timer_t *alive;
     int kind, battery;
+    uint32_t last;
     float t; /* seconds it has been up */
     struct tm now;
 } a;
@@ -85,26 +87,59 @@ static float seconds(void) { return (float) a.now.tm_sec; }
 
 /* ------------------------------------------------------------------------------------------------- */
 
+/* A light without an edge: orange that thins out, and yellow in the middle of a bright one. */
+static void shine(int x, int y, int r, bool bright, int part)
+{
+    const uint16_t orange = RGB(246, 142, 48), yellow = RGB(255, 232, 112);
+    for (int v = LV_MAX(0, y - r); v <= LV_MIN(BASE - 1, y + r); v++) for (int u = LV_MAX(0, x - r); u <= LV_MIN(BASE - 1, x + r); u++) {
+        const float d = (float) ((u - x) * (u - x) + (v - y) * (v - y)) / (float) (r * r);
+        if (d >= 1) continue;
+        uint16_t *px = a.c.px + v * BASE + u;
+        const float off = 1 - d;
+        *px = blend(*px, orange, LV_MIN(256, (int) (off * off * (bright ? 380 : 270)) * part >> 8));
+        if (bright && d < .3f) *px = blend(*px, yellow, LV_MIN(256, (int) ((.3f - d) * 1500) * part >> 8));
+    }
+}
 static void orbs(void)
 {
-    const uint16_t back = RGB(40, 84, 46), line = RGB(132, 172, 122), amber = RGB(255, 140, 30), hot = RGB(255, 226, 110);
-    static const short WHERE[7][2] = {{34, 148}, {84, 176}, {66, 92}, {262, 178}, {286, 108}, {316, 166}, {8, 84}};
-    fill(back);
-    const int slide = (int) (a.t * 5) % 36;
-    for (int i = 0; i <= 13; i++) box(i * 36 - 2, 0, 2, BASE, 0, line), box(0, i * 36 + slide - 36, BASE, 2, 0, line);
-    const float wave = fmodf(a.t, 3) * 78;
-    if (wave > 10) ring((int) wave, 3, blend(back, RGB(200, 255, 190), 200 - (int) wave * 190 / 234));
-    /* One orb for each day of the week, and today's is the one that shines. */
-    for (int i = 0; i < 7; i++) {
-        const int today = i == a.now.tm_wday, x = px((float) WHERE[i][0], (float) WHERE[i][1]), y = py((float) WHERE[i][0], (float) WHERE[i][1]);
-        const int r = (today ? 15 : 9) + (int) lroundf(1.5f * sine(a.t * 200 + (float) i * 60));
-        for (int k = 4; k > 0; k--) foil_canvas_box(&a.c, x - r - k * 4, y - r - k * 4, (r + k * 4) * 2, (r + k * 4) * 2, r + k * 4, amber, 36 + (4 - k) * 14);
-        disc(x, y, r, blend(amber, hot, today ? 256 : 130));
-        if (today) disc(x, y, r / 2, RGB(255, 250, 220));
+    const uint16_t glass = RGB(84, 110, 73), line = RGB(158, 190, 150), ink = RGB(48, 48, 40), metal = RGB(208, 210, 196), shade = RGB(158, 156, 142);
+    /* Where they lie from the middle, how far the light goes, and which are near. */
+    static const struct { int16_t x, y; uint8_t r, bright; } ORB[7] = {{-20, -40, 34, 1}, {20, -45, 34, 1}, {-172, -14, 26, 0}, {-166, 34, 35, 1}, {100, -152, 29, 0}, {-12, 176, 26, 0}, {138, 62, 26, 0}};
+    fill(glass);
+    /* Now and then the knob goes down and it looks closer, or out again; and the one who carries it walks on. */
+    const float turn = fmodf(a.t + 5, 14), into = turn < 7 ? turn / .8f : (turn - 7) / .8f, k = into < 1 ? into * into * (3 - 2 * into) : 1;
+    const float zoom = 1 + .5f * (turn < 7 ? 1 - k : k), wx = sine(a.t * 13) * 26, wy = cosine(a.t * 9) * 20;
+    const bool pressed = into < .45f && a.t > 1;
+    for (int i = -8; i <= 8; i++) {
+        const float step = 34 * zoom, off = (float) i * step = .342f, c = .94f;
+        for (int n = 0; n < 2; n++) {
+            const float nx = n ? s : c, ny = n ? c : -s, tx = n ? c : s, ty = n ? -s : c, off_n = off + fmodf((wx * nx + wy * ny) * zoom, step);
+            if (fabsf(off_n) > 222) continue;
+            foil_canvas_line(&a.c, (int) (MID + nx * off_n - tx * 224), (int) (MID + ny * off_n - ty * 224), (int) (MID + nx * off_n + tx * 224), (int) (MID + ny * off_n + ty * 224), 2, line);
+        }
     }
-    corner(MID, 196, MID - 15, 226, MID + 15, 226, RGB(230, 50, 40));
-    /* A thick rim of metal, light from above. */
-    ring(233, 26, RGB(176, 178, 170)), ring(229, 12, RGB(214, 216, 206)), ring(209, 3, RGB(96, 100, 92));
+    /* A wave goes out every other second and a bit. What it passes flares up and fades until the next. */
+    const float wave = fmodf(a.t, 2.4f) * 130;
+    if (wave > 12 && wave < 206) ring((int) wave, 4, blend(glass, RGB(206, 255, 190), 190 - (int) (wave * .7f))), ring((int) wave - 6, 3, blend(glass, line, 90));
+    for (int i = 0; i < 7; i++) {
+        float x = ((float) ORB[i].x + wx) * zoom, y = ((float) ORB[i].y + wy) * zoom;
+        const float far = sqrtf(x * x + y * y);
+        if (far > 184) x *= 184 / far, y *= 184 / far;
+        const float since = fmodf(wave - LV_MIN(far, 184) + 312, 312) / 130, flare = since < .7f ? 1 - since / .7f : 0;
+        shine(MID + (int) x, MID + (int) y, ORB[i].r + (int) (flare * 14), ORB[i].bright || flare > .5f, a.alive || a.t > 0 ? 150 + (int) (flare * 106) : 256);
+    }
+    corner(MID, 228, MID - 12, 250, MID + 12, 250, RGB(214, 40, 34));
+    /* The case, inked as it is drawn by hand: light from above, a shadow below, and a few scratches. */
+    arc(0, 360, 207, 234, metal);
+    arc(118, 236, 221, 234, shade);
+    arc(20, 100, 206, 211, RGB(58, 74, 52));
+    ring(220, 2, blend(metal, ink, 150)), ring(209, 3, ink), ring(233, 2, ink);
+    static const uint16_t NICK[6] = {62, 134, 152, 209, 247, 292};
+    for (int i = 0; i < 6; i++) spoke(NICK[i], 224, 230, 2, ink), spoke((float) NICK[i] + 2, 225, 229, 2, ink);
+    /* The knob on top. */
+    const int low = pressed ? 9 : 0;
+    box(MID - 46, -8, 92, 36 - low, 9, ink), box(MID - 43, -8, 86, 33 - low, 7, pressed ? RGB(150, 150, 140) : RGB(128, 128, 120));
+    for (int i = -3; i <= 3; i++) box(MID + i * 12 - 1, 0, 3, 21 - low, 1, RGB(70, 70, 64));
 }
 
 static void core(void)
@@ -342,7 +377,8 @@ static void draw(void)
 static void step(lv_timer_t *t)
 {
     LV_UNUSED(t);
-    a.t += TICK / 1000.f;
+    a.t += (float) LV_MIN(lv_tick_elaps(a.last), 200) / 1000.f; /* by the clock, however long a picture takes */
+    a.last = lv_tick_get();
     draw();
 }
 
@@ -373,7 +409,7 @@ lv_obj_t *ui_art_begin(lv_obj_t *on, int kind, bool still)
     lv_image_set_pivot(a.image, 0, 0);
     if (ui.stage != BASE) lv_image_set_scale(a.image, (uint32_t) (ui.stage * 256 / BASE));
     draw();
-    if (!still && !ui_frozen()) a.alive = lv_timer_create(step, TICK, NULL);
+    if (!still && !ui_frozen()) a.last = lv_tick_get(), a.alive = lv_timer_create(step, kind == ART_ORBS ? QUICK : TICK, NULL);
     return a.image;
 }
 

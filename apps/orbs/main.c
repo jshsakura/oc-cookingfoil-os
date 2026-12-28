@@ -36,36 +36,40 @@ static void tick(void)
         if (found == 7) { PLAY(ALL, 130); kept.rounds++; foil_keep(&kept, sizeof kept); } else PLAY(GOT, 90);
     } else if (ms - beep > clamp((int) best * 3, 260, 1800)) { beep = ms; foil_tone(best < 120 ? 1568 : 1175, 45, 30, TONE_SOFT); }
 }
+/* A light without an edge. */
+static void shine(int x, int y, int r, int bright)
+{
+    for (int k = 0; k < 7; k++) disc(x, y, r * (7 - k) / 7, RGB(246, 142, 48), 26 + k * 9);
+    if (bright) for (int k = 0; k < 4; k++) disc(x, y, r * (4 - k) / 8 + 2, RGB(255, 232, 112), 90 + k * 30);
+}
 static void paint(void)
 {
-    const int back = RGB(40, 84, 46), line = RGB(132, 172, 122), amber = RGB(255, 140, 30);
-    const float k = SCALE[zoom];
-    fill(back);
-    const int step = 36, ox = (int) (-mx * k) % step, oy = (int) (-my * k) % step;
-    for (int i = -7; i <= 7; i++) {
-        foil_box(MID + i * step + ox, 0, 2, SIDE, 0, line, 255);
-        foil_box(0, MID + i * step + oy, SIDE, 2, 0, line, 255);
+    const int glass = RGB(84, 110, 73), line = RGB(158, 190, 150), ink = RGB(48, 48, 40), metal = RGB(208, 210, 196);
+    const float k = SCALE[zoom], s = .342f, c = .94f;
+    fill(glass);
+    /* The grid leans, and slides under the one who walks. */
+    for (int n = 0; n < 2; n++) {
+        const float nx = n ? s : c, ny = n ? c : -s, tx = n ? c : s, ty = n ? -s : c, slide = fmodf(-(mx * nx + my * ny) * k, 34);
+        for (int i = -7; i <= 7; i++) {
+            const float off = (float) i * 34 + slide;
+            foil_line((int) (MID + nx * off - tx * 226), (int) (MID + ny * off - ty * 226), (int) (MID + nx * off + tx * 226), (int) (MID + ny * off + ty * 226), 2, line);
+        }
     }
-    const int wave = ms / 6 % 300;
-    if (wave < 226) ring(MID, MID, wave + 8, 2, blend(back, RGB(150, 255, 170), 200 - wave * 200 / 230));
     for (int i = 0; i < 7; i++) {
         if (orb[i].found) continue;
         float x = (orb[i].x - mx) * k, y = (orb[i].y - my) * k;
         const float d = sqrtf(x * x + y * y);
-        const int far = d > 188;
-        if (far) x *= 188 / d, y *= 188 / d;
-        const int cx = MID + (int) x, cy = MID + (int) y, r = (far ? 6 : 12) + (ms / 260 + i) % 2 * 2;
-        for (int k = 3; k > 0; k--) disc(cx, cy, r + k * 5, amber, 40 + (3 - k) * 20);
-        disc(cx, cy, r, far ? RGB(255, 176, 60) : RGB(255, 226, 110), 255);
-        if (!far) disc(cx, cy, r / 2, RGB(255, 250, 220), 255);
+        const int far = d > 184;
+        if (far) x *= 184 / d, y *= 184 / d;
+        shine(MID + (int) x, MID + (int) y, (far ? 22 : 34) + (int) (3 * sinf((float) ms / 380 + (float) i)), !far);
     }
-    foil_triangle(px(heading, 26), py(heading, 26), px(heading + 140, 24), py(heading + 140, 24), px(heading - 140, 24), py(heading - 140, 24), RGB(240, 60, 50));
-    ring(MID, MID, 233, 24, RGB(176, 178, 170)), ring(MID, MID, 229, 11, RGB(214, 216, 206)), ring(MID, MID, 210, 3, RGB(96, 100, 92));
-    foil_box(196, 0, 74, 34, 14, RGB(214, 220, 214), 255);
-    middle(small, zoom == 0 ? "x1" : zoom == 1 ? "x2" : "x4", MID, 4, RGB(30, 60, 40));
+    foil_triangle(px(heading, 18), py(heading, 18), px(heading + 140, 17), py(heading + 140, 17), px(heading - 140, 17), py(heading - 140, 17), RGB(214, 40, 34));
+    ring(MID, MID, 234, 27, metal), ring(MID, MID, 220, 2, blend(metal, ink, 150)), ring(MID, MID, 209, 3, ink), ring(MID, MID, 233, 2, ink);
+    foil_box(187, -8, 92, 46, 10, ink, 255), foil_box(190, -8, 86, 43, 8, RGB(128, 128, 120), 255);
+    middle(small, zoom == 0 ? "x1" : zoom == 1 ? "x2" : "x4", MID, 1, RGB(255, 255, 255));
     for (int i = 0; i < 7; i++) {
-        const int x = MID + (i - 3) * 30;
-        disc(x, 392 - (i - 3) * (i - 3) * 3, 11, i < found ? RGB(255, 206, 40) : RGB(24, 54, 30), 255);
+        const int x = MID + (i - 3) * 28;
+        disc(x, 400 - (i - 3) * (i - 3) * 3, 9, ink, 255), disc(x, 400 - (i - 3) * (i - 3) * 3, 7, i < found ? RGB(255, 190, 60) : RGB(60, 82, 52), 255);
     }
     if (found == 7) {
         foil_box(93, 190, 280, 86, 26, RGB(255, 206, 40), 255);
