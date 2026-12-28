@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.2.22" /* every release moves the last number by one; the others move only when the owner says so */
+#define FOIL_VERSION "0.2.23" /* every release moves the last number by one; the others move only when the owner says so */
 /* What a person is shown: a build of one's own also says when it was made, or two of them look the same. */
 #ifdef FOIL_BUILD
 #define FOIL_VERSION_WORDS FOIL_VERSION " (" FOIL_BUILD ")"
@@ -30,6 +30,7 @@ typedef struct {
     bool card;       /* on the memory card */
 } foil_game_t;
 
+enum { FOIL_LOOK = 10 };
 typedef struct {
     int theme;       /* 0..FOIL_THEMES-1 */
     bool pad;        /* no keys on the glass: the picture fills it */
@@ -42,7 +43,9 @@ typedef struct {
     int dark;        /* on the tablet: minutes until it shows its clock, 0 for never */
     int off;         /* and until the light goes out over the clock there, 0 for not while it has a cable */
     int lock;        /* which lock screen, 0..FOIL_LOCKS-1; see ui_face.c */
-    int face;        /* and which on the tablet, that has its own; see locks.rs */
+    int face;        /* and which on the tablet once was; now it is how it is put together, see locks.rs */
+    uint8_t look[FOIL_LOOK]; /* the parts of it; the first is 0 until one was picked */
+    char gif[64];    /* the moving picture behind it */
     bool ampm, date; /* on every lock screen: hours to twelve with AM or PM on a label, and the date */
     bool sky;        /* the weather, on the lock screens that are not about it */
     int palette;     /* the colours of a game made without any: see engine_gb.c */

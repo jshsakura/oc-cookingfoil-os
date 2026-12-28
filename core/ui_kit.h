@@ -434,6 +434,10 @@ void ui_keys_begin_long(const char *title, const char *initial, void (*done)(con
 /* After either: what is typed is an address or a password. */
 void ui_keys_english(void);
 void ui_keys_screen(void);
+/* On a tablet, the keys at the foot of a page that goes on above them: from `top` down, `tall` each and `gap` apart.
+ * What is typed stands in `field`, `hint` while there is nothing; a key with the action ui_keys_done() hands it over. */
+void ui_keys_dock(lv_obj_t *field, const char *hint, int top, int tall, int gap);
+void *ui_keys_done(void);
 void ui_keys_key(int n);
 void ui_keys_sound(int n);
 /* The heading says which page asked: the store shows this when it has no network to use. */
@@ -524,9 +528,6 @@ void ui_tab_home(void);
  * moves what is on the glass (ui_push.c). */
 void ui_push_watch(lv_obj_t *page, int top, int foot);
 void ui_push_tick(void);
-/* What a conversation stands on there, and the line at its foot; the list goes between them. */
-void ui_tab_talk(bool has_bar, bool busy, void *write, void *speak);
-enum { UI_TALK_TOP = 78, UI_TALK_FOOT = 78, UI_TALK_X = 34, UI_TALK_W = 560 };
 void ui_sinks(lv_obj_t *key); /* a clear key: its ground shows while it is held */
 bool ui_app_playing(void); /* the media is on the glass */
 void ui_tab_games(void);
@@ -572,7 +573,12 @@ void ui_tab_settings(const ui_set_t *s);
 /* The time over the whole glass, in one of so many ways. While one is chosen the keys for it stand under it. */
 void ui_tab_lock(bool choosing, void *action);
 void ui_tab_lock_tick(void);
-int ui_tab_lock_count(void);
+void ui_tab_lock_step(int by); /* the next of those that are ready made */
+void ui_tab_lock_key(int n);   /* A_FACE while one is put together */
+/* The digits in another typeface, 1 to 9 (ui/assets/faces.bin); 0 is the one of the system. In pixels. */
+lv_font_t *ui_face_font(int which, int size);
+/* Where a digit is in a line of it: how far below its head, and how high. */
+void ui_digit_box(const lv_font_t *font, int *top, int *tall);
 bool ui_app_setting(void); /* the page of the date and time is shown */
 /* The page of the date and the time: ui_app_set.c knows, the tablet draws. */
 typedef enum { UI_CLOCK_QUIET, UI_CLOCK_ASKING, UI_CLOCK_BY_NET, UI_CLOCK_NO_ANSWER, UI_CLOCK_NO_NET,
@@ -647,6 +653,7 @@ typedef struct ui_app {
 /* On every app's screen the left tab is the way back and the right one the thing to do there:
  * add on a list, delete on one item, start over on a tool. This one deletes, on the second press. */
 void ui_app_trash(int key);
+bool ui_app_armed(void); /* it was pressed once */
 /* True on the second press; the first asks. */
 bool ui_app_sure(void);
 /* On the foot, the ways an app of several can be used, this one lit. An app that is one of several

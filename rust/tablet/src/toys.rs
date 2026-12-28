@@ -233,6 +233,46 @@ fn show(toy: &Toy, (x, y): (i32, i32), glass: *mut u16, across: usize) {
     }
 }
 
+/// A whole sheet from the corner of the glass on. False where there is no such glass and LVGL shows it.
+pub fn onto_glass(px: *mut u16, w: i32, h: i32) -> bool {
+    let glass = unsafe { port_glass_hold(0, 0) };
+    if glass.is_null() {
+        return false;
+    }
+    let across = w as usize;
+    for y in 0..h as usize {
+        unsafe {
+            let from = core::slice::from_raw_parts(px.add(y * across), across);
+            let mut to = glass.sub(y * across + across - 1);
+            for &c in from.iter().rev() {
+                to.write(c);
+                to = to.add(1);
+            }
+            let _ = to;
+        }
+    }
+    unsafe { port_glass_free(0, h) };
+    true
+}
+/// One of the pictures without a finger, as large as the sheet; `as_if` it were another hour and weather.
+pub fn scene(p: &mut Paper, kind: Kind, as_if: Option<(f32, view::Sky)>, dt: f32) {
+    let now = Now::read(dt);
+    let (hand, s) = (&Hand::AWAY, now.s);
+    match kind {
+        Kind::Planets => view::planets(p, now.date, hand, s),
+        Kind::Stars => play::stars(p, hand, s),
+        Kind::Fish => {
+            let tank = unsafe { &mut *TANK.0.get() };
+            tank.step(p.w as f32, p.h as f32, hand, s, dt);
+            swimming(p, tank, s);
+        }
+        _ => {
+            let day = as_if.map_or(now.day, |(hour, sky)| view::Day { hour, sky, rise: 6.5, set: 18.5, ..now.day });
+            view::view(p, &day, hand, s);
+        }
+    }
+}
+
 /// Is all of it seen? Only then it may be written onto the panel.
 fn is_inside(toy: &Toy, (x, y): (i32, i32), (top, foot): (i32, i32)) -> bool {
     x >= 0 && y >= top && x + toy.w <= screen_size().0 && y + toy.h <= foot

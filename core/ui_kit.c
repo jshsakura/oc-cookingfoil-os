@@ -1250,6 +1250,48 @@ lv_obj_t *ui_sheet(lv_obj_t *parent, int w, int h, uint16_t **pixels)
 }
 #ifdef FOIL_TABLET
 
+lv_font_t *ui_face_font(int which, int size)
+{
+    enum { MADE = 26, STAY = 10 }; /* the first few are the small ones to choose from, on the glass all at once */
+    static FOIL_FAR struct {
+        int which, size;
+        lv_font_t *font;
+    } made[MADE];
+    static int next = STAY;
+    size_t n = 0;
+    const uint8_t *data = which > 0 ? foil_asset("faces.bin", &n) : foil_asset("foil_bold.otf", &n);
+    if (which > 0 && data) {
+        uint32_t head[2];
+        memcpy(head, data, 4);
+        if (which > (int) head[0]) return ui_font(size);
+        memcpy(head, data + 4 + (which - 1) * 8, sizeof head);
+        if (head[0] > n || head[1] > n - head[0]) return ui_font(size);
+        data += head[0], n = head[1];
+    }
+    if (!data) return ui_font(size);
+    int at = -1;
+    for (int i = 0; i < MADE; i++) {
+        if (made[i].font && made[i].which == which && made[i].size == size) return made[i].font;
+        if (at < 0 && !made[i].font && (size < 50 || i >= STAY)) at = i;
+    }
+    if (at < 0) {
+        /* A large one is only looked at while it is drawn beside the glass: the oldest goes. */
+        at = next, next = next + 1 < MADE ? next + 1 : STAY;
+        lv_tiny_ttf_destroy(made[at].font);
+    }
+    made[at].which = which, made[at].size = size;
+    made[at].font = lv_tiny_ttf_create_data_ex(data, n, size, LV_FONT_KERNING_NONE, 14);
+    return made[at].font ? made[at].font : ui_font(size);
+}
+
+void ui_digit_box(const lv_font_t *font, int *top, int *tall)
+{
+    lv_font_glyph_dsc_t g = {0};
+    lv_font_get_glyph_dsc(font, &g, '0', 0);
+    *tall = g.box_h;
+    *top = font->line_height - font->base_line - g.ofs_y - g.box_h;
+}
+
 lv_obj_t *ui_still(lv_obj_t *parent, const uint16_t *pixels, int w, int h)
 {
     lv_obj_t *o = show_pixels(parent, pixels, w, h, LV_COLOR_FORMAT_RGB565A8);

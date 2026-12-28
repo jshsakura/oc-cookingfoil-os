@@ -2,6 +2,8 @@
 //! widgets. Only arithmetic: no LVGL, no system, no heap.
 #![cfg_attr(not(test), no_std)]
 
+pub mod gif;
+pub mod mark;
 pub mod paper;
 pub mod play;
 pub mod stage;

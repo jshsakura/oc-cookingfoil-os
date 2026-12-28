@@ -597,6 +597,8 @@ pub struct foil_game_t {
     pub size: u32,
     pub card: bool,
 }
+pub const FOIL_LOOK: _bindgen_ty_14 = 10;
+pub type _bindgen_ty_14 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct foil_settings_t {
@@ -612,6 +614,8 @@ pub struct foil_settings_t {
     pub off: core::ffi::c_int,
     pub lock: core::ffi::c_int,
     pub face: core::ffi::c_int,
+    pub look: [u8; 10usize],
+    pub gif: [core::ffi::c_char; 64usize],
     pub ampm: bool,
     pub date: bool,
     pub sky: bool,
@@ -629,16 +633,16 @@ pub struct foil_settings_t {
     pub apps: [u8; 9usize],
     pub last: [core::ffi::c_char; 112usize],
 }
-pub const FOIL_CHARGE_AUTO: _bindgen_ty_14 = 0;
-pub const FOIL_CHARGE_SHOWN: _bindgen_ty_14 = 1;
-pub const FOIL_CHARGE_HIDDEN: _bindgen_ty_14 = 2;
-pub const FOIL_CHARGE_MODES: _bindgen_ty_14 = 3;
-pub type _bindgen_ty_14 = core::ffi::c_uint;
-pub const FOIL_WIFI_SAVES: _bindgen_ty_15 = 0;
-pub const FOIL_WIFI_STAYS: _bindgen_ty_15 = 1;
-pub const FOIL_WIFI_NEVER: _bindgen_ty_15 = 2;
-pub const FOIL_WIFI_MODES: _bindgen_ty_15 = 3;
+pub const FOIL_CHARGE_AUTO: _bindgen_ty_15 = 0;
+pub const FOIL_CHARGE_SHOWN: _bindgen_ty_15 = 1;
+pub const FOIL_CHARGE_HIDDEN: _bindgen_ty_15 = 2;
+pub const FOIL_CHARGE_MODES: _bindgen_ty_15 = 3;
 pub type _bindgen_ty_15 = core::ffi::c_uint;
+pub const FOIL_WIFI_SAVES: _bindgen_ty_16 = 0;
+pub const FOIL_WIFI_STAYS: _bindgen_ty_16 = 1;
+pub const FOIL_WIFI_NEVER: _bindgen_ty_16 = 2;
+pub const FOIL_WIFI_MODES: _bindgen_ty_16 = 3;
+pub type _bindgen_ty_16 = core::ffi::c_uint;
 pub const FOIL_PLAY_IDLE: foil_play_state_t = 0;
 pub const FOIL_PLAY_RUNNING: foil_play_state_t = 1;
 pub const FOIL_PLAY_PAUSED: foil_play_state_t = 2;
@@ -650,8 +654,8 @@ pub const PORT_CARD_LOOKING: port_card_t = 2;
 pub const PORT_CARD_UNREADABLE: port_card_t = 3;
 pub const PORT_CARD_IN: port_card_t = 4;
 pub type port_card_t = core::ffi::c_uint;
-pub const FOIL_ZOOM: _bindgen_ty_16 = 20;
-pub type _bindgen_ty_16 = core::ffi::c_uint;
+pub const FOIL_ZOOM: _bindgen_ty_17 = 20;
+pub type _bindgen_ty_17 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct theme_t {
@@ -664,9 +668,9 @@ pub struct theme_t {
     pub pill_text: u32,
     pub good: u32,
 }
-pub const THEME_RADAR: _bindgen_ty_17 = 6;
-pub const THEME_CAT: _bindgen_ty_17 = 7;
-pub type _bindgen_ty_17 = core::ffi::c_uint;
+pub const THEME_RADAR: _bindgen_ty_18 = 6;
+pub const THEME_CAT: _bindgen_ty_18 = 7;
+pub type _bindgen_ty_18 = core::ffi::c_uint;
 pub const S_NONE: screen_t = 0;
 pub const S_HOME: screen_t = 1;
 pub const S_MENU: screen_t = 2;
@@ -695,66 +699,66 @@ pub const S_PLACE: screen_t = 24;
 pub const S_SPOTS: screen_t = 25;
 pub const S_SPOT: screen_t = 26;
 pub type screen_t = core::ffi::c_uint;
-pub const A_GO: _bindgen_ty_18 = 0;
-pub const A_PICK: _bindgen_ty_18 = 1;
-pub const A_DETAIL: _bindgen_ty_18 = 2;
-pub const A_PLAY: _bindgen_ty_18 = 3;
-pub const A_DELETE: _bindgen_ty_18 = 4;
-pub const A_THEME: _bindgen_ty_18 = 5;
-pub const A_PAD: _bindgen_ty_18 = 6;
-pub const A_BRIGHT: _bindgen_ty_18 = 7;
-pub const A_VOLUME: _bindgen_ty_18 = 8;
-pub const A_QUIT: _bindgen_ty_18 = 9;
-pub const A_REST: _bindgen_ty_18 = 10;
-pub const A_LANG: _bindgen_ty_18 = 11;
-pub const A_RING: _bindgen_ty_18 = 12;
-pub const A_WIFI_SETUP: _bindgen_ty_18 = 13;
-pub const A_WIFI_FORGET: _bindgen_ty_18 = 14;
-pub const A_PAIR: _bindgen_ty_18 = 15;
-pub const A_HUB_FORGET: _bindgen_ty_18 = 16;
-pub const A_HUB_ADDRESS: _bindgen_ty_18 = 17;
-pub const A_GET: _bindgen_ty_18 = 18;
-pub const A_CANCEL: _bindgen_ty_18 = 19;
-pub const A_REFRESH: _bindgen_ty_18 = 20;
-pub const A_TRIM: _bindgen_ty_18 = 21;
-pub const A_BACK: _bindgen_ty_18 = 22;
-pub const A_APP: _bindgen_ty_18 = 23;
-pub const A_TOOL: _bindgen_ty_18 = 24;
-pub const A_SHOP: _bindgen_ty_18 = 25;
-pub const A_FIND: _bindgen_ty_18 = 26;
-pub const A_KEY: _bindgen_ty_18 = 27;
-pub const A_PAGE: _bindgen_ty_18 = 28;
-pub const A_SHOW: _bindgen_ty_18 = 29;
-pub const A_ITEM: _bindgen_ty_18 = 30;
-pub const A_ERASE: _bindgen_ty_18 = 31;
-pub const A_SHELF: _bindgen_ty_18 = 32;
-pub const A_PALETTE: _bindgen_ty_18 = 33;
-pub const A_LOCK: _bindgen_ty_18 = 34;
-pub const A_FACE: _bindgen_ty_18 = 35;
-pub const A_CLOCK: _bindgen_ty_18 = 36;
-pub const A_MARK: _bindgen_ty_18 = 37;
-pub const A_TICK: _bindgen_ty_18 = 38;
-pub const A_CLEAN: _bindgen_ty_18 = 39;
-pub const A_SWEEP: _bindgen_ty_18 = 40;
-pub const A_BLUE: _bindgen_ty_18 = 41;
-pub const A_OTA_CHECK: _bindgen_ty_18 = 42;
-pub const A_OTA_GO: _bindgen_ty_18 = 43;
-pub const A_PLACE: _bindgen_ty_18 = 44;
-pub const A_CARD: _bindgen_ty_18 = 45;
-pub const A_RADIO: _bindgen_ty_18 = 46;
-pub const A_DASH: _bindgen_ty_18 = 47;
-pub const A_UP: _bindgen_ty_18 = 48;
-pub const A_TURN: _bindgen_ty_18 = 49;
-pub const A_SPOT: _bindgen_ty_18 = 50;
-pub const A_SPOT_USE: _bindgen_ty_18 = 51;
-pub const A_SPOT_DROP: _bindgen_ty_18 = 52;
-pub const A_EFFECTS: _bindgen_ty_18 = 53;
-pub const A_NOTICE: _bindgen_ty_18 = 54;
-pub const A_CHARGE: _bindgen_ty_18 = 55;
-pub const A_CORES: _bindgen_ty_18 = 56;
-pub const A_SONG: _bindgen_ty_18 = 57;
-pub const A_ARRANGE: _bindgen_ty_18 = 58;
-pub type _bindgen_ty_18 = core::ffi::c_uint;
+pub const A_GO: _bindgen_ty_19 = 0;
+pub const A_PICK: _bindgen_ty_19 = 1;
+pub const A_DETAIL: _bindgen_ty_19 = 2;
+pub const A_PLAY: _bindgen_ty_19 = 3;
+pub const A_DELETE: _bindgen_ty_19 = 4;
+pub const A_THEME: _bindgen_ty_19 = 5;
+pub const A_PAD: _bindgen_ty_19 = 6;
+pub const A_BRIGHT: _bindgen_ty_19 = 7;
+pub const A_VOLUME: _bindgen_ty_19 = 8;
+pub const A_QUIT: _bindgen_ty_19 = 9;
+pub const A_REST: _bindgen_ty_19 = 10;
+pub const A_LANG: _bindgen_ty_19 = 11;
+pub const A_RING: _bindgen_ty_19 = 12;
+pub const A_WIFI_SETUP: _bindgen_ty_19 = 13;
+pub const A_WIFI_FORGET: _bindgen_ty_19 = 14;
+pub const A_PAIR: _bindgen_ty_19 = 15;
+pub const A_HUB_FORGET: _bindgen_ty_19 = 16;
+pub const A_HUB_ADDRESS: _bindgen_ty_19 = 17;
+pub const A_GET: _bindgen_ty_19 = 18;
+pub const A_CANCEL: _bindgen_ty_19 = 19;
+pub const A_REFRESH: _bindgen_ty_19 = 20;
+pub const A_TRIM: _bindgen_ty_19 = 21;
+pub const A_BACK: _bindgen_ty_19 = 22;
+pub const A_APP: _bindgen_ty_19 = 23;
+pub const A_TOOL: _bindgen_ty_19 = 24;
+pub const A_SHOP: _bindgen_ty_19 = 25;
+pub const A_FIND: _bindgen_ty_19 = 26;
+pub const A_KEY: _bindgen_ty_19 = 27;
+pub const A_PAGE: _bindgen_ty_19 = 28;
+pub const A_SHOW: _bindgen_ty_19 = 29;
+pub const A_ITEM: _bindgen_ty_19 = 30;
+pub const A_ERASE: _bindgen_ty_19 = 31;
+pub const A_SHELF: _bindgen_ty_19 = 32;
+pub const A_PALETTE: _bindgen_ty_19 = 33;
+pub const A_LOCK: _bindgen_ty_19 = 34;
+pub const A_FACE: _bindgen_ty_19 = 35;
+pub const A_CLOCK: _bindgen_ty_19 = 36;
+pub const A_MARK: _bindgen_ty_19 = 37;
+pub const A_TICK: _bindgen_ty_19 = 38;
+pub const A_CLEAN: _bindgen_ty_19 = 39;
+pub const A_SWEEP: _bindgen_ty_19 = 40;
+pub const A_BLUE: _bindgen_ty_19 = 41;
+pub const A_OTA_CHECK: _bindgen_ty_19 = 42;
+pub const A_OTA_GO: _bindgen_ty_19 = 43;
+pub const A_PLACE: _bindgen_ty_19 = 44;
+pub const A_CARD: _bindgen_ty_19 = 45;
+pub const A_RADIO: _bindgen_ty_19 = 46;
+pub const A_DASH: _bindgen_ty_19 = 47;
+pub const A_UP: _bindgen_ty_19 = 48;
+pub const A_TURN: _bindgen_ty_19 = 49;
+pub const A_SPOT: _bindgen_ty_19 = 50;
+pub const A_SPOT_USE: _bindgen_ty_19 = 51;
+pub const A_SPOT_DROP: _bindgen_ty_19 = 52;
+pub const A_EFFECTS: _bindgen_ty_19 = 53;
+pub const A_NOTICE: _bindgen_ty_19 = 54;
+pub const A_CHARGE: _bindgen_ty_19 = 55;
+pub const A_CORES: _bindgen_ty_19 = 56;
+pub const A_SONG: _bindgen_ty_19 = 57;
+pub const A_ARRANGE: _bindgen_ty_19 = 58;
+pub type _bindgen_ty_19 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ui_t {
@@ -769,8 +773,8 @@ pub struct ui_t {
     pub top: bool,
     pub root: *mut lv_obj_t,
 }
-pub const RING_PLACES: _bindgen_ty_19 = 11;
-pub type _bindgen_ty_19 = core::ffi::c_uint;
+pub const RING_PLACES: _bindgen_ty_20 = 11;
+pub type _bindgen_ty_20 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ui_moment_t {
@@ -781,20 +785,15 @@ pub struct ui_moment_t {
     pub hour: u8,
     pub minute: u8,
 }
-pub const UI_PAD_POWER: _bindgen_ty_20 = 0;
-pub const UI_PAD_SEARCH: _bindgen_ty_20 = 1;
-pub const UI_PAD_FORGET: _bindgen_ty_20 = 2;
-pub const UI_PAD_PICK: _bindgen_ty_20 = 3;
-pub type _bindgen_ty_20 = core::ffi::c_uint;
-pub const BLUE_PAIR: _bindgen_ty_21 = 0;
-pub const BLUE_ASK: _bindgen_ty_21 = 1;
-pub const BLUE_STOP: _bindgen_ty_21 = 2;
-pub const BLUE_FORGET: _bindgen_ty_21 = 3;
+pub const UI_PAD_POWER: _bindgen_ty_21 = 0;
+pub const UI_PAD_SEARCH: _bindgen_ty_21 = 1;
+pub const UI_PAD_FORGET: _bindgen_ty_21 = 2;
+pub const UI_PAD_PICK: _bindgen_ty_21 = 3;
 pub type _bindgen_ty_21 = core::ffi::c_uint;
-pub const UI_TALK_TOP: _bindgen_ty_22 = 78;
-pub const UI_TALK_FOOT: _bindgen_ty_22 = 78;
-pub const UI_TALK_X: _bindgen_ty_22 = 34;
-pub const UI_TALK_W: _bindgen_ty_22 = 560;
+pub const BLUE_PAIR: _bindgen_ty_22 = 0;
+pub const BLUE_ASK: _bindgen_ty_22 = 1;
+pub const BLUE_STOP: _bindgen_ty_22 = 2;
+pub const BLUE_FORGET: _bindgen_ty_22 = 3;
 pub type _bindgen_ty_22 = core::ffi::c_uint;
 pub const UI_DISK_KINDS: _bindgen_ty_23 = 6;
 pub const UI_DISK_WHATS: _bindgen_ty_23 = 8;
@@ -1115,6 +1114,11 @@ unsafe extern "C" {
     pub fn foil_row_item(row: foil_row_t, index: core::ffi::c_int) -> *const foil_store_item_t;
     pub fn foil_row_seen() -> core::ffi::c_int;
     pub fn foil_row_lay(row: foil_row_t) -> bool;
+    pub fn foil_gif_count(look: bool) -> core::ffi::c_int;
+    pub fn foil_gif_name(i: core::ffi::c_int) -> *const core::ffi::c_char;
+    pub fn foil_gif_want(name: *const core::ffi::c_char);
+    pub fn foil_gif(size: *mut usize) -> *const u8;
+    pub fn foil_gif_failed() -> bool;
     pub fn foil_about_open(
         file: *const core::ffi::c_char,
         id: *const core::ffi::c_char,
@@ -1220,6 +1224,11 @@ unsafe extern "C" {
     pub fn port_pad_forget();
     pub fn port_pad_battery() -> core::ffi::c_int;
     pub fn port_pad_held() -> u32;
+    pub fn foil_share_open() -> bool;
+    pub fn foil_share_close();
+    pub fn foil_share_is_open() -> bool;
+    pub fn foil_share_address() -> *const core::ffi::c_char;
+    pub fn foil_share_count() -> core::ffi::c_int;
     pub static mut foil_settings: foil_settings_t;
     pub fn foil_settings_save();
     pub static mut foil_games: [foil_game_t; 96usize];
@@ -1502,6 +1511,12 @@ unsafe extern "C" {
     pub fn ui_home_dir() -> *const core::ffi::c_char;
     pub fn ui_year() -> core::ffi::c_int;
     pub fn ui_second() -> core::ffi::c_int;
+    pub fn ui_face_font(which: core::ffi::c_int, size: core::ffi::c_int) -> *mut lv_font_t;
+    pub fn ui_digit_box(
+        font: *const lv_font_t,
+        top: *mut core::ffi::c_int,
+        tall: *mut core::ffi::c_int,
+    );
     pub fn ui_app_setting() -> bool;
     pub fn ui_clock_wheel(
         on: *mut lv_obj_t,

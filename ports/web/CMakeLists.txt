@@ -55,7 +55,7 @@ target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
 
 file(GLOB ASSETS ${ROOT}/ui/assets/*.c)
 file(GLOB UI ${ROOT}/core/ui*.c)
-list(APPEND UI ${ROOT}/core/fingers.c ${ROOT}/core/own.c ${ROOT}/core/photo.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c ${ROOT}/core/chats.c)
+list(APPEND UI ${ROOT}/core/fingers.c ${ROOT}/core/own.c ${ROOT}/core/photo.c ${ROOT}/core/gif.c ${ROOT}/core/share.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c ${ROOT}/core/chats.c)
 # Posters. The page has no hub of its own, so core/hub_art.c stays out like core/hub.c.
 include(${ROOT}/ports/libwebp.cmake)
 include(${ROOT}/ports/opus.cmake)
@@ -74,5 +74,6 @@ target_link_options(foil PRIVATE -sUSE_ZLIB=1 -sPTHREAD_POOL_SIZE=5 -sINITIAL_ME
   "--embed-file=${PACKED}/foil_more.ttf.lz@/assets/foil_more.ttf.lz"
   "--embed-file=${PACKED}/icons.bin.lz@/assets/icons.bin.lz"
   "--embed-file=${PACKED}/icons_sys.bin.lz@/assets/icons_sys.bin.lz"
+  "--embed-file=${PACKED}/faces.bin.lz@/assets/faces.bin.lz"
   "--embed-file=${PACKED}/world.ink@/assets/world.ink"
   "--preload-file=${FOIL_GAMES}/games@/data/games")

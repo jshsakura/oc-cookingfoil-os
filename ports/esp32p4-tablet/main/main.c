@@ -241,6 +241,12 @@ static void command(const char *line)
     else if (!strcmp(line, "scan")) foil_library_scan();
     else if (!strncmp(line, "drop ", 5)) {
         const char *dot = strrchr(line, '.');
+        if (dot && (!strcmp(dot, ".gif") || !strcmp(dot, ".jpg")) && !strchr(line, '/')) { /* a picture for the clock */
+            char path[LINE + 40];
+            snprintf(path, sizeof path, "%s/photos/%s", port_data_dir(), line + 5);
+            printf("DROP %d\n", remove(path) == 0);
+            return;
+        }
         if (dot && !strcmp(dot, ".core") && !strchr(line, '/')) { /* a console */
             char path[LINE + 40];
             snprintf(path, sizeof path, "%s/%s", port_core_dir(), line + 5);

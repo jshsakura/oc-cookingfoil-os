@@ -54,7 +54,7 @@ endif()
 # What only the tablet draws. Its larger consoles are files: ports/idf/foil_cores.
 idf_build_get_property(target IDF_TARGET)
 if(target STREQUAL "esp32p4")
-  set(OWN "${PACKED}/icons_sys.bin.lz;")
+  set(OWN "${PACKED}/icons_sys.bin.lz;${PACKED}/faces.bin.lz;")
 endif()
 
 idf_component_register(

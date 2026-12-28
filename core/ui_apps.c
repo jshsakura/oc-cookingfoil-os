@@ -262,6 +262,8 @@ bool ui_app_sure(void)
     return !armed;
 }
 
+bool ui_app_armed(void) { return armed; }
+
 void ui_app_trash(int key)
 {
     lv_obj_t *tab = ui_rim_tab(false, &foil_icon_trash, ACT(A_TOOL, key));

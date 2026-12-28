@@ -38,15 +38,22 @@ static const struct {
     int count, x, y, w, h;
 } ROWS[3] = {{10, 20, 143, 40, 48}, {9, 50, 196, 38, 54}, {7, 91, 255, 38, 54}};
 enum { GAP = 3, SIDE_W = 44, LOW_Y = 314, LOW_H = 62, MODE_W = 78, SPACE_W = 190, LOW_GAP = 4 };
-enum { FIELD_X = 73, FIELD_Y = 80, FIELD_W = 320, FIELD_H = 54, FIELD_PAD = 22, TEXT_SIZE = 38 };
+enum { FIELD_X = 73, FIELD_Y = 80, FIELD_W = 320, FIELD_H = 54, FIELD_PAD = 22, TEXT_SIZE = 38, DOCK_SIZE = 22 };
 
 /* On a tablet, in its own pixels: inside the card of the page. */
-enum { WIDE_X = 34, WIDE_GAP = 8, WIDE_H = 96, WIDE_FIELD_Y = 78, WIDE_FIELD_H = 72, WIDE_PAD = 30 };
+static struct {
+    bool on; /* the keys stand under a page of somebody else */
+    int top, tall, gap;
+    lv_obj_t *hint;
+} dock;
+#define WIDE_GAP (dock.on ? dock.gap : 8)
+#define WIDE_H (dock.on ? dock.tall : 96)
+enum { WIDE_X = 34, WIDE_FIELD_Y = 78, WIDE_FIELD_H = 72, WIDE_PAD = 30 };
 /* On a glass that stands the keys are narrower and lie at the foot, under the thumbs. */
-#define WIDE_ALL (ui_tall() ? 532 : 862)
+#define WIDE_ALL (ui_tall() ? 532 : 862) /* page_w less WIDE_X on both sides */
 #define WIDE_KEY (ui_tall() ? 46 : 79)
 #define WIDE_SIDE (ui_tall() ? 73 : 122)
-#define WIDE_TOP (ui_tall() ? ui.page_h - 4 * (WIDE_H + WIDE_GAP) - 18 : 162)
+#define WIDE_TOP (dock.on ? dock.top : ui_tall() ? ui.page_h - 4 * (WIDE_H + WIDE_GAP) - 18 : 162)
 
 static struct {
     hangul_t line;
@@ -136,16 +143,17 @@ static void readable(const lv_font_t *font, char *out)
 static void show_text(void)
 {
     if (!keys.words) return;
-    const lv_font_t *font = ui_font(TEXT_SIZE);
+    const lv_font_t *font = ui_font(dock.on ? DOCK_SIZE : TEXT_SIZE);
     char shown[sizeof keys.text * 3];
     readable(font, shown);
     lv_label_set_text(keys.words, shown);
     lv_point_t size;
     lv_text_get_size(&size, shown, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    const int room = ui_wide() ? WIDE_ALL - WIDE_PAD * 2 : P(FIELD_W - FIELD_PAD * 2), reach = P(3), all = size.x + reach + P(3);
-    const int x = all <= room ? (room - all) / 2 : room - all;
+    const int room = dock.on ? lv_obj_get_style_width(lv_obj_get_parent(keys.words), 0) : ui_wide() ? WIDE_ALL - WIDE_PAD * 2 : P(FIELD_W - FIELD_PAD * 2), reach = P(3), all = size.x + reach + P(3);
+    const int x = all <= room ? (dock.on ? 0 : (room - all) / 2) : room - all;
     lv_obj_align(keys.words, LV_ALIGN_LEFT_MID, x, 0);
     lv_obj_align(keys.caret, LV_ALIGN_LEFT_MID, x + size.x + reach, 0);
+    if (dock.on) lv_obj_set_flag(dock.hint, LV_OBJ_FLAG_HIDDEN, shown[0] != 0);
 }
 
 static void blink(void *caret, int32_t v) { lv_obj_set_style_bg_opa(caret, v < 50 ? LV_OPA_COVER : LV_OPA_TRANSP, 0); }
@@ -162,6 +170,19 @@ static void place(lv_obj_t *o, int x, int y, int w, int h)
     lv_obj_set_size(o, w, h);
 }
 
+static void blinks(void)
+{
+    if (ui_frozen()) return;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, keys.caret);
+    lv_anim_set_exec_cb(&a, blink);
+    lv_anim_set_values(&a, 0, 100);
+    lv_anim_set_duration(&a, 1100);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&a);
+}
+
 static void field(void)
 {
     keys.field = ui_box(ui.root, FIELD_X, FIELD_Y, FIELD_W, FIELD_H, ui.T->card, R_PILL);
@@ -176,15 +197,7 @@ static void field(void)
     }
     keys.words = ui_text(view, "", ui_font(TEXT_SIZE), ui.T->ink);
     keys.caret = ui_box(view, 0, 0, 3, 34, BUTTER, R_PILL);
-    if (ui_frozen()) return;
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, keys.caret);
-    lv_anim_set_exec_cb(&a, blink);
-    lv_anim_set_values(&a, 0, 100);
-    lv_anim_set_duration(&a, 1100);
-    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_start(&a);
+    blinks();
 }
 
 /* ------------------------------------------------------------------ the keys */
@@ -309,6 +322,7 @@ static void on_later(lv_event_t *e)
 void ui_keys_screen(void)
 {
     if (!keys.line.text) ui_keys_begin("", NULL, NULL);
+    dock.on = false;
     ui_head(keys.title);
     done_tab();
     field();
@@ -318,6 +332,32 @@ void ui_keys_screen(void)
     show_faces();
     show_text();
     if (!ui_wide()) lv_obj_add_event_cb(ui.root, on_later, LV_EVENT_CHILD_CREATED, NULL);
+}
+
+void *ui_keys_done(void) { return ACT(A_KEY, K_DONE); }
+
+void ui_keys_dock(lv_obj_t *field, const char *hint, int top, int tall, int gap)
+{
+    enum { IN = 18 };
+    if (!keys.line.text) ui_keys_begin("", NULL, NULL);
+    dock.on = true;
+    dock.top = top, dock.tall = tall, dock.gap = gap;
+    keys.field = field;
+    lv_obj_add_event_cb(field, on_gone, LV_EVENT_DELETE, NULL);
+    lv_obj_t *view = ui_box(field, 0, 0, 1, 1, 0, 0);
+    lv_obj_set_style_bg_opa(view, LV_OPA_TRANSP, 0);
+    lv_obj_set_size(view, lv_obj_get_style_width(field, 0) - 2 * IN, tall < 50 ? tall : 50);
+    lv_obj_align(view, LV_ALIGN_LEFT_MID, IN, 0);
+    dock.hint = ui_text(view, hint, ui_font(DOCK_SIZE), ui.T->quiet);
+    lv_obj_align(dock.hint, LV_ALIGN_LEFT_MID, 10, 0);
+    keys.words = ui_text(view, "", ui_font(DOCK_SIZE), ui.T->ink);
+    keys.caret = ui_box(view, 0, 0, 2, 22, BUTTER, R_PILL);
+    blinks();
+    letter_rows();
+    side_keys();
+    low_row();
+    show_faces();
+    show_text();
 }
 
 void ui_keys_sound(int n)

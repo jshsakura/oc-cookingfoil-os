@@ -1,0 +1,19 @@
+The digits of these typefaces are in faces.bin (tools/clock_fonts.py), cut out and without their names. Each is under the SIL Open Font License 1.1, whose text is in OFL.txt.
+== bebasneue
+Copyright © 2010 by Dharma Type.
+== orbitron
+Copyright 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron), with Reserved Font Name: "Orbitron"
+== fredoka
+Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One)
+== dmserifdisplay
+Copyright 2014-2018 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. All Rights Reserved. Source is a trademark of Adobe in the United States and/or other countries. Copyright 2019 Google LLC.
+== pacifico
+Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico)
+== gochihand
+Copyright (c) 2011, Juan Pablo del Peral (juandelperal@htfonts.com), 
+== righteous
+Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI)
+== monoton
+Copyright (c) 2011 by vernon adams (vern@newtypography.co.uk),
+== pressstart2p
+Copyright 2012 The Press Start 2P Project Authors (cody@zone38.net), with Reserved Font Name "Press Start 2P".
