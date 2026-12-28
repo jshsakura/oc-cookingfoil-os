@@ -1,0 +1,23 @@
+{
+ "api": 1,
+ "id": "reactor",
+ "version": "1.0.0",
+ "name": {
+  "ko": "빛의 원자로",
+  "en": "Light Reactor"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ }
+}

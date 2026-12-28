@@ -1,0 +1,23 @@
+{
+ "api": 1,
+ "id": "sonar",
+ "version": "1.0.0",
+ "name": {
+  "ko": "잠수함 소나",
+  "en": "Submarine Sonar"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ }
+}

@@ -1,0 +1,15 @@
+# Small apps for a round glass
+
+Each folder is a `.foil` app: `foil.json`, `main.c` and its cover. `kit.h` holds what they share (the finger, the clock, arcs, speech).
+
+    uv run --with pillow tools/foil/build.py apps/orbs orbs.foil
+
+| To look at and play with | To learn with |
+|---|---|
+| `orbs` `sonar` `wasteland` `scope` radars and a sight | `clockplay` reading a clock |
+| `reactor` `limit` a clock of light, a countdown | `count` how many are there |
+| `tablet` `minimap` `cockpit` a stone map, a courier's map, a plane | `letters` hearing and finding a Korean syllable |
+| `capsule` `pixelpal` creatures to collect and to raise | `paints` `chimes` mixing colours, bells |
+| `reels` a cassette and a record | `planets` the sun and its eight |
+
+All drawings are shapes from the code. The Korean voices were made with Supertonic 3 (Supertone).

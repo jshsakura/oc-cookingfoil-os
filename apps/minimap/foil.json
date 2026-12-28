@@ -1,0 +1,23 @@
+{
+ "api": 1,
+ "id": "minimap",
+ "version": "1.0.0",
+ "name": {
+  "ko": "배달 미니맵",
+  "en": "Courier Map"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ }
+}

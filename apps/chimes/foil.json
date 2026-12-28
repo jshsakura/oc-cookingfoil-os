@@ -1,0 +1,30 @@
+{
+ "api": 1,
+ "id": "chimes",
+ "version": "1.0.0",
+ "name": {
+  "ko": "무지개 종",
+  "en": "Rainbow Bells"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ },
+ "pieces": {
+  "again": "voice/again.wav",
+  "free": "voice/free.wav",
+  "hello": "voice/hello.wav",
+  "listen": "voice/listen.wav",
+  "your": "voice/your.wav"
+ }
+}

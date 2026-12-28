@@ -1,0 +1,23 @@
+{
+ "api": 1,
+ "id": "capsule",
+ "version": "1.0.0",
+ "name": {
+  "ko": "캡슐 친구",
+  "en": "Capsule Pals"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ }
+}

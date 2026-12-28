@@ -1,0 +1,36 @@
+{
+ "api": 1,
+ "id": "paints",
+ "version": "1.0.0",
+ "name": {
+  "ko": "물감 섞기",
+  "en": "Mixing Paints"
+ },
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "small": {
+   "size": 26
+  },
+  "big": {
+   "size": 44
+  }
+ },
+ "pieces": {
+  "all": "voice/all.wav",
+  "blue": "voice/blue.wav",
+  "brown": "voice/brown.wav",
+  "good": "voice/good.wav",
+  "green": "voice/green.wav",
+  "hello": "voice/hello.wav",
+  "make": "voice/make.wav",
+  "orange": "voice/orange.wav",
+  "purple": "voice/purple.wav",
+  "red": "voice/red.wav",
+  "yellow": "voice/yellow.wav"
+ }
+}
