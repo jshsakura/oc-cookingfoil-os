@@ -651,6 +651,7 @@ static void settings_ring(void)
                           : upd.failed    ? upd.why
                                           : "Check for and install\nupdates";
     void *ver_act = upd.progress >= 0 ? NULL : upd.available ? ACT(A_OTA_GO, 0) : upd.checking ? NULL : ACT(A_OTA_CHECK, 0);
+    static const char *const WAYS[4] = {"0°", "90°", "180°", "270°"};
     const ui_ring_item_t items[RING_ITEMS] = {
         {&foil_icon_paint, "Theme", THEME_NAMES[foil_settings.theme], "Change", "Colours and mood\nof every screen", 0, 0, ACT(A_THEME, 0), NULL, NULL, 0, false},
         {&foil_icon_sun, "Brightness", level ? "" : "Auto", NULL, "Press the middle\nfor automatic", lit() / 10, 10, ACT(A_BRIGHT, 2), ACT(A_BRIGHT, -1), ACT(A_BRIGHT, 1), 0, false},
@@ -662,7 +663,7 @@ static void settings_ring(void)
         {&foil_icon_blue, "Bluetooth", ui_blue_word(), "Open", "Sets the clock\nwithout Wi-Fi", 0, 0, ACT(A_GO, S_BLUE), NULL, NULL, 0, false},
         {&foil_icon_link, "Hub", foil_hub_state() == FOIL_HUB_READY ? "Connected" : "Not connected", "Open", "Your server that\ngames come from", 0, 0, ACT(A_GO, S_HUB), NULL, NULL, 0, false},
         {&foil_icon_box, "Storage", room, "Details", more, 0, 0, ACT(A_GO, S_STORAGE), NULL, NULL, full, false},
-        {&foil_icon_aim, "Touch calibration", "", "Start", "For when presses\nland off the mark", 0, 0, ACT(A_GO, S_TOUCH), NULL, NULL, 0, false},
+        {&foil_icon_aim, "Rotate screen", WAYS[foil_settings.turn & 3], NULL, "The middle starts\ntouch calibration", foil_settings.turn, 4, ACT(A_GO, S_TOUCH), ACT(A_TURN, 3), ACT(A_TURN, 1), 0, false},
         {&foil_icon_info, "Version", upd.available ? upd.version : FOIL_VERSION, ver_btn, ver_about, 0, 0, ver_act, NULL, NULL, LV_MAX(upd.progress, 0), upd.checking && upd.progress < 0},
     };
     for (int i = 0; i < RING_ITEMS; i++) {
@@ -694,7 +695,7 @@ static void settings(void)
     const ui_set_t s = {
         .theme = foil_settings.theme,
         .language = foil_settings.lang ? "English" : "한국어",
-        .turned = foil_settings.tall ? "Portrait" : "Landscape",
+        .turned = foil_settings.turn,
         .dark = foil_settings.dark ? after : "Never",
         .wifi = net == FOIL_WIFI_UP ? foil_wifi_name() : net == FOIL_WIFI_JOINING ? "Connecting" : net == FOIL_WIFI_ASLEEP ? "Asleep" : "Off",
         .blue = foil_blue_state() != FOIL_BLUE_NONE ? ui_blue_word() : NULL,
@@ -886,31 +887,33 @@ static void measure(void)
 
 #ifdef FOIL_TABLET
 /* Turns the glass if it does not stand that way already. */
-static bool stand(bool tall)
+static bool stand(int turn)
 {
-    static bool standing;
-    if (!ui_wide() || tall == standing) return false;
-    standing = tall;
-    port_turn(tall);
+    static int standing;
+    if (!ui_wide() || turn == standing) return false;
+    standing = turn;
+    port_turn(turn);
     measure();
     memset(came_from, 0, sizeof came_from); /* places on a glass that lay otherwise */
     pressed.any = false;
     return true;
 }
 
-void foil_ui_turn(void)
+/* To one of the four ways, or without one between lying and standing. */
+static void hold(int way)
 {
     foil_play_layout_t l;
     if (!ui_wide()) return;
-    foil_settings.tall = !foil_settings.tall;
+    foil_settings.turn = way >= 0 ? way & 3 : foil_settings.turn ^ 1;
     foil_settings_save();
     if (now == S_PLAY && foil_play_engine()) {
-        stand(foil_settings.tall);
+        stand(foil_settings.turn);
         ui_play_layout(foil_play_engine(), &l);
         foil_play_move(&l);
     }
     ui_again();
 }
+void foil_ui_turn(void) { hold(-1); }
 #endif
 
 static screen_t building;
@@ -922,8 +925,11 @@ static void build(screen_t s)
 #ifdef FOIL_TABLET
     const int was_x = ui.page_x;
     /* Fingers are matched to the glass as it was built. */
-    const bool turned = stand(foil_settings.tall && s != S_TOUCH);
+    const bool turned = stand(s == S_TOUCH ? 0 : foil_settings.turn);
 #endif
+    /* Round, nothing has to be laid out anew. */
+    static int way;
+    if (!ui_wide() && way != (s == S_TOUCH ? 0 : foil_settings.turn)) port_turn(way = s == S_TOUCH ? 0 : foil_settings.turn);
     ui.T = &THEMES[foil_settings.theme];
     ui_accent = ACCENTS[foil_settings.theme];
     ui_accent_down = ui_shade(ui_accent, 87);
@@ -1303,9 +1309,15 @@ void ui_do(void *action)
         }
         next_view();
         goto changed;
+    case A_TURN:
+        if (!ui_wide()) {
+            foil_settings.turn = (foil_settings.turn + n) & 3;
+            goto changed;
+        }
 #ifdef FOIL_TABLET
-    case A_TURN: foil_ui_turn(); break;
+        hold(n - 1);
 #endif
+        break;
     case A_LANG: foil_settings.lang = !foil_settings.lang; goto changed;
     case A_REST:
         if (ui_wide()) {

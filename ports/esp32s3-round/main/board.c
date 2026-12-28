@@ -42,6 +42,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "port.h"
+#include "turn.h"
 #include "port_blue.h"
 #include "port_net.h"
 
@@ -376,6 +377,8 @@ static const co5300_lcd_init_cmd_t PANEL_INIT[] = {
 
 /* The display whose piece is on its way to the panel; the one who sent it did not wait. */
 static lv_display_t *volatile sending;
+/* The same for a turned piece, which goes out as a copy: the display already draws on. */
+static volatile bool sending_copy;
 
 static bool IRAM_ATTR on_sent(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *ctx)
 {
@@ -386,6 +389,9 @@ static bool IRAM_ATTR on_sent(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_eve
         /* A piece of the interface: its buffer and the panel are free again, with nobody waiting. */
         sending = NULL;
         lv_display_flush_ready(display);
+        xSemaphoreGiveFromISR(panel_lock, &woke);
+    } else if (sending_copy) {
+        sending_copy = false;
         xSemaphoreGiveFromISR(panel_lock, &woke);
     } else {
         xSemaphoreGiveFromISR(panel_done, &woke);
@@ -545,9 +551,35 @@ void port_brightness(int percent)
 
 static void game_covered(const lv_area_t *area);
 
+/* How often the device was turned to the right, and where a piece of the picture is turned round. That is the second
+ * of the display's two buffers: turned, it draws into the first alone while the copy goes out. */
+static int quarters;
+static uint16_t *ui_buffer, *ui_other;
+static lv_display_t *ui_display;
+
+static void IRAM_ATTR flush_turned(lv_display_t *display, const lv_area_t *area, const uint16_t *pixels)
+{
+    const int w = lv_area_get_width(area), h = lv_area_get_height(area);
+    xSemaphoreTake(panel_lock, portMAX_DELAY);
+    const foil_turned_t t = foil_turned(quarters, SIZE, area->x1, area->y1, w, h);
+    for (int y = 0; y < h; y++) {
+        uint16_t *to = ui_other + t.first + y * t.down;
+        for (int x = 0; x < w; x++, to += t.along) *to = __builtin_bswap16(*pixels++);
+    }
+    keep_shot(t.x, t.y, t.w, t.h, ui_other);
+    game_covered(area);
+    sending_copy = true;
+    if (esp_lcd_panel_draw_bitmap(panel, t.x, t.y, t.x + t.w, t.y + t.h, ui_other) != ESP_OK) {
+        sending_copy = false;
+        xSemaphoreGive(panel_lock);
+    }
+    lv_display_flush_ready(display);
+}
+
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
     const int w = lv_area_get_width(area), h = lv_area_get_height(area);
+    if (quarters) return flush_turned(display, area, (const uint16_t *) pixels);
     lv_draw_sw_rgb565_swap(pixels, (uint32_t) (w * h));
     /* Not waited for: the next piece is drawn into the other buffer while this one goes
      * out, and on_sent() lets go of the panel. */
@@ -591,6 +623,19 @@ static void game_covered(const lv_area_t *area)
         area->y2 >= window.y)
         window.stale = true;
 }
+
+void port_turn(int to)
+{
+    if (to == quarters) return;
+    /* With the panel held nothing is on its way out of either buffer. */
+    xSemaphoreTake(panel_lock, portMAX_DELAY);
+    quarters = to & 3;
+    window.stale = true;
+    lv_display_set_buffers(ui_display, ui_buffer, quarters ? NULL : ui_other, SIZE * UI_LINES * 2, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    xSemaphoreGive(panel_lock);
+    lv_obj_invalidate(lv_screen_active());
+}
+
 static uint16_t column[GAME_MAX_W];
 static int present_us;
 
@@ -650,6 +695,16 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
             int to_x = (right * window.zoom / FOIL_ZOOM + 2) & ~1;
             if (to_x > window.out_w) to_x = window.out_w;
             const int w = to_x - from_x;
+            if (quarters) {
+                const foil_turned_t t = foil_turned(quarters, SIZE, window.x + from_x, window.y + top, w, lines);
+                for (int y = 0; y < lines; y++) {
+                    const uint16_t *src = fb + (top + y) * FOIL_ZOOM / window.zoom * window.src_w;
+                    uint16_t *to = strip + t.first + y * t.down;
+                    for (int x = 0; x < w; x++, to += t.along) *to = __builtin_bswap16(src[column[from_x + x]]);
+                }
+                push(t.x, t.y, t.w, t.h, strip);
+                continue;
+            }
             int last = -1;
             for (int y = 0; y < lines; y++) {
                 const int from = (top + y) * FOIL_ZOOM / window.zoom;
@@ -772,7 +827,10 @@ int port_touch(port_point_t *points, int max)
     if (fake.on) {
         if (fake.down && max > 0) points[n++] = fake.at;
     } else {
-        for (; n < seen_count && n < max; n++) points[n] = seen[n];
+        for (; n < seen_count && n < max; n++) {
+            points[n] = seen[n];
+            foil_turn_back(quarters, SIZE, &points[n].x, &points[n].y);
+        }
     }
     xSemaphoreGive(touch_lock);
     return n;
@@ -821,6 +879,7 @@ void board_display(void)
     void *other = heap_caps_aligned_alloc(4, bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     assert(buffer && other);
     lv_display_t *display = lv_display_create(SIZE, SIZE);
+    ui_display = display, ui_buffer = buffer, ui_other = other;
     lv_display_set_buffers(display, buffer, other, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, flush);
     lv_display_add_event_cb(display, even_area, LV_EVENT_INVALIDATE_AREA, NULL);

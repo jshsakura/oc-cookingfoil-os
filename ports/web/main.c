@@ -139,10 +139,11 @@ void port_reveal(const port_box_t *from, const port_box_t *to, bool closing)
 }
 bool port_revealing(void) { return reveal.state != STILL; }
 
-void port_turn(bool tall)
+/* A picture on a screen is always the right way up, so only its shape changes. */
+void port_turn(int quarters)
 {
     lv_display_t *d = lv_display_get_default();
-    if ((H > W) == tall) return;
+    if ((H > W) == (quarters & 1)) return;
     const int w = H;
     H = W, W = w;
     window.zoom = 0;

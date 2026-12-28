@@ -8,6 +8,7 @@
 #include "../core/app.h"
 #include "../core/chats.h"
 #include "../core/chime.h"
+#include "../core/turn.h"
 #include "../core/hangul.h"
 #include "../core/port.h"
 #include "../core/recorder.h"
@@ -42,6 +43,34 @@ static void wait_for(foil_rec_state_t state)
     for (int i = 0; i < 4000 && foil_rec_state() != state; i++) {
         const struct timespec ms = {.tv_nsec = 1000000};
         nanosleep(&ms, NULL);
+    }
+}
+
+/* A picture sent in pieces to a glass held four ways: put together it is the whole one turned, and a finger comes back
+ * to where it is in the picture. */
+static void turning(void)
+{
+    enum { SIDE = 12, W = 6, H = 4 };
+    for (int q = 0; q < 4; q++) {
+        int glass[SIDE][SIDE];
+        bool good = true, fingers = true;
+        memset(glass, -1, sizeof glass);
+        for (int y = 0; y < SIDE; y += H) for (int x = 0; x < SIDE; x += W) {
+            int out[W * H];
+            const foil_turned_t t = foil_turned(q, SIDE, x, y, W, H);
+            for (int b = 0; b < H; b++) for (int a = 0; a < W; a++) out[t.first + b * t.down + a * t.along] = (y + b) * SIDE + x + a;
+            for (int b = 0; b < t.h; b++) for (int a = 0; a < t.w; a++) glass[t.y + b][t.x + a] = out[b * t.w + a];
+        }
+        for (int16_t y = 0; y < SIDE; y++) for (int16_t x = 0; x < SIDE; x++) {
+            int16_t px = x, py = y;
+            foil_turn_back(q, SIDE, &px, &py);
+            fingers &= glass[y][x] == py * SIDE + px;
+        }
+        /* Turned once to the right, what was at the bottom left of the device is at the top left. */
+        static const int CORNER[4][2] = {{0, 0}, {SIDE - 1, 0}, {SIDE - 1, SIDE - 1}, {0, SIDE - 1}};
+        good = glass[CORNER[q][0]][CORNER[q][1]] == 0;
+        check(good, "the top left of the picture is at the top left of the glass as it is held");
+        check(fingers, "every place of the picture is on the glass, and a finger finds it");
     }
 }
 
@@ -190,6 +219,7 @@ static void chats(void)
 
 int main(int argc, char **argv)
 {
+    turning();
     chimes(argc > 2 ? argv[2] : NULL);
     chats();
     sound();

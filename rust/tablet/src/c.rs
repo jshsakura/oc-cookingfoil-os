@@ -392,11 +392,12 @@ pub const CHIME_OFF: foil_chime_t = 4;
 pub const CHIME_SEND: foil_chime_t = 5;
 pub const CHIME_REPLY: foil_chime_t = 6;
 pub const CHIME_FAIL: foil_chime_t = 7;
-pub const CHIME_DONE: foil_chime_t = 8;
-pub const CHIME_PLUG: foil_chime_t = 9;
-pub const CHIME_LEVEL: foil_chime_t = 10;
-pub const CHIME_CALL: foil_chime_t = 11;
-pub const CHIMES: foil_chime_t = 12;
+pub const CHIME_UNLOCK: foil_chime_t = 8;
+pub const CHIME_DONE: foil_chime_t = 9;
+pub const CHIME_PLUG: foil_chime_t = 10;
+pub const CHIME_LEVEL: foil_chime_t = 11;
+pub const CHIME_CALL: foil_chime_t = 12;
+pub const CHIMES: foil_chime_t = 13;
 pub type foil_chime_t = core::ffi::c_uint;
 pub const FOIL_PAD_UP: _bindgen_ty_3 = 1;
 pub const FOIL_PAD_DOWN: _bindgen_ty_3 = 2;
@@ -559,7 +560,7 @@ pub struct foil_settings_t {
     pub lang: core::ffi::c_int,
     pub touch: [core::ffi::c_int; 4usize],
     pub wifi: core::ffi::c_int,
-    pub tall: bool,
+    pub turn: core::ffi::c_int,
     pub place: core::ffi::c_int,
     pub last: [core::ffi::c_char; 112usize],
 }
@@ -745,7 +746,6 @@ pub struct ui_disk_t {
 pub struct ui_set_t {
     pub language: *const core::ffi::c_char,
     pub dark: *const core::ffi::c_char,
-    pub turned: *const core::ffi::c_char,
     pub wifi: *const core::ffi::c_char,
     pub blue: *const core::ffi::c_char,
     pub hub: *const core::ffi::c_char,
@@ -755,6 +755,7 @@ pub struct ui_set_t {
     pub light: core::ffi::c_int,
     pub volume: core::ffi::c_int,
     pub theme: core::ffi::c_int,
+    pub turned: core::ffi::c_int,
     pub paper: [u32; 8usize],
     pub mark: [u32; 8usize],
     pub light_by_itself: bool,
