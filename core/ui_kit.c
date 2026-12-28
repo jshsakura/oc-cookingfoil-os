@@ -1052,6 +1052,11 @@ void ui_letter(uint16_t *pixels, int side, const char *name, uint32_t color, uin
     lv_obj_delete(canvas);
 }
 
+#ifndef FOIL_DOT_SHAPE
+#define FOIL_DOT_SHAPE 1000
+#endif
+int ui_dot_shape(void) { return FOIL_DOT_SHAPE; }
+
 int ui_text_width(const char *text, const lv_font_t *font)
 {
     lv_point_t size;
@@ -1130,6 +1135,7 @@ static void spin_rim(void *o, int32_t deg) { lv_arc_set_rotation((lv_obj_t *) o,
 
 void ui_rim_busy(bool on, int percent)
 {
+    if (ui_wide()) return; /* there is no rim, and the pages say it themselves */
     if (!on) {
         if (rim_load.arc && rim_load.on) {
             lv_anim_delete(rim_load.arc, spin_rim);

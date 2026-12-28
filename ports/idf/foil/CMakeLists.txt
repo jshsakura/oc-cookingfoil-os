@@ -62,7 +62,7 @@ idf_component_register(
   INCLUDE_DIRS ${ROOT}/core
   PRIV_INCLUDE_DIRS ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4 ${wamr_includes}
   REQUIRES lvgl pthread esp_timer lwip
-  PRIV_REQUIRES app_update bootloader_support esp_partition esp_netif esp_mm)
+  PRIV_REQUIRES app_update fatfs bootloader_support esp_partition esp_netif esp_mm)
 
 # They go behind the finished image, whatever board it is for.
 idf_build_set_property(FOIL_TAIL "${ROOT}/tools/tail.py;${PACKED}/foil_bold.otf.lz;${PACKED}/foil_more.ttf.lz;${PACKED}/icons.bin.lz;${OWN}${ROOT}/ui/assets/world.ink")
@@ -84,6 +84,8 @@ if(CONFIG_IDF_TARGET_ESP32P4)
   foil_rust(rust TABLET)
   # By these it knows its own firmware on the hub: another board's would not start here.
   target_compile_definitions(${COMPONENT_LIB} PRIVATE FOIL_CORE_FILES=1)
+  # 154.58 x 86.42 mm for 1024 x 600: its dots are not square.
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE FOIL_DOT_SHAPE=1048)
   target_compile_definitions(${COMPONENT_LIB} PUBLIC FOIL_TABLET=2 FOIL_BOARD="ws-p4-lcd-7b" FOIL_CHIP="esp32p4")
 else()
   foil_rust(rust MUSIC)

@@ -36,8 +36,10 @@ struct Shown {
     item: i32,
     bar: Obj,
     percent: Obj,
+    /// How wide the bar is when it is all here.
+    room: i32,
 }
-const NOTHING: Shown = Shown { about: 0, art: 0, item: -1, bar: Obj::NONE, percent: Obj::NONE };
+const NOTHING: Shown = Shown { about: 0, art: 0, item: -1, bar: Obj::NONE, percent: Obj::NONE, room: BAR };
 static SHOWN: Kept<Shown> = Kept::new(NOTHING);
 /// The one that was seen arriving on this page: that it is done is said once.
 static WATCHED: Kept<i32> = Kept::new(-1);
@@ -165,7 +167,7 @@ fn draw_progress() -> (Obj, Obj) {
 
 fn set_progress(shown: &Shown) {
     let percent = unsafe { foil_store_progress() }.clamp(0, 100);
-    unsafe { lv_obj_set_width(shown.bar.0, (BAR * percent / 100).max(12)) };
+    unsafe { lv_obj_set_width(shown.bar.0, (shown.room * percent / 100).max(12)) };
     shown.percent.words(Text::<16>::new().num(percent, 1).add(b"%").as_ptr());
 }
 
@@ -220,6 +222,14 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
     };
     let g = as_game(it);
     let (about, is_waiting) = read_about(&g, it.id.as_ptr());
+    if it.kind as u32 == FOIL_KIND_SONG {
+        let it = *it;
+        if let Some(moving) = crate::songs::draw(item, &it, about.developer.as_ptr(), armed == item) {
+            (shown.bar, shown.percent, shown.room) = (moving.bar, moving.percent, moving.room);
+            set_progress(&shown);
+        }
+        return SHOWN.set(shown);
+    }
     fill_from_list(about, it);
     let own: Option<Game> = games::all().find(|own| is_same(&own.at.file, &g.file));
     let is_saved = own.is_some_and(|own| own.has_save());

@@ -70,6 +70,7 @@ void foil_settings_load(void)
         else if (!strcmp(line, "radio")) foil_settings.wifi = clamp(atoi(eq), 0, FOIL_WIFI_MODES - 1);
         else if (!strcmp(line, "tone")) foil_settings.tone = clamp(atoi(eq), 0, FOIL_TONES - 1);
         else if (!strcmp(line, "charge")) foil_settings.charge = clamp(atoi(eq), 0, FOIL_CHARGE_MODES - 1);
+        else if (!strcmp(line, "blue")) foil_settings.blue = atoi(eq) != 0;
         else if (!strcmp(line, "place")) foil_settings.place = clamp(atoi(eq), 0, 2);
         else if (!strcmp(line, "touch")) {
             int t[4];
@@ -86,9 +87,9 @@ void foil_settings_save(void)
 {
     char path[200], text[460];
     conf_path(path, sizeof path);
-    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\neffects=%d\nclock=%d\ndark=%d\nlock=%d\nampm=%d\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\nradio=%d\ntall=%d\nplace=%d\ncharge=%d\ntone=%d\ntouch=%d,%d,%d,%d\nlast=%s\n",
+    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\neffects=%d\nclock=%d\ndark=%d\nlock=%d\nampm=%d\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\nradio=%d\ntall=%d\nplace=%d\ncharge=%d\ntone=%d\nblue=%d\ntouch=%d,%d,%d,%d\nlast=%s\n",
                            foil_settings.theme, foil_settings.pad, foil_settings.big, foil_settings.brightness,
-                           foil_settings.volume, foil_settings.effects, foil_settings.rest_clock, foil_settings.dark, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.turn, foil_settings.place, foil_settings.charge, foil_settings.tone, foil_settings.touch[0], foil_settings.touch[1],
+                           foil_settings.volume, foil_settings.effects, foil_settings.rest_clock, foil_settings.dark, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.turn, foil_settings.place, foil_settings.charge, foil_settings.tone, foil_settings.blue, foil_settings.touch[0], foil_settings.touch[1],
                            foil_settings.touch[2], foil_settings.touch[3], foil_settings.last);
     foil_write_file(path, text, (size_t) n);
 }

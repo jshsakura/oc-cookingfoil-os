@@ -36,6 +36,10 @@ fn shelf() -> Shelf {
 /// The second line of the head, on a glass that stands.
 const HEAD_2: i32 = 64;
 const EVERYTHING: &CStr = c"*";
+/// Its songs are no games: no engine runs them, and they are looked through by themselves.
+const MUSIC: &CStr = c"music";
+/// The first that has games: the store opens there.
+const GAMES: usize = 1;
 
 struct System {
     id: &'static CStr,
@@ -49,7 +53,8 @@ const fn system(id: &'static CStr, name: &'static CStr, image: Fixed, file: &'st
     System { id, name, image, file }
 }
 /// What the hub can hold that this device can run.
-static SYSTEMS: [System; 10] = [
+static SYSTEMS: [System; 11] = [
+    system(MUSIC, c"Music", fixed!(foil_sys_music), c""),
     system(c"gb", c"Game Boy", fixed!(foil_sys_gb), c"a.gb"),
     system(c"gbc", c"Game Boy Color", fixed!(foil_sys_gbc), c"a.gbc"),
     system(c"gba", c"Game Boy Advance", fixed!(foil_sys_gba), c"a.gba"),
@@ -80,7 +85,7 @@ struct Choice {
     order: foil_order_t,
     page: i32,
 }
-static CHOICE: Kept<Choice> = Kept::new(Choice { system: 0, order: FOIL_BY_RATING, page: 0 });
+static CHOICE: Kept<Choice> = Kept::new(Choice { system: GAMES, order: FOIL_BY_RATING, page: 0 });
 
 /// One game on the glass, and what about it can still change.
 #[derive(Clone, Copy)]
@@ -112,7 +117,11 @@ fn query() -> &'static CStr {
     told(unsafe { foil_store_query() })
 }
 fn chosen() -> &'static System {
-    SYSTEMS.get(CHOICE.get().system).unwrap_or(&SYSTEMS[0])
+    SYSTEMS.get(CHOICE.get().system).unwrap_or(&SYSTEMS[GAMES])
+}
+
+fn is_music() -> bool {
+    chosen().id == MUSIC
 }
 
 /// Is the list that is held the one that was chosen? A change waits for a game on its way.
@@ -131,6 +140,11 @@ pub fn pick_system(at: i32) {
     CHOICE.set(Choice { system: (at as usize).min(SYSTEMS.len() - 1), page: 0, ..CHOICE.get() });
     ask();
 }
+/// The store as it is entered from the player.
+pub fn open_music() {
+    pick_system(0); // the songs come first
+    unsafe { ui_go(S_STORE) };
+}
 pub fn pick_order(at: i32) {
     let order = ORDERS.get(at as usize).map_or(FOIL_BY_RATING, |o| o.by);
     CHOICE.set(Choice { order, page: 0, ..CHOICE.get() });
@@ -145,11 +159,11 @@ unsafe extern "C" fn found(text: *const c_char) {
     if CStr::from_ptr(text).is_empty() {
         ask();
     } else {
-        foil_store_open(EVERYTHING.as_ptr(), text);
+        foil_store_open(if is_music() { MUSIC } else { EVERYTHING }.as_ptr(), text);
     }
     ui_go(S_STORE);
 }
-/// Looks through every system at once.
+/// Looks through every system at once, or through the songs.
 pub fn search() {
     unsafe {
         ui_keys_begin(c"Search".as_ptr(), foil_store_query(), Some(found));
@@ -201,7 +215,7 @@ fn draw_head(pages: i32) {
         lv_obj_get_width(o.0) + 12
     };
     let room = stage().page_w - x - EDGE - parts::KEYS_IN - wide(right) - if tall { 0 } else { wide(orders) };
-    let systems = SYSTEMS.iter().enumerate().filter(|(_, s)| unsafe { ui_plays(s.file.as_ptr()) });
+    let systems = SYSTEMS.iter().enumerate().filter(|(_, s)| s.id == MUSIC || unsafe { ui_plays(s.file.as_ptr()) });
     let strip = parts::strip(x, y, room, systems.map(|(i, s)| Segment {
         image: s.image,
         name: s.name,
@@ -233,7 +247,8 @@ fn draw_card(slot: i32, at: i32, item: &foil_store_item_t) -> Card {
     let (root, t) = (Obj::root(), theme());
     let (shelf, side) = (shelf(), shelf().cover);
     let (x, y) = shelf.place(slot);
-    let (tile, has_art) = cover(root, &as_game(item), x, y, side, 54);
+    let is_song = item.kind as u32 == FOIL_KIND_SONG;
+    let (tile, has_art) = if is_song { crate::songs::sleeve(root, item, x, y, side) } else { cover(root, &as_game(item), x, y, side, 54) };
     tile.press(shade(unsafe { ui_tile_color(item.name.as_ptr()) }, 85), act(A_ITEM, at));
     if !has_art {
         unsafe { foil_art_want(item.file.as_ptr(), item.id.as_ptr()) };
@@ -264,7 +279,11 @@ fn draw_empty(is_right: bool) {
     }
     if is_right && state == FOIL_STORE_READY {
         if !query().is_empty() {
-            return parts::nothing(head_foot(), icon, c"No game by that name", c"Try another name".as_ptr(), None);
+            let none = if is_music() { c"No song by that name" } else { c"No game by that name" };
+            return parts::nothing(head_foot(), icon, none, c"Try another name".as_ptr(), None);
+        }
+        if is_music() {
+            return parts::nothing(head_foot(), icon, c"No songs to get", c"The hub has no songs\nfor you yet".as_ptr(), again);
         }
         return parts::nothing(head_foot(), icon, c"No games to get", c"Add Game Boy or custom\ngames on the hub".as_ptr(), again);
     }
@@ -281,9 +300,9 @@ fn draw_empty(is_right: bool) {
     }
 }
 
-/// The hub gives homebrew only to a device paired as what it is.
+/// The hub gives homebrew and songs only to a device paired as what it is.
 fn needs_repair() -> bool {
-    query().is_empty() && chosen().id == c"w4" && unsafe { foil_store_repair() }
+    query().is_empty() && (chosen().id == c"w4" || is_music()) && unsafe { foil_store_repair() }
 }
 
 #[no_mangle]
@@ -309,7 +328,7 @@ extern "C" fn ui_tab_store() {
     if needs_repair() {
         draw_head(0);
         let pair = (fixed!(foil_icon_link), c"Connect again", act(A_PAIR, 1));
-        return parts::nothing(head_foot(), fixed!(foil_icon_link), c"Homebrew", c"Pair with the hub once more\nto get homebrew".as_ptr(), Some(pair));
+        return parts::nothing(head_foot(), fixed!(foil_icon_link), chosen().name, c"Pair with the hub once more\nto get homebrew".as_ptr(), Some(pair));
     }
     // Read before the covers are looked for: one that lands meanwhile still counts as new.
     let art = unsafe { foil_art_arrivals() };

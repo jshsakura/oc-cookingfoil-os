@@ -7,7 +7,7 @@ use crate::c::*;
 use crate::dash::Kind;
 use crate::deck;
 use crate::frame::{is_tall, page_stage, EDGE, HEAD, TOP};
-use crate::home::{is_editing, Do};
+use crate::home::{holds_still, is_editing, Do};
 use crate::lv::*;
 use crate::parts;
 use crate::text::Text;
@@ -23,14 +23,21 @@ const TALL: i32 = 236;
 const PITCH: i32 = 153;
 const INSET: i32 = 13;
 /// How wide that card is beside the player.
-const SHELF: i32 = ACROSS * PITCH - 12 + 2 * INSET;
+pub const SHELF: i32 = ACROSS * PITCH - 12 + 2 * INSET;
 /// The record player, as large as it was designed, and as it lies over the songs.
-const PLAYER: (i32, i32) = (350, 342);
-const SMALL: (i32, i32) = (270, 264);
-const DECK_H: i32 = SMALL.1 + 28;
+const PLAYER_W: i32 = 350;
+const SMALL_W: i32 = 270;
+/// How high it is to look as it was designed, and how wide.
+fn tall_of(wide: i32) -> i32 {
+    wide * 342 / PLAYER_W * deck::shape() / 1000
+}
+fn wide_of(tall: i32) -> i32 {
+    tall * PLAYER_W / 342 * 1000 / deck::shape()
+}
+pub const DECK_H: i32 = 264 + 28;
 
 /// The card of the songs: left, top, wide, and from one cover to the next.
-fn shelf_at() -> (i32, i32, i32, i32) {
+pub fn shelf_at() -> (i32, i32, i32, i32) {
     let top = TOP;
     if !is_tall() {
         return (EDGE, top, SHELF, PITCH);
@@ -45,7 +52,7 @@ fn cover_at(slot: i32) -> (i32, i32) {
 /// What a press on these pages does; `n` says with what.
 #[derive(Clone, Copy)]
 #[rustfmt::skip]
-enum Key { Page, Song, Toggle, Back, Next, Again }
+enum Key { Page, Song, Toggle, Back, Next, Again, Store }
 const KEYS: i32 = 32;
 impl Key {
     fn act(self, n: i32) -> Action {
@@ -150,8 +157,11 @@ fn draw_none() {
     let shelf = shelf();
     shelf.plate(0, 0, 84, 84, theme().line, 26).align(LV_ALIGN_CENTER, 0, -120).icon(fixed!(foil_icon_sound), accent()).center();
     shelf.text(c"No music yet", bold(26), theme().ink).align(LV_ALIGN_CENTER, 0, -40);
-    shelf.text(c"Put MP3 files in the music folder of the SD card", plain(), theme().quiet).align(LV_ALIGN_CENTER, 0, 0);
-    key(shelf, (shelf_at().2 - 170) / 2, (stage().page_h - shelf_at().1 - TOP) / 2 + 48, 170, 52, word(c"Look again").as_ptr(), true, Key::Again.act(0));
+    let how = shelf.text(c"Get some in the store, or put your own\nin the folder music of the SD card", plain(), theme().quiet).align(LV_ALIGN_CENTER, 0, 14);
+    unsafe { lv_obj_set_style_text_align(how.0, LV_TEXT_ALIGN_CENTER, 0) };
+    let (middle, y) = (shelf_at().2 / 2, (stage().page_h - shelf_at().1 - TOP) / 2 + 68);
+    key(shelf, middle - 186, y, 230, 52, word(c"Get from the store").as_ptr(), true, Key::Store.act(0));
+    key(shelf, middle + 56, y, 130, 52, word(c"Look again").as_ptr(), false, Key::Again.act(0)).ground(theme().line);
 }
 
 /// The card of the songs, from the head of the page to its foot.
@@ -204,6 +214,7 @@ fn draw_library(count: i32) {
     parts::on_card(|| {
         let keys = root.row(8);
         parts::turner(keys, page, pages, |to| Key::Page.act((to > page) as i32));
+        parts::round(keys, fixed!(foil_icon_shop), Some(Key::Store.act(0)));
         parts::round(keys, fixed!(foil_icon_again), Some(Key::Again.act(0)));
         parts::corner(keys, x + wide, y);
     });
@@ -260,10 +271,11 @@ fn draw_deck() {
     let (top, tall) = if over { (TOP, DECK_H) } else { (TOP, page.page_h - 2 * TOP) };
     let panel = Obj::root().plate(left, top, wide, tall, t.card, CARD);
     let chosen = n.song.id[0] != 0;
-    let size = if over { SMALL } else { PLAYER };
-    deck::put(panel, (if over { 14 } else { (wide - PLAYER.0) / 2 }, 14), size, t.card, n);
-    let (x, room) = if over { (14 + size.0 + 20, wide - size.0 - 54) } else { ((wide - PLAYER.0) / 2, PLAYER.0) };
-    let mut y = if over { 34 } else { 14 + PLAYER.1 + 14 };
+    let size = if over { SMALL_W } else { PLAYER_W };
+    let size = (size, tall_of(size));
+    deck::put(panel, (if over { 14 } else { (wide - PLAYER_W) / 2 }, 14), size, t.card, n);
+    let (x, room) = if over { (14 + size.0 + 20, wide - size.0 - 54) } else { ((wide - PLAYER_W) / 2, PLAYER_W) };
+    let mut y = if over { 34 } else { 14 + size.1 + 14 };
     if !chosen {
         let words = panel.text(c"Pick a song", bold(22), t.ink);
         if over { words.align(LV_ALIGN_LEFT_MID, x, 0) } else { words.align(LV_ALIGN_TOP_MID, 0, y + 50) };
@@ -310,10 +322,36 @@ fn follow(n: &foil_music_now_t) {
 
 // ---------------------------------------------------------------- keys
 
+/// The song that was asked for in the store. It plays as soon as the folder has been looked through again.
+static WANTED: Kept<Option<Text<112>>> = Kept::new(None);
+#[no_mangle]
+unsafe extern "C" fn ui_tab_song(file: *const c_char) {
+    WANTED.set(Some(Text::new().add(CStr::from_ptr(file).to_bytes())));
+    foil_music_open();
+    foil_music_refresh();
+    ui_app_show(&raw const ui_app_music);
+}
+fn play_wanted() {
+    if WANTED.get().is_none() || !unsafe { foil_music_ready() } {
+        return;
+    }
+    let Some(file) = WANTED.replace(None) else { return };
+    unsafe {
+        let at = foil_music_find(file.as_ptr());
+        if at >= 0 {
+            PAGE.set(at / PER_PAGE as i32);
+            foil_music_play(at);
+        }
+    }
+}
+
 #[no_mangle]
 extern "C" fn ui_tab_music_key(n: i32) {
     let (what, about) = (n % KEYS, n / KEYS);
     let is = |k: Key| what == k as i32;
+    if is(Key::Store) {
+        return crate::store::open_music();
+    }
     unsafe {
         if is(Key::Page) {
             PAGE.set(PAGE.get() + if about == 1 { 1 } else { -1 });
@@ -356,6 +394,7 @@ fn hang_covers() {
 extern "C" fn ui_tab_music_tick(showing: bool) {
     unsafe {
         let news = foil_music_tick();
+        play_wanted();
         let n = now();
         if news as u32 & FOIL_MUSIC_ART != 0 {
             deck::stir();
@@ -398,11 +437,13 @@ fn widget_words() -> (*const c_char, *const c_char) {
 fn on_stage(b: Obj, w: i32, h: i32, n: &foil_music_now_t, action: Action) -> Action {
     const FOOT: i32 = 196;
     let t = theme();
-    let size = (w - 40).min((h - FOOT - 20) * PLAYER.0 / PLAYER.1);
-    let tall = size * PLAYER.1 / PLAYER.0;
+    let size = (w - 40).min(wide_of(h - FOOT - 20));
+    let tall = tall_of(size);
     let player = deck::put(b, ((w - size) / 2, 20), (size, tall), t.card, n);
     if is_editing() {
         player.unflag(LV_OBJ_FLAG_CLICKABLE);
+    } else {
+        holds_still(player);
     }
     let (x, y, room) = (28, h - FOOT + 8, w - 56);
     if n.song.id[0] == 0 {
@@ -443,10 +484,12 @@ pub fn widget(b: Obj, w: i32, h: i32) -> Action {
     // It fills a small widget to its rim. In a wide one there is room beside it for what there is to say.
     let is_wide = w > 400;
     let (x, y) = if is_wide { (12, 12) } else { (0, 0) };
-    let size = if is_wide { let tall = h - 24; ((tall * PLAYER.0 / PLAYER.1).min(w - 250), tall) } else { (w, h) };
+    let size = if is_wide { let tall = h - 24; (wide_of(tall).min(w - 250), tall) } else { (w, h) };
     let player = deck::put(b, (x, y), size, t.card, n);
     if is_editing() {
         player.unflag(LV_OBJ_FLAG_CLICKABLE);
+    } else {
+        holds_still(player);
     }
     if !is_wide {
         return action;

@@ -1007,7 +1007,7 @@ void foil_update_state(foil_update_t *out)
 
 #define UPDATE_SPARE (512u * 1024)
 
-static void update_path(const char *name, char *out, size_t size) { snprintf(out, size, "%s/update%s%s", port_data_dir(), name[0] ? "/" : "", name); }
+static void update_path(const char *name, char *out, size_t size) { snprintf(out, size, "%s/update%s%s", port_home_dir(), name[0] ? "/" : "", name); }
 
 static void drop_update(void)
 {
@@ -1065,19 +1065,13 @@ static const char *fetch_update(bool *again)
     snprintf(token, sizeof token, "%s", net.saved.token);
     unlock();
     drop_update();
-    uint64_t total = 0, room = 0;
-    port_storage_usage(&total, &room);
+    const uint64_t room = port_update_room();
     const uint32_t mine = port_update_size();
     if (!mine) return "This device cannot\nbe updated here";
     if (!u.size || strlen(u.sha) != 64) return "The hub's update\nis not complete";
     if (room < (uint64_t) u.size + UPDATE_SPARE) return "Not enough room.\nMake 5 MB free";
-#ifdef FOIL_TABLET
-    /* The new one goes into the other half of the flash and this one stays in its own: no copy is needed. */
-    const bool both = false;
-#else
     /* A small board may not have room for both. Then a new version that does not start is mended over USB. */
     const bool both = room >= (uint64_t) u.size + mine + UPDATE_SPARE;
-#endif
 
     update_path("", path, sizeof path);
     mkdir(path, 0777);
@@ -1101,9 +1095,6 @@ static const char *fetch_update(bool *again)
     if (strcasecmp(sum, u.sha)) return "The file came\nbroken";
     *again = false;
 
-#ifdef FOIL_TABLET
-    if (!port_update_place(path, keep_progress)) return "The new version could\nnot be installed";
-#endif
     update_path("old.bin", path, sizeof path);
     const int64_t copying = port_us();
     if (both && !port_update_keep(path, digest, keep_progress)) return "This version could\nnot be kept aside";
@@ -1111,12 +1102,7 @@ static const char *fetch_update(bool *again)
     hex(digest, old);
     if (!both) old[0] = 0;
     /* The first updater knew only an address and fetched from it; the lines for it stay. */
-#ifdef FOIL_TABLET
-    /* No updater reads this: it is for whichever system starts, to tell which of the two it is. */
-    const int n = snprintf(body, sizeof body, "step=trying\nversion=%s\n", u.version);
-#else
     const int n = snprintf(body, sizeof body, "step=install\nnew=%s\nold=%s\nurl=%s%s\ntoken=%s\nsha256=%s\n", sum, old, hub, call, token, sum);
-#endif
     snprintf(path, sizeof path, "%s/config/update.conf", port_home_dir());
     if (n <= 0 || (size_t) n >= sizeof body || !foil_write_file(path, body, (size_t) n)) return "Could not write\nto the storage";
     return NULL;

@@ -155,6 +155,33 @@ impl Plan {
     }
 }
 
+/// As many rows as can come of one picture where the dots of the glass are not square.
+pub const TALLEST: usize = HIGHEST + HIGHEST / 16;
+/// The same picture `tall` rows high, each between the two that are nearest: on a glass whose dots are wider than
+/// high (or the other way) that is what makes a round record round.
+pub fn stretch(from: &[u16], w: usize, h: usize, to: &mut [u16], tall: usize) {
+    const APART: u32 = 0x07e0_f81f;
+    let spread = |c: u16| (c as u32 | (c as u32) << 16) & APART;
+    if w == 0 || h == 0 {
+        return;
+    }
+    for (y, line) in to.chunks_exact_mut(w).take(tall).enumerate() {
+        // In 32nds of a row, from the middle of one to the middle of another.
+        let at = ((((2 * y + 1) * h * 16 + tall / 2) / tall).max(16) - 16).min((h - 1) * 32);
+        let (row, part) = (at / 32, (at % 32) as u32);
+        let a = &from[row * w..][..w];
+        if part == 0 {
+            line.copy_from_slice(a);
+            continue;
+        }
+        let b = &from[(row + 1) * w..][..w];
+        for ((c, &a), &b) in line.iter_mut().zip(a).zip(b) {
+            let both = (spread(a) * (32 - part) + spread(b) * part) >> 5 & APART;
+            *c = (both | both >> 16) as u16;
+        }
+    }
+}
+
 /// What never moves: the body on `ground`, the glass platter and the pin in its middle.
 pub fn bed(p: &Plan, ground: u32, out: &mut [u16]) {
     let u = p.unit;
@@ -841,6 +868,21 @@ mod tests {
         assert_eq!(flies(-380.0), empty);
         assert_eq!(flies(380.0), empty);
         assert!(differs(&flies(-100.0), &empty) > 10000);
+    }
+
+    #[test]
+    fn a_stretched_picture_keeps_its_ends_and_its_colours() {
+        let from: Vec<u16> = (0..30u16).flat_map(|y| [y << 11, y << 5, y, 0xffff]).collect();
+        for tall in [28, 30, 31, 33] {
+            let mut to = vec![7; 4 * tall];
+            stretch(&from, 4, 30, &mut to, tall);
+            assert!(to[2] <= 1 && to[4 * tall - 2] >= 28, "{tall}");
+            assert!(to.chunks(4).all(|l| l[3] == 0xffff && l[0] >> 11 == l[2] && l[1] >> 5 == l[2]));
+            assert!(to.chunks(4).zip(to.chunks(4).skip(1)).all(|(a, b)| b[2] >= a[2] && b[2] - a[2] <= 2));
+        }
+        let mut same = vec![0; 120];
+        stretch(&from, 4, 30, &mut same, 30);
+        assert_eq!(same, from);
     }
 
     /// To look at: DECK=<folder> cargo test look_at_it

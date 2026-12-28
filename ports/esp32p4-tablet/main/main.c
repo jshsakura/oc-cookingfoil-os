@@ -37,6 +37,7 @@
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
 #include "engine.h"
+#include "sdkconfig.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_crc.h"
 #include "esp_pthread.h"
@@ -48,6 +49,7 @@
 #include "core_file.h"
 #include "net_console.h"
 #include "port.h"
+#include "port_pad.h"
 #include "sdkconfig.h"
 
 /* Long enough for a network name and its password. */
@@ -181,8 +183,8 @@ static void bench(void)
 static int64_t fake_up_at;
 
 /* It waits for the network, which nobody on the glass should have to. */
-/* An update without a hub: this system, copied out as if it had been fetched, goes into the other half and is
-   started from there. All but the download is what core/hub_store.c does. */
+/* An update without a hub: this system, copied out twice as if one had been fetched, is handed to the updater, which
+   writes it and starts it. All but the download is what core/hub_store.c does. */
 static void renew_progress(int percent)
 {
     if (percent % 20 == 0) printf("RENEW %d%%\n", percent);
@@ -190,16 +192,20 @@ static void renew_progress(int percent)
 static void renew_task(void *arg)
 {
     (void) arg;
-    char path[200], conf[200], body[80];
+    char path[200], body[200], hex[65];
     uint8_t sum[32];
-    snprintf(path, sizeof path, "%s/update", port_data_dir());
+    bool kept = true;
+    snprintf(path, sizeof path, "%s/update", port_home_dir());
     mkdir(path, 0777);
-    snprintf(path, sizeof path, "%s/update/new.bin", port_data_dir());
-    snprintf(conf, sizeof conf, "%s/config/update.conf", port_home_dir());
-    const int n = snprintf(body, sizeof body, "step=trying\nversion=%s\n", FOIL_VERSION);
-    const bool kept = port_update_keep(path, sum, renew_progress), placed = kept && port_update_place(path, renew_progress);
-    printf("RENEW size=%u kept=%d placed=%d\n", (unsigned) port_update_size(), kept, placed);
-    if (placed && foil_write_file(conf, body, (size_t) n)) port_update_go();
+    for (int i = 0; kept && i < 2; i++) {
+        snprintf(path, sizeof path, "%s/update/%s.bin", port_home_dir(), i ? "old" : "new");
+        kept = port_update_keep(path, sum, renew_progress);
+    }
+    for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", sum[i]);
+    const int n = snprintf(body, sizeof body, "step=install\nnew=%s\nold=%s\n", hex, hex);
+    printf("RENEW size=%u kept=%d room=%u\n", (unsigned) port_update_size(), kept, (unsigned) port_update_room());
+    snprintf(path, sizeof path, "%s/config/update.conf", port_home_dir());
+    if (kept && foil_write_file(path, body, (size_t) n)) port_update_go();
     remove(path);
     printf("RENEW failed\n");
     vTaskDelete(NULL);
@@ -228,6 +234,9 @@ static void command(const char *line)
     else if (!strcmp(line, "bench")) bench();
     else if (!strcmp(line, "touch")) board_touch_print();
     else if (!strcmp(line, "reach")) xTaskCreate(reach_task, "reach", 6144, NULL, 2, NULL);
+    else if (!strcmp(line, "pads")) pad_tell();
+    else if (!strcmp(line, "pads on") || !strcmp(line, "pads off")) port_pad_power(line[6] == 'n');
+    else if (!strcmp(line, "pads find")) port_pad_search(true);
     else if (!strcmp(line, "files")) print_files();
     else if (!strcmp(line, "scan")) foil_library_scan();
     else if (!strncmp(line, "drop ", 5)) {

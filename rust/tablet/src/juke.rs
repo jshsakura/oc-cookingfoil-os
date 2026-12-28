@@ -327,7 +327,7 @@ pub fn draw() {
     GROUND.set(t.paper);
     let frame = root.plate(LEFT, top(), seen_wide(), TALL as i32, t.paper, 0);
     j.obj = Obj(unsafe { ui_canvas(frame.0, far.out.as_ptr(), WIDE as i32, TALL as i32) }).pos(-hidden(), 0);
-    j.obj.flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE);
+    j.obj.flag(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_USER_3).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE);
     for code in [LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST] {
         j.obj.on(code, touched, 0);
     }
@@ -578,6 +578,19 @@ fn rest_at(j: &mut Juke, to: i32) {
         let back = (j.to / n) as i32 as f32 * n;
         (j.to, j.pos) = (j.to - back, j.pos - back);
     }
+}
+
+/// The next one to the middle, for a hand that has arrows and no finger. False at the end of the row.
+#[no_mangle]
+extern "C" fn ui_tab_turn(by: i32) -> bool {
+    let mut j = JUKE.get();
+    let to = round(j.to) + by;
+    if j.obj.is_none() || j.count < 2 || (j.count < RING && !(0..j.count).contains(&to)) {
+        return false;
+    }
+    rest_at(&mut j, to);
+    JUKE.set(j);
+    true
 }
 
 fn drag(j: &mut Juke, x: f32) {

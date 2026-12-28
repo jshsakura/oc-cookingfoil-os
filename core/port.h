@@ -59,10 +59,10 @@ void port_home_card_format(void);
 uint32_t port_update_size(void);
 /* A copy of the running system, read back once written; `sum` is its SHA-256. */
 bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent));
-/* On a board that holds two systems side by side (the tablet): the new one goes where this one is not, read back once
-   written. Nothing running is touched, and what starts next is still this one until port_update_go(). */
-bool port_update_place(const char *path, void (*progress)(int percent));
-/* Restarts into the updater, or into the system just placed. Returns only when that failed. */
+/* What is free where both files of an update go: the storage of the device itself, never a card, for the updater
+   reads nothing else. */
+uint64_t port_update_room(void);
+/* Restarts into the updater. Returns only when that failed. */
 bool port_update_go(void);
 /* The running system works: the boot loader stops being ready to go back. */
 void port_update_good(void);

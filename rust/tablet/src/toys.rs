@@ -58,7 +58,7 @@ pub fn drop(kind: Kind) {
     TOYS.set(TOYS.get().map(|t| t.filter(|t| t.kind != kind)));
 }
 
-/// Does a finger on it play with it? Then it neither turns the page nor starts the arranging.
+/// Does a finger on it play with it? Then it does not turn the page, and only a finger that rests starts the arranging.
 pub fn is_played(kind: Kind) -> bool {
     matches!(kind, Kind::Breath | Kind::Life | Kind::Stars | Kind::Eyes | Kind::Fish | Kind::Bars | Kind::Wind | Kind::Humid | Kind::Scene | Kind::Planets)
 }
@@ -66,6 +66,7 @@ pub fn is_played(kind: Kind) -> bool {
 pub fn plays(b: Obj, action: Action) {
     b.flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE);
     b.on(LV_EVENT_SHORT_CLICKED, on_action, action.0 as usize);
+    crate::home::holds_still(b);
 }
 unsafe extern "C" fn on_action(e: *mut c_void) {
     ui_on_action(e);

@@ -48,6 +48,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "port.h"
+#include "port_pad.h"
 
 #define TAG "board"
 
@@ -981,7 +982,7 @@ void port_sleep(void)
     port_point_t point;
     light(0);
     while (boot_down() || port_touch(&point, 1) > 0) vTaskDelay(pdMS_TO_TICKS(20));
-    while (!boot_down() && port_touch(&point, 1) == 0 && !(wake_at && port_us() >= wake_at)) {
+    while (!boot_down() && port_touch(&point, 1) == 0 && !port_pad_held() && !(wake_at && port_us() >= wake_at)) {
         foil_asleep_tick();
         vTaskDelay(pdMS_TO_TICKS(30));
     }

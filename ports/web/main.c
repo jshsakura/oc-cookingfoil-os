@@ -15,6 +15,7 @@
 #include "come.h"
 #include "lvgl.h"
 #include "port.h"
+#include "port_pad.h"
 
 /* The round device, or with the argument "tablet" the wide one: the page asks for either. */
 #define SIDE 466
@@ -39,9 +40,20 @@ static struct {
 
 const char *port_data_dir(void) { return "/data"; }
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes) { *total = 22u << 20; *free_bytes = 18u << 20; }
+/* A browser has the pads of its machine itself: web_pad(). */
+port_pad_state_t port_pad_state(void) { return PORT_PAD_NONE; }
+void port_pad_power(bool on) { (void) on; }
+void port_pad_search(bool on) { (void) on; }
+const char *port_pad_found(int i) { (void) i; return NULL; }
+void port_pad_pick(int i) { (void) i; }
+const char *port_pad_name(void) { return ""; }
+void port_pad_forget(void) {}
+int port_pad_battery(void) { return -1; }
+uint32_t port_pad_held(void) { return 0; }
+void port_touch_as(int x, int y, bool down) { (void) x, (void) y, (void) down; }
 uint32_t port_update_size(void) { return 0; } /* a PC and a page have nothing to update */
 bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent)) { (void) path, (void) sum, (void) progress; return false; }
-bool port_update_place(const char *path, void (*progress)(int percent)) { (void) path, (void) progress; return false; }
+uint64_t port_update_room(void) { return 0; }
 bool port_update_go(void) { return false; }
 void port_update_good(void) {}
 const uint8_t *port_asset(const char *name, size_t *size)

@@ -47,3 +47,6 @@ bool store_on_card(void);
 /* Asks the card now and then whether it is still there, and takes it in again when it is
  * back. True once for every time it went away. Call from the interface thread. */
 bool store_card_lost(void);
+
+/* pad.c: says what is known of game pads. */
+void pad_tell(void);

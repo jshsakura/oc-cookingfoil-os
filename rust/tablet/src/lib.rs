@@ -33,14 +33,18 @@ mod games;
 mod home;
 #[cfg(not(test))]
 mod juke;
+#[cfg_attr(test, allow(dead_code))]
+mod lean;
 #[cfg(not(test))]
 mod lv;
 #[cfg(not(test))]
 mod news;
 #[cfg(not(test))]
 mod own;
+mod pad;
 #[cfg(not(test))]
 mod parts;
+mod pause;
 #[cfg(not(test))]
 mod music;
 #[cfg(not(test))]
@@ -49,6 +53,8 @@ mod disk;
 mod set;
 #[cfg(not(test))]
 mod sky;
+#[cfg(not(test))]
+mod songs;
 #[cfg(not(test))]
 mod store;
 #[cfg_attr(test, allow(dead_code))]
