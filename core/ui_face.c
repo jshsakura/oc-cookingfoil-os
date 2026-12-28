@@ -360,7 +360,7 @@ static void face_air(void)
 static void face_art(int kind)
 {
     static const struct { int16_t size, y, day; uint32_t ink, second, quiet; } ON[ART_COUNT] = {
-        [ART_ORBS] = {84, 74, 136, 0xffffff, 0xffe27a, 0xe4f4d8}, [ART_CORE] = {74, -8, 46, 0x08406e, 0x0a5c9c, 0x08406e},
+        [ART_ORBS] = {40, 96, 134, 0xffffff, 0xffe27a, 0xf0f8e8}, [ART_CORE] = {74, -8, 46, 0x08406e, 0x0a5c9c, 0x08406e},
         [ART_CELLS] = {112, 2, -70, 0xffa028, 0xffa028, 0xffa028}, [ART_SONAR] = {74, -8, 48, PALE, 0x6cf4d8, 0x9fd8d8},
         [ART_GLOW] = {96, -8, 60, 0x7dffa0, 0x7dffa0, 0x5fd880}, [ART_STONE] = {96, -10, 62, 0xe8fbff, 0x74dcff, 0xb4e4f0},
         [ART_CAPSULE] = {74, 0, 118, INK, INK, 0x55555c}, [ART_PLANE] = {84, -78, 126, 0xffffff, 0xffe27a, 0xffffff},
@@ -476,7 +476,7 @@ static void chooser(int kind)
 {
     /* The keys lie on a ground of their own, and the clock moves up so that its date stays in sight. */
     static const uint8_t UP[FOIL_LOCKS] = {[F_DIGITS] = 22, [F_HANDS] = 24, [F_WEATHER] = 50, [F_TOWER] = 52, [F_ORBIT] = 62, [F_HOURS] = 59, [F_AIR] = 44,
-        [F_ART + ART_ORBS] = 44, [F_ART + ART_CAPSULE] = 28, [F_ART + ART_PLANE] = 36, [F_ART + ART_TAPE] = 84, [F_ART + ART_SCOPE] = 70, [F_ART + ART_MAP] = 60, [F_ART + ART_COMPASS] = 60};
+        [F_ART + ART_ORBS] = 40, [F_ART + ART_CAPSULE] = 28, [F_ART + ART_PLANE] = 36, [F_ART + ART_TAPE] = 84, [F_ART + ART_SCOPE] = 70, [F_ART + ART_MAP] = 60, [F_ART + ART_COMPASS] = 60};
     if (kind >= 0) lv_obj_set_y(f.all, -P(UP[kind]));
     ui_box(ui.root, 0, 352, BASE, BASE - 352, TRACK, 0);
     for (int side = 0; side < 2; side++) {
