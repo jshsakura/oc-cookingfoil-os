@@ -28,6 +28,8 @@ KOREAN_ONLY = {
     None: {"%d월 %d일 %s요일", "%d년 %d월", "한국어"},  # the date is put together per language, and a language names itself
     "widgets.rs": {"일 ", "월 ", "일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"},  # the Korean date in full
 }
+# Said only by the cores of third_party/private, which is not in this repository.
+ELSEWHERE = {"The chip in this cartridge cannot be run yet"}
 # Pages that carry both languages side by side.
 TWO_LANGUAGES = {os.path.join("ports", "esp32s3-round", "main", "net.c")}
 # What takes a phrase for the glass. Literals among their arguments need Korean.
@@ -57,7 +59,7 @@ def sources(patterns):
             yield os.path.relpath(path, ROOT), open(path, encoding="utf-8").read()
 
 
-CODE = ("core/*.[ch]", "core/engines/*.[ch]", "rust/tablet/src/*.rs", "rust/inkpress/src/*.rs", "ports/*/main/*.[ch]", "ports/host/*.[ch]", "ports/web/*.c", "ports/*.[ch]")
+CODE = ("core/*.[ch]", "core/engines/*.[ch]", "third_party/private/*.c", "rust/tablet/src/*.rs", "rust/inkpress/src/*.rs", "ports/*/main/*.[ch]", "ports/host/*.[ch]", "ports/web/*.c", "ports/*.[ch]")
 
 
 def own_tests(path, text):
@@ -160,12 +162,12 @@ def check():
             # On the tablet's side a c"..." is what the glass shows.
             if path.startswith("rust/tablet/") and text[start] == "c" and phrase(lit) and lit not in known and not re.fullmatch(r"a\.\w+|[a-z0-9]+", lit):
                 problems.append(f'{path}:{line}: no Korean for "{lit}"')
-        if path.endswith(".c") and (path.startswith("core/")):
+        if path.endswith(".c") and (path.startswith(("core/", "third_party/private/"))):
             for line, lit in handed_over(path, text):
                 if phrase(lit) and lit not in known and not korean_only(name, lit):
                     problems.append(f'{path}:{line}: no Korean for "{lit}"')
     for en, _ in pairs:
-        if en not in used:
+        if en not in used | ELSEWHERE:
             problems.append(f'{TABLE}: "{en}" is used nowhere')
     want = blob(pairs)
     try:
