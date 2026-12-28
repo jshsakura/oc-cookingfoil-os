@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 set(EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/../idf)
+include(${CMAKE_CURRENT_LIST_DIR}/../idf/exfat.cmake)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # The image is given to others: it does not say whose machine it was built on.
 idf_build_set_property(COMPILE_OPTIONS "-ffile-prefix-map=$ENV{HOME}=~" APPEND)

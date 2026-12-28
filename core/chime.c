@@ -10,7 +10,8 @@
 #include "port.h"
 
 #define BLOCK 320      /* 10 ms */
-#define VOICES 3
+#define VOICES 8
+#define NOTE CHIMES /* a voice with a note of its own */
 #define LINGER_S 8     /* the speaker takes a moment to wake, which the next key would have to wait for */
 #define STACK 6144
 
@@ -40,7 +41,7 @@ static struct {
     pthread_cond_t more, freed;
     bool up;      /* the thread is there, and with it the speaker */
     int taken;    /* others who have the speaker or the microphone */
-    struct { bool on; foil_chime_t which; int at; } voice[VOICES];
+    struct { bool on; foil_chime_t which; int at; note_t own; } voice[VOICES];
 } chime = {.lock = PTHREAD_MUTEX_INITIALIZER, .more = PTHREAD_COND_INITIALIZER, .freed = PTHREAD_COND_INITIALIZER};
 
 static void hold(void) { pthread_mutex_lock(&chime.lock); }
@@ -61,12 +62,12 @@ static float wave(uint32_t phase)
     return half ? -v : v;
 }
 
-bool foil_chime_mix(foil_chime_t which, int at, int16_t *stereo, int frames, int volume)
+static bool mix(const note_t *notes, int count, int at, int16_t *stereo, int frames, int volume)
 {
     enum { ATTACK = FOIL_RATE / 400 };
     bool more = false;
-    for (int n = 0; n < 6 && NOTES[which][n].hz; n++) {
-        const note_t *note = &NOTES[which][n];
+    for (int n = 0; n < count && notes[n].hz; n++) {
+        const note_t *note = &notes[n];
         const int from = note->at * (FOIL_RATE / 1000), all = note->ms * (FOIL_RATE / 1000);
         if (at + frames < from + all) more = true;
         const uint32_t step = (uint32_t) (((uint64_t) note->hz << 32) / FOIL_RATE);
@@ -87,6 +88,8 @@ bool foil_chime_mix(foil_chime_t which, int at, int16_t *stereo, int frames, int
     return more;
 }
 
+bool foil_chime_mix(foil_chime_t which, int at, int16_t *stereo, int frames, int volume) { return mix(NOTES[which], 6, at, stereo, frames, volume); }
+
 static void *run(void *unused)
 {
     (void) unused;
@@ -99,7 +102,8 @@ static void *run(void *unused)
         for (int i = 0; i < VOICES; i++) {
             if (!chime.voice[i].on) continue;
             any = true;
-            chime.voice[i].on = foil_chime_mix(chime.voice[i].which, chime.voice[i].at, block, BLOCK, foil_settings.volume);
+            chime.voice[i].on = chime.voice[i].which == NOTE ? mix(&chime.voice[i].own, 1, chime.voice[i].at, block, BLOCK, foil_settings.volume)
+                                                              : foil_chime_mix(chime.voice[i].which, chime.voice[i].at, block, BLOCK, foil_settings.volume);
             chime.voice[i].at += BLOCK;
         }
         if (any) {
@@ -127,19 +131,19 @@ static void *run(void *unused)
     return NULL;
 }
 
-void foil_chime(foil_chime_t which)
+static void sound(foil_chime_t which, note_t own)
 {
-    if (!foil_settings.volume || (!foil_settings.effects && which != CHIME_LEVEL && which != CHIME_CALL)) return;
     hold();
     if (!chime.taken) {
         int to = 0;
         for (int i = 0; i < VOICES; i++) {
             /* The same thing again starts over, and does not pile up on itself. */
-            if (chime.voice[i].on && chime.voice[i].which == which) { to = i; break; }
+            if (chime.voice[i].on && chime.voice[i].which == which && chime.voice[i].own.hz == own.hz) { to = i; break; }
             if (!chime.voice[i].on || (chime.voice[to].on && chime.voice[i].at > chime.voice[to].at)) to = i;
         }
         chime.voice[to].on = true;
         chime.voice[to].which = which;
+        chime.voice[to].own = own;
         chime.voice[to].at = 0;
         if (!chime.up) {
             pthread_t thread;
@@ -153,6 +157,17 @@ void foil_chime(foil_chime_t which)
         pthread_cond_signal(&chime.more);
     }
     let();
+}
+
+void foil_chime(foil_chime_t which)
+{
+    if (!foil_settings.volume || (!foil_settings.effects && which != CHIME_LEVEL && which != CHIME_CALL)) return;
+    sound(which, (note_t) {0});
+}
+
+void foil_chime_note(int hertz)
+{
+    if (foil_settings.volume) sound(NOTE, (note_t) {.hz = (uint16_t) hertz, .ms = 1500, .loud = 9500});
 }
 
 static void take(void)

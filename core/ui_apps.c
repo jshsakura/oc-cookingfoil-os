@@ -62,7 +62,8 @@ static const struct {
     APP(ftp, files),
     APP(term, term),
     APP(dice, dice),
-    APP(light, light),
+    APP(paint, paint),
+    APP(piano, piano),
 };
 #undef APP
 #endif
@@ -278,6 +279,7 @@ bool ui_app_turn(int by)
 
 bool ui_app_talking(void) { return shown == &ui_app_chat; }
 #ifdef FOIL_TABLET
+bool ui_app_hands(void) { return shown == &ui_app_paint || shown == &ui_app_piano; }
 bool ui_app_playing(void) { return shown == &ui_app_music; }
 #endif
 

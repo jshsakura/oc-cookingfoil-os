@@ -60,6 +60,10 @@ target_compile_options(engines PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions
 find_package(ZLIB REQUIRED)
 target_link_libraries(engines PUBLIC wamr ZLIB::ZLIB foil_rust)
 
+add_executable(cell_test ${ROOT}/tests/cell_test.c ${ROOT}/core/cell.c)
+add_executable(fingers_test ${ROOT}/tests/fingers_test.c ${ROOT}/core/fingers.c)
+target_include_directories(cell_test PRIVATE ${ROOT}/core)
+target_include_directories(fingers_test PRIVATE ${ROOT}/core ${ROOT}/ports/host)
 add_executable(core_test ${ROOT}/tests/core_test.c)
 target_link_libraries(core_test engines)
 target_compile_options(core_test PRIVATE -Wall -Wextra)
@@ -129,7 +133,7 @@ target_link_libraries(shell_test shell)
 
 file(GLOB ASSETS ${ROOT}/ui/assets/*.c)
 file(GLOB UI ${ROOT}/core/ui*.c)
-list(APPEND UI ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c)
+list(APPEND UI ${ROOT}/core/fingers.c ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c)
 # FOIL_EXTRA adds sources from outside the tree, such as a stand-in for the network.
 set(NET ${ROOT}/core/hub.c ${ROOT}/core/widget_net.c ${ROOT}/core/hub_store.c ${ROOT}/core/hub_art.c ${ROOT}/core/hub_chat.c ${ROOT}/core/hub_voice.c ${ROOT}/core/hub_speak.c ${ROOT}/core/hub_about.c ${ROOT}/core/hub_weather.c ${ROOT}/core/hub_blue.c ${ROOT}/core/weather.c ${ROOT}/core/net_console.c net.c)
 find_package(CURL REQUIRED)

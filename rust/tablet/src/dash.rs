@@ -16,7 +16,7 @@ const HEAD: &[u8] = b"dash 5\n";
 pub enum Kind {
     Resume, Games, Clock, Weather, Storage, Hub, Download, Chat, Store, Saves, Apps,
     Note, Todo, Timer, Days, Music, News, Fresh, Best, World, Today, Gauges,
-    Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Dice, Light, Calc,
+    Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Dice, Paint, Calc,
     Pomo, Watch, Record, Term, Flip, Ring, Binary, Date, Week, Hours, Weekend,
     Feels, Humid, Wind, Rain, Wear, Cover, Press, Poster, Recent, Battery, Signal,
     Sound, Bright, Theme, Fortune, Coin, Counter, Breath, Life, Stars, Eyes, Fish,
@@ -28,7 +28,7 @@ use Kind::*;
 pub const KINDS: [Kind; 77] = [
     Resume, Games, Clock, Weather, Storage, Hub, Download, Chat, Store, Saves, Apps,
     Note, Todo, Timer, Days, Music, News, Fresh, Best, World, Today, Gauges,
-    Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Dice, Light, Calc,
+    Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Dice, Paint, Calc,
     Pomo, Watch, Record, Term, Flip, Ring, Binary, Date, Week, Hours, Weekend,
     Feels, Humid, Wind, Rain, Wear, Cover, Press, Poster, Recent, Battery, Signal,
     Sound, Bright, Theme, Fortune, Coin, Counter, Breath, Life, Stars, Eyes, Fish,
@@ -111,7 +111,7 @@ impl Kind {
             Wall => "wall",
             Alarm => "alarm",
             Dice => "dice",
-            Light => "light",
+            Paint => "paint",
             Calc => "calc",
             Pomo => "pomo",
             Watch => "watch",

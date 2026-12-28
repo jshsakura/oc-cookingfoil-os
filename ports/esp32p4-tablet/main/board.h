@@ -2,6 +2,8 @@
 #pragma once
 
 #include <stdbool.h>
+
+#include "port.h"
 #include <stdint.h>
 
 void board_start(void);    /* panel, touch, sound */
@@ -19,6 +21,7 @@ board_key_t board_key(void);
 /* A finger that is not there, for driving the device over the serial line. */
 void board_touch_print(void);
 void board_fake_touch(int x, int y, bool down);
+void board_fake_hand(const port_point_t *points, int count);
 /* Microseconds the last game picture took to reach the panel. */
 int board_present_us(void);
 /* Milliseconds the interface took to draw: the last picture, or the slowest since asked. */

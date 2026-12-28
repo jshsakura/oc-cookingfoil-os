@@ -68,7 +68,7 @@ enum {
     A_GO, A_PICK, A_DETAIL, A_PLAY, A_DELETE, A_THEME, A_PAD, A_BRIGHT, A_VOLUME, A_QUIT, A_REST, A_LANG, A_RING, A_WIFI_SETUP,
     A_WIFI_FORGET, A_PAIR, A_HUB_FORGET, A_HUB_ADDRESS, A_GET, A_CANCEL, A_REFRESH, A_TRIM, A_BACK, A_APP, A_TOOL, A_SHOP, A_FIND, A_KEY, A_PAGE, A_SHOW, A_ITEM, A_ERASE, A_SHELF, A_PALETTE, A_LOCK, A_FACE, A_CLOCK, A_MARK,
     A_TICK, A_CLEAN, A_SWEEP, A_BLUE, A_OTA_CHECK, A_OTA_GO, A_PLACE, A_CARD, A_RADIO, A_DASH, A_UP, A_TURN,
-    A_SPOT, A_SPOT_USE, A_SPOT_DROP, A_EFFECTS, A_NOTICE,
+    A_SPOT, A_SPOT_USE, A_SPOT_DROP, A_EFFECTS, A_NOTICE, A_CHARGE, A_CORES,
 };
 #define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
 
@@ -122,6 +122,7 @@ LV_IMAGE_DECLARE(foil_icon_wifi);
 LV_IMAGE_DECLARE(foil_icon_cut);
 LV_IMAGE_DECLARE(foil_icon_signal);
 LV_IMAGE_DECLARE(foil_icon_bolt);
+LV_IMAGE_DECLARE(foil_icon_power);
 LV_IMAGE_DECLARE(foil_icon_up);
 LV_IMAGE_DECLARE(foil_icon_low);
 LV_IMAGE_DECLARE(foil_icon_store);
@@ -379,6 +380,8 @@ void ui_clean_screen(void);
 void ui_clean_ask(int what);
 /* Does what the page asked. False when it has to be asked once more. */
 bool ui_clean_do(bool saves);
+void ui_card_empty(void); /* formats the card, with a page that says so */
+void ui_cores_take(void);
 /* One game goes, with whatever waits on it. */
 bool ui_game_drop(int index, bool saves);
 
@@ -517,15 +520,15 @@ typedef struct {
 } ui_disk_part_t;
 typedef struct {
     uint64_t all, left, card_all, card_left, freed;
-    port_card_t card;
+    port_card_t card, home; /* home: the slot of a device that keeps everything on its card while one is in */
     bool on_card; /* where games go */
-    int games;
+    int games, cores; /* cores: consoles that lie on the card and were not let in */
     ui_disk_part_t kind[UI_DISK_KINDS], clean[UI_DISK_WHATS]; /* a kind to clean with nothing in it is not shown */
 } ui_disk_t;
 void ui_tab_disk(const ui_disk_t *disk);
 /* The settings, all of them on one page. Words are ours in English, or a name as it is. */
 typedef struct {
-    const char *language, *dark, *wifi, *blue, *hub, *room, *version, *newer;
+    const char *language, *dark, *wifi, *blue, *hub, *room, *version, *newer, *charge;
     int light, volume; /* percent */
     int theme, turned; /* turned: quarters to the right */
     uint32_t paper[FOIL_THEMES], mark[FOIL_THEMES]; /* what each looks like */
@@ -585,8 +588,12 @@ void ui_app_empty(const lv_image_dsc_t *image, const char *words);
 void ui_app_call(void);
 bool ui_app_back(void);
 bool ui_app_turn(int by);
-extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils, ui_app_music, ui_app_news;
+extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils, ui_app_music, ui_app_news, ui_app_paint, ui_app_piano;
 #ifdef FOIL_TABLET
+/* What several fingers do at once; the app that is open wants them for itself; the next place of the menu, or the one before. */
+void ui_hand_tick(screen_t now);
+bool ui_app_hands(void);
+void ui_tab_dock_step(int by);
 /* Opens the clock to be set by hand. */
 void ui_clock_ask(void);
 /* Picks a network, or types the hub's address, on the device itself. */

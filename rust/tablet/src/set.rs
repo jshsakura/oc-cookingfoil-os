@@ -137,7 +137,7 @@ unsafe extern "C" fn ui_tab_settings(s: *const ui_set_t) {
     let all = stage().page_w - 2 * EDGE;
     let wide = if tall { all } else { (all - GAP) / 2 };
     let row_of = |rows: i32, cards: i32| (stage().page_h - 2 * TOP - (cards - 1) * GAP) / rows;
-    let (left_row, right_row) = if tall { let row = row_of(12 + links, 4); (row, row) } else { (row_of(8, 2), row_of(links + 4, 2)) };
+    let (left_row, right_row) = if tall { let row = row_of(13 + links, 4); (row, row) } else { (row_of(8, 2), row_of(links + 5, 2)) };
 
     // What is pulled stands together; what is picked from a few stands under it.
     let row = left_row;
@@ -185,8 +185,9 @@ unsafe extern "C" fn ui_tab_settings(s: *const ui_set_t) {
     }
     c.value(fixed!(foil_icon_link), c"Hub", s.hub, go(S_HUB), true);
 
-    let mut c = Card::new(x, y + links * row + GAP, wide, 4, row);
+    let mut c = Card::new(x, y + links * row + GAP, wide, 5, row);
     c.value(fixed!(foil_icon_watch), c"Set the clock", c"".as_ptr(), act(A_CLOCK, 0), true);
+    c.value(fixed!(foil_icon_power), c"Battery icon", s.charge, act(A_CHARGE, 0), false);
     c.value(fixed!(foil_icon_box), c"Storage", s.room, go(S_STORAGE), true);
     c.value(fixed!(foil_icon_aim), c"Touch calibration", c"".as_ptr(), go(S_TOUCH), true);
     let newer = Text::<48>::new().form(word(c"New: %s"), CStr::from_ptr(s.newer).to_bytes());

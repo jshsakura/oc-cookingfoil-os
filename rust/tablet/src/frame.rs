@@ -66,6 +66,15 @@ fn place_of(s: screen_t) -> Option<usize> {
 /// The place one was at when the keyboard came: it belongs to whoever asked.
 static KEYS_OF: Kept<Option<usize>> = Kept::new(None);
 
+/// Three fingers went sideways: on to the next of them.
+#[no_mangle]
+extern "C" fn ui_tab_dock_step(by: i32) {
+    let at = place_of(unsafe { ui_now() }).unwrap_or(0) as i32 + by;
+    if let Some(row) = usize::try_from(at).ok().and_then(|i| DOCK.get(i)) {
+        unsafe { ui_do(row.to.0) };
+    }
+}
+
 /// Has it the dock beside it?
 fn framed(s: screen_t) -> bool {
     !matches!(s, S_NONE | S_PLAY | S_CLOCK | S_TOUCH)

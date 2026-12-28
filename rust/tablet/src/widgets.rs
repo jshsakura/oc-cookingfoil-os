@@ -71,7 +71,7 @@ pub fn face(kind: Kind) -> (Fixed, &'static CStr) {
         Kind::Wall => (fixed!(foil_icon_grid), c"Cover wall"),
         Kind::Alarm => (fixed!(foil_icon_alarm), c"Alarms"),
         Kind::Dice => (fixed!(foil_icon_dice), c"Dice"),
-        Kind::Light => (fixed!(foil_icon_light), c"Lamp"),
+        Kind::Paint => (fixed!(foil_icon_paint), c"Paint"),
         Kind::Calc => (fixed!(foil_icon_calc), c"Calculator"),
         Kind::Pomo => (fixed!(foil_icon_tomato), c"Pomodoro"),
         Kind::Watch => (fixed!(foil_icon_watch), c"Stopwatch"),
@@ -126,7 +126,7 @@ pub fn block(kind: Kind) -> Option<*const theme_t> {
     Some(match kind {
         Kind::Calc | Kind::Date | Kind::Flip if theme().paper >> 8 & 255 > 128 => &raw const NIGHT,
         Kind::Calc | Kind::Date | Kind::Flip => &raw const CREAM,
-        Kind::Games | Kind::Apps | Kind::Light | Kind::Counter => {
+        Kind::Games | Kind::Apps | Kind::Paint | Kind::Counter => {
             ACCENT.set(colored(accent(), accent_down(), INK, shade(accent(), 34)));
             ACCENT.at().cast_const()
         }
@@ -152,7 +152,7 @@ pub fn open(kind: Kind) {
         Kind::World => &raw const ui_app_world,
         Kind::Alarm => &raw const ui_app_alarm,
         Kind::Dice => &raw const ui_app_dice,
-        Kind::Light => &raw const ui_app_light,
+        Kind::Paint => &raw const ui_app_paint,
         Kind::Calc => &raw const ui_app_calc,
         Kind::Pomo => &raw const ui_app_pomo,
         Kind::Watch => &raw const ui_app_watch,

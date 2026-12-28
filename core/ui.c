@@ -95,6 +95,12 @@ struct tm ui_time(void)
 
 int ui_battery_now(bool *charging)
 {
+#ifdef FOIL_TABLET
+    if (!frozen.on && foil_settings.charge == FOIL_CHARGE_HIDDEN) {
+        *charging = false;
+        return -1;
+    }
+#endif
     if (!frozen.on) return port_battery(charging);
     *charging = frozen.charging;
     return frozen.battery;
@@ -620,6 +626,7 @@ static void ring_step(int by)
 static bool ver_checking;
 static int ver_progress = -1; /* what the screen that stands shows */
 static void update_tick(void);
+static void format_tick(void);
 
 static void settings_ring(void)
 {
@@ -700,7 +707,7 @@ static void settings(void)
         .wifi = net == FOIL_WIFI_UP ? foil_wifi_name() : net == FOIL_WIFI_JOINING ? "Connecting" : net == FOIL_WIFI_ASLEEP ? "Asleep" : "Off",
         .blue = foil_blue_state() != FOIL_BLUE_NONE ? ui_blue_word() : NULL,
         .hub = foil_hub_state() == FOIL_HUB_READY ? "Connected" : "Not connected",
-        .room = words, .version = FOIL_VERSION, .newer = upd.available ? upd.version : "",
+        .charge = (const char *const[]) {"Auto", "Always", "Hidden"}[foil_settings.charge], .room = words, .version = FOIL_VERSION, .newer = upd.available ? upd.version : "",
         .light = lit(), .volume = foil_settings.volume, .light_by_itself = !foil_settings.brightness, .effects = foil_settings.effects,
     };
     ui_set_t with = s;
@@ -793,15 +800,16 @@ static void version_screen(void)
 }
 
 static uint32_t passing_until; /* a message that goes by itself: when, or 0 */
+static const char *formatting; /* the card is about to be emptied: what is said meanwhile */
 static bool installing; /* the updater is about to take over, and the glass keeps this picture until it is done */
 
 static void message_screen(void)
 {
-    if (installing) {
+    if (installing || formatting) {
         /* Nothing here moves or asks to be pressed: it stands still for a minute and must not look stuck. */
         lv_obj_t *mark = ui_box(ui.root, BASE / 2 - 44, 96, 88, 88, BUTTER, R_PILL);
-        lv_obj_center(ui_icon(mark, &foil_icon_down, INK));
-        ui_line(206, 340, "Updating", ui_font(29), ui.T->ink);
+        lv_obj_center(ui_icon(mark, formatting ? &foil_icon_box : &foil_icon_down, INK));
+        ui_line(206, 340, formatting ? formatting : "Updating", ui_font(29), ui.T->ink);
         ui_words(256, 320, message, ui.T->quiet);
         return;
     }
@@ -1203,6 +1211,10 @@ void ui_do(void *action)
         if (ui_clean_do(n)) back();
         else ui_again();
         break;
+    case A_CORES:
+        ui_cores_take();
+        ui_again();
+        break;
     case A_OTA_CHECK:
         foil_update_check();
         ui_again();
@@ -1277,7 +1289,10 @@ void ui_do(void *action)
         break;
     case A_CARD:
         /* A game that is being written or read holds the card. */
-        if (foil_store_getting() < 0 && foil_play_state() == FOIL_PLAY_IDLE && port_card() != PORT_CARD_LOOKING) port_card_look();
+        if (foil_store_getting() < 0 && foil_play_state() == FOIL_PLAY_IDLE && port_card() != PORT_CARD_LOOKING) {
+            if (port_home_card() != PORT_CARD_NO_SLOT) port_home_card_look();
+            else port_card_look();
+        }
         ui_again();
         break;
     case A_PLACE:
@@ -1320,6 +1335,7 @@ void ui_do(void *action)
         hold(n - 1);
 #endif
         break;
+    case A_CHARGE: foil_settings.charge = (foil_settings.charge + 1) % FOIL_CHARGE_MODES; goto changed;
     case A_LANG: foil_settings.lang = !foil_settings.lang; goto changed;
     case A_REST:
         if (ui_wide()) {
@@ -1683,7 +1699,12 @@ void foil_ui_tick(void)
         cable = in;
     }
     if (ui_game_stale()) ui_again();
-    if (ui_wide()) ui_tab_tick(now);
+    if (ui_wide()) {
+#ifdef FOIL_TABLET
+        ui_hand_tick(now);
+#endif
+        ui_tab_tick(now);
+    }
     else if (now == S_MENU) hub_update();
     if (now == S_VERSION || now == S_SET) {
         foil_update_t u;
@@ -1691,6 +1712,7 @@ void foil_ui_tick(void)
         if (u.checking != ver_checking || u.progress != ver_progress) ui_again();
     }
     update_tick();
+    format_tick();
     if (now == S_PLAY || now == S_CLOCK || now == S_NONE || frozen.on || foil_store_getting() < 0) {
         ui_rim_busy(false, -1);
     } else {
@@ -1732,6 +1754,27 @@ int foil_ui_picked(void) { return picked; }
 #define SETTLE_MS 8000
 #define FAREWELL_MS 2500
 #define PASSING_MS 3000
+/* The page that says so has to stand on the glass first; from then on nothing else is drawn until it is over. */
+void ui_card_empty(void)
+{
+    formatting = "Formatting";
+    snprintf(message, sizeof message, "%s", ui_word("Leave the card in.\nIt starts again by itself."));
+    wanted = S_MESSAGE;
+}
+static void format_tick(void)
+{
+    static uint32_t since;
+    if (!formatting || now != S_MESSAGE) return;
+    if (!since) since = lv_tick_get() | 1;
+    if (lv_tick_elaps(since) < 700) return;
+    since = 0;
+    lv_refr_now(NULL);
+    port_home_card_format(); /* comes back only when it did not work */
+    formatting = NULL;
+    ui_fail("The card could not\nbe formatted");
+    ui_again();
+}
+
 static void update_tick(void)
 {
     static bool settled;

@@ -22,6 +22,8 @@ typedef enum {
 
 /* Never waits. */
 void foil_chime(foil_chime_t which);
+/* One note of a struck string, whatever is said of the effects. Several sound together. */
+void foil_chime_note(int hertz);
 /* Until the speaker is let go. Before the chip sleeps. */
 void foil_chime_hush(void);
 /* True while the speaker is held for them. */

@@ -12,6 +12,9 @@
  */
 #include "board.h"
 
+#include "app.h"
+#include "cell.h"
+
 #include <assert.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -374,8 +377,9 @@ int board_present_us(void) { return present_us; }
 /* ----------------------------------------------------------------------- touch */
 
 static struct {
-    bool on, down;
-    port_point_t at;
+    bool on;
+    int count;
+    port_point_t at[FINGERS];
 } fake;
 static port_point_t seen[FINGERS];
 static int seen_count;
@@ -411,6 +415,7 @@ static int16_t trimmed(int v, int stretch, int shift, int size)
 }
 
 /* One task reads the chip; everyone else, the game loop above all, looks at the result. */
+static void cell_tick(void);
 static void touch_task(void *unused)
 {
     (void) unused;
@@ -440,6 +445,7 @@ static void touch_task(void *unused)
             if (n) fake.on = false;
             xSemaphoreGive(touch_lock);
         }
+        cell_tick();
         vTaskDelay(pdMS_TO_TICKS(TOUCH_POLL_MS));
     }
 }
@@ -473,21 +479,22 @@ void board_touch_print(void)
         printf("PRESS %u raw=%d,%d at=%d,%d ms=%d\n", i, presses[i % 8].raw_x, presses[i % 8].raw_y, presses[i % 8].x, presses[i % 8].y, presses[i % 8].ms);
 }
 
-void board_fake_touch(int x, int y, bool down)
+void board_fake_hand(const port_point_t *points, int count)
 {
     xSemaphoreTake(touch_lock, portMAX_DELAY);
     fake.on = true;
-    fake.down = down;
-    fake.at = (port_point_t){(int16_t) x, (int16_t) y};
+    fake.count = count < 0 ? 0 : count > FINGERS ? FINGERS : count;
+    memcpy(fake.at, points, (size_t) fake.count * sizeof *points);
     xSemaphoreGive(touch_lock);
 }
+void board_fake_touch(int x, int y, bool down) { board_fake_hand(&(port_point_t){(int16_t) x, (int16_t) y}, down); }
 
 int port_touch(port_point_t *points, int max)
 {
     int n = 0;
     xSemaphoreTake(touch_lock, portMAX_DELAY);
     if (fake.on) {
-        if (fake.down && max > 0) points[n++] = fake.at;
+        for (; n < fake.count && n < max; n++) points[n] = fake.at[n];
     } else if (owes_release) {
         owes_release = false;
         came = esp_timer_get_time();
@@ -891,39 +898,73 @@ board_key_t board_key(void)
 }
 
 /* The battery's line comes in at GPIO20 through 200K over 100K: a third of what it is. */
+enum { CELL_LINE = ADC_CHANNEL_4, CELL_LOOKS = 50 };
+static adc_oneshot_unit_handle_t cell_unit;
+static adc_cali_handle_t cell_cali;
+static foil_cell_t cell;
+
+static void cell_start(void)
+{
+    const adc_oneshot_unit_init_cfg_t with = {.unit_id = ADC_UNIT_1};
+        if (adc_oneshot_new_unit(&with, &cell_unit) != ESP_OK) return;
+    const adc_oneshot_chan_cfg_t line = {.atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT};
+    adc_oneshot_config_channel(cell_unit, CELL_LINE, &line);
+    const adc_cali_curve_fitting_config_t curve = {.unit_id = ADC_UNIT_1, .chan = CELL_LINE, .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT};
+    if (adc_cali_create_scheme_curve_fitting(&curve, &cell_cali) != ESP_OK) cell_cali = NULL;
+}
+
+static int cell_mv(void)
+{
+    enum { PARTS = 3 };
+    int raw = 0, mv = 0;
+    if (!cell_unit || adc_oneshot_read(cell_unit, CELL_LINE, &raw) != ESP_OK) return -1;
+    if (!cell_cali || adc_cali_raw_to_voltage(cell_cali, raw, &mv) != ESP_OK) mv = raw * 3300 / 4095;
+    return mv * PARTS;
+}
+
+/* Called every few milliseconds by the task of the touch chip, which has nothing else to do between two reads:
+ * a look is fifty readings in a row, and then none for a few seconds. */
+static void cell_tick(void)
+{
+    static int sum, low, high, count;
+    static int64_t next_at;
+    if (esp_timer_get_time() < next_at) return;
+    const int mv = cell_mv();
+    if (mv < 0) {
+        next_at = esp_timer_get_time() + 1000000;
+        return;
+    }
+    if (!count) sum = 0, low = high = mv;
+    sum += mv;
+    if (mv < low) low = mv;
+    if (mv > high) high = mv;
+    if (++count < CELL_LOOKS) return;
+    foil_cell_saw(&cell, low, sum / count, high);
+    count = 0;
+    next_at = esp_timer_get_time() + 5000000;
+}
+
 void board_battery_mv(int *least, int *mean, int *most)
 {
-    enum { CHANNEL = ADC_CHANNEL_4, TIMES = 50, PARTS = 3 };
-    static adc_oneshot_unit_handle_t unit;
-    static adc_cali_handle_t cali;
     *least = *mean = *most = -1;
-    if (!unit) {
-        const adc_oneshot_unit_init_cfg_t with = {.unit_id = ADC_UNIT_1};
-        if (adc_oneshot_new_unit(&with, &unit) != ESP_OK) return;
-        const adc_oneshot_chan_cfg_t line = {.atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT};
-        adc_oneshot_config_channel(unit, CHANNEL, &line);
-        const adc_cali_curve_fitting_config_t curve = {.unit_id = ADC_UNIT_1, .chan = CHANNEL, .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT};
-        if (adc_cali_create_scheme_curve_fitting(&curve, &cali) != ESP_OK) cali = NULL;
-    }
     int sum = 0, low = INT32_MAX, high = 0;
-    for (int i = 0; i < TIMES; i++) {
-        int raw = 0, mv = 0;
-        if (adc_oneshot_read(unit, CHANNEL, &raw) != ESP_OK) return;
-        if (!cali || adc_cali_raw_to_voltage(cali, raw, &mv) != ESP_OK) mv = raw * 3300 / 4095;
-        mv *= PARTS;
+    for (int i = 0; i < CELL_LOOKS; i++) {
+        const int mv = cell_mv();
+        if (mv < 0) return;
         sum += mv;
         if (mv < low) low = mv;
         if (mv > high) high = mv;
         vTaskDelay(pdMS_TO_TICKS(2));
     }
-    *least = low, *mean = sum / TIMES, *most = high;
+    *least = low, *mean = sum / CELL_LOOKS, *most = high;
 }
 
-/* Nothing on the board tells how full a battery is, or whether there is one. */
+/* Nothing on the board tells whether there is a battery: core/cell.h guesses, unless the owner said that there is one. */
 int port_battery(bool *charging)
 {
-    if (charging) *charging = false;
-    return -1;
+    const bool there = cell.mv && (cell.there || foil_settings.charge == FOIL_CHARGE_SHOWN);
+    if (charging) *charging = there && foil_cell_charging(&cell);
+    return there ? foil_cell_percent(cell.mv) : -1;
 }
 bool port_external_power(void) { return true; }
 
@@ -986,6 +1027,7 @@ void board_start(void)
     };
     ESP_ERROR_CHECK(i2c_new_master_bus(&bus, &i2c));
     panel_start();
+    cell_start();
     touch_start();
     sound_start();
 }

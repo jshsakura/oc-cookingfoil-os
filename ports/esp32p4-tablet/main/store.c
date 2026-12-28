@@ -32,10 +32,13 @@
 #define FLASH "/storage"
 #define SD_LDO 4
 #define ASK_EVERY_US 1000000
+/* How much a file takes at the least on a card made new: FAT32 goes up to 32 GB with it, and larger cards become exFAT. */
+#define UNIT 32768
 
 static sdmmc_card_t *card;
 static sd_pwr_ctrl_handle_t power;
 static bool on_card;
+static port_card_t found = PORT_CARD_NONE; /* what the last look into it found */
 static wl_handle_t wear = WL_INVALID_HANDLE;
 
 /* The radio's chip hangs on the other slot of the same controller, and whichever of the two
@@ -65,8 +68,10 @@ static esp_err_t only_read(int slot, sdmmc_command_t *command)
 }
 #endif
 
-bool store_card_mount(void)
+/* With `empties` the card is made new, whatever it holds. Nothing but port_home_card_format() asks for that. */
+static bool mount_card(bool empties)
 {
+    found = PORT_CARD_NONE;
     const sd_pwr_ctrl_ldo_config_t ldo = {.ldo_chan_id = SD_LDO};
     if (!power && sd_pwr_ctrl_new_on_chip_ldo(&ldo, &power) != ESP_OK) return false;
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
@@ -83,15 +88,20 @@ bool store_card_mount(void)
     slot.clk = 43, slot.cmd = 44, slot.d0 = 39, slot.d1 = 40, slot.d2 = 41, slot.d3 = 42;
     slot.width = 4;
     slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
-    /* Never formats: a card that cannot be read holds someone's files all the same. */
-    const esp_vfs_fat_mount_config_t mount = {.format_if_mount_failed = false, .max_files = 8};
+    /* A card that cannot be read holds someone's files all the same. */
+    const esp_vfs_fat_mount_config_t mount = {.format_if_mount_failed = empties, .max_files = 8, .allocation_unit_size = UNIT};
     const esp_err_t err = esp_vfs_fat_sdmmc_mount(CARD, &host, &slot, &mount, &card);
     if (err != ESP_OK) {
         card = NULL;
+        /* It answered, but holds no file system this system knows. */
+        if (err == ESP_FAIL) found = PORT_CARD_UNREADABLE;
         ESP_LOGW(TAG, "no card taken in (%x)", err);
+    } else {
+        found = PORT_CARD_IN;
     }
     return card != NULL;
 }
+bool store_card_mount(void) { return mount_card(false); }
 
 void store_card_print(void)
 {
@@ -235,9 +245,28 @@ void store_start(void)
     if (on_card && !is_usable()) {
         ESP_LOGW(TAG, "the card takes no files, so the device keeps its own");
         on_card = false;
+        found = PORT_CARD_UNREADABLE;
     }
     if (on_card) share_with_card();
 }
+
+#if CONFIG_FOIL_SD_CARD
+port_card_t port_home_card(void) { return found; }
+
+/* Everything read so far came from the device, so a card that is found is taken in by starting anew. */
+void port_home_card_look(void)
+{
+    if (on_card || card) return;
+    if (mount_card(false)) esp_restart();
+}
+
+void port_home_card_format(void)
+{
+    esp_vfs_fat_mount_config_t with = {.max_files = 8, .allocation_unit_size = UNIT};
+    if (card ? esp_vfs_fat_sdcard_format_cfg(CARD, card, &with) == ESP_OK : mount_card(true)) esp_restart();
+    ESP_LOGE(TAG, "the card was not formatted");
+}
+#endif
 
 bool store_on_card(void) { return on_card; }
 bool port_on_card(void) { return on_card; }

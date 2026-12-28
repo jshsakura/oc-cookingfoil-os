@@ -16,4 +16,5 @@ extern const lv_image_dsc_t foil_big_news, foil_bigspot_news;
 extern const lv_image_dsc_t foil_big_files, foil_bigspot_files;
 extern const lv_image_dsc_t foil_big_term, foil_bigspot_term;
 extern const lv_image_dsc_t foil_big_dice, foil_bigspot_dice;
-extern const lv_image_dsc_t foil_big_light, foil_bigspot_light;
+extern const lv_image_dsc_t foil_big_paint, foil_bigspot_paint;
+extern const lv_image_dsc_t foil_big_piano, foil_bigspot_piano;

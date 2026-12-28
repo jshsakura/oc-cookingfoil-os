@@ -47,10 +47,12 @@ typedef struct {
     int touch[4];    /* a finger is at x * [0] / 1000 + [1] and y * [2] / 1000 + [3] of what the chip says */
     int wifi;        /* FOIL_WIFI_SAVES, _STAYS or _NEVER: see foil_net_use() */
     int turn;        /* how the tablet is held, in quarter turns to the right: 1 and 3 stand on a short side */
+    int charge;      /* the battery's mark on the tablet, FOIL_CHARGE_*: only a guess tells there whether one is in */
     int place;       /* where games go: 0 not asked yet, 1 inside the device, 2 the memory card */
     char last[112];  /* file of the game played last */
 } foil_settings_t;
 
+enum { FOIL_CHARGE_AUTO, FOIL_CHARGE_SHOWN, FOIL_CHARGE_HIDDEN, FOIL_CHARGE_MODES };
 enum { FOIL_WIFI_SAVES, FOIL_WIFI_STAYS, FOIL_WIFI_NEVER, FOIL_WIFI_MODES };
 extern foil_settings_t foil_settings;
 void foil_settings_load(void);
