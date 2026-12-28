@@ -155,3 +155,6 @@ CONFIG_LOG_VERSION_2=y
 
 # A new version that never says it works is left at the next start for the updater, which puts the old one back.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# The address a router gives is taken at once, without asking around for half a second or more whether it is in use.
+CONFIG_LWIP_DHCP_DOES_NOT_CHECK_OFFERED_IP=y

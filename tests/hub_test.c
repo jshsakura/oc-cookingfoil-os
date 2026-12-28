@@ -78,6 +78,18 @@ void __wrap_port_wifi_join(const char *name, const char *password)
     snprintf(joined, sizeof joined, "%s", name);
     radio = PORT_WIFI_JOINING;
 }
+/* What the radio hears, once the test says it can. */
+static volatile bool ears, nameless, faint; /* faint: only a long listen hears anything */
+static volatile int near_home, near_phone, listens, quick_listens;
+bool __wrap_port_wifi_listen(const char names[][33], int count, int8_t *signal, bool *veiled, port_listen_t how)
+{
+    if (!board || !ears) return false;
+    how == PORT_LISTEN_THERE ? quick_listens++ : listens++;
+    for (int i = 0; i < count; i++) signal[i] = (int8_t) (!strcmp(names[i], "home") ? near_home : !strcmp(names[i], "phone") ? near_phone : 0);
+    for (int i = 0; faint && how != PORT_LISTEN_LONG && i < count; i++) signal[i] = 0;
+    *veiled = nameless;
+    return true;
+}
 void __real_port_wifi_leave(void);
 void __wrap_port_wifi_leave(void) { if (board) radio = PORT_WIFI_OFF; else __real_port_wifi_leave(); }
 static volatile bool on_battery;
@@ -359,6 +371,65 @@ static void slots(void)
     board = false;
 }
 
+/* The saved ones that are here are heard first, so nobody waits for one that is not. */
+static void heard(void)
+{
+    board = ears = true;
+    foil_settings.wifi = FOIL_WIFI_STAYS;
+    for (int i = 0; i < 3; i++) foil_net_join((const char *[]) {"away", "phone", "home"}[i], "x");
+    WAIT(!strcmp(joined, "home"));
+    radio = PORT_WIFI_UP, usleep(200000);
+    /* saved: home, phone, away */
+    near_home = near_phone = 0, joined[0] = 0, radio = PORT_WIFI_FAILED;
+    WAIT(foil_wifi_state() == FOIL_WIFI_FAILED);
+    check(foil_wifi_state() == FOIL_WIFI_FAILED && !joined[0], "listening: with none of them here nothing is tried in vain");
+    check(foil_wifi_spots() == 3 && !strcmp(foil_wifi_name(), "home"), "and their order stays");
+
+    near_phone = -60;
+    usleep(2200000);
+    const int64_t since = port_us();
+    foil_net_use();
+    WAIT(!strcmp(joined, "phone"));
+    check(!strcmp(joined, "phone") && port_us() - since < 1000000, "wanted again, the one that is here is joined at once");
+    radio = PORT_WIFI_UP, usleep(200000);
+
+    /* lost for a moment, with both here */
+    near_home = -40, joined[0] = 0, radio = PORT_WIFI_FAILED;
+    WAIT(joined[0]);
+    check(!strcmp(joined, "phone"), "one that was only lost is taken again before a stronger one");
+    joined[0] = 0, radio = PORT_WIFI_FAILED;
+    WAIT(joined[0]);
+    check(!strcmp(joined, "home"), "and when it cannot be joined the other one is");
+    radio = PORT_WIFI_UP, usleep(200000);
+
+    near_home = -88, joined[0] = 0, radio = PORT_WIFI_FAILED;
+    WAIT(joined[0]);
+    check(!strcmp(joined, "phone"), "one that is hardly heard comes after a good one");
+    radio = PORT_WIFI_UP, usleep(200000);
+
+    /* a game ends: only the place of the last one is listened to */
+    const int all = listens, quick = quick_listens;
+    joined[0] = 0;
+    foil_net_rest(true), usleep(200000), foil_net_rest(false);
+    WAIT(joined[0]);
+    check(!strcmp(joined, "phone") && quick_listens == quick + 1 && listens == all, "back from a game it looks only where the last one was");
+    radio = PORT_WIFI_UP, usleep(200000);
+
+    faint = true, joined[0] = 0, radio = PORT_WIFI_FAILED;
+    WAIT(joined[0]);
+    check(!strcmp(joined, "phone"), "one that a short listen misses is found by a longer one");
+    faint = false, radio = PORT_WIFI_UP, usleep(200000);
+
+    near_home = near_phone = 0, nameless = true, joined[0] = 0, radio = PORT_WIFI_FAILED;
+    WAIT(joined[0]);
+    check(joined[0], "with a nameless one nearby they are asked for by name");
+    ears = nameless = false;
+    foil_wifi_drop("away"), foil_wifi_drop("phone"), foil_wifi_drop("home");
+    foil_net_join("home", "made-up");
+    foil_settings.wifi = FOIL_WIFI_SAVES;
+    board = false;
+}
+
 /* A new version of this system: fetched, checked, and the old one put beside it before anything is started. */
 static void update(void)
 {
@@ -556,7 +627,11 @@ int main(int argc, char **argv)
           "and fails with words when it does not");
 
     /* on battery the radio is there only for those who need it */
+    joined[0] = 0;
+    usleep(2100000);
     foil_net_use();
+    WAIT(joined[0]);
+    check(!strcmp(joined, "home"), "needed again after it failed, it is tried at once and not half a minute later");
     radio = PORT_WIFI_UP;
     usleep(900000);
     check(foil_wifi_state() == FOIL_WIFI_UP, "on a cable the network stays");
@@ -621,6 +696,7 @@ int main(int argc, char **argv)
     homebrew();
     update();
     slots();
+    heard();
     foil_store_open("*", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
 

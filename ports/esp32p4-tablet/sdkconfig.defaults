@@ -143,3 +143,6 @@ CONFIG_LOG_DEFAULT_LEVEL_ERROR=y
 CONFIG_LOG_VERSION_2=y
 # Games and saves go to a card when one is in. It is never formatted, and only its folder cookingfoil is written to.
 CONFIG_FOIL_SD_CARD=y
+
+# The address a router gives is taken at once, without asking around for half a second or more whether it is in use.
+CONFIG_LWIP_DHCP_DOES_NOT_CHECK_OFFERED_IP=y

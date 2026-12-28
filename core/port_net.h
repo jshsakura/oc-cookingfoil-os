@@ -18,6 +18,15 @@ typedef enum { PORT_WIFI_OFF, PORT_WIFI_JOINING, PORT_WIFI_UP, PORT_WIFI_FAILED 
 
 void port_wifi_join(const char *name, const char *password);
 void port_wifi_leave(void);
+/* Listens once for these networks, after port_wifi_leave() or a join that failed: `signal` becomes how strong each one
+ * is in dBm, 0 for one that is not heard. `veiled` tells of a network nearby that hides its name. port_wifi_join() then
+ * starts where the network was heard. False when the radio does not answer. */
+typedef enum {
+    PORT_LISTEN_THERE, /* only where the first one was last heard: a tenth of a second */
+    PORT_LISTEN_ROUND, /* everywhere: a second */
+    PORT_LISTEN_LONG,  /* everywhere, waiting longer for each: two or three seconds */
+} port_listen_t;
+bool port_wifi_listen(const char names[][33], int count, int8_t *signal, bool *veiled, port_listen_t how);
 /* Safe from any thread. */
 port_wifi_state_t port_wifi_state(void);
 

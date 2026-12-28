@@ -29,6 +29,7 @@
 #include "lwip/sockets.h"
 #include "nvs_flash.h"
 #include "app.h"
+#include "hub.h"
 #include "port.h"
 #include "port_net.h"
 
@@ -40,6 +41,7 @@
 #define PAGE_ADDRESS "4.3.2.1" /* privacy-ok */
 #define JOIN_TRIES 4
 #define SCAN_MAX 16
+#define HEARD_MAX 40
 #define FORM_MAX 1024
 #define PIECE 4096
 #define WAIT_MS 8000
@@ -55,6 +57,12 @@
 static atomic_int wifi_state = PORT_WIFI_OFF;
 static atomic_bool joining;
 static int tries;
+static bool listened; /* the radio has just heard who is here */
+/* Where each network was last heard. */
+static struct {
+    char name[33];
+    uint8_t channel;
+} places[FOIL_SPOTS];
 static bool wifi_ready, wifi_running;
 static httpd_handle_t server;
 static atomic_bool dns_run;
@@ -97,15 +105,21 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void) arg;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED && atomic_load(&joining)) {
-        /* One that is not here is looked for only twice: there may be another one to try. */
-        const bool absent = ((const wifi_event_sta_disconnected_t *) data)->reason == WIFI_REASON_NO_AP_FOUND;
-        if (++tries < (absent ? 2 : JOIN_TRIES)) {
+        /* One that is not here is looked for only twice, and a password that is not taken is not better the third
+         * time: there may be another network to try. */
+        const uint8_t why = ((const wifi_event_sta_disconnected_t *) data)->reason;
+        const bool vain = why == WIFI_REASON_NO_AP_FOUND || why == WIFI_REASON_AUTH_FAIL ||
+                          why == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || why == WIFI_REASON_HANDSHAKE_TIMEOUT;
+        if (++tries < (vain ? 2 : JOIN_TRIES)) {
             atomic_store(&wifi_state, PORT_WIFI_JOINING);
             esp_wifi_connect();
         } else {
             atomic_store(&wifi_state, PORT_WIFI_FAILED);
         }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+#ifndef FOIL_TABLET
+        esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
+#endif
         esp_netif_sntp_start();
         tries = 0;
         atomic_store(&wifi_state, PORT_WIFI_UP);
@@ -188,6 +202,61 @@ const char *port_wifi_fixed_name(void) { return NULL; }
 
 port_wifi_state_t port_wifi_state(void) { return (port_wifi_state_t) atomic_load(&wifi_state); }
 
+/* The place kept for a name; a new one takes the oldest. */
+static int place_of(const char *name, bool make)
+{
+    static int next;
+    for (int i = 0; i < FOIL_SPOTS; i++) {
+        if (!strcmp(places[i].name, name)) return i;
+    }
+    if (!make) return -1;
+    const int i = next;
+    next = (next + 1) % FOIL_SPOTS;
+    snprintf(places[i].name, sizeof places[i].name, "%s", name);
+    places[i].channel = 0;
+    return i;
+}
+
+bool port_wifi_listen(const char names[][33], int count, int8_t *signal, bool *veiled, port_listen_t how)
+{
+    const bool quick = how == PORT_LISTEN_THERE, patient = how == PORT_LISTEN_LONG;
+    const int known = quick && count ? place_of(names[0], false) : -1;
+    if (quick && (known < 0 || !places[known].channel)) return false;
+    if (!wifi_init()) return false;
+    atomic_store(&joining, false);
+    if (!wifi_running) {
+        esp_wifi_set_mode(WIFI_MODE_STA);
+        wifi_running = esp_wifi_start() == ESP_OK;
+    }
+    const wifi_scan_config_t scan = {
+        .channel = quick ? places[known].channel : 0,
+        .show_hidden = true,
+        .scan_time = {.active = {.min = patient ? 120 : 60, .max = patient ? 200 : 100}, .passive = patient ? 360 : 150},
+    };
+    const int64_t since = esp_timer_get_time();
+    wifi_ap_record_t *found = heap_caps_calloc(HEARD_MAX, sizeof *found, MALLOC_CAP_SPIRAM);
+    uint16_t n = HEARD_MAX;
+    esp_err_t err = !found ? ESP_ERR_NO_MEM : wifi_running ? esp_wifi_scan_start(&scan, true) : ESP_ERR_WIFI_NOT_STARTED;
+    if (err == ESP_OK) err = esp_wifi_scan_get_ap_records(&n, found);
+    int here = 0;
+    for (int i = 0; err == ESP_OK && i < n; i++) {
+        const char *name = (const char *) found[i].ssid;
+        if (!name[0]) *veiled = true;
+        for (int k = 0; name[0] && k < count; k++) {
+            /* They come the strongest first. */
+            if (signal[k] || strcmp(names[k], name)) continue;
+            signal[k] = found[i].rssi < 0 ? found[i].rssi : -1;
+            places[place_of(name, true)].channel = found[i].primary;
+            here++;
+        }
+    }
+    free(found);
+    if (err != ESP_OK) ESP_LOGE(TAG, "could not listen for networks: %s", esp_err_to_name(err));
+    printf("WIFI heard %d of %d saved in %d ms%s\n", here, count, (int) ((esp_timer_get_time() - since) / 1000), quick ? ", where it was" : patient ? ", listening longer" : "");
+    listened = err == ESP_OK;
+    return err == ESP_OK;
+}
+
 void port_wifi_join(const char *name, const char *password)
 {
     if (!wifi_init()) {
@@ -197,17 +266,20 @@ void port_wifi_join(const char *name, const char *password)
     wifi_config_t config = {0};
     memcpy(config.sta.ssid, name, strnlen(name, sizeof config.sta.ssid));
     memcpy(config.sta.password, password, strnlen(password, sizeof config.sta.password));
+    /* A router with WPA3 may take only one of the two ways to agree on a password. */
+    config.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+    /* It begins to look where the network was last. */
+    const int place = place_of(name, false);
+    if (place >= 0) config.sta.channel = places[place].channel;
     atomic_store(&joining, false);
-    if (wifi_running) esp_wifi_disconnect();
+    if (wifi_running && !listened) esp_wifi_disconnect();
+    listened = false;
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &config);
     if (!wifi_running) wifi_running = esp_wifi_start() == ESP_OK;
-#ifdef FOIL_TABLET
-    /* It hangs on a cable: a radio that naps between beacons only makes everything late. */
-    esp_wifi_set_ps(WIFI_PS_NONE);
-#else
-    if (wifi_running) esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
-#endif
+    /* A radio that naps between beacons makes joining late. The tablet hangs on a cable and never naps; the round one
+     * does once it has its address. */
+    if (wifi_running) esp_wifi_set_ps(WIFI_PS_NONE);
     tries = 0;
     atomic_store(&wifi_state, PORT_WIFI_JOINING);
     atomic_store(&joining, true);

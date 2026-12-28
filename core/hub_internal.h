@@ -43,7 +43,11 @@ typedef struct {
     bool rest_wanted, resting; /* the radio is off so a game has the memory */
     bool join_failed;  /* stays true while trying again, so the screen does not flicker */
     int64_t join_at;
-    int tried;         /* how many of the others were tried since the last one that worked */
+    int64_t tried_at;  /* when the last try began */
+    int tried, more;   /* how many others were tried in this round, and how many there are to try */
+    bool listened;     /* this round is over the networks that were heard */
+    bool nowhere;      /* and none of them was */
+    bool held;         /* it was joined since the last try, so it is only lost and not a bad choice */
     bool turned;       /* another one took the place of `saved.wifi` and is not yet written down */
     bool fresh;        /* the one being tried was just asked for by hand */
     char missed[33];   /* one asked for by hand that could not be joined */

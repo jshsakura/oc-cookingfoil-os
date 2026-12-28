@@ -138,7 +138,7 @@ target_compile_definitions(hub_test PRIVATE UPDATE_PAUSE_MS=200 FOIL_NET_IDLE_MS
 target_compile_options(hub_test PRIVATE -Wall -Wextra)
 target_link_libraries(hub_test engines art CURL::libcurl pthread)
 # The test plays the radio of a real board, which the PC port does not have.
-foreach(wrapped port_wifi_fixed_name port_wifi_state port_wifi_join port_wifi_leave port_setup_submitted)
+foreach(wrapped port_wifi_fixed_name port_wifi_state port_wifi_join port_wifi_leave port_wifi_listen port_setup_submitted)
   target_link_options(hub_test PRIVATE -Wl,--wrap=${wrapped})
 endforeach()
 

@@ -32,6 +32,11 @@ bool port_net_spawn(void *(*run)(void *))
 const char *port_wifi_fixed_name(void) { return "PC"; }
 void port_wifi_join(const char *name, const char *password) { (void) name, (void) password; }
 void port_wifi_leave(void) {}
+bool port_wifi_listen(const char names[][33], int count, int8_t *signal, bool *veiled, port_listen_t how)
+{
+    (void) names, (void) count, (void) signal, (void) veiled, (void) how;
+    return false;
+}
 #ifdef FOIL_TABLET
 int port_wifi_look(port_wifi_seen_t *out, int max)
 {

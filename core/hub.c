@@ -26,6 +26,12 @@
 /* Between two blocks of a game being packed: enough for everything below this thread. */
 #define PACK_US 10000
 #define RETRY_US (30 * 1000000LL)
+/* With someone waiting for the network it is looked for this often. */
+#define EAGER_US (5 * 1000000LL)
+/* A call to foil_net_use() after this long without one is a new wish, not the same one going on. */
+#define WISH_US (2 * 1000000LL)
+/* Weaker than this a network is taken only when there is no better one, in dBm. */
+#define WEAK (-78)
 #ifndef FOIL_NET_IDLE_MS
 #define FOIL_NET_IDLE_MS 30000
 #endif
@@ -417,6 +423,65 @@ static void next_spot(void)
     net.turned = true;
 }
 
+/* Listens for the saved networks and puts the ones that are here first, in the order they had: the last one used stays
+ * the first choice, and a phone's hotspot does not win over home by lying closer. So nobody waits for one that is not
+ * here. `failed`: the first one was just tried in vain, and `held`: it had been joined until then. False when there is
+ * nothing to join. */
+static bool find_spots(bool quick, bool failed, bool held)
+{
+    char names[FOIL_SPOTS][33];
+    int8_t signal[FOIL_SPOTS] = {0};
+    bool veiled = false;
+    lock();
+    if (failed && !held) next_spot();
+    const int count = 1 + others();
+    keep(names[0], sizeof names[0], net.saved.wifi);
+    for (int i = 1; i < count; i++) keep(names[i], sizeof names[i], net.saved.others[i - 1].wifi);
+    unlock();
+
+    /* Where the first one was the last time takes a moment; mostly that is all. */
+    const bool there = quick && port_wifi_listen(names, 1, signal, &veiled, PORT_LISTEN_THERE) && signal[0] && signal[0] >= WEAK;
+    bool heard = there || port_wifi_listen(names, count, signal, &veiled, PORT_LISTEN_ROUND);
+    bool any = false;
+    for (int i = 0; i < count; i++) any |= signal[i] != 0;
+    /* A short listen misses a faint one, or one that answers late. */
+    if (heard && !any) heard = port_wifi_listen(names, count, signal, &veiled, PORT_LISTEN_LONG);
+
+    lock();
+    /* Picked by hand meanwhile: that goes first. */
+    if (net.rejoin) {
+        unlock();
+        return false;
+    }
+    int found = 0;
+    for (int strong = 0; strong < 2; strong++) {
+        for (int i = count - 1; i >= 0; i--) {
+            if (!signal[i] || (signal[i] >= WEAK) != strong) continue;
+            found++;
+            for (int k = others() - 1; k >= 0; k--) {
+                if (strcmp(net.saved.others[k].wifi, names[i])) continue;
+                const spot_t before = spot_now(), next = take_other(k);
+                memmove(&net.saved.others[1], &net.saved.others[0], (FOIL_SPOTS - 2) * sizeof(spot_t));
+                net.saved.others[0] = before;
+                use_spot(&next);
+                net.turned = true;
+                break;
+            }
+        }
+    }
+    net.tried = 0;
+    net.listened = !there; /* if it does not work out after all, everything is listened to */
+    /* One that hides its name is only found by asking for it. */
+    const bool blind = !heard || veiled;
+    if (blind && !found && failed && held) next_spot();
+    net.more = !blind ? found - 1 : failed && others() ? others() - 1 : others();
+    net.nowhere = heard && !veiled && !found;
+    if (net.nowhere) net.more = 0, net.join_failed = true;
+    const bool join = !net.nowhere;
+    unlock();
+    return join;
+}
+
 static void step_wifi(int64_t now, bool blue)
 {
     port_setup_form_t form;
@@ -484,36 +549,50 @@ static void step_wifi(int64_t now, bool blue)
     lock();
     const bool rejoin = net.rejoin;
     net.rejoin = false;
-    const port_wifi_state_t state = rejoin ? PORT_WIFI_JOINING : port_wifi_state();
-    bool again = rejoin;
-    if (rejoin) net.tried = 0;
+    const port_wifi_state_t state = rejoin ? PORT_WIFI_JOINING : net.nowhere ? PORT_WIFI_FAILED : port_wifi_state();
+    bool again = rejoin, find = false, quick = false, failed = false;
+    if (rejoin) {
+        net.tried = net.more = 0;
+        net.listened = net.nowhere = false;
+        find = quick = !net.fresh; /* one asked for by hand is simply joined */
+    }
     if (state == PORT_WIFI_UP) {
         net.join_failed = net.fresh = false;
-        net.tried = 0;
+        net.tried = net.more = 0;
+        net.listened = false;
+        net.held = true;
         if (net.turned) net.unsaved = true, net.turned = false; /* the next start begins with the one that worked */
     }
     if (state == PORT_WIFI_FAILED) {
+        const bool alone = net.fresh && !others(); /* a wrong password, most likely */
         if (net.fresh) keep(net.missed, sizeof net.missed, net.saved.wifi), net.fresh = false;
-        if (net.tried < others()) {
+        if (!net.listened && !alone) {
+            again = find = failed = true;
+        } else if (net.tried < net.more) {
             net.tried++;
             next_spot();
             again = true;
         } else {
             /* None of them is here. They all get another turn later. */
-            net.join_failed = true;
-            if (now >= net.join_at) {
-                net.tried = 0;
-                next_spot();
-                again = true;
-            }
+            net.listened = net.join_failed = true;
+            if (now >= net.join_at) again = find = true;
         }
     }
-    if (again) net.join_at = now + RETRY_US;
-    keep(wifi, sizeof wifi, net.saved.wifi);
-    keep(password, sizeof password, net.saved.password);
+    if (again) net.join_at = now + RETRY_US, net.tried_at = now;
+    const bool held = net.held;
+    if (again) net.held = false;
+    const bool any = net.saved.wifi[0] != 0;
     unlock();
 
     if (rejoin) port_wifi_leave();
+    if (find && any && !find_spots(quick, failed, held)) {
+        port_wifi_leave(); /* nothing to join: the radio rests until the next look */
+        return;
+    }
+    lock();
+    keep(wifi, sizeof wifi, net.saved.wifi);
+    keep(password, sizeof password, net.saved.password);
+    unlock();
     if (again && wifi[0]) port_wifi_join(wifi, password);
 }
 
@@ -696,10 +775,14 @@ void foil_net_start(void)
 void foil_net_use(void)
 {
     lock();
-    net.used_at = port_us();
-    if (net.dozing && foil_settings.wifi != FOIL_WIFI_NEVER) {
+    const int64_t now = port_us();
+    const bool wish = now - net.used_at > WISH_US;
+    net.used_at = now;
+    if (foil_settings.wifi != FOIL_WIFI_NEVER && (net.dozing || (wish && net.join_failed))) {
         net.dozing = net.join_failed = false;
         net.rejoin = true;
+    } else if (net.join_failed && net.join_at > net.tried_at + EAGER_US) {
+        net.join_at = net.tried_at + EAGER_US;
     }
     unlock();
 }
@@ -708,7 +791,7 @@ foil_wifi_state_t foil_wifi_state(void)
 {
     const char *fixed = port_wifi_fixed_name();
     lock();
-    const bool setup = net.setup_wanted, saved = net.saved.wifi[0] != 0, failed = net.join_failed, rejoin = net.rejoin, setup_failed = net.setup_failed, dozing = net.dozing, more = net.tried < others();
+    const bool setup = net.setup_wanted, saved = net.saved.wifi[0] != 0, failed = net.join_failed, rejoin = net.rejoin, setup_failed = net.setup_failed, dozing = net.dozing, more = !net.listened || net.tried < net.more;
     unlock();
     if (setup) return FOIL_WIFI_SETUP;
     if (setup_failed) return FOIL_WIFI_FAILED;
