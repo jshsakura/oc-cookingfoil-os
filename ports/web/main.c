@@ -199,10 +199,12 @@ EMSCRIPTEN_KEEPALIVE void web_turn(void) { foil_ui_turn(); }
 static const uint16_t *shown(void)
 {
     if (come.state != COME_STILL) {
-        const int64_t part = (port_us() - come.began) / FOIL_COME_MS;
-        if (come.state == COME_COMING) foil_come_step(&come.shape, part > 1000 ? 1000 : (int) part, come_piece, NULL);
+        const int64_t us = port_us() - come.began;
+        port_point_t at;
+        const int part = come.state == COME_COMING ? foil_come_part(&come.shape, us, port_touch(&at, 1) > 0) : 0;
+        if (come.state == COME_COMING) foil_come_step(&come.shape, part, come_piece, NULL);
         /* A second without a picture: there was nothing to draw. */
-        if (part < 1000 || (come.state == COME_DRAWING && part < 3000)) return glass;
+        if (come.state == COME_COMING ? part < 1000 : (come.state == COME_DRAWING && us < 1000000)) return glass;
         come.state = COME_STILL;
     }
     if (reveal.state != OPENING) return reveal.state == STILL ? frame : glass;

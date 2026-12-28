@@ -132,6 +132,9 @@ static void coming(void)
     check(!came_wrong, "a screen comes in by pieces the panel takes");
     check(most < 466 * 466, "and no step sends as much as the whole picture");
     check(!missing, "at the end all of it is there");
+    foil_come_begin(&coming_in, 466, 200, 200, 260, 260);
+    check(foil_come_part(&coming_in, 1000, true) < 1000, "the finger that asked for it does not cut it short");
+    check(foil_come_part(&coming_in, 2000, false) < 1000 && foil_come_part(&coming_in, 3000, true) == 1000, "the next one does");
     uint16_t before[3][10] = {0}, next[3][10] = {0};
     int first, count;
     check(!foil_come_trim(before[0], next[0], 1, 10, 10, 3, &first, &count), "two pictures that are the same send nothing");

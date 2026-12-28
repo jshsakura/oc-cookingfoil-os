@@ -14,6 +14,7 @@ typedef struct {
     int side;         /* of the glass */
     int x1, x2, y, r; /* what was pressed, as a bar with round ends: from the middle of one end to that of the other */
     int at;           /* how far it has grown, of a thousand */
+    bool let_go;      /* the finger that asked for it has gone */
 } foil_come_t;
 
 /* A piece of the glass is to be mixed, row by row with foil_come_row(), and sent. */
@@ -115,6 +116,15 @@ static inline void foil_come_begin(foil_come_t *c, int side, int x1, int y1, int
     a = a < -wide ? -wide : a > wide ? wide : a;
     b = b < -wide ? -wide : b > wide ? wide : b;
     *c = (foil_come_t) {.side = side, .x1 = half + a, .x2 = half + b, .y = half + y, .r = r};
+}
+
+/* How far to show it now, of a thousand, `us` after it began. A finger that comes down meanwhile is not kept waiting: it
+ * ends it, and presses what it is on. */
+static inline int foil_come_part(foil_come_t *c, int64_t us, bool finger)
+{
+    if (!finger) c->let_go = true;
+    const int64_t part = us / FOIL_COME_MS;
+    return part > 1000 || (finger && c->let_go) ? 1000 : (int) part;
 }
 
 /* Shows it as far as `part` of a thousand; the last call says 1000. It starts and ends gently. */

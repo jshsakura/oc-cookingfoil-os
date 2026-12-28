@@ -700,8 +700,8 @@ bool board_come(void)
         }
         return false;
     }
-    const int64_t part = (now - come.began) / FOIL_COME_MS;
-    const bool more = come_further(part > 1000 ? 1000 : (int) part);
+    port_point_t at;
+    const bool more = come_further(foil_come_part(&come.shape, now - come.began, port_touch(&at, 1) > 0));
     const int took = (int) (esp_timer_get_time() - now);
     come.steps++;
     if (took > come.worst_us) come.worst_us = took;

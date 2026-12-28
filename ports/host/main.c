@@ -154,7 +154,8 @@ static void come_piece(void *ctx, int x, int y, int w, int h)
 static void come_tick(void)
 {
     if (come.state != COME_MOVING) return;
-    const int part = (int) ((port_us() - come.began) / FOIL_COME_MS);
+    port_point_t finger_at;
+    const int part = foil_come_part(&come.shape, port_us() - come.began, port_touch(&finger_at, 1) > 0);
     foil_come_step(&come.shape, part, come_piece, NULL);
     if (part >= 1000) come.state = COME_STILL;
 }
