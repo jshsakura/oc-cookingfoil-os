@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "app.h"
+#include "come.h"
 #include "lvgl.h"
 #include "port.h"
 
@@ -137,8 +138,36 @@ void port_reveal(const port_box_t *from, const port_box_t *to, bool closing)
     foil_reveal_begin(reveal.shape, from, to, closing);
     reveal.state = DRAWING;
 }
-bool port_revealing(void) { return reveal.state != STILL; }
-bool port_come(int how, int x, int y) { return (void) how, (void) x, (void) y, false; }
+
+/* The round device's way (core/come.h), over the same two pictures. */
+static struct {
+    enum { COME_STILL, COME_DRAWING, COME_COMING } state;
+    foil_come_t shape;
+    int64_t began;
+} come;
+
+static void come_piece(void *ctx, int x, int y, int w, int h, int from_x, int from_y)
+{
+    (void) ctx;
+    for (int row = 0; row < h; row++) {
+        uint16_t *to = glass + (y + row) * W + x;
+        int bright[4];
+        memcpy(to, frame + (from_y + row) * W + from_x, (size_t) w * 2);
+        foil_come_bright(&come.shape, y + row, x, w, bright);
+        for (int i = 0; i < 4; i += 2) for (int k = bright[i]; k < bright[i + 1]; k++) to[k] = FOIL_COME_BRIGHT;
+    }
+}
+
+bool port_revealing(void) { return reveal.state != STILL || come.state != COME_STILL; }
+bool port_come(int how, int x, int y)
+{
+    if (W != SIDE || H != SIDE) return false;
+    memcpy(glass, frame, (size_t) (W * H) * 2);
+    foil_come_begin(&come.shape, (foil_come_how_t) how, SIDE, x, y);
+    come.began = port_us();
+    come.state = COME_DRAWING;
+    return true;
+}
 
 /* A picture on a screen is always the right way up, so only its shape changes. */
 void port_turn(int quarters)
@@ -157,6 +186,13 @@ EMSCRIPTEN_KEEPALIVE void web_turn(void) { foil_ui_turn(); }
 
 static const uint16_t *shown(void)
 {
+    if (come.state != COME_STILL) {
+        const int64_t part = (port_us() - come.began) / FOIL_COME_MS;
+        if (come.state == COME_COMING) foil_come_step(&come.shape, part > 1000 ? 1000 : (int) part, come_piece, NULL);
+        /* A second without a picture: there was nothing to draw. */
+        if (part < 1000 || (come.state == COME_DRAWING && part < 3000)) return glass;
+        come.state = COME_STILL;
+    }
     if (reveal.state != OPENING) return reveal.state == STILL ? frame : glass;
     const bool more = foil_reveal_step(reveal.shape, (uint32_t) ((port_us() - reveal.began) / 1000), nothing, NULL);
     /* What moves on the new screen meanwhile is brought along. */
@@ -219,6 +255,7 @@ static uint32_t tick(void) { return (uint32_t) (port_us() / 1000); }
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     (void) a, (void) px;
+    if (come.state == COME_DRAWING && lv_display_flush_is_last(d)) come.state = COME_COMING, come.began = port_us();
     if (reveal.state == DRAWING && lv_display_flush_is_last(d)) reveal.state = OPENING, reveal.began = port_us();
     lv_display_flush_ready(d);
 }
@@ -262,8 +299,11 @@ EMSCRIPTEN_KEEPALIVE const char *web_screen(void) { return foil_ui_screen(); }
 
 static void step(void)
 {
-    lv_timer_handler();
-    foil_ui_tick();
+    /* As on the device: nothing is drawn while the next screen comes in. */
+    if (come.state != COME_COMING) {
+        lv_timer_handler();
+        foil_ui_tick();
+    }
     if (dark && wake_at && port_us() >= wake_at) dark = false;
     const uint16_t *from = shown();
     for (int i = 0; i < W * H; i++) {
