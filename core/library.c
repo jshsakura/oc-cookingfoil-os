@@ -18,7 +18,7 @@
 
 /* A new device speaks English; Korean is one press away in the settings. */
 foil_settings_t foil_settings = {.theme = 1, .brightness = 0, .volume = 70, .effects = true, .rest_clock = true, .dark = 5, .date = true, .sky = true, .lang = 1,
-                                .touch = {1000, 0, 1000, 0}};
+                                .touch = {1000, 0, 1000, 0}, .menu = {0, 1, 2, 3, 4}, .apps = {0, 1, 2, 3, 4, 5, 6, 7, 8}};
 /* The list is read a few times a second at most, so on the device it lives in the far
  * memory and leaves the near memory, which is short, to the radio and the picture. */
 FOIL_FAR foil_game_t foil_games[FOIL_MAX_GAMES];
@@ -33,6 +33,28 @@ static bool is_trim(int stretch, int shift)
 {
     if (stretch >= 800 && stretch <= 1250) return shift > -100 && shift < 100;
     return stretch >= -1250 && stretch <= -800 && shift > 300 && shift < 1500;
+}
+
+/* An order is kept as letters, "bacde". Whatever is wrong in it is passed over, and what is missing, as something that is
+ * new since then, comes at the end. */
+static void read_order(const char *letters, uint8_t *order, int count)
+{
+    uint32_t there = 0;
+    int n = 0;
+    for (; *letters; letters++) {
+        const int which = *letters - 'a';
+        if (which < 0 || which >= count || there >> which & 1) continue;
+        there |= 1u << which;
+        order[n++] = (uint8_t) which;
+    }
+    for (int i = 0; i < count; i++) if (!(there >> i & 1)) order[n++] = (uint8_t) i;
+}
+
+static const char *order_letters(const uint8_t *order, int count, char *out)
+{
+    for (int i = 0; i < count; i++) out[i] = (char) ('a' + order[i]);
+    out[count] = 0;
+    return out;
 }
 
 void foil_settings_load(void)
@@ -71,6 +93,8 @@ void foil_settings_load(void)
         else if (!strcmp(line, "tone")) foil_settings.tone = clamp(atoi(eq), 0, FOIL_TONES - 1);
         else if (!strcmp(line, "charge")) foil_settings.charge = clamp(atoi(eq), 0, FOIL_CHARGE_MODES - 1);
         else if (!strcmp(line, "blue")) foil_settings.blue = atoi(eq) != 0;
+        else if (!strcmp(line, "menu")) read_order(eq, foil_settings.menu, FOIL_MENU);
+        else if (!strcmp(line, "apps")) read_order(eq, foil_settings.apps, FOIL_APPS);
         else if (!strcmp(line, "place")) foil_settings.place = clamp(atoi(eq), 0, 2);
         else if (!strcmp(line, "touch")) {
             int t[4];
@@ -85,11 +109,12 @@ void foil_settings_load(void)
 
 void foil_settings_save(void)
 {
-    char path[200], text[460];
+    char path[200], text[520], menu[FOIL_MENU + 1], apps[FOIL_APPS + 1];
     conf_path(path, sizeof path);
-    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\neffects=%d\nclock=%d\ndark=%d\nlock=%d\nampm=%d\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\nradio=%d\ntall=%d\nplace=%d\ncharge=%d\ntone=%d\nblue=%d\ntouch=%d,%d,%d,%d\nlast=%s\n",
+    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\neffects=%d\nclock=%d\ndark=%d\nlock=%d\nampm=%d\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\nradio=%d\ntall=%d\nplace=%d\ncharge=%d\ntone=%d\nblue=%d\nmenu=%s\napps=%s\ntouch=%d,%d,%d,%d\nlast=%s\n",
                            foil_settings.theme, foil_settings.pad, foil_settings.big, foil_settings.brightness,
-                           foil_settings.volume, foil_settings.effects, foil_settings.rest_clock, foil_settings.dark, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.turn, foil_settings.place, foil_settings.charge, foil_settings.tone, foil_settings.blue, foil_settings.touch[0], foil_settings.touch[1],
+                           foil_settings.volume, foil_settings.effects, foil_settings.rest_clock, foil_settings.dark, foil_settings.lock, foil_settings.ampm, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.turn, foil_settings.place, foil_settings.charge, foil_settings.tone, foil_settings.blue,
+                           order_letters(foil_settings.menu, FOIL_MENU, menu), order_letters(foil_settings.apps, FOIL_APPS, apps), foil_settings.touch[0], foil_settings.touch[1],
                            foil_settings.touch[2], foil_settings.touch[3], foil_settings.last);
     foil_write_file(path, text, (size_t) n);
 }

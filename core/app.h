@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.2.15" /* every release moves the last number by one; the others move only when the owner says so */
+#define FOIL_VERSION "0.2.16" /* every release moves the last number by one; the others move only when the owner says so */
 /* What a person is shown: a build of one's own also says when it was made, or two of them look the same. */
 #ifdef FOIL_BUILD
 #define FOIL_VERSION_WORDS FOIL_VERSION " (" FOIL_BUILD ")"
@@ -20,6 +20,7 @@
 #define FOIL_MAX_GAMES 96
 #define FOIL_THEMES 8
 #define FOIL_LOCKS 8
+enum { FOIL_MENU = 5, FOIL_APPS = 9 }; /* the places on the round menu and on the ring of the apps */
 
 typedef struct {
     char name[72];   /* shown to the person */
@@ -51,6 +52,7 @@ typedef struct {
     int charge;      /* the battery's mark on the tablet, FOIL_CHARGE_*: only a guess tells there whether one is in */
     bool blue;       /* the tablet listens for its game pad */
     int place;       /* where games go: 0 not asked yet, 1 inside the device, 2 the memory card */
+    uint8_t menu[FOIL_MENU], apps[FOIL_APPS]; /* round: which one is at each place */
     char last[112];  /* file of the game played last */
 } foil_settings_t;
 

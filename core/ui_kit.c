@@ -386,7 +386,7 @@ lv_obj_t *ui_tile(lv_obj_t *parent, const foil_game_t *game, int x, int y, int s
  * A clock face of choices: one on each hour with nine o'clock left to the way back, so
  * there is room for eleven, and a lens in the middle on the one that is picked.
  */
-void ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action)
+lv_obj_t *ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action)
 {
     static const int16_t ACROSS[12] = {0, 500, 866, 1000, 866, 500, 0, -500, -866, -1000, -866, -500};
     static const int16_t DOWN[12] = {-1000, -866, -500, 0, 500, 866, 1000, 866, 500, 0, -500, -866};
@@ -396,6 +396,7 @@ void ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action)
     ui_press(disc, on ? BUTTER_DOWN : ui.T->line, action);
     lv_obj_set_ext_click_area(disc, P(6));
     lv_obj_center(on ? ui_icon(disc, image, INK) : ui_icon_duo(disc, image));
+    return disc;
 }
 
 /* The part of a circle between two heights. */

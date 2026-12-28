@@ -68,7 +68,7 @@ enum {
     A_GO, A_PICK, A_DETAIL, A_PLAY, A_DELETE, A_THEME, A_PAD, A_BRIGHT, A_VOLUME, A_QUIT, A_REST, A_LANG, A_RING, A_WIFI_SETUP,
     A_WIFI_FORGET, A_PAIR, A_HUB_FORGET, A_HUB_ADDRESS, A_GET, A_CANCEL, A_REFRESH, A_TRIM, A_BACK, A_APP, A_TOOL, A_SHOP, A_FIND, A_KEY, A_PAGE, A_SHOW, A_ITEM, A_ERASE, A_SHELF, A_PALETTE, A_LOCK, A_FACE, A_CLOCK, A_MARK,
     A_TICK, A_CLEAN, A_SWEEP, A_BLUE, A_OTA_CHECK, A_OTA_GO, A_PLACE, A_CARD, A_RADIO, A_DASH, A_UP, A_TURN,
-    A_SPOT, A_SPOT_USE, A_SPOT_DROP, A_EFFECTS, A_NOTICE, A_CHARGE, A_CORES, A_SONG,
+    A_SPOT, A_SPOT_USE, A_SPOT_DROP, A_EFFECTS, A_NOTICE, A_CHARGE, A_CORES, A_SONG, A_ARRANGE,
 };
 #define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
 
@@ -292,7 +292,7 @@ typedef struct {
     int full; /* how much of it is taken, 1 to 100: a bar in the lens. 0 when there is nothing to fill */
     bool busy; /* what was asked for is being done: the foot keeps its words, with a ring turning beside them */
 } ui_ring_item_t;
-void ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action);
+lv_obj_t *ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action);
 /* `own`: the value is a person's or a stranger's words (UI_AS_IS). */
 void ui_ring_lens(const ui_ring_item_t *it, bool own);
 #define LENS_FOOT 48 /* a fifth of the lens */
@@ -585,6 +585,11 @@ bool ui_app_talking(void);
 bool ui_chat_open(void);
 /* The conversation that was open, or a new one: not the list of them. */
 void ui_chat_begin(void);
+/* Putting the round menu or the ring of the apps in another order: a button that is held begins it, and then two that are
+   pressed change places. `lifted` is the place of the first of them, or -1. */
+enum { UI_ARRANGED = 99 }; /* A_ARRANGE with this ends it, with less it presses a place */
+bool ui_arranging(int *lifted);
+void ui_arrange_disc(lv_obj_t *disc, int place);
 void ui_apps_screen(void);
 void ui_app_screen(void);
 void ui_apps_pick(int which);

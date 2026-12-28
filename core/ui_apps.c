@@ -100,6 +100,7 @@ void ui_apps_pick(int which)
     if (which >= K_WIDE && which < K_WIDE + (int) (sizeof WIDE / sizeof *WIDE)) return show(WIDE[which - K_WIDE].app);
 #endif
     if (which < 0 || which >= PLACES) which = 0;
+    if (!ui_wide() && which < APP_SLOTS) which = foil_settings.apps[which];
     show(RING[which].way[used[which]]);
 }
 
@@ -113,6 +114,8 @@ void ui_app_show(const ui_app_t *app)
     else ui_go(S_APP);
 }
 
+_Static_assert((int) APP_SLOTS == (int) FOIL_APPS, "the order is kept for as many as there are");
+
 /*
  * The same ring as the settings. Pressing the lens, or the picked one again, opens it.
  * Turning the rim walks round.
@@ -121,6 +124,7 @@ static int at;
 
 void ui_apps_step(int by)
 {
+    if (ui_arranging(NULL)) return;
     at = (at + by + APP_SLOTS) % APP_SLOTS;
     ui_again();
 }
@@ -197,8 +201,18 @@ void ui_apps_screen(void)
 #ifdef FOIL_TABLET
     if (ui_wide()) return apps_wide();
 #endif
-    for (int i = 0; i < APP_SLOTS; i++) ui_ring_disc(i, i == at, image_of(i), ACT(A_APP, i));
-    const ui_ring_item_t it = {.image = image_of(at), .name = RING[at].name ? RING[at].name : RING[at].way[0]->name, .value = "", .hint = "Open", .about = ABOUT[at], .action = ACT(A_APP, at)};
+    int lifted;
+    const bool arranging = ui_arranging(&lifted);
+    const int on = arranging ? lifted : at;
+    for (int i = 0; i < APP_SLOTS; i++) ui_arrange_disc(ui_ring_disc(i, i == on, image_of(foil_settings.apps[i]), arranging ? ACT(A_ARRANGE, i) : ACT(A_APP, i)), i);
+    const int which = foil_settings.apps[on < 0 ? at : on];
+    ui_ring_item_t it = {.image = image_of(which), .name = RING[which].name ? RING[which].name : RING[which].way[0]->name, .value = "", .hint = "Open", .about = ABOUT[which], .action = ACT(A_APP, at)};
+    if (arranging) {
+        it.hint = "Done";
+        it.action = ACT(A_ARRANGE, UI_ARRANGED);
+        it.about = lifted < 0 ? "Press the one\nto move" : "Press the place\nit should go to";
+        if (lifted < 0) it.image = &foil_icon_grid, it.name = "Order";
+    }
     ui_ring_lens(&it, false);
 }
 

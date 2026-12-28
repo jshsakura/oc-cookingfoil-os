@@ -234,6 +234,9 @@ static lv_area_t came_from[S_PLACE + 1];
 /* Where the finger was, for what is not a button. */
 static struct { lv_point_t at; uint32_t since; bool any; } touched;
 
+static struct { bool on, at_once; int lifted; } arrange; /* see ui_arranging() */
+static void arrange_press(int place);
+static void *menu_action(int place);
 static void step_game(int by)
 {
     const int next = picked + by;
@@ -262,6 +265,7 @@ static void back(void)
 {
     if (ui_wide() && now == S_MENU && ui_tab_back()) return;
     if (now == S_APP && ui_app_back()) return;
+    if (arrange.on) return arrange_press(UI_ARRANGED);
     stop_setup();
     /* The way back never leads to where one already is. */
     while (depth && trail[depth - 1] == now) depth--;
@@ -315,6 +319,7 @@ static void on_swipe(lv_event_t *e)
     }
     /* The finger is still down when the next screen comes: lifting it there must not press what is under it. */
     lv_indev_wait_release(lv_indev_active());
+    if (arrange.on) return;
     switch (now) {
     case S_HOME:
         if (dir == LV_DIR_LEFT) step_game(1);
@@ -324,7 +329,8 @@ static void on_swipe(lv_event_t *e)
     case S_MENU:
         /* From below nothing comes: that is how a person reaches for the menu, and this is it. */
         if (dir == LV_DIR_TOP) break;
-        go(dir == LV_DIR_RIGHT ? S_STORE : dir == LV_DIR_BOTTOM ? S_SET : S_APPS, how);
+        /* To what lies on that side: the second, the fourth and the fifth place. */
+        ui_do(menu_action(dir == LV_DIR_RIGHT ? 1 : dir == LV_DIR_BOTTOM ? 3 : 4));
         break;
     case S_CLOCK:
         if (choosing) next_face(dir == LV_DIR_LEFT || dir == LV_DIR_TOP ? 1 : -1);
@@ -523,6 +529,54 @@ static void home(void)
     slide = 0;
 }
 
+/* The order of the menu and of the apps is changed in place, by pressing two. */
+
+bool ui_arranging(int *lifted)
+{
+    if (lifted) *lifted = arrange.on ? arrange.lifted : -1;
+    return arrange.on;
+}
+
+static void arrange_begin(lv_event_t *e)
+{
+    lv_indev_wait_release(lv_indev_active()); /* letting go is not a press */
+    arrange.on = arrange.at_once = true;
+    arrange.lifted = (int) (intptr_t) lv_event_get_user_data(e);
+    foil_chime(CHIME_ON);
+    ui_again();
+}
+
+void ui_arrange_disc(lv_obj_t *disc, int place)
+{
+    if (!arrange.on) {
+        lv_obj_add_event_cb(disc, arrange_begin, LV_EVENT_LONG_PRESSED, (void *) (intptr_t) place);
+        return;
+    }
+    /* All that can be moved wears the accent, so that nobody takes it for the menu itself. */
+    lv_obj_set_style_outline_color(disc, C(BUTTER), 0);
+    lv_obj_set_style_outline_width(disc, P(3), 0);
+    lv_obj_set_style_outline_pad(disc, P(2), 0);
+}
+
+static void arrange_press(int place)
+{
+    const bool apps = now == S_APPS;
+    uint8_t *order = apps ? foil_settings.apps : foil_settings.menu;
+    if (place == UI_ARRANGED) arrange.on = false;
+    else if (place < 0 || place >= (apps ? FOIL_APPS : FOIL_MENU)) return;
+    else if (arrange.lifted < 0) arrange.lifted = place;
+    else {
+        if (place != arrange.lifted) {
+            const uint8_t was = order[place];
+            order[place] = order[arrange.lifted];
+            order[arrange.lifted] = was;
+            foil_settings_save();
+        }
+        arrange.lifted = -1;
+    }
+    ui_again();
+}
+
 /* The middle of the hub, told apart so that the time and the network change in place the moment they do. */
 static struct {
     lv_obj_t *time, *state;
@@ -531,6 +585,7 @@ static struct {
 
 static void hub_update(void)
 {
+    if (!hub.time) return;
     const struct tm tm = ui_time();
     const bool set = tm.tm_year > 124;
     const int minute = set ? tm.tm_hour * 60 + tm.tm_min : 1440, wifi = (int) foil_wifi_state();
@@ -551,23 +606,43 @@ static void hub_update(void)
     if (charge >= 0) ui_battery(hub.state, charge, true, ui.T->quiet); /* only with the cable in; the menu stays bare otherwise */
 }
 
+/* What the menu leads to, in the order it comes with. */
+enum { M_TALK, M_STORE, M_GAMES, M_SET, M_APPS };
+static void *menu_action(int place)
+{
+    static const uint8_t TO[FOIL_MENU] = {[M_STORE] = S_STORE, [M_GAMES] = S_HOME, [M_SET] = S_SET, [M_APPS] = S_APPS};
+    const int which = foil_settings.menu[place];
+    return which == M_TALK ? ACT(A_SHOW, 0) : ACT(A_GO, TO[which]); /* the talk is an app */
+}
+
 static void menu(void)
 {
     static const struct {
         const lv_image_dsc_t *image;
         const char *name;
-        int to, x, y;
-    } items[5] = {{&foil_icon_chat, "Talk", -1, 172, 22}, /* five round the clock, a fifth of a turn apart; the talk is an app */
-                  {&foil_icon_grid, "Store", S_STORE, 315, 126},
-                  {&foil_icon_games, "Games", S_HOME, 260, 293},
-                  {&foil_icon_slide, "Settings", S_SET, 84, 293},
-                  {&foil_icon_apps, "Apps", S_APPS, 29, 126}};
-    for (int i = 0; i < 5; i++) {
+    } items[FOIL_MENU] = {[M_TALK] = {&foil_icon_chat, "Talk"}, [M_STORE] = {&foil_icon_grid, "Store"}, [M_GAMES] = {&foil_icon_games, "Games"},
+                          [M_SET] = {&foil_icon_slide, "Settings"}, [M_APPS] = {&foil_icon_apps, "Apps"}};
+    static const int16_t PLACES[FOIL_MENU][2] = {{172, 22}, {315, 126}, {260, 293}, {84, 293}, {29, 126}}; /* round the clock, a fifth of a turn apart */
+    int lifted;
+    const bool arranging = ui_arranging(&lifted);
+    for (int i = 0; i < FOIL_MENU; i++) {
         /* All five are the same button in the same two tones; solid butter is what a press looks like. */
-        lv_obj_t *b = ui_box(ui.root, items[i].x, items[i].y, 122, 122, ui.T->card, R_PILL);
-        ui_press(b, BUTTER, items[i].to < 0 ? ACT(A_SHOW, 0) : ACT(A_GO, items[i].to));
-        lv_obj_align(ui_icon_duo(b, items[i].image), LV_ALIGN_CENTER, 0, -P(16));
-        lv_obj_align(ui_text(b, items[i].name, &foil_text_20, ui.T->ink), LV_ALIGN_CENTER, 0, P(26));
+        const int which = foil_settings.menu[i];
+        const bool up = i == lifted;
+        lv_obj_t *b = ui_box(ui.root, PLACES[i][0], PLACES[i][1], 122, 122, up ? BUTTER : ui.T->card, R_PILL);
+        ui_press(b, up ? BUTTER_DOWN : BUTTER, arranging ? ACT(A_ARRANGE, i) : menu_action(i));
+        lv_obj_align(up ? ui_icon(b, items[which].image, INK) : ui_icon_duo(b, items[which].image), LV_ALIGN_CENTER, 0, -P(16));
+        lv_obj_align(ui_text(b, items[which].name, &foil_text_20, up ? INK : ui.T->ink), LV_ALIGN_CENTER, 0, P(26));
+        ui_arrange_disc(b, i);
+    }
+    if (arranging) {
+        hub.time = NULL;
+        ui_words(178, 150, lifted < 0 ? "Press the one\nto move" : "Press the place\nit should go to", ui.T->ink);
+        lv_obj_t *done = ui_box(ui.root, 183, 240, 100, 44, BUTTER, R_PILL);
+        ui_press(done, BUTTER_DOWN, ACT(A_ARRANGE, UI_ARRANGED));
+        lv_obj_set_ext_click_area(done, P(8));
+        lv_obj_center(ui_text(done, "Done", &foil_text_20, INK));
+        return;
     }
     /* The middle is the clock, and a press there puts the clock on the whole screen. */
     lv_obj_t *mid = ui_box(ui.root, 158, 158, 150, 150, ui.T->paper, R_PILL);
@@ -981,6 +1056,7 @@ static void build(screen_t s)
     }
     else if (!resting && !quiet && !foil_settings.brightness) port_brightness(lit());
     if (s != S_DETAIL && s != S_ITEM) armed = -1;
+    if ((s != S_MENU && s != S_APPS) || (now != S_NONE && now != s)) arrange.on = false;
     if (now == S_TOUCH && s != S_TOUCH) ui_touch_leave();
     if (needs_network(s)) foil_net_use();
     lv_obj_t *old = ui.root;
@@ -1201,6 +1277,7 @@ void ui_do(void *action)
         wanted = (screen_t) n;
         break;
     case A_BACK: back(); break;
+    case A_ARRANGE: arrange_press(n); break;
 #ifdef FOIL_TABLET
     case A_UP: up(); break;
 #endif
@@ -1692,6 +1769,7 @@ static bool finger_first(void)
     static bool waiting;
     bool down = false;
     for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) down |= lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED;
+    if (arrange.at_once) return arrange.at_once = waiting = false;
     if (!anew || !down || dial.turning || now == S_PLAY || now == S_TOUCH || frozen.on) return waiting = false;
     if (!waiting) since = lv_tick_get();
     waiting = true;
