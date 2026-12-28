@@ -111,7 +111,7 @@ static void orbs(void)
     const float zoom = 1 + .5f * (turn < 7 ? 1 - k : k), wx = sine(a.t * 13) * 26, wy = cosine(a.t * 9) * 20;
     const bool pressed = into < .45f && a.t > 1;
     for (int i = -8; i <= 8; i++) {
-        const float step = 34 * zoom, off = (float) i * step = .342f, c = .94f;
+        const float step = 34 * zoom, off = (float) i * step, s = .342f, c = .94f;
         for (int n = 0; n < 2; n++) {
             const float nx = n ? s : c, ny = n ? c : -s, tx = n ? c : s, ty = n ? -s : c, off_n = off + fmodf((wx * nx + wy * ny) * zoom, step);
             if (fabsf(off_n) > 222) continue;
