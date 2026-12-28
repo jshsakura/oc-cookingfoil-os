@@ -12,6 +12,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "turbo.h"
 #include "app.h"
 #include "chime.h"
 #include "glass.h"
@@ -41,7 +42,8 @@ static char game_path[260], save_path[260];
 static foil_play_layout_t layout;
 static const foil_engine_t *engine;
 static _Atomic int state = FOIL_PLAY_IDLE;
-static _Atomic uint32_t keys, pressed;
+static _Atomic uint32_t keys, pressed, turned; /* turned: the keys that press themselves */
+static foil_turbo_t turbo; /* the game thread's */
 static _Atomic int stat_fps, stat_drawn, stat_us, stat_engine_us;
 
 static uint16_t *picture;
@@ -276,6 +278,8 @@ static void *run(void *unused)
             if (state == FOIL_PLAY_RUNNING || state == FOIL_PLAY_PAUSED) close_game(true);
             foil_shrink_hold(true);
             held = true;
+            turbo = (foil_turbo_t) {0};
+            turned = 0;
             if (open_game()) {
                 finish_command(FOIL_PLAY_RUNNING);
             } else {
@@ -340,6 +344,8 @@ static void *run(void *unused)
         foil_input_t in = {.pad = keys};
         read_touch(&in);
         pressed = in.pad;
+        if (!layout.bare) in.pad = foil_turbo(&turbo, in.pad, engine->frame_us);
+        turned = turbo.on;
         const int64_t engine_began = port_us();
         stored = false;
         const int samples = engine->frame(&in, draw ? picture : NULL, sound);
@@ -462,6 +468,7 @@ foil_play_state_t foil_play_state(void) { return (foil_play_state_t) state; }
 const foil_engine_t *foil_play_engine(void) { return engine; }
 void foil_play_keys(uint32_t pad) { keys = pad; }
 uint32_t foil_play_pressed(void) { return pressed; }
+uint32_t foil_play_turbo(void) { return turned; }
 
 void foil_play_stats(int *fps, int *drawn_percent, int *frame_us)
 {

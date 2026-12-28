@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.2.8" /* every release moves the last number by one; the others move only when the owner says so */
+#define FOIL_VERSION "0.2.9" /* every release moves the last number by one; the others move only when the owner says so */
 /* What a person is shown: a build of one's own also says when it was made, or two of them look the same. */
 #ifdef FOIL_BUILD
 #define FOIL_VERSION_WORDS FOIL_VERSION " (" FOIL_BUILD ")"
@@ -110,6 +110,8 @@ const foil_engine_t *foil_play_engine(void);
 void foil_play_keys(uint32_t pad);
 /* What is pressed right now, by whatever means. */
 uint32_t foil_play_pressed(void);
+/* The keys that press themselves by now (core/turbo.h). */
+uint32_t foil_play_turbo(void);
 /* The picture and the keys are somewhere else from now on; the game goes on. */
 void foil_play_move(const foil_play_layout_t *where);
 /* After any of start, continue and move: the screen round the game is drawn, so it may run. */

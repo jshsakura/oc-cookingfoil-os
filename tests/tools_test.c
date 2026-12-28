@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "turbo.h"
 #include "../core/app.h"
 #include "../core/chats.h"
 #include "../core/chime.h"
@@ -69,6 +70,36 @@ static void came_piece(void *ctx, int x, int y, int w, int h, int from_x, int fr
         }
     }
 }
+/* Presses the game sees of `key` in so many frames of `pad`. */
+static int presses(foil_turbo_t *t, uint32_t pad, int frames, uint32_t key)
+{
+    int n = 0;
+    bool was = false;
+    for (int i = 0; i < frames; i++) {
+        const bool down = foil_turbo(t, pad, 16743) & key;
+        n += down && !was;
+        was = down;
+    }
+    return n;
+}
+
+static void turbo(void)
+{
+    foil_turbo_t t = {0};
+    check(presses(&t, FOIL_PAD_A, 55, FOIL_PAD_A) == 1 && !t.on, "a key held for less than a second is one press");
+    presses(&t, 0, 2, FOIL_PAD_A);
+    presses(&t, FOIL_PAD_A, 65, FOIL_PAD_A);
+    check(t.on == FOIL_PAD_A, "held longer it presses itself");
+    const int alone = presses(&t, 0, 60, FOIL_PAD_A);
+    check(alone >= 9 && alone <= 11, "ten times a second, with the finger gone");
+    check(presses(&t, FOIL_PAD_RIGHT | FOIL_PAD_B, 60, FOIL_PAD_B) == 1 && t.on == FOIL_PAD_A, "the other keys are as ever");
+    check(presses(&t, FOIL_PAD_A, 8, FOIL_PAD_A) == 0 && !t.on, "a tap ends it, and is no press itself");
+    check(presses(&t, 0, 30, FOIL_PAD_A) == 0 && presses(&t, FOIL_PAD_A, 3, FOIL_PAD_A) == 1, "after that a press is a press again");
+    presses(&t, 0, 2, FOIL_PAD_A);
+    check(presses(&t, FOIL_PAD_RIGHT | FOIL_PAD_B, 600, FOIL_PAD_B) == 1 && !t.on, "with a direction held it never begins");
+    check(presses(&t, FOIL_PAD_START, 600, FOIL_PAD_START) == 1, "nor for Start");
+}
+
 static void coming(void)
 {
     static const int places[][2] = {{233, 233}, {20, 233}, {0, 0}, {465, 300}, {301, 77}};
@@ -272,6 +303,7 @@ int main(int argc, char **argv)
 {
     turning();
     coming();
+    turbo();
     chimes(argc > 2 ? argv[2] : NULL);
     chats();
     sound();
