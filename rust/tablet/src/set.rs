@@ -213,7 +213,7 @@ unsafe extern "C" fn ui_tab_settings(s: *const ui_set_t) {
     c.value(fixed!(foil_icon_link), c"Hub", s.hub, go(S_HUB), true);
 
     let mut c = col.group(c"Time and place", 4);
-    c.value(fixed!(foil_icon_cal), c"Date and time", if foil_wifi_state() == FOIL_WIFI_UP { c"Auto" } else { c"" }.as_ptr(), act(A_CLOCK, 0), true);
+    c.value(fixed!(foil_icon_cal), c"Date and time", if foil_settings.ahead != 0 { c"By hand" } else if moment().set { c"Auto" } else { c"Not set yet" }.as_ptr(), act(A_CLOCK, 0), true);
     c.value(fixed!(foil_icon_clock), c"Hours", if foil_settings.ampm { c"AM and PM" } else { c"24 hours" }.as_ptr(), act(A_MARK, 0), false);
     c.value(fixed!(foil_icon_sky), c"Weather for", crate::sky::place().as_ptr(), act(A_REST, 3), true);
     c.value(fixed!(foil_icon_globe), c"Language", s.language, act(A_LANG, 0), false);

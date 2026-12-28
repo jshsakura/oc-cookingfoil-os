@@ -5,5 +5,6 @@
 pub mod paper;
 pub mod play;
 pub mod stage;
+pub mod tank;
 pub mod vinyl;
 pub mod view;

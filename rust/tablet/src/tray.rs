@@ -1,5 +1,5 @@
 //! What can be put on the board: beside it, or over it on a glass that stands, every widget as it will look, with its
-//! name on it. One is drawn across to where it shall be, or tapped, and then it goes where there is room.
+//! name on it, a page of them at a time. One is drawn across to where it shall be, or tapped, and then it goes where there is room.
 
 use core::ffi::c_void;
 
@@ -11,7 +11,12 @@ use crate::lv::*;
 use crate::{stills, widgets};
 
 const GAP: i32 = 12;
-const TILE_H: i32 = 190;
+/// On a page of them.
+const EACH: usize = 6;
+/// At the foot: the page before, which one this is, and the one after.
+const FOOT_H: i32 = 52;
+const KEY_WIDE: i32 = 64;
+const DOT: i32 = 8;
 /// So far a finger goes before it is told whether it pushes the pictures along or takes one.
 const FAR: i32 = 14;
 const MOST: usize = dash::FOILS.len() + dash::OFFERED.len();
@@ -24,9 +29,16 @@ struct Tile {
 }
 static TILES: Kept<[Option<Tile>; MOST]> = Kept::new([None; MOST]);
 static GALLERY: Kept<Obj> = Kept::new(Obj::NONE);
-/// How far it was pushed.
-static PUSHED: Kept<(i32, i32)> = Kept::new((0, 0));
-static WIDE: Kept<i32> = Kept::new(0);
+/// The page that is seen, and how many there are.
+static PAGE: Kept<i32> = Kept::new(0);
+static PAGES: Kept<i32> = Kept::new(1);
+/// A page, wide and high, and a tile on it.
+static LEAF: Kept<(i32, i32)> = Kept::new((1, 1));
+static SIZE: Kept<(i32, i32)> = Kept::new((1, 1));
+/// A key was pressed and its page is still on the way, from here: until they stand elsewhere the dots go by the key.
+static AIM: Kept<Option<i32>> = Kept::new(None);
+/// The dots with the keys either side of them.
+static FOOT: Kept<Obj> = Kept::new(Obj::NONE);
 
 #[derive(Clone, Copy)]
 struct Grab {
@@ -37,10 +49,9 @@ struct Grab {
 static GRAB: Kept<Option<Grab>> = Kept::new(None);
 
 pub fn forget() {
-    let g = GALLERY.replace(Obj::NONE);
-    if !g.is_none() {
-        PUSHED.set(unsafe { (lv_obj_get_scroll_x(g.0), lv_obj_get_scroll_y(g.0)) });
-    }
+    GALLERY.set(Obj::NONE);
+    FOOT.set(Obj::NONE);
+    AIM.set(None);
     TILES.set([None; MOST]);
     GRAB.set(None);
 }
@@ -56,27 +67,37 @@ fn cells_of(kind: Kind) -> (u8, u8) {
 
 pub fn draw(d: &Dash, (x, y, w, h): (i32, i32, i32, i32)) {
     let t = theme();
-    let g = Obj::root().plate(x, y, w, h, t.paper, CARD).flag(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE);
+    let (across, down) = if is_tall() { (3, 2) } else { (2, 3) };
+    let leaf = (w, h - FOOT_H);
+    let (wide, high) = ((w - (across + 1) * GAP) / across, (leaf.1 - down * GAP) / down);
+    LEAF.set(leaf);
+    SIZE.set((wide, high));
+    let g = Obj::root().plate(x, y, leaf.0, leaf.1, t.paper, CARD).flag(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_ONE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE);
     unsafe {
         lv_obj_set_scroll_dir(g.0, if is_tall() { LV_DIR_HOR } else { LV_DIR_VER });
+        if is_tall() { lv_obj_set_scroll_snap_x(g.0, LV_SCROLL_SNAP_START) } else { lv_obj_set_scroll_snap_y(g.0, LV_SCROLL_SNAP_START) }
         lv_obj_set_scrollbar_mode(g.0, LV_SCROLLBAR_MODE_OFF);
     }
     GALLERY.set(g);
-    let wide = if is_tall() { (w - 4 * GAP) / 3 } else { (w - 3 * GAP) / 2 };
-    WIDE.set(wide);
+    let mut leaf_now = Obj::NONE;
     // Those that somebody put here come first: they are few, and what one looks for after fetching them.
     // Of those that nothing was picked for yet one is enough.
     let mut has_spare = false;
     let mut is_offered = |k: Kind| !d.has(k) && widgets::is_here(k) && (!crate::own::is_unset(k) || !core::mem::replace(&mut has_spare, true));
-    let mut tiles = [None; MOST];
+    let (mut tiles, mut pages) = ([None; MOST], 0);
     let shown = dash::FOILS.iter().chain(&dash::OFFERED).copied().filter(|&k| is_offered(k));
     for (n, (tile, kind)) in tiles.iter_mut().zip(shown).enumerate() {
-        let (across, down) = if is_tall() { (n as i32 / 2, n as i32 % 2) } else { (n as i32 % 2, n as i32 / 2) };
-        let b = g.plate(GAP + across * (wide + GAP), GAP + down * (TILE_H + GAP), wide, TILE_H, t.card, CARD).flag(LV_OBJ_FLAG_CLICKABLE);
+        if n % EACH == 0 {
+            let (x, y) = if is_tall() { (pages * leaf.0, 0) } else { (0, pages * leaf.1) };
+            leaf_now = g.plate(x, y, leaf.0, leaf.1, t.paper, 0).opacity(0).flag(LV_OBJ_FLAG_SNAPPABLE).unflag(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+            pages += 1;
+        }
+        let at = (n % EACH) as i32;
+        let b = leaf_now.plate(GAP + at % across * (wide + GAP), GAP + at / across * (high + GAP), wide, high, t.card, CARD).flag(LV_OBJ_FLAG_CLICKABLE);
         b.unflag(LV_OBJ_FLAG_GESTURE_BUBBLE);
         let (image, name) = widgets::face(kind);
         b.icon(image, t.quiet).align(LV_ALIGN_CENTER, 0, -14);
-        let sign = b.plate(8, TILE_H - 44, wide - 16, 36, 0, 12).opacity(185).unflag(LV_OBJ_FLAG_CLICKABLE);
+        let sign = b.plate(8, high - 42, wide - 16, 34, 0, 12).opacity(185).unflag(LV_OBJ_FLAG_CLICKABLE);
         let line = sign.line(name.as_ptr(), bold(20), WHITE, 0, 0, wide - 36).align(LV_ALIGN_CENTER, 0, 0);
         unsafe { lv_obj_set_style_text_align(line.0, LV_TEXT_ALIGN_CENTER, 0) };
         if widgets::is_makers_name(kind, name) {
@@ -92,43 +113,107 @@ pub fn draw(d: &Dash, (x, y, w, h): (i32, i32, i32, i32)) {
         *tile = Some(now);
     }
     TILES.set(tiles);
-    unsafe {
-        lv_obj_update_layout(g.0);
-        let (x, y) = PUSHED.get();
-        if is_tall() { lv_obj_scroll_to_x(g.0, x, false) } else { lv_obj_scroll_to_y(g.0, y.min(lv_obj_get_scroll_y(g.0) + lv_obj_get_scroll_bottom(g.0)).max(0), false) }
+    PAGES.set(pages.max(1));
+    PAGE.set(PAGE.get().clamp(0, PAGES.get() - 1));
+    unsafe { lv_obj_update_layout(g.0) };
+    scroll_to(PAGE.get(), false);
+    draw_foot(x, y + leaf.1, w);
+}
+fn scroll_to(page: i32, is_slow: bool) {
+    let (g, (w, h)) = (GALLERY.get(), LEAF.get());
+    unsafe { if is_tall() { lv_obj_scroll_to_x(g.0, page * w, is_slow) } else { lv_obj_scroll_to_y(g.0, page * h, is_slow) } }
+}
+fn pushed() -> i32 {
+    let g = GALLERY.get();
+    unsafe { if is_tall() { lv_obj_get_scroll_x(g.0) } else { lv_obj_get_scroll_y(g.0) } }
+}
+/// Pages that lie under each other are turned by keys that point up and down.
+fn draw_foot(x: i32, y: i32, w: i32) {
+    let pages = PAGES.get();
+    if pages < 2 {
+        return;
+    }
+    let foot = Obj::root().plate(x, y, w, FOOT_H, theme().paper, 0).opacity(0).unflag(LV_OBJ_FLAG_CLICKABLE);
+    for (n, image) in [fixed!(foil_icon_back), fixed!(foil_icon_next)].into_iter().enumerate() {
+        let k = foot.plate(if n == 0 { GAP } else { w - GAP - KEY_WIDE }, 6, KEY_WIDE, FOOT_H - 8, theme().card, KEY_ROUND);
+        k.flag(LV_OBJ_FLAG_CLICKABLE).on(LV_EVENT_CLICKED, turned, n);
+        let i = k.icon_small(image, theme().ink, KEY_WIDE / 2, 0);
+        if !is_tall() {
+            unsafe { lv_image_set_rotation(i.0, 900) };
+        }
+    }
+    let dots = foot.row(DOT);
+    for _ in 0..pages {
+        dots.plate(0, 0, DOT, DOT, theme().line, PILL);
+    }
+    dots.center();
+    FOOT.set(foot);
+    mark_page();
+}
+/// The dot of the page that is seen, long and in colour, and a quiet key where there is no further page.
+fn mark_page() {
+    let (foot, t, page) = (FOOT.get(), theme(), PAGE.get());
+    let child = |of: Obj, i: i32| Obj(unsafe { lv_obj_get_child(of.0, i) });
+    if foot.is_none() {
+        return;
+    }
+    for (i, can) in [page > 0, page + 1 < PAGES.get()].into_iter().enumerate() {
+        child(child(foot, i as i32), 0).tint(if can { t.ink } else { t.line }, t.ink);
+    }
+    for i in 0..PAGES.get() {
+        let dot = child(child(foot, 2), i).ground(if i == page { accent() } else { t.line });
+        unsafe { lv_obj_set_width(dot.0, if i == page { 3 * DOT } else { DOT }) };
+    }
+}
+unsafe extern "C" fn turned(e: *mut c_void) {
+    let to = PAGE.get() + if lv_event_get_user_data(e) as usize == 0 { -1 } else { 1 };
+    if (0..PAGES.get()).contains(&to) {
+        foil_chime(CHIME_TAP);
+        PAGE.set(to);
+        AIM.set(Some(pushed()));
+        mark_page();
+        scroll_to(to, true);
     }
 }
 /// How large the widget is drawn, and how large its picture is on the tile.
 fn picture_of(kind: Kind) -> ((i32, i32), (i32, i32)) {
     let (w, h) = home::pixels(cells_of(kind));
-    let wide = WIDE.get();
-    let to = if w * TILE_H > h * wide { (wide, h * wide / w) } else { (w * TILE_H / h, TILE_H) };
+    let (wide, high) = SIZE.get();
+    let to = if w * high > h * wide { (wide, h * wide / w) } else { (w * high / h, high) };
     ((w, h), to)
 }
 fn show(t: &Tile) -> bool {
     let (full, to) = picture_of(t.kind);
     let Some(s) = stills::of(t.kind, full, to) else { return false };
     unsafe { lv_obj_delete(lv_obj_get_child(t.obj.0, 0)) }; // the mark that stood for it
-    let o = s.on(t.obj).pos((WIDE.get() - to.0) / 2, (TILE_H - to.1) / 2);
+    let o = s.on(t.obj).pos((SIZE.get().0 - to.0) / 2, (SIZE.get().1 - to.1) / 2);
     unsafe { lv_obj_move_to_index(o.0, 0) };
     true
 }
-/// One picture at a time, those that are seen first.
+/// One picture at a time, those that are seen first, and then those of the page after, so it is there when it is turned to.
 pub fn tick() {
     let g = GALLERY.get();
     if g.is_none() || GRAB.get().is_some_and(|g| !g.ghost.is_none()) {
         return;
     }
-    let area = |o: Obj| {
-        let mut a = lv_area_t { x1: 0, y1: 0, x2: 0, y2: 0 };
-        unsafe { lv_obj_get_coords(o.0, &mut a) };
-        a
-    };
-    let all = area(g);
+    let (far, leaf) = (pushed(), if is_tall() { LEAF.get().0 } else { LEAF.get().1 });
+    let near = ((far + leaf / 2) / leaf).clamp(0, PAGES.get() - 1);
+    let is_still = far % leaf == 0;
+    if let Some(from) = AIM.get() {
+        if near == PAGE.get() || (is_still && far != from) {
+            AIM.set(None);
+        }
+    } else if near != PAGE.get() {
+        PAGE.set(near);
+        mark_page();
+    }
     let tiles = unsafe { &mut *TILES.at() };
-    for t in tiles.iter_mut().flatten().filter(|t| !t.has_picture) {
-        let a = area(t.obj);
-        if a.x2 >= all.x1 && a.x1 <= all.x2 && a.y2 >= all.y1 && a.y1 <= all.y2 {
+    for page in [far / leaf, far / leaf + 1] {
+        if page != far / leaf && is_still && GRAB.get().is_some() {
+            return; // nothing that is not seen yet is drawn under a finger
+        }
+        let first = (page.max(0) as usize * EACH).min(MOST);
+        for t in tiles[first..(first + EACH).min(MOST)].iter_mut().flatten().filter(|t| !t.has_picture) {
             show(t);
             t.has_picture = true; // or there is no room for one, and it keeps its mark
             return;

@@ -83,6 +83,8 @@ void foil_ui_freeze(int hour, int minute, int battery, bool charging)
 }
 
 /* The time of day; `tm_year` stays under 125 while the clock has never been set. */
+time_t ui_clock(void) { return time(NULL) + (time_t) foil_settings.ahead; }
+
 struct tm ui_time(void)
 {
     struct tm tm = {0};
@@ -92,7 +94,7 @@ struct tm ui_time(void)
         tm.tm_min = frozen.minute;
         return tm;
     }
-    const time_t t = time(NULL);
+    const time_t t = ui_clock();
     localtime_r(&t, &tm);
     return tm;
 }

@@ -128,6 +128,11 @@ int port_battery(bool *charging);
 bool port_external_power(void);
 /* Sets the time of day, in seconds since 1970, and keeps it across a restart where the board can. */
 void port_clock_set(int64_t seconds);
+#ifdef FOIL_TABLET
+/* Asks a time server now, when there is a network. port_us() of when one last answered, 0 for never. */
+void port_clock_ask(void);
+int64_t port_clock_came(void);
+#endif
 void port_brightness(int percent);
 /* Screen off and the chip asleep until a key or a touch. Returns once awake. */
 void port_sleep(void);

@@ -12,7 +12,8 @@ use crate::juke::PASTELS;
 use crate::lv::*;
 use crate::paper::Paper;
 
-use crate::play::{self, Hand, Life, Look, Tank};
+use crate::play::{self, Hand, Life, Look};
+use crate::tank::{Shoal, Tank};
 use crate::music;
 use crate::text::Text;
 use crate::view;
@@ -299,6 +300,33 @@ fn has_words(kind: Kind) -> bool {
     matches!(kind, Kind::Wind | Kind::Humid)
 }
 
+/// The tank. What never moves in it and the pictures of the fish are drawn once, and kept while it is asked for in the
+/// same size. Without room for them there is only water.
+fn swimming(p: &mut Paper, tank: &Tank, s: f32) {
+    static KEPT: Kept<(*mut u16, usize, usize)> = Kept::new((core::ptr::null_mut(), 0, 0));
+    let (all, fish) = (p.w * p.h, Shoal::room(p.w, p.h));
+    let (mut px, w, h) = KEPT.get();
+    let is_new = (w, h) != (p.w, p.h) || px.is_null();
+    if is_new {
+        unsafe { foil_big_free(px.cast()) };
+        px = unsafe { foil_big_alloc((all + fish) * 2 + fish) }.cast();
+        KEPT.set((px, p.w, p.h));
+        if px.is_null() {
+            return p.fade(0x3fb6cf, 0x0a3a5e);
+        }
+    }
+    let (bed, mut shoal) = unsafe {
+        (core::slice::from_raw_parts_mut(px, all), Shoal { px: core::slice::from_raw_parts_mut(px.add(all), fish), is: core::slice::from_raw_parts_mut(px.add(all + fish).cast(), fish) })
+    };
+    if is_new {
+        shoal.px.fill(0); // the room comes as it was left
+        shoal.draw(p.w, p.h);
+        Tank::bed(&mut Paper { px: &mut *bed, w: p.w, h: p.h });
+    }
+    p.px.copy_from_slice(bed);
+    tank.draw(p, &shoal, s);
+}
+
 /// `now.finger` counts from the corner of the widget.
 fn draw(toy: &Toy, now: &Now) {
     let (w, h) = (toy.w as usize, toy.h as usize);
@@ -315,7 +343,7 @@ fn draw(toy: &Toy, now: &Now) {
         Kind::Fish => {
             let tank = unsafe { &mut *TANK.0.get() };
             tank.step(toy.w as f32, toy.h as f32, hand, s, now.dt);
-            tank.draw(&mut p, look, s);
+            swimming(&mut p, tank, s);
         }
         Kind::Bars => play::bars(&mut p, look, hand, s, now.is_loud),
         Kind::Wind => play::wind(&mut p, look, hand, s, now.wind),

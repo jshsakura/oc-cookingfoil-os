@@ -96,6 +96,7 @@ extern "C" fn ui_tab_frame(s: screen_t) {
     let (w, h) = screen_size();
     home::forget();
     crate::locks::forget();
+    crate::when::forget();
     juke::forget();
     store::forget();
     game::forget();

@@ -1,110 +1,208 @@
 /*
- * The clock set by hand, for a tablet that has never been on a network. Whatever a network says later wins.
+ * The page of the date and the time: turned by hand, asked from the internet, or from a phone by Bluetooth.
+ *
+ * What is set by hand is kept as how far it is from the clock the networks set. So that one stays right for whatever
+ * needs it (a certificate, the age of a file), nothing a network says later moves the hands back, and asking the
+ * internet again is all it takes to be done with it.
  */
 #include "ui_kit.h"
 
 #ifdef FOIL_TABLET
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 #include "hub.h"
+#include "hub_blue.h"
 #include "port.h"
 #include "zones.h"
 
-enum { YEAR, MONTH, DAY, HOUR, MINUTE, FIELDS, K_SAVE = 100 };
+enum { YEAR, MONTH, DAY, HOUR, MINUTE, FIELDS };
 enum { FIRST_YEAR = 2025, LAST_YEAR = 2060 };
+#define CLOCK_SET 1735689600 /* 2025; a clock before this was never set */
+#define ASK_US (20 * 1000000LL)
+#define AGAIN_US (5 * 1000000LL)
 
 static const ui_app_t ui_app_set;
-static int field[FIELDS];
-static bool is_open; /* false until it has taken over what the clock says now */
+static lv_obj_t *wheel[FIELDS];
+static struct {
+    ui_clock_said_t said;
+    int64_t asked_at, next_at, told; /* when the internet was asked, is asked again; what the phone had said before */
+} ask;
+static bool is_stale;  /* who told the time is another than what is written */
+static int drawn = -1; /* the minute that is shown */
 
-static int most_days(void) { return foil_month_days(field[YEAR], field[MONTH] - 1); }
-
-static void take_over(void)
+static bool is_known(void) { return time(NULL) >= CLOCK_SET; }
+static int most_days(const struct tm *t) { return foil_month_days(t->tm_year + 1900, t->tm_mon); }
+static int first_of(int which) { return which == YEAR ? FIRST_YEAR : which == MONTH || which == DAY ? 1 : 0; }
+static int value_of(const struct tm *t, int which)
 {
-    const struct tm now = ui_time();
-    const bool set = now.tm_year + 1900 >= FIRST_YEAR;
-    const int then[FIELDS] = {set ? now.tm_year + 1900 : 2027, set ? now.tm_mon + 1 : 1, set ? now.tm_mday : 1, set ? now.tm_hour : 12, set ? now.tm_min : 0};
-    for (int i = 0; i < FIELDS; i++) field[i] = then[i];
-    is_open = true;
+    const int of[FIELDS] = {t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min};
+    return of[which];
 }
+
+static void keep(long ahead)
+{
+    if (foil_settings.ahead == ahead) return;
+    foil_settings.ahead = ahead;
+    foil_settings_save();
+}
+
+/* ------------------------------------------------------------------ the wheels */
+
+static void fill(int which, const struct tm *t)
+{
+    static char lines[60 * 12];
+    const int last[FIELDS] = {LAST_YEAR, 12, most_days(t), 23, 59};
+    size_t n = 0;
+    for (int v = first_of(which); v <= last[which]; v++) {
+        const char *end = v < last[which] ? "\n" : "";
+        if (which == HOUR && foil_settings.ampm) n += (size_t) snprintf(lines + n, sizeof lines - n, "%s %d%s", ui_word(v < 12 ? "AM" : "PM"), (v + 11) % 12 + 1, end);
+        else n += (size_t) snprintf(lines + n, sizeof lines - n, which == HOUR || which == MINUTE ? "%02d%s" : "%d%s", v, end);
+    }
+    lv_roller_set_options(wheel[which], lines, LV_ROLLER_MODE_NORMAL);
+}
+
+static struct tm shown(void)
+{
+    struct tm t = ui_time();
+    if (t.tm_year + 1900 < FIRST_YEAR) t = (struct tm) {.tm_year = 127, .tm_mday = 1, .tm_hour = 12};
+    return t;
+}
+
+static void on_wheel(lv_event_t *e)
+{
+    const int which = (int) (intptr_t) lv_event_get_user_data(e);
+    struct tm t = shown();
+    const int to = first_of(which) + (int) lv_roller_get_selected(wheel[which]);
+    int *const at[FIELDS] = {&t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min};
+    const int was_days = most_days(&t);
+    const bool was_ahead = foil_settings.ahead != 0;
+    *at[which] = which == YEAR ? to - 1900 : which == MONTH ? to - 1 : to;
+    if (t.tm_mday > most_days(&t)) t.tm_mday = most_days(&t);
+    if (which == HOUR || which == MINUTE) t.tm_sec = 0;
+    t.tm_isdst = -1;
+    const int64_t want = (int64_t) mktime(&t);
+    if (is_known()) keep((long) (want - (int64_t) time(NULL)));
+    else port_clock_set(want), keep(0);
+    if (most_days(&t) != was_days) fill(DAY, &t);
+    lv_roller_set_selected(wheel[DAY], (uint32_t) t.tm_mday - 1, LV_ANIM_OFF);
+    if (ask.said != UI_CLOCK_QUIET || was_ahead != (foil_settings.ahead != 0)) is_stale = true; /* not from within the wheel */
+    ask.said = UI_CLOCK_QUIET;
+    drawn = ui_time().tm_min;
+    ui_tab_clock_face();
+}
+
+static void on_gone(lv_event_t *e) { wheel[(int) (intptr_t) lv_event_get_user_data(e)] = NULL; }
+
+/* In pixels, wherever the stage stands. */
+void ui_clock_wheel(lv_obj_t *on, int which, int x, int y, int w, int h)
+{
+    const struct tm t = shown();
+    lv_obj_t *r = wheel[which] = lv_roller_create(on);
+    fill(which, &t);
+    lv_obj_set_pos(r, x, y);
+    lv_obj_set_width(r, w);
+    lv_obj_set_style_bg_opa(r, 0, 0);
+    lv_obj_set_style_border_width(r, 0, 0);
+    lv_obj_set_style_text_font(r, &foil_bold_25, 0);
+    lv_obj_set_style_text_color(r, lv_color_hex(ui.T->quiet), 0);
+    lv_obj_set_style_text_align(r, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_line_space(r, 26, 0);
+    lv_obj_set_style_text_color(r, lv_color_hex(ui.T->ink), LV_PART_SELECTED);
+    lv_obj_set_style_text_font(r, &foil_bold_25, LV_PART_SELECTED);
+    lv_obj_set_style_bg_opa(r, 0, LV_PART_SELECTED);
+    lv_obj_set_style_anim_duration(r, 200, 0);
+    lv_obj_set_height(r, h);
+    lv_obj_remove_flag(r, (lv_obj_flag_t) (LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN));
+    lv_roller_set_selected(r, (uint32_t) (value_of(&t, which) - first_of(which)), LV_ANIM_OFF);
+    lv_obj_add_event_cb(r, on_wheel, LV_EVENT_VALUE_CHANGED, (void *) (intptr_t) which);
+    lv_obj_add_event_cb(r, on_gone, LV_EVENT_DELETE, (void *) (intptr_t) which);
+}
+
+/* ------------------------------------------------------------------ asking for it */
 
 static void set_key(int key)
 {
-    if (key == K_SAVE) {
-        struct tm at = {.tm_year = field[YEAR] - 1900, .tm_mon = field[MONTH] - 1, .tm_mday = field[DAY], .tm_hour = field[HOUR], .tm_min = field[MINUTE], .tm_isdst = -1};
-        port_clock_set((int64_t) mktime(&at));
-        is_open = false;
-        ui_go(S_MENU);
-        return;
+    switch (key) {
+    case UI_CLOCK_NET:
+        keep(0);
+        foil_net_use();
+        ask.asked_at = port_us(), ask.next_at = ask.asked_at + AGAIN_US;
+        ask.said = UI_CLOCK_ASKING;
+        port_clock_ask();
+        break;
+    case UI_CLOCK_PHONE:
+        if (foil_blue_state() == FOIL_BLUE_NONE) {
+            ask.said = UI_CLOCK_NO_BLUE;
+            break;
+        }
+        keep(0);
+        ask.told = foil_blue_told();
+        ask.said = foil_blue_known() ? UI_CLOCK_CALLING : UI_CLOCK_PAIRING;
+        foil_blue_known() ? foil_blue_ask() : foil_blue_pair();
+        break;
+    case UI_CLOCK_FORGET:
+        foil_blue_forget();
+        ask.said = UI_CLOCK_QUIET;
+        break;
+    case UI_CLOCK_STOP:
+        if (ask.said == UI_CLOCK_PAIRING || ask.said == UI_CLOCK_CALLING) foil_blue_stop();
+        ask.said = UI_CLOCK_QUIET;
+        break;
+    case UI_CLOCK_HOURS:
+        foil_settings.ampm = !foil_settings.ampm;
+        foil_settings_save();
+        break;
+    default: return;
     }
-    if (key < 0 || key >= FIELDS * 2) return;
-    /* Two keys to a field: the even one goes up. Every field goes round at its ends. */
-    const int which = key / 2, by = key % 2 ? -1 : 1;
-    const int first[FIELDS] = {FIRST_YEAR, 1, 1, 0, 0}, last[FIELDS] = {LAST_YEAR, 12, most_days(), 23, 59};
-    const int next = field[which] + by;
-    field[which] = next > last[which] ? first[which] : next < first[which] ? last[which] : next;
-    if (field[DAY] > most_days()) field[DAY] = most_days();
     ui_again();
 }
 
-/* A network keeps it right by itself: then there is nothing to set, and what is set by hand would not last. */
-static bool is_kept(void) { return foil_wifi_state() == FOIL_WIFI_UP && ui_time().tm_year + 1900 >= FIRST_YEAR; }
-static int drawn = -1;
-
-static void kept_screen(void)
+static void listen(void)
 {
-    static const char *const DAYS[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-    const struct tm now = ui_time();
-    char words[64];
-    drawn = now.tm_min;
-    snprintf(words, sizeof words, "%d:%02d", now.tm_hour, now.tm_min);
-    lv_obj_align(ui_text(ui.root, words, ui_font(96), ui.T->ink), LV_ALIGN_CENTER, 0, P(-54));
-    snprintf(words, sizeof words, "%d. %d. %d. (%s)", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, ui_word(DAYS[now.tm_wday]));
-    lv_obj_align(ui_text(ui.root, words, &foil_bold_25, ui.T->ink), LV_ALIGN_CENTER, 0, P(22));
-    lv_obj_t *row = ui_group(ui.root, 8);
-    ui_icon(row, &foil_icon_wifi, ui.T->good);
-    ui_text(row, "Set by itself over the internet", &foil_text_20, ui.T->quiet);
-    lv_obj_align(row, LV_ALIGN_CENTER, 0, P(74));
+    const int64_t now = port_us();
+    const ui_clock_said_t was = ask.said;
+    if (was == UI_CLOCK_ASKING) {
+        if (port_clock_came() >= ask.asked_at) ask.said = UI_CLOCK_BY_NET;
+        else if (now - ask.asked_at > ASK_US) ask.said = foil_wifi_state() == FOIL_WIFI_UP ? UI_CLOCK_NO_ANSWER : UI_CLOCK_NO_NET;
+        else if (now > ask.next_at) ask.next_at = now + AGAIN_US, foil_net_use(), port_clock_ask();
+    } else if (was == UI_CLOCK_PAIRING || was == UI_CLOCK_CALLING) {
+        const foil_blue_state_t is = foil_blue_state();
+        if (foil_blue_told() != ask.told) ask.said = UI_CLOCK_BY_PHONE;
+        else if (is != FOIL_BLUE_PAIRING && is != FOIL_BLUE_ASKING) ask.said = UI_CLOCK_NO_PHONE;
+    }
+    if (ask.said != was) ui_again();
 }
 
 static void set_tick(bool showing)
 {
-    static bool was;
     if (!showing) return;
-    const bool kept = is_kept();
-    if (kept != was || (kept && ui_time().tm_min != drawn)) was = kept, ui_again();
+    listen();
+    if (is_stale && lv_indev_get_state(lv_indev_get_next(NULL)) != LV_INDEV_STATE_PRESSED) {
+        is_stale = false;
+        ui_again();
+        return;
+    }
+    const struct tm now = ui_time();
+    if (now.tm_min == drawn || lv_indev_get_state(lv_indev_get_next(NULL)) == LV_INDEV_STATE_PRESSED) return;
+    drawn = now.tm_min;
+    for (int i = 0; i < FIELDS; i++) {
+        if (wheel[i] && now.tm_year + 1900 >= FIRST_YEAR) lv_roller_set_selected(wheel[i], (uint32_t) (value_of(&now, i) - first_of(i)), LV_ANIM_ON);
+    }
+    ui_tab_clock_face();
 }
 
 static void set_screen(void)
 {
-    enum { KEY = 58 };
-    const int WIDE = ui_tall() ? 78 : 104, STEP = ui_tall() ? 84 : 114, LEFT = (466 - STEP * FIELDS + STEP - WIDE) / 2;
-    static const char *const NAMES[FIELDS] = {"Year", "Month", "Day", "Hour", "Minute"};
-    if (!is_open) take_over();
-    ui_head("Date and time");
-    if (is_kept()) return kept_screen();
-    for (int i = 0; i < FIELDS; i++) {
-        const int x = LEFT + i * STEP;
-        char words[8];
-        lv_obj_t *card = ui_box(ui.root, x, 72, WIDE, 246, ui.T->card, 24);
-        ui_press(card, ui.T->card, ACT(A_TOOL, -1));
-        lv_obj_align(ui_text(card, NAMES[i], &foil_text_20, ui.T->quiet), LV_ALIGN_TOP_MID, 0, P(70));
-        snprintf(words, sizeof words, i == YEAR ? "%d" : "%02d", field[i]);
-        lv_obj_align(ui_text(card, words, ui_font(ui_tall() ? 28 : 34), ui.T->ink), LV_ALIGN_CENTER, 0, P(12));
-        for (int down = 0; down < 2; down++) {
-            lv_obj_t *key = ui_box(card, 8, down ? 246 - KEY - 8 : 8, WIDE - 16, KEY, ui.T->line, 20);
-            ui_press(key, BUTTER, ACT(A_TOOL, i * 2 + down));
-            lv_obj_center(ui_text(key, down ? "-" : "+", ui_font(30), ui.T->ink));
-        }
-    }
-    ui_lead(&foil_icon_check);
-    ui_button(128, 336, 210, 60, "Save", ACT(A_TOOL, K_SAVE));
+    drawn = ui_time().tm_min;
+    const ui_clock_t c = {.said = ask.said, .is_known = is_known(), .is_by_hand = foil_settings.ahead != 0, .has_phone = foil_blue_known(), .phone_finds = foil_blue_name()};
+    ui_tab_clock(&c);
 }
 
 void ui_clock_ask(void)
 {
-    is_open = false;
+    ask.said = UI_CLOCK_QUIET;
     ui_app_show(&ui_app_set);
 }
 

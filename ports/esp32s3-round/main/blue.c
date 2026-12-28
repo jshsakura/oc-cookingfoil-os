@@ -1,5 +1,5 @@
 /*
- * The round board's side of port_blue.h. The device is the accessory a phone finds, and at the
+ * Both boards' side of port_blue.h. The device is the accessory a phone finds, and at the
  * same time the one that reads: an iPhone that is paired keeps the time where any accessory can
  * ask for it (the Current Time Service). An iPhone lists the device in its own settings, and
  * comes back to it by itself, because the device says it is after the phone's notifications.
@@ -30,6 +30,11 @@
 #define ASK_AGAIN_US 2000000
 
 void ble_store_config_init(void);
+#if CONFIG_IDF_TARGET_ESP32P4
+/* The tablet's radio is a chip of its own that also listens for game pads: pad.c wakes it, once, and it stays. */
+bool pad_stack(void);
+#define PHONE "phone" /* pads are bonded too, so the phone is written down by itself */
+#endif
 
 static bool on, pairing;
 static uint8_t address_type;
@@ -47,7 +52,11 @@ const char *port_blue_name(void)
     static char name[24];
     if (!name[0]) {
         uint8_t mac[6] = {0};
+#if CONFIG_IDF_TARGET_ESP32P4
+        esp_efuse_mac_get_default(mac);
+#else
         esp_read_mac(mac, ESP_MAC_BT);
+#endif
         snprintf(name, sizeof name, "CookingFoil-%02X%02X", mac[4], mac[5]);
     }
     return name;
@@ -66,6 +75,38 @@ static bool storage(void)
 /* Where NimBLE keeps the phones it knows. */
 #define BONDS "nimble_bond"
 
+#if CONFIG_IDF_TARGET_ESP32P4
+static bool phone_kept(ble_addr_t *who)
+{
+    nvs_handle_t h;
+    size_t size = sizeof *who;
+    if (!storage() || nvs_open(PHONE, NVS_READONLY, &h) != ESP_OK) return false;
+    const bool has = nvs_get_blob(h, "who", who, &size) == ESP_OK && size == sizeof *who;
+    nvs_close(h);
+    return has;
+}
+static void phone_keep(const ble_addr_t *who)
+{
+    nvs_handle_t h;
+    if (!storage() || nvs_open(PHONE, NVS_READWRITE, &h) != ESP_OK) return;
+    if (who) nvs_set_blob(h, "who", who, sizeof *who);
+    else nvs_erase_key(h, "who");
+    nvs_commit(h);
+    nvs_close(h);
+}
+bool port_blue_paired(void)
+{
+    ble_addr_t who;
+    return phone_kept(&who);
+}
+void port_blue_forget(void)
+{
+    ble_addr_t who;
+    if (!phone_kept(&who)) return;
+    if (pad_stack()) ble_store_util_delete_peer(&who);
+    phone_keep(NULL);
+}
+#else
 bool port_blue_paired(void)
 {
     if (!storage()) return false;
@@ -88,6 +129,7 @@ void port_blue_forget(void)
     nvs_commit(h);
     nvs_close(h);
 }
+#endif
 
 /* ------------------------------------------------------------------ asking the time */
 
@@ -206,6 +248,9 @@ static int on_gap(struct ble_gap_event *event, void *arg)
         if (ble_gap_conn_find(event->enc_change.conn_handle, &link)) break;
         /* Pairing asks for no number, so a phone that is not known gets in only while its owner lets it. */
         if (event->enc_change.status || (!pairing && !link.sec_state.bonded)) ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+#if CONFIG_IDF_TARGET_ESP32P4
+        else if (pairing) phone_keep(&link.peer_id_addr);
+#endif
         break;
     case BLE_GAP_EVENT_REPEAT_PAIRING:
         /* The phone forgot the device. It may start over, but again only while it is let in. */
@@ -243,12 +288,14 @@ static void on_sync(void)
     show();
 }
 
+#if !CONFIG_IDF_TARGET_ESP32P4
 static void host(void *unused)
 {
     (void) unused;
     nimble_port_run();
     nimble_port_freertos_deinit();
 }
+#endif
 
 static void room(const char *when)
 {
@@ -261,6 +308,17 @@ bool port_blue_begin(bool with_pairing)
     if (on) port_blue_end();
     room("before");
     if (!storage()) return false;
+#if CONFIG_IDF_TARGET_ESP32P4
+    if (!pad_stack()) return false;
+    pairing = with_pairing;
+    atomic_store(&link_now, BLE_HS_CONN_HANDLE_NONE);
+    atomic_store(&asking, false);
+    atomic_store(&answered, false);
+    ask_at = 0;
+    on = true;
+    on_sync();
+    return true;
+#else
     const esp_err_t err = nimble_port_init();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "the radio did not start: %d", err);
@@ -286,6 +344,7 @@ bool port_blue_begin(bool with_pairing)
     nimble_port_freertos_init(host);
     room("on");
     return true;
+#endif
 }
 
 void port_blue_end(void)
@@ -299,7 +358,9 @@ void port_blue_end(void)
         ble_gap_terminate((uint16_t) conn, BLE_ERR_REM_USER_CONN_TERM);
         for (int i = 0; i < 20 && atomic_load(&link_now) != BLE_HS_CONN_HANDLE_NONE; i++) vTaskDelay(pdMS_TO_TICKS(25));
     }
+#if !CONFIG_IDF_TARGET_ESP32P4
     if (nimble_port_stop() == 0) nimble_port_deinit();
     else ESP_LOGE(TAG, "the radio did not stop");
+#endif
     room("off");
 }

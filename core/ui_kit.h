@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include <time.h>
 #include <stdint.h>
 
 #include "app.h"
@@ -343,6 +344,7 @@ void ui_on_action(lv_event_t *e);
 screen_t ui_now(void);
 screen_t ui_building(void); /* the screen that is being drawn; ui_now() is the one before it until then */
 struct tm ui_time(void);
+time_t ui_clock(void); /* seconds since 1970 as the person has the clock: use it for whatever is told or rung */
 /* The same for the Rust screens: struct tm differs from one C library to the next. */
 typedef struct {
     bool set; /* false until the clock has been set */
@@ -572,6 +574,18 @@ void ui_tab_lock(bool choosing, void *action);
 void ui_tab_lock_tick(void);
 int ui_tab_lock_count(void);
 bool ui_app_setting(void); /* the page of the date and time is shown */
+/* The page of the date and the time: ui_app_set.c knows, the tablet draws. */
+typedef enum { UI_CLOCK_QUIET, UI_CLOCK_ASKING, UI_CLOCK_BY_NET, UI_CLOCK_NO_ANSWER, UI_CLOCK_NO_NET,
+    UI_CLOCK_PAIRING, UI_CLOCK_CALLING, UI_CLOCK_BY_PHONE, UI_CLOCK_NO_PHONE, UI_CLOCK_NO_BLUE } ui_clock_said_t;
+enum { UI_CLOCK_NET, UI_CLOCK_PHONE, UI_CLOCK_FORGET, UI_CLOCK_STOP, UI_CLOCK_HOURS }; /* its keys */
+typedef struct {
+    ui_clock_said_t said;
+    bool is_known, is_by_hand, has_phone;
+    const char *phone_finds; /* what a phone lists the device as */
+} ui_clock_t;
+void ui_tab_clock(const ui_clock_t *c);
+void ui_tab_clock_face(void); /* only what the time says */
+void ui_clock_wheel(lv_obj_t *on, int which, int x, int y, int w, int h); /* the year, month, day, hour, minute */
 void ui_tab_sound(int n); /* of an A_DASH press */
 /* The file server: its address while it is on, and what to say under it. */
 void ui_tab_server(const char *address, const char *head, const char *words, const char *count, const char *key, void *action, bool on);

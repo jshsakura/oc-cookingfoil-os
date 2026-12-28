@@ -289,6 +289,11 @@ pub const LV_SCROLLBAR_MODE_ON: lv_scrollbar_mode_t = 1;
 pub const LV_SCROLLBAR_MODE_ACTIVE: lv_scrollbar_mode_t = 2;
 pub const LV_SCROLLBAR_MODE_AUTO: lv_scrollbar_mode_t = 3;
 pub type lv_scrollbar_mode_t = core::ffi::c_uint;
+pub const LV_SCROLL_SNAP_NONE: lv_scroll_snap_t = 0;
+pub const LV_SCROLL_SNAP_START: lv_scroll_snap_t = 1;
+pub const LV_SCROLL_SNAP_END: lv_scroll_snap_t = 2;
+pub const LV_SCROLL_SNAP_CENTER: lv_scroll_snap_t = 3;
+pub type lv_scroll_snap_t = core::ffi::c_uint;
 pub const LV_PART_MAIN: lv_part_t = 0;
 pub const LV_PART_SCROLLBAR: lv_part_t = 65536;
 pub const LV_PART_INDICATOR: lv_part_t = 131072;
@@ -613,6 +618,7 @@ pub struct foil_settings_t {
     pub palette: core::ffi::c_int,
     pub city: core::ffi::c_int,
     pub lang: core::ffi::c_int,
+    pub ahead: core::ffi::c_long,
     pub touch: [core::ffi::c_int; 4usize],
     pub wifi: core::ffi::c_int,
     pub turn: core::ffi::c_int,
@@ -837,8 +843,34 @@ pub struct ui_set_t {
     pub mark: [u32; 8usize],
     pub light_by_itself: bool,
 }
-pub const UI_ARRANGED: _bindgen_ty_24 = 99;
+pub const UI_CLOCK_QUIET: ui_clock_said_t = 0;
+pub const UI_CLOCK_ASKING: ui_clock_said_t = 1;
+pub const UI_CLOCK_BY_NET: ui_clock_said_t = 2;
+pub const UI_CLOCK_NO_ANSWER: ui_clock_said_t = 3;
+pub const UI_CLOCK_NO_NET: ui_clock_said_t = 4;
+pub const UI_CLOCK_PAIRING: ui_clock_said_t = 5;
+pub const UI_CLOCK_CALLING: ui_clock_said_t = 6;
+pub const UI_CLOCK_BY_PHONE: ui_clock_said_t = 7;
+pub const UI_CLOCK_NO_PHONE: ui_clock_said_t = 8;
+pub const UI_CLOCK_NO_BLUE: ui_clock_said_t = 9;
+pub type ui_clock_said_t = core::ffi::c_uint;
+pub const UI_CLOCK_NET: _bindgen_ty_24 = 0;
+pub const UI_CLOCK_PHONE: _bindgen_ty_24 = 1;
+pub const UI_CLOCK_FORGET: _bindgen_ty_24 = 2;
+pub const UI_CLOCK_STOP: _bindgen_ty_24 = 3;
+pub const UI_CLOCK_HOURS: _bindgen_ty_24 = 4;
 pub type _bindgen_ty_24 = core::ffi::c_uint;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct ui_clock_t {
+    pub said: ui_clock_said_t,
+    pub is_known: bool,
+    pub is_by_hand: bool,
+    pub has_phone: bool,
+    pub phone_finds: *const core::ffi::c_char,
+}
+pub const UI_ARRANGED: _bindgen_ty_25 = 99;
+pub type _bindgen_ty_25 = core::ffi::c_uint;
 pub const SKY_CLEAR: foil_sky_t = 0;
 pub const SKY_NIGHT: foil_sky_t = 1;
 pub const SKY_PARTLY: foil_sky_t = 2;
@@ -848,11 +880,11 @@ pub const SKY_RAIN: foil_sky_t = 5;
 pub const SKY_SNOW: foil_sky_t = 6;
 pub const SKY_STORM: foil_sky_t = 7;
 pub type foil_sky_t = core::ffi::c_uint;
-pub const FOIL_HOURS: _bindgen_ty_25 = 4;
-pub const FOIL_CITIES: _bindgen_ty_25 = 12;
-pub const FOIL_DAY_HOURS: _bindgen_ty_25 = 24;
-pub const FOIL_DAYS: _bindgen_ty_25 = 7;
-pub type _bindgen_ty_25 = core::ffi::c_uint;
+pub const FOIL_HOURS: _bindgen_ty_26 = 4;
+pub const FOIL_CITIES: _bindgen_ty_26 = 12;
+pub const FOIL_DAY_HOURS: _bindgen_ty_26 = 24;
+pub const FOIL_DAYS: _bindgen_ty_26 = 7;
+pub type _bindgen_ty_26 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct foil_weather_hour_t {
@@ -935,6 +967,8 @@ unsafe extern "C" {
     pub fn lv_obj_set_ext_click_area(obj: *mut lv_obj_t, size: i32);
     pub fn lv_obj_set_scrollbar_mode(obj: *mut lv_obj_t, mode: lv_scrollbar_mode_t);
     pub fn lv_obj_set_scroll_dir(obj: *mut lv_obj_t, dir: lv_dir_t);
+    pub fn lv_obj_set_scroll_snap_x(obj: *mut lv_obj_t, align: lv_scroll_snap_t);
+    pub fn lv_obj_set_scroll_snap_y(obj: *mut lv_obj_t, align: lv_scroll_snap_t);
     pub fn lv_obj_get_scroll_x(obj: *const lv_obj_t) -> i32;
     pub fn lv_obj_get_scroll_y(obj: *const lv_obj_t) -> i32;
     pub fn lv_obj_get_scroll_bottom(obj: *const lv_obj_t) -> i32;
@@ -1025,6 +1059,7 @@ unsafe extern "C" {
     pub fn lv_obj_has_flag(obj: *const lv_obj_t, f: lv_obj_flag_t) -> bool;
     pub fn lv_image_create(parent: *mut lv_obj_t) -> *mut lv_obj_t;
     pub fn lv_image_set_src(obj: *mut lv_obj_t, src: *const core::ffi::c_void);
+    pub fn lv_image_set_rotation(obj: *mut lv_obj_t, angle: i32);
     pub fn lv_image_set_scale(obj: *mut lv_obj_t, zoom: u32);
     pub fn lv_image_set_inner_align(obj: *mut lv_obj_t, align: lv_image_align_t);
     pub fn lv_image_get_src_width(obj: *mut lv_obj_t) -> i32;
@@ -1468,6 +1503,14 @@ unsafe extern "C" {
     pub fn ui_year() -> core::ffi::c_int;
     pub fn ui_second() -> core::ffi::c_int;
     pub fn ui_app_setting() -> bool;
+    pub fn ui_clock_wheel(
+        on: *mut lv_obj_t,
+        which: core::ffi::c_int,
+        x: core::ffi::c_int,
+        y: core::ffi::c_int,
+        w: core::ffi::c_int,
+        h: core::ffi::c_int,
+    );
     pub fn ui_tab_piece(
         on: *mut lv_obj_t,
         ring: core::ffi::c_int,

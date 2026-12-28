@@ -218,6 +218,9 @@ void port_mic_close(void)
 int port_battery(bool *charging) { *charging = false; return 82; }
 bool port_external_power(void) { return true; }
 void port_clock_set(int64_t seconds) { (void) seconds; }
+static int64_t clock_came;
+void port_clock_ask(void) { clock_came = port_us(); } /* the computer keeps its own */
+int64_t port_clock_came(void) { return clock_came; }
 void port_brightness(int percent) { (void) percent; }
 void port_sleep(void) {}
 void port_wake_at(int64_t us) { (void) us; }

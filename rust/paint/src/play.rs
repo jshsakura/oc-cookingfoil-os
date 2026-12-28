@@ -1,4 +1,4 @@
-//! Pictures that answer a finger: a tank of fish, cells to draw, stars, bars, water, a vane, eyes, dice and a
+//! Pictures that answer a finger: cells to draw, stars, bars, water, a vane, eyes, dice and a
 //! coin. Each is told how much time went by and where the finger is, and nothing else moves it.
 
 use crate::paper::Paper;
@@ -238,167 +238,6 @@ pub fn eyes(p: &mut Paper, hand: &Hand, finger: Option<(f32, f32)>, s: f32) {
     }
 }
 
-const FISH: usize = 7;
-const BUBBLES: usize = 12;
-const CRUMBS: usize = 6;
-const POP: f32 = 0.3;
-#[derive(Clone, Copy)]
-struct Swimmer {
-    x: f32,
-    y: f32,
-    vx: f32,
-    vy: f32,
-    /// -1 looks left, 1 right; in between it is turning.
-    way: f32,
-    size: f32,
-    /// It has just eaten: 1 and then less.
-    fed: f32,
-}
-#[derive(Clone, Copy)]
-struct Bubble {
-    x: f32,
-    y: f32,
-    r: f32,
-    /// Seconds since it burst; below zero it has not.
-    burst: f32,
-}
-/// What swims in the tank. A tap drops a crumb they race for or bursts a bubble; a finger that stays has them
-/// all around it.
-pub struct Tank {
-    w: f32,
-    h: f32,
-    fish: [Swimmer; FISH],
-    bubbles: [Bubble; BUBBLES],
-    crumbs: [Option<(f32, f32)>; CRUMBS],
-    next: usize,
-    born: u32,
-}
-impl Tank {
-    pub const NEW: Tank = Tank {
-        w: 0.0,
-        h: 0.0,
-        fish: [Swimmer { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, way: 1.0, size: 0.0, fed: 0.0 }; FISH],
-        bubbles: [Bubble { x: 0.0, y: 0.0, r: 0.0, burst: -1.0 }; BUBBLES],
-        crumbs: [None; CRUMBS],
-        next: 0,
-        born: 0,
-    };
-
-    fn fill(&mut self, w: f32, h: f32) {
-        *self = Tank { w, h, ..Tank::NEW };
-        let size = h.min(w * 0.8);
-        for (i, f) in (0..).zip(&mut self.fish) {
-            *f = Swimmer { x: w * chance(i + 21), y: h * (0.15 + 0.65 * chance(i + 31)), size: size * (0.045 + 0.045 * chance(i + 11)), ..*f };
-        }
-        for i in 0..BUBBLES {
-            self.bubbles[i] = self.fresh_bubble();
-            self.bubbles[i].y = h * chance(i as u32 + 40);
-        }
-    }
-    fn fresh_bubble(&mut self) -> Bubble {
-        self.born = self.born.wrapping_add(3);
-        let r = 3.0 + 7.0 * chance(self.born);
-        Bubble { x: self.w * chance(self.born + 1), y: self.h + r * 2.0 + 60.0 * chance(self.born + 2), r, burst: -1.0 }
-    }
-
-    fn tap(&mut self, x: f32, y: f32) {
-        let hit = self.bubbles.iter_mut().find(|b| {
-            let (dx, dy) = (b.x - x, b.y - y);
-            b.burst < 0.0 && root(dx * dx + dy * dy) < b.r + 14.0
-        });
-        if let Some(b) = hit {
-            b.burst = 0.0;
-            return;
-        }
-        self.crumbs[self.next] = Some((x, y));
-        self.next = (self.next + 1) % CRUMBS;
-    }
-
-    pub fn step(&mut self, w: f32, h: f32, hand: &Hand, s: f32, dt: f32) {
-        if (self.w, self.h) != (w, h) {
-            self.fill(w, h);
-        }
-        if hand.is_new {
-            self.tap(hand.x, hand.y);
-        }
-        for i in 0..BUBBLES {
-            let mut b = self.bubbles[i];
-            b.y -= (16.0 + b.r * 4.0) * dt;
-            if b.burst >= 0.0 {
-                b.burst += dt;
-            }
-            self.bubbles[i] = if b.y < -b.r || b.burst > POP { self.fresh_bubble() } else { b };
-        }
-        for c in &mut self.crumbs {
-            *c = c.map(|(x, y)| (x, y + 26.0 * dt)).filter(|c| c.1 < h);
-        }
-        for (i, f) in (0u32..).zip(&mut self.fish) {
-            let off = |(x, y): (f32, f32)| root((x - f.x) * (x - f.x) + (y - f.y) * (y - f.y));
-            let crumb = (0..CRUMBS).filter_map(|n| self.crumbs[n].map(|c| (n, c))).min_by(|a, b| off(a.1).total_cmp(&off(b.1)));
-            let (to, fast) = if let Some((n, c)) = crumb {
-                if off(c) < f.size * 1.4 {
-                    self.crumbs[n] = None;
-                    f.fed = 1.0;
-                }
-                (c, 200.0)
-            } else if hand.is_down {
-                let (a, r) = (s * 70.0 + i as f32 * 360.0 / FISH as f32, 30.0 + 7.0 * i as f32);
-                ((hand.x + r * cos(a), hand.y + r * sin(a)), 260.0)
-            } else {
-                let leg = (s * 0.17 + chance(i)) as u32 * 31 + i;
-                ((w * (0.08 + 0.84 * chance(leg)), h * (0.12 + 0.68 * chance(leg + 77))), 34.0 + 30.0 * chance(i + 5))
-            };
-            let to = (to.0.clamp(f.size, (w - f.size).max(f.size)), to.1.clamp(f.size, (h - f.size).max(f.size)));
-            let far = off(to).max(1.0);
-            let speed = fast.min(far * 3.0);
-            let near = (dt * 4.0).min(1.0);
-            f.vx += ((to.0 - f.x) / far * speed - f.vx) * near;
-            f.vy += ((to.1 - f.y) / far * speed - f.vy) * near;
-            f.x += f.vx * dt;
-            f.y += f.vy * dt;
-            if f.vx.abs() > 8.0 {
-                f.way += (f.vx.signum() - f.way) * (dt * 9.0).min(1.0);
-            }
-            f.fed = (f.fed - dt * 1.4).max(0.0);
-        }
-    }
-
-    pub fn draw(&self, p: &mut Paper, look: &Look, s: f32) {
-        let (w, h) = (self.w, self.h);
-        p.fade(0x2f86a8, 0x0f2f48);
-        for i in 0..(w / 60.0) as u32 {
-            let x = 24.0 + i as f32 * 60.0 + 20.0 * chance(i);
-            let bend = 9.0 * sin(s * 60.0 + i as f32 * 70.0);
-            p.line((x, h), (x + bend, h - h * (0.14 + 0.2 * chance(i + 3))), 9.0, if i % 2 == 0 { 0x3f9c7a } else { 0x5fb98c });
-        }
-        for b in &self.bubbles {
-            if b.burst >= 0.0 {
-                p.ring((b.x, b.y), b.r + 60.0 * b.burst, 3.0 * (1.0 - b.burst / POP).max(0.2), 1.0, 0xdff2fa);
-                continue;
-            }
-            p.veil(b.x, b.y, b.r, 0xdff2fa, 0.4);
-            p.disc(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.22, WHITE);
-        }
-        for (x, y) in self.crumbs.iter().flatten() {
-            p.disc(*x, *y, 4.0, BUTTER);
-        }
-        for (i, f) in self.fish.iter().enumerate() {
-            let size = f.size * (1.0 + 0.35 * f.fed);
-            let way = if f.way.abs() < 0.3 { if f.way < 0.0 { -0.3 } else { 0.3 } } else { f.way };
-            let (x, y) = (f.x, f.y + 4.0 * sin(s * 80.0 + i as f32 * 90.0));
-            let color = look.pastels[(i * 2 + 1) % look.pastels.len()];
-            let hurry = (f.vx.abs() + f.vy.abs()).min(240.0) / 240.0;
-            let flap = size * (0.4 + 0.3 * hurry) * sin(s * 620.0 + i as f32 * 40.0);
-            for up in [-1.0, 1.0] {
-                p.line((x - way * size, y), (x - way * size * 2.6, y + up * size * 0.8 + flap), size * 0.55, color);
-            }
-            p.line((x - way * size * 0.9, y), (x + way * size * 0.9, y), size * 1.7, color);
-            p.line((x - way * size * 0.2, y - size * 0.4), (x - way * size * 0.2, y + size * 0.4), size * 0.4, WHITE);
-            p.disc(x + way * size * 1.05, y - size * 0.2, size * 0.2, INK);
-        }
-    }
-}
-
 /// They jump while a song plays and only breathe while none does; near a finger they reach up to it.
 pub fn bars(p: &mut Paper, look: &Look, hand: &Hand, s: f32, is_loud: bool) {
     let (w, h) = (p.w as f32, p.h as f32);
@@ -542,34 +381,6 @@ mod tests {
     }
 
     #[test]
-    fn fish_gather_at_a_finger_and_race_for_a_crumb() {
-        let mut t = Tank::NEW;
-        let (w, h) = (500.0, 300.0);
-        let mut hand = Hand::AWAY.step(Some((400.0, 150.0)), DT);
-        for i in 0..150 {
-            t.step(w, h, &hand, i as f32 * DT, DT);
-            hand = hand.step(Some((400.0, 150.0)), DT);
-        }
-        assert!(t.crumbs.iter().all(|c| c.is_none()), "nobody ate the crumb");
-        for f in &t.fish {
-            assert!((f.x - 400.0).abs() < 110.0 && (f.y - 150.0).abs() < 110.0, "{} {}", f.x, f.y);
-        }
-    }
-
-    #[test]
-    fn a_bubble_bursts_when_tapped_and_another_comes() {
-        let mut t = Tank::NEW;
-        t.fill(400.0, 200.0);
-        t.bubbles[4] = Bubble { x: 100.0, y: 100.0, r: 6.0, burst: -1.0 };
-        t.tap(106.0, 104.0);
-        assert!(t.bubbles[4].burst == 0.0 && t.crumbs[0].is_none());
-        for _ in 0..12 {
-            t.step(400.0, 200.0, &Hand::AWAY, 0.0, DT);
-        }
-        assert!(t.bubbles[4].burst < 0.0 && t.bubbles[4].y > 150.0);
-    }
-
-    #[test]
     fn a_finger_draws_an_unbroken_line_of_cells_that_waits() {
         let mut px = vec![0; 240 * 120];
         let mut l = Life::NEW;
@@ -623,9 +434,14 @@ mod tests {
             2 => stars(p, hand, s),
             3 => eyes(p, hand, at, s),
             4 => {
-                let mut tank = Tank::NEW;
+                let mut tank = crate::tank::Tank::NEW;
                 (0..60).for_each(|i| tank.step(p.w as f32, p.h as f32, hand, s + i as f32 * DT, DT));
-                tank.draw(p, &LOOK, s);
+                crate::tank::Tank::bed(p);
+                let n = crate::tank::Shoal::room(p.w, p.h);
+                let (mut a, mut b) = (vec![0; n], vec![0; n]);
+                let mut shoal = crate::tank::Shoal { px: &mut a, is: &mut b };
+                shoal.draw(p.w, p.h);
+                tank.draw(p, &shoal, s);
             }
             5 => bars(p, &LOOK, hand, s, true),
             6 => wind(p, &LOOK, hand, s, 12.0),

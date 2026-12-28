@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.2.20" /* every release moves the last number by one; the others move only when the owner says so */
+#define FOIL_VERSION "0.2.21" /* every release moves the last number by one; the others move only when the owner says so */
 /* What a person is shown: a build of one's own also says when it was made, or two of them look the same. */
 #ifdef FOIL_BUILD
 #define FOIL_VERSION_WORDS FOIL_VERSION " (" FOIL_BUILD ")"
@@ -48,6 +48,7 @@ typedef struct {
     int palette;     /* the colours of a game made without any: see engine_gb.c */
     int city;        /* whose weather is shown: see weather.c */
     int lang;        /* 0 Korean, 1 English */
+    long ahead;      /* seconds the person has the clock before (or behind) what the networks say */
     int touch[4];    /* a finger is at x * [0] / 1000 + [1] and y * [2] / 1000 + [3] of what the chip says */
     int wifi;        /* FOIL_WIFI_SAVES, _STAYS or _NEVER: see foil_net_use() */
     int turn;        /* how the tablet is held, in quarter turns to the right: 1 and 3 stand on a short side */

@@ -42,6 +42,7 @@
 #include "esp_ldo_regulator.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_sntp.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -997,11 +998,15 @@ bool port_fell(char *out, size_t size) { (void) out, (void) size; return false; 
 
 /* ------------------------------------------------------------------------ rest */
 
+static atomic_llong clock_came;
 void port_clock_set(int64_t seconds)
 {
     const struct timeval now = {.tv_sec = (time_t) seconds};
     settimeofday(&now, NULL);
+    atomic_store(&clock_came, esp_timer_get_time());
 }
+void port_clock_ask(void) { esp_sntp_restart(); }
+int64_t port_clock_came(void) { return atomic_load(&clock_came); }
 
 /* Every address that answers on the board's I2C bus. */
 void board_i2c_scan(void)

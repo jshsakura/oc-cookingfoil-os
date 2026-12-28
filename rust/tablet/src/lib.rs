@@ -68,8 +68,10 @@ mod text;
 mod reveal;
 mod feed;
 #[cfg(not(test))]
-use paint::{paper, play, stage, view, vinyl};
+use paint::{paper, play, stage, tank, view, vinyl};
 #[cfg(not(test))]
 mod toys;
+#[cfg(not(test))]
+mod when;
 #[cfg(not(test))]
 mod widgets;

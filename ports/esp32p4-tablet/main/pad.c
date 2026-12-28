@@ -19,7 +19,11 @@
 #include "host/ble_hs.h"
 #include "host/ble_store.h"
 #include "host/util/util.h"
+#include <pthread.h>
 #include "nimble/nimble_port.h"
+#include "port_blue.h"
+#include "services/gap/ble_svc_gap.h"
+#include "services/gatt/ble_svc_gatt.h"
 #include "nimble/nimble_port_freertos.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -28,6 +32,7 @@
 #include "port_pad.h"
 
 static const char *TAG = "pad";
+bool pad_stack(void);
 
 enum { NEAR = 12, NAME = 40, SEARCH_MS = 60000, HID_SERVICE = 0x1812, HUMAN_INPUT = 15, MOUSE = 0x3c2, NAMELESS = 6 };
 
@@ -190,7 +195,8 @@ static void host(void *unused)
     nimble_port_freertos_deinit();
 }
 
-static bool start(void)
+/* Once, whoever comes first: the game pads, or the phone that is asked the time (blue.c). */
+static bool start_once(void)
 {
     static bool is_up;
     if (is_up) return true;
@@ -205,11 +211,22 @@ static bool start(void)
     ble_hs_cfg.sm_our_key_dist = ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
     ble_store_config_init();
+    ble_svc_gap_init(); /* a phone lists the device by its name */
+    ble_svc_gatt_init();
+    ble_svc_gap_device_name_set(port_blue_name());
     nimble_port_freertos_init(host);
     for (int i = 0; i < 50 && !ble_hs_synced(); i++) vTaskDelay(pdMS_TO_TICKS(100));
     if (!ble_hs_synced()) return false;
     ble_hs_util_ensure_addr(0);
     return is_up = true;
+}
+bool pad_stack(void)
+{
+    static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&one);
+    const bool is_up = start_once();
+    pthread_mutex_unlock(&one);
+    return is_up;
 }
 
 static bool join(const known_t *who)
@@ -287,7 +304,7 @@ static void pad_task(void *unused)
             }
             /* The network goes first: both wake the radio chip, and it can do that for one at a time. */
             for (int i = 0; i < 100 && port_wifi_state() == PORT_WIFI_JOINING; i++) vTaskDelay(pdMS_TO_TICKS(100));
-            if (!start()) {
+            if (!pad_stack()) {
                 atomic_store(&state, PORT_PAD_BROKEN);
                 atomic_store(&searching, false);
                 continue;

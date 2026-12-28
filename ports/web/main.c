@@ -248,6 +248,9 @@ EMSCRIPTEN_KEEPALIVE int web_sound(int16_t *out, int frames)
 int port_battery(bool *charging) { *charging = false; return 82; }
 bool port_external_power(void) { return true; }
 void port_clock_set(int64_t seconds) { (void) seconds; }
+static int64_t clock_came;
+void port_clock_ask(void) { clock_came = port_us(); } /* the computer keeps its own */
+int64_t port_clock_came(void) { return clock_came; }
 /* A page is as bright as the person's own screen: the device's dimming stays on the device. */
 void port_brightness(int percent) { (void) percent; }
 /* A page cannot stop and wait, so the screen only goes dark until the next touch or key. */

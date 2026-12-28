@@ -32,7 +32,7 @@ static bool clock_known(void) { return ui_time().tm_year > 124; }
 
 static void plan(void)
 {
-    const time_t now = time(NULL);
+    const time_t now = ui_clock();
     alarms.next = 0;
     if (!clock_known()) return;
     for (int i = 0; i < alarms.count; i++) {
@@ -223,7 +223,7 @@ static void alarm_tick(bool showing)
         return;
     }
     static int64_t looked;
-    const int64_t now = time(NULL);
+    const int64_t now = ui_clock();
     if (now == looked) return;
     /* The clock was set, or runs for the first time: what was planned means nothing now. */
     const bool jumped = now < looked - 2 || (alarms.next && alarms.next > now + 24 * 3600) || (!alarms.next && alarms.count);
@@ -244,7 +244,7 @@ static void alarm_tick(bool showing)
 static int64_t alarm_due(void)
 {
     if (!alarms.next) return 0;
-    const int64_t wait = alarms.next - time(NULL);
+    const int64_t wait = alarms.next - ui_clock();
     return port_us() + (wait > 0 ? wait : 0) * 1000000 + 200000;
 }
 

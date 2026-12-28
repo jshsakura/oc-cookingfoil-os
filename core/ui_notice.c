@@ -237,7 +237,7 @@ const char *ui_remind_when(char kind, const char *words)
     static char out[24];
     const int i = find(kind, words);
     if (i < 0) return "";
-    const time_t at = (time_t) remind.one[i].at, now = time(NULL);
+    const time_t at = (time_t) remind.one[i].at, now = ui_clock();
     struct tm then, today;
     localtime_r(&at, &then);
     localtime_r(&now, &today);
@@ -259,7 +259,7 @@ void ui_remind_ask(char kind, const char *words)
 /* The next time the clock says so. */
 static int64_t next_at(int hour, int minute)
 {
-    const time_t now = time(NULL);
+    const time_t now = ui_clock();
     struct tm tm;
     localtime_r(&now, &tm);
     tm.tm_hour = hour, tm.tm_min = minute, tm.tm_sec = 0;
@@ -275,7 +275,7 @@ static bool remind_back(void)
 
 static void remind_key(int key)
 {
-    const int64_t now = time(NULL);
+    const int64_t now = ui_clock();
     const int old = find(remind.kind, remind.words);
     int64_t at = 0;
     switch (key) {
@@ -343,7 +343,7 @@ static void remind_tick(bool showing)
 {
     (void) showing;
     static int64_t looked;
-    const int64_t now = time(NULL);
+    const int64_t now = ui_clock();
     if (now == looked || ui_time().tm_year <= 124) return;
     looked = now;
     if (!remind.read) remind_load();
@@ -364,7 +364,7 @@ static int64_t remind_due(void)
     if (!remind.count || ui_time().tm_year <= 124) return 0;
     int64_t first = remind.one[0].at;
     for (int i = 1; i < remind.count; i++) first = LV_MIN(first, remind.one[i].at);
-    const int64_t wait = first - time(NULL);
+    const int64_t wait = first - ui_clock();
     return port_us() + (wait > 0 ? wait : 0) * 1000000 + 200000;
 }
 

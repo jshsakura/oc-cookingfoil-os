@@ -86,6 +86,7 @@ void foil_settings_load(void)
             foil_settings.lock = lock == 8 ? 1 : lock == 9 ? 0 : clamp(lock, 0, FOIL_LOCKS - 1);
         }
         else if (!strcmp(line, "ampm")) foil_settings.ampm = atoi(eq) != 0;
+        else if (!strcmp(line, "ahead")) foil_settings.ahead = atol(eq);
         else if (!strcmp(line, "date")) foil_settings.date = atoi(eq) != 0;
         else if (!strcmp(line, "sky")) foil_settings.sky = atoi(eq) != 0;
         else if (!strcmp(line, "palette")) foil_settings.palette = clamp(atoi(eq), 0, FOIL_GB_PALETTES - 1);
@@ -111,11 +112,11 @@ void foil_settings_load(void)
 
 void foil_settings_save(void)
 {
-    char path[200], text[580], menu[FOIL_MENU + 1], apps[FOIL_APPS + 1];
+    char path[200], text[620], menu[FOIL_MENU + 1], apps[FOIL_APPS + 1];
     conf_path(path, sizeof path);
-    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\neffects=%d\nclock=%d\ndark=%d\noff=%d\nlock=%d\nface=%d\nampm=%d\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\nradio=%d\ntall=%d\nplace=%d\ncharge=%d\ntone=%d\nblue=%d\nmenu=%s\napps=%s\ntouch=%d,%d,%d,%d\nlast=%s\n",
+    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\neffects=%d\nclock=%d\ndark=%d\noff=%d\nlock=%d\nface=%d\nampm=%d\nahead=%ld\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\nradio=%d\ntall=%d\nplace=%d\ncharge=%d\ntone=%d\nblue=%d\nmenu=%s\napps=%s\ntouch=%d,%d,%d,%d\nlast=%s\n",
                            foil_settings.theme, foil_settings.pad, foil_settings.big, foil_settings.brightness,
-                           foil_settings.volume, foil_settings.effects, foil_settings.rest_clock, foil_settings.dark, foil_settings.off, foil_settings.lock, foil_settings.face, foil_settings.ampm, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.turn, foil_settings.place, foil_settings.charge, foil_settings.tone, foil_settings.blue,
+                           foil_settings.volume, foil_settings.effects, foil_settings.rest_clock, foil_settings.dark, foil_settings.off, foil_settings.lock, foil_settings.face, foil_settings.ampm, foil_settings.ahead, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.turn, foil_settings.place, foil_settings.charge, foil_settings.tone, foil_settings.blue,
                            order_letters(foil_settings.menu, FOIL_MENU, menu), order_letters(foil_settings.apps, FOIL_APPS, apps), foil_settings.touch[0], foil_settings.touch[1],
                            foil_settings.touch[2], foil_settings.touch[3], foil_settings.last);
     foil_write_file(path, text, (size_t) n);
