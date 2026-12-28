@@ -9,8 +9,8 @@ pub const CELL: usize = 4;
 const CELLS: usize = (1024 / CELL) * (600 / CELL);
 /// The last moment. Zero is open from the start.
 const LAST: f32 = 235.0;
-const OPEN_MS: u32 = 340;
-const CLOSE_MS: u32 = 260;
+const OPEN_MS: u32 = 220;
+const CLOSE_MS: u32 = 170;
 
 fn root(v: f32) -> f32 {
     if v <= 0.0 {

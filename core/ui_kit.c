@@ -15,6 +15,13 @@ static const uint32_t TILES[4] = {0xe5d8d1, 0xd5dfd7, 0xe3dccd, 0xd8dce6};
 static lv_style_transition_dsc_t sink, spring;
 static lv_style_t held, sunk;
 
+/* How many letters of a size stay drawn. Drawing one anew takes a hundred times as long as finding it, and a page of
+   the tablet has more of them than the round one. */
+#if defined FOIL_TABLET && FOIL_TABLET == 2
+enum { LETTERS_LISTS = 512, LETTERS_KEPT = 320 };
+#else
+enum { LETTERS_LISTS = 256, LETTERS_KEPT = 48 };
+#endif
 #define SINK_MS 90
 #define SPRING_MS 260
 
@@ -58,7 +65,7 @@ void ui_kit_start(void)
     size_t n = 0;
     const uint8_t *data = foil_asset("foil_bold.otf", &n);
     /* The font of every list: a few screens' worth of letters stays drawn. */
-    const lv_font_t *bold = data ? lv_tiny_ttf_create_data_ex(data, n, 25, LV_FONT_KERNING_NONE, 256) : NULL;
+    const lv_font_t *bold = data ? lv_tiny_ttf_create_data_ex(data, n, 25, LV_FONT_KERNING_NONE, LETTERS_LISTS) : NULL;
     foil_bold_25 = bold ? *bold : foil_text_20;
     if (bold) foil_bold_25.fallback = &foil_more_25;
     foil_bold_25.line_height = 32, foil_bold_25.base_line = 7; /* what the screens were laid out with */
@@ -100,7 +107,7 @@ lv_font_t *ui_font(int size)
         if (!made[i].font) {
             size_t n = 0;
             const uint8_t *data = foil_asset("foil_bold.otf", &n);
-            made[i].font = data ? lv_tiny_ttf_create_data_ex(data, n, size, LV_FONT_KERNING_NONE, 48) : NULL;
+            made[i].font = data ? lv_tiny_ttf_create_data_ex(data, n, size, LV_FONT_KERNING_NONE, LETTERS_KEPT) : NULL;
             if (!made[i].font) break;
             more_wait(&made[i].more, size);
             foil_world_font(&made[i].world, size);
@@ -533,10 +540,62 @@ void ui_ring_lens(const ui_ring_item_t *it, bool own)
     lv_obj_align(about, LV_ALIGN_CENTER, 0, P(it->most ? 66 : it->full ? 36 : it->hint ? value[0] ? 26 : 18 : 30));
 }
 
+#ifdef FOIL_TABLET
+/* Tiles whose picture is still being unpacked: the page comes at once and they fill in, one after the other. */
+enum { LATE = 48 };
+static FOIL_FAR struct { lv_obj_t *tile; char key[128]; } late[LATE];
+static bool all_now; /* a page is being taken as a picture, which it is only once */
+void ui_art_now(bool now) { all_now = now; }
+
+static void late_gone(lv_event_t *e)
+{
+    for (int i = 0; i < LATE; i++) {
+        if (late[i].tile == lv_event_get_target(e)) late[i].tile = NULL;
+    }
+}
+
+static bool art_later(lv_obj_t *tile, const char *key, int side)
+{
+    if (!ui_wide() || all_now || ui_frozen() || strlen(key) >= sizeof late[0].key || foil_art_ready(key, side)) return false;
+    for (int i = 0; i < LATE; i++) {
+        if (late[i].tile) continue;
+        late[i].tile = tile;
+        snprintf(late[i].key, sizeof late[i].key, "%s", key);
+        lv_obj_add_event_cb(tile, late_gone, LV_EVENT_DELETE, NULL);
+        return true;
+    }
+    return false;
+}
+
+void ui_art_tick(void)
+{
+    for (int i = 0; i < LATE; i++) {
+        lv_obj_t *tile = late[i].tile;
+        if (!tile) continue;
+        const int side = lv_obj_get_style_width(tile, 0);
+        if (!foil_art_ready(late[i].key, side)) {
+            const foil_ahead_t state = foil_art_ahead(late[i].key);
+            if (state == FOIL_AHEAD_WAIT) return;
+            if (state == FOIL_AHEAD_FAILED) {
+                late[i].tile = NULL;
+                continue;
+            }
+        }
+        late[i].tile = NULL;
+        ui_tile_art(tile, late[i].key);
+        return; /* the next one with the next picture */
+    }
+}
+#endif
+
 bool ui_tile_art(lv_obj_t *tile, const char *key)
 {
     if (!key || !key[0]) return false;
     const int side = lv_obj_get_style_width(tile, 0);
+#ifdef FOIL_TABLET
+    if (ui_wide() && !foil_art_ready(key, side) && !foil_art_has(key)) return false;
+    if (art_later(tile, key, side)) return true;
+#endif
     const lv_image_dsc_t *cut = foil_art_cut(key, side, lv_obj_get_style_radius(tile, 0)), *art = cut ? cut : foil_art(key);
     if (!art) return false;
     lv_obj_t *picture = lv_image_create(tile);
@@ -708,6 +767,18 @@ void ui_on_card(void)
 
 bool ui_at_place(void) { return ui_wide() && ui.top && !(ui_building() == S_APP && ui_app_talking() && ui_chat_inside()); }
 
+/* A square of its own, so that it is told from the name of the page. */
+void ui_wide_back(void)
+{
+    lv_obj_t *k = ui_box(ui.root, 0, 0, 1, 1, ui.T->line, 0);
+    lv_obj_set_style_radius(k, WIDE_KEY_ROUND, 0);
+    lv_obj_set_size(k, WIDE_KEY, WIDE_KEY);
+    lv_obj_set_pos(k, 20 + WIDE_IN, WIDE_EDGE + WIDE_IN);
+    lv_obj_center(ui_icon(k, &foil_icon_back, ui.T->ink));
+    ui_press(k, ui.T->quiet, ACT(A_BACK, 0));
+    lv_obj_set_ext_click_area(k, 14);
+}
+
 static lv_obj_t *head_key;
 lv_obj_t *ui_wide_key(void) { return head_key; }
 
@@ -719,8 +790,9 @@ static void wide_head(const char *heading)
     const int tall = lv_font_get_line_height(font);
     lv_obj_t *t = ui_text(ui.root, heading, font, ui.T->ink);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_size(t, ui.page_w - 2 * 42 - WIDE_KEY, tall);
-    lv_obj_set_pos(t, 42, (WIDE_EDGE + WIDE_BODY - tall) / 2);
+    const int in = ui_head_back() ? UI_HEAD_BACK : 0;
+    lv_obj_set_size(t, ui.page_w - 2 * 42 - WIDE_KEY - in, tall);
+    lv_obj_set_pos(t, 42 + in, (WIDE_EDGE + WIDE_BODY - tall) / 2);
 }
 
 lv_obj_t *ui_list(const char *heading)
@@ -962,6 +1034,16 @@ void ui_size_words(uint64_t bytes, char *out, int size)
 
 bool ui_plays(const char *file) { return foil_engine_for(file) != NULL; }
 
+bool ui_is_like(const foil_game_t *game, const char *file)
+{
+    const foil_engine_t *engine = foil_engine_for(file);
+    const char *dot = strrchr(game->file, '.'), *other = strrchr(file, '.');
+    if (!dot || !other || foil_engine_for(game->file) != engine || !strcmp(game->system, "music")) return false;
+    /* One engine has several systems: Game Boy and its Color, Master System and Game Gear. */
+    const bool is_brew = !strcasecmp(other, ".wasm");
+    return is_brew || !strcasecmp(dot, other);
+}
+
 const char *ui_system_words(const foil_game_t *game)
 {
     const foil_engine_t *engine = foil_engine_for(game->file);
@@ -1072,17 +1154,19 @@ static void free_head(lv_event_t *e)
     lv_free(lv_event_get_user_data(e));
 }
 
-lv_obj_t *ui_canvas(lv_obj_t *parent, const uint16_t *pixels, int w, int h)
+static lv_obj_t *show_pixels(lv_obj_t *parent, const uint16_t *pixels, int w, int h, lv_color_format_t format)
 {
     lv_image_dsc_t *image = lv_malloc(sizeof *image);
-    *image = (lv_image_dsc_t) {.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = (uint32_t) w, .h = (uint32_t) h,
-        .stride = (uint32_t) w * 2}, .data_size = (uint32_t) (w * h * 2), .data = (const uint8_t *) pixels};
+    *image = (lv_image_dsc_t) {.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = format, .w = (uint32_t) w, .h = (uint32_t) h,
+        .stride = (uint32_t) w * 2}, .data_size = (uint32_t) (w * h * (format == LV_COLOR_FORMAT_RGB565 ? 2 : 3)), .data = (const uint8_t *) pixels};
     lv_image_cache_drop(image);
     lv_obj_t *o = lv_image_create(parent);
     lv_image_set_src(o, image);
     lv_obj_add_event_cb(o, free_head, LV_EVENT_DELETE, image);
     return o;
 }
+
+lv_obj_t *ui_canvas(lv_obj_t *parent, const uint16_t *pixels, int w, int h) { return show_pixels(parent, pixels, w, h, LV_COLOR_FORMAT_RGB565); }
 
 static void free_sheet(lv_event_t *e) { foil_big_free(lv_event_get_user_data(e)); }
 
@@ -1095,6 +1179,45 @@ lv_obj_t *ui_sheet(lv_obj_t *parent, int w, int h, uint16_t **pixels)
     return o;
 }
 #ifdef FOIL_TABLET
+
+lv_obj_t *ui_still(lv_obj_t *parent, const uint16_t *pixels, int w, int h)
+{
+    lv_obj_t *o = show_pixels(parent, pixels, w, h, LV_COLOR_FORMAT_RGB565A8);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    return o;
+}
+
+uint32_t *ui_look(lv_obj_t *o, int w, int h)
+{
+    const uint32_t stride = (uint32_t) w * 4, size = stride * (uint32_t) h;
+    uint32_t *pixels = foil_big_alloc(size);
+    lv_draw_buf_t to;
+    if (pixels && lv_draw_buf_init(&to, (uint32_t) w, (uint32_t) h, LV_COLOR_FORMAT_ARGB8888, stride, pixels, size) == LV_RESULT_OK &&
+        lv_snapshot_take_to_draw_buf(o, LV_COLOR_FORMAT_ARGB8888, &to) == LV_RESULT_OK) return pixels;
+    foil_big_free(pixels);
+    return NULL;
+}
+
+static void turn_image(void *o, int32_t by) { lv_image_set_rotation(o, by); }
+
+void ui_spin(lv_obj_t *image)
+{
+    if (ui_frozen()) return;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, image);
+    lv_anim_set_exec_cb(&a, turn_image);
+    lv_anim_set_values(&a, 0, 3600);
+    lv_anim_set_duration(&a, 900);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&a);
+}
+
+void ui_steady(lv_obj_t *key)
+{
+    lv_obj_set_style_transform_width(key, 0, LV_STATE_PRESSED);
+    lv_obj_set_style_transform_height(key, 0, LV_STATE_PRESSED);
+}
 
 const uint16_t *ui_image_pixels(const lv_image_dsc_t *image) { return image ? (const uint16_t *) image->data : NULL; }
 

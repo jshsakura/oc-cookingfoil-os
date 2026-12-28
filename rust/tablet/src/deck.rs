@@ -47,6 +47,8 @@ struct Deck {
     tall: usize,
     plan: Option<Plan>,
     ground: u32,
+    /// Which of the beds that is.
+    bed: usize,
     /// How far the record is turned, and how fast it turns, 1 being as it should.
     turned: f32,
     speed: f32,
@@ -87,23 +89,48 @@ struct Deck {
     labels: [Obj; 3],
 }
 const NEW: Deck = Deck {
-    obj: Obj::NONE, place: (0, 0), tall: 0, plan: None, ground: 0, turned: 20.0, speed: 0.0, arm: 0.0, arm_speed: 0.0, lift: 0.0, lift_speed: 0.0,
+    obj: Obj::NONE, place: (0, 0), tall: 0, plan: None, ground: 0, bed: 0, turned: 20.0, speed: 0.0, arm: 0.0, arm_speed: 0.0, lift: 0.0, lift_speed: 0.0,
     drawn: -9.0, grip: Grip::Nothing, down: (0.0, 0.0), moved: false, last: 0.0, last_ms: 0, flick: 0.0, points: 0.0, free: 0.0, fine: false,
     snapped: false, guide: 0.0, lamp: 0.0, dial: -90.0, song: 0, at: 0, face: None, change: None, came: 0, clock: 0.0, rumble: RUMBLE_S,
     was_down: false, put: None, still: false, labels: [Obj::NONE; 3],
 };
 static DECK: Kept<Deck> = Kept::new(NEW);
 
+/// What lies under everything that moves. It takes half a second to draw, so that of the home and that of the page are
+/// both kept, and one more for the home while it is arranged.
+#[repr(C)]
+struct Bed {
+    bare: [u16; PIXELS],
+    shaded: [u16; PIXELS],
+    light: [u8; vinyl::ROUND],
+    way: [u8; vinyl::ROUND],
+}
+const BEDS: usize = 3;
+/// Which of them is for what size and ground, and the one that was drawn last.
+static MADE: Kept<([Option<(Plan, u32)>; BEDS], usize)> = Kept::new(([None; BEDS], 0));
+
+fn bed_for(c: &mut Canvas, plan: Plan, ground: u32) -> usize {
+    let (mut made, mut last) = MADE.get();
+    if let Some(at) = made.iter().position(|m| *m == Some((plan, ground))) {
+        return at;
+    }
+    last = (last + 1) % BEDS;
+    made[last] = Some((plan, ground));
+    MADE.set((made, last));
+    let b = &mut c.beds[last];
+    vinyl::bed(&plan, ground, &mut b.bare);
+    vinyl::shaded(&plan, &b.bare, &mut b.shaded);
+    vinyl::record(&plan, &mut b.light, &mut b.way);
+    last
+}
+
 /// The far memory it draws in, taken once.
 #[repr(C)]
 struct Canvas {
-    bed: [u16; PIXELS],
-    shaded: [u16; PIXELS],
+    beds: [Bed; BEDS],
     out: [u16; PIXELS],
     /// That as the glass gets it, where its dots are not square.
     seen: [u16; WIDEST * TALLEST],
-    light: [u8; vinyl::ROUND],
-    way: [u8; vinyl::ROUND],
     arm: [u32; vinyl::ARM],
     face: [u16; COVER * COVER],
 }
@@ -151,17 +178,25 @@ pub fn shape() -> i32 {
     if crate::frame::is_tall() { 1_000_000 / dot } else { dot }
 }
 
+fn plan_of(w: i32, h: i32) -> (Plan, i32) {
+    let tall = h.min(HIGHEST as i32 * shape() / 1000);
+    (Plan::new(w as usize, ((tall * 1000 + shape() / 2) / shape()) as usize), tall)
+}
+/// Draws what lies under a player of this size, so that its page comes at once when it is opened.
+pub fn prepare((w, h): (i32, i32), ground: u32) {
+    if let Some(c) = canvas() {
+        bed_for(c, plan_of(w, h).0, ground);
+    }
+}
+
 /// Stands the player in this box of a plate of the colour `ground`.
 pub fn put(on: Obj, (x, y): (i32, i32), (w, h): (i32, i32), ground: u32, n: &foil_music_now_t) -> Obj {
     let Some(c) = canvas() else { return Obj::NONE };
     let mut d = DECK.get();
-    let tall = h.min(HIGHEST as i32 * shape() / 1000);
-    let plan = Plan::new(w as usize, ((tall * 1000 + shape() / 2) / shape()) as usize);
+    let (plan, tall) = plan_of(w, h);
     if d.plan != Some(plan) || d.ground != ground {
         (d.plan, d.ground, d.drawn) = (Some(plan), ground, -9.0);
-        vinyl::bed(&plan, ground, &mut c.bed);
-        vinyl::shaded(&plan, &c.bed, &mut c.shaded);
-        vinyl::record(&plan, &mut c.light, &mut c.way);
+        d.bed = bed_for(c, plan, ground);
     }
     if d.song == 0 {
         (d.song, d.at) = (number(n), n.at);
@@ -383,7 +418,8 @@ fn paint(d: &mut Deck, n: &foil_music_now_t) {
         dial: d.dial,
         pitch: (n.pitch - 1.0) / FOIL_PITCH,
     };
-    let scene = Scene { bed: &c.bed, shaded: &c.shaded, light: &c.light, way: &c.way, tones: unsafe { &*TONES.at() }, arm: &c.arm, cover: &c.face };
+    let bed = &c.beds[d.bed];
+    let scene = Scene { bed: &bed.bare, shaded: &bed.shaded, light: &bed.light, way: &bed.way, tones: unsafe { &*TONES.at() }, arm: &c.arm, cover: &c.face };
     vinyl::frame(&plan, &scene, &m, &mut c.out);
     if d.tall != plan.h {
         vinyl::stretch(&c.out, plan.w, plan.h, &mut c.seen, d.tall);

@@ -12,6 +12,10 @@
 #define COIN(name) "https://api.coinbase.com/v2/prices/" name "-USD/spot"
 #define UPBIT(name) "https://api.upbit.com/v1/ticker?markets=KRW-" name
 #define STEAM(id) "https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=" id
+/* Neither of the two is written down for others to use, so either may stop one day. */
+#define SHARE(code) "https://query1.finance.yahoo.com/v8/finance/chart/" code "?range=1d&interval=1d"
+#define SHARE_PATH "chart/result/0/meta/regularMarketPrice"
+#define KOREAN_SHARE(code) "https://m.stock.naver.com/api/stock/" code "/basic"
 #define QUAKE(least) "https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&limit=1&orderby=time&minmagnitude=" least
 
 static const struct {
@@ -40,6 +44,15 @@ static const struct {
     {0, "Fear and greed", "https://api.alternative.me/fng/", "data/0/value", " / 100", 180},
     {0, "Gold, an ounce", "https://api.gold-api.com/price/XAU", "price", " USD", 30},
     {0, "Silver, an ounce", "https://api.gold-api.com/price/XAG", "price", " USD", 30},
+    {"Stocks", "KOSPI", SHARE("%5EKS11"), SHARE_PATH, "", 5},
+    {0, "KOSDAQ", SHARE("%5EKQ11"), SHARE_PATH, "", 5},
+    {0, "S&P 500", SHARE("%5EGSPC"), SHARE_PATH, "", 5},
+    {0, "Nasdaq", SHARE("%5EIXIC"), SHARE_PATH, "", 5},
+    {0, "Samsung Electronics", SHARE("005930.KS"), SHARE_PATH, " KRW", 5},
+    {0, "SK hynix", SHARE("000660.KS"), SHARE_PATH, " KRW", 5},
+    {0, "Apple", SHARE("AAPL"), SHARE_PATH, " USD", 5},
+    {0, "Nvidia", SHARE("NVDA"), SHARE_PATH, " USD", 5},
+    {0, "Tesla", SHARE("TSLA"), SHARE_PATH, " USD", 5},
     {"Earth and space", "Latest earthquake", QUAKE("4.5"), "features/0/properties/mag,features/0/properties/place", "", 15},
     {0, "Latest large earthquake", QUAKE("6"), "features/0/properties/mag,features/0/properties/place", "", 30},
     {0, "Space station height", "https://api.wheretheiss.at/v1/satellites/25544", "altitude", " km", 5},

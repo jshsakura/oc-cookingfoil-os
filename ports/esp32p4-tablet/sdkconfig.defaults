@@ -46,6 +46,7 @@ CONFIG_LV_USE_CLIB_SPRINTF=y
 CONFIG_LV_DEF_REFR_PERIOD=16
 CONFIG_LV_USE_TINY_TTF=y
 CONFIG_LV_USE_QRCODE=y
+CONFIG_LV_USE_SNAPSHOT=y
 CONFIG_LV_DRAW_SW_CIRCLE_CACHE_SIZE=16
 # The glow under the chosen tab is drawn anew for every strip of the screen; kept, it is worked out once.
 CONFIG_LV_DRAW_SW_SHADOW_CACHE_SIZE=64

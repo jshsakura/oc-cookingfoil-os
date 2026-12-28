@@ -369,6 +369,30 @@ void foil_own_take_ready(int index, int n, const char *name)
     forget_answer(o);
 }
 
+bool foil_own_take_share(int index, const char *code)
+{
+    own_t *o = of(index);
+    char is[16];
+    size_t n = 0;
+    while (*code == ' ') code++;
+    for (; code[n] && code[n] != ' '; n++) {
+        const char c = code[n] >= 'a' && code[n] <= 'z' ? (char) (code[n] - 32) : code[n];
+        if (n + 1 >= sizeof is || !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '=')) return false;
+        is[n] = c;
+    }
+    is[n] = 0;
+    if (!o || !n) return false;
+    const bool korean = n == 6 && strspn(is, "0123456789") == 6;
+    memset(o->token, 0, sizeof o->token);
+    snprintf(o->url, sizeof o->url, korean ? KOREAN_SHARE("%s") : SHARE("%s"), is);
+    snprintf(o->path, sizeof o->path, "%s", korean ? "closePrice" : SHARE_PATH);
+    snprintf(o->unit, sizeof o->unit, "%s", korean ? " KRW" : "");
+    snprintf(o->name, sizeof o->name, "%s", is);
+    save();
+    forget_answer(o);
+    return true;
+}
+
 static int64_t fresh_us(const own_t *o)
 {
     char url[URL];

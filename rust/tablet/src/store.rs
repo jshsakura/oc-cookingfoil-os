@@ -39,21 +39,21 @@ const EVERYTHING: &CStr = c"*";
 /// Its songs are no games: no engine runs them, and they are looked through by themselves.
 const MUSIC: &CStr = c"music";
 /// The first that has games: the store opens there.
-const GAMES: usize = 1;
+pub const GAMES: usize = 1;
 
-struct System {
+pub struct System {
     id: &'static CStr,
-    name: &'static CStr,
-    image: Fixed,
+    pub name: &'static CStr,
+    pub image: Fixed,
     /// A name such as its files have: a device without the engine for them does not show it.
-    file: &'static CStr,
+    pub file: &'static CStr,
 }
 unsafe impl Sync for System {}
 const fn system(id: &'static CStr, name: &'static CStr, image: Fixed, file: &'static CStr) -> System {
     System { id, name, image, file }
 }
 /// What the hub can hold that this device can run.
-static SYSTEMS: [System; 11] = [
+pub static SYSTEMS: [System; 11] = [
     system(MUSIC, c"Music", fixed!(foil_sys_music), c""),
     system(c"gb", c"Game Boy", fixed!(foil_sys_gb), c"a.gb"),
     system(c"gbc", c"Game Boy Color", fixed!(foil_sys_gbc), c"a.gbc"),

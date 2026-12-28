@@ -8,7 +8,7 @@ use crate::frame::{clock_words, status};
 use crate::own;
 use crate::news;
 use crate::store::as_game;
-use crate::home::{ground, holds, is_editing, key_at_right, Do, GAP};
+use crate::home::{ground, holds, is_editing, Do, GAP};
 use crate::lv::*;
 use crate::music;
 use crate::paper::Paper;
@@ -54,7 +54,7 @@ pub fn face(kind: Kind) -> (Fixed, &'static CStr) {
         Kind::Hub => (fixed!(foil_icon_link), c"Connection"),
         Kind::Download => (fixed!(foil_icon_grid), c"Downloads"),
         Kind::Chat => (fixed!(foil_icon_chat), c"Talk"),
-        Kind::Store => (fixed!(foil_icon_shop), c"App store"),
+        Kind::Store => (fixed!(foil_icon_shop), c"Store"),
         Kind::Saves => (fixed!(foil_icon_box), c"Saves"),
         Kind::Apps => (fixed!(foil_icon_apps), c"Apps"),
         Kind::Note => (fixed!(foil_icon_note), c"Notes"),
@@ -445,7 +445,7 @@ fn shelf(b: Obj, w: i32, h: i32) -> Action {
     let (t, grid) = (theme(), Grid::of(w, h));
     if h >= TALL {
         b.text(c"My games", bold(22), t.ink).pos(24 + key_room(), 16);
-        b.text(c"See all", plain(), t.quiet).align(LV_ALIGN_TOP_RIGHT, -24 - key_at_right(), 18);
+        b.text(c"See all", plain(), t.quiet).align(LV_ALIGN_TOP_RIGHT, -24, 18);
     }
     if games::count() == 0 {
         b.text(c"No games on this device yet", plain(), t.quiet).align(LV_ALIGN_CENTER, 0, if h < TALL { 0 } else { 14 });
@@ -610,7 +610,7 @@ fn row(b: Obj, w: i32, h: i32, kind: Kind) -> Action {
     let size = grid.size;
     if h >= TALL {
         b.text(face(kind).1, bold(22), t.ink).pos(24 + key_room(), 16);
-        b.text(c"Store", plain(), t.quiet).align(LV_ALIGN_TOP_RIGHT, -24 - key_at_right(), 18);
+        b.text(c"Store", plain(), t.quiet).align(LV_ALIGN_TOP_RIGHT, -24, 18);
     }
     let count = unsafe {
         foil_row_want(of);
@@ -769,7 +769,7 @@ fn todo(b: Obj, w: i32, h: i32) -> Action {
         b.text(c"To-do", bold(22), t.ink).pos(20 + key_room(), 16);
         let of = Text::<24>::new().num(done, 1).add(b" / ").num(count, 1);
         if !is_editing() {
-            b.text_at(of.as_ptr(), plain(), t.quiet).align(LV_ALIGN_TOP_RIGHT, -20 - key_at_right(), 17);
+            b.text_at(of.as_ptr(), plain(), t.quiet).align(LV_ALIGN_TOP_RIGHT, -20, 17);
         }
     }
     const ROW: i32 = 48;
@@ -777,8 +777,7 @@ fn todo(b: Obj, w: i32, h: i32) -> Action {
     let y = if has_head { top } else { (h - rows * ROW) / 2 };
     for (n, i) in (0..rows).zip(open.chain(shut)) {
         let (text, is_done) = item(i);
-        // Its first line leaves the corner to the key there.
-        let wide = w - 16 - if n == 0 && !has_head { key_at_right() } else { 0 };
+        let wide = w - 16;
         let k = b.plate(8, y + n * ROW + 2, wide, ROW - 4, t.card, 14);
         if is_editing() {
             k.unflag(LV_OBJ_FLAG_CLICKABLE);

@@ -118,6 +118,10 @@ int main(void)
         if (getenv("FOIL_LIST")) printf("%s\t%s\t%s\t%s\n", net.url, foil_own_get(2, FOIL_OWN_PATH), foil_own_get(2, FOIL_OWN_UNIT), name);
     }
     CHECK(ready > 30, "the list is there");
+    CHECK(foil_own_take_share(2, " 005930 ") && strstr(foil_own_get(2, FOIL_OWN_URL), "/stock/005930/basic") && !strcmp(foil_own_get(2, FOIL_OWN_PATH), "closePrice"), "a Korean share");
+    CHECK(foil_own_take_share(2, "brk-b") && strstr(foil_own_get(2, FOIL_OWN_URL), "/chart/BRK-B?range=1d&"), "another");
+    CHECK(!foil_own_take_share(2, "") && !foil_own_take_share(2, "a/b") && !foil_own_take_share(2, "AAAAAAAAAAAAAAAAA") && !foil_own_take_share(2, "%s"), "no code");
+    CHECK(finds("{\"closePrice\":\"179,100\"}", "closePrice", "179,100"), "as it writes its price");
     const struct { const char *says, *path, *shown; int past; } well[] = {
         {"[{\"trade_price\":66367000.00000000}]", "0/trade_price", "66,367,000", 1}, {"{\"t\":\"2026-12-28T07:46\"}", "t", "07:46", 0},
         {"{\"t\":\"2026-12-28\"}", "t", "2026-12-28", 0}, {"981998", "", "981,998", 1}, {"{\"a\":\"48146.97\"}", "a", "48,146.97", 1}, {"{\"a\":-1234567}", "a", "-1,234,567", 1}, {"1234", "", "1234", 1},

@@ -259,6 +259,14 @@ fn draw_toggle(key: Obj, playing: bool) {
     }
 }
 
+fn size_of_deck() -> (i32, i32) {
+    let wide = if is_tall() { SMALL_W } else { PLAYER_W };
+    (wide, tall_of(wide))
+}
+/// While the tablet starts, when nobody waits for it yet.
+pub fn prepare() {
+    deck::prepare(size_of_deck(), theme().card);
+}
 fn draw_deck() {
     let (n, t) = (now(), theme());
     let mut shown = SHOWN.get();
@@ -271,8 +279,7 @@ fn draw_deck() {
     let (top, tall) = if over { (TOP, DECK_H) } else { (TOP, page.page_h - 2 * TOP) };
     let panel = Obj::root().plate(left, top, wide, tall, t.card, CARD);
     let chosen = n.song.id[0] != 0;
-    let size = if over { SMALL_W } else { PLAYER_W };
-    let size = (size, tall_of(size));
+    let size = size_of_deck();
     deck::put(panel, (if over { 14 } else { (wide - PLAYER_W) / 2 }, 14), size, t.card, n);
     let (x, room) = if over { (14 + size.0 + 20, wide - size.0 - 54) } else { ((wide - PLAYER_W) / 2, PLAYER_W) };
     let mut y = if over { 34 } else { 14 + size.1 + 14 };

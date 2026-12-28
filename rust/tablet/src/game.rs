@@ -14,6 +14,9 @@ use crate::text::Text;
 const COVER: i32 = 264;
 const PAD: i32 = 16;
 const LEFT_W: i32 = COVER + 2 * PAD;
+/// The cover lies under the key back, and how high its card is where it stands over the others.
+const COVER_Y: i32 = TOP + 62;
+const LEFT_H: i32 = 62 + COVER + PAD;
 const FACT_TALL: i32 = 32;
 /// From the top of the card with the keys to them, and to what it is about.
 const GLANCE_DOWN: i32 = 62;
@@ -21,7 +24,7 @@ const KEYS_DOWN: i32 = 112;
 const WORDS_DOWN: i32 = 174 + 12;
 /// Where the cards of what can be done begin: right of the cover, or under it.
 fn beside() -> (i32, i32) {
-    if is_tall() { (EDGE, TOP + LEFT_W + 12) } else { (EDGE + LEFT_W + 12, TOP) }
+    if is_tall() { (EDGE, TOP + LEFT_H + 12) } else { (EDGE + LEFT_W + 12, TOP) }
 }
 fn words_y() -> i32 {
     beside().1 + WORDS_DOWN
@@ -76,7 +79,7 @@ fn released(date: i32) -> Text<16> {
 /// The cover, and under it who, when and what kind.
 fn draw_left(g: &foil_game_t, about: &foil_about_t) {
     let (t, root) = (theme(), Obj::root());
-    cover(root, g, EDGE + PAD, TOP + PAD, COVER, 120).0.unflag(LV_OBJ_FLAG_CLICKABLE);
+    cover(root, g, EDGE + PAD, COVER_Y, COVER, 120).0.unflag(LV_OBJ_FLAG_CLICKABLE);
     let date = released(about.released);
     let players = Text::<24>::new().form(word(c"%dP"), Text::<16>::new().num(about.players, 1).bytes());
     let facts: [(&CStr, *const c_char, bool); 6] = [
@@ -89,9 +92,9 @@ fn draw_left(g: &foil_game_t, about: &foil_about_t) {
     ];
     let (x, top, step, room) = if is_tall() {
         let x = EDGE + PAD + COVER + 24;
-        (x, TOP + PAD + 12, 42, stage().page_w - EDGE - PAD - x)
+        (x, COVER_Y + 12, 42, stage().page_w - EDGE - PAD - x)
     } else {
-        (EDGE + PAD + 4, TOP + PAD + COVER + 14, FACT_TALL, COVER - 8)
+        (EDGE + PAD + 4, COVER_Y + COVER + 14, FACT_TALL, COVER - 8)
     };
     for (i, (name, value, _)) in (0..).zip(facts.iter().filter(|f| f.2)) {
         let y = top + i * step;
@@ -105,7 +108,7 @@ fn lay_cards() {
     let (t, root, page) = (theme(), Obj::root(), stage());
     let (x, top) = beside();
     let wide = page.page_w - x - EDGE;
-    let cover = if is_tall() { (wide, LEFT_W) } else { (LEFT_W, page.page_h - 2 * TOP) };
+    let cover = if is_tall() { (wide, LEFT_H) } else { (LEFT_W, page.page_h - 2 * TOP) };
     root.plate(EDGE, TOP, cover.0, cover.1, t.card, CARD);
     root.plate(x, top, wide, WORDS_DOWN - 12, t.card, CARD);
     root.plate(x, words_y(), wide, page.page_h - words_y() - TOP, t.card, CARD);

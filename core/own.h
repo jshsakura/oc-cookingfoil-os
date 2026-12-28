@@ -25,6 +25,9 @@ void foil_own_clear(int index);
 const char *foil_own_ready(int n, const char **group, char *from, size_t from_size);
 /* The place shows that from now on, and is called `name`. */
 void foil_own_take_ready(int index, int n, const char *name);
+/* The place shows the price of this share: six digits for a Korean one, else as Yahoo has it (AAPL, 7203.T). False when
+ * that is no code. */
+bool foil_own_take_share(int index, const char *code);
 
 /* It is on the glass: it is kept fresh. */
 void foil_own_want(int index);

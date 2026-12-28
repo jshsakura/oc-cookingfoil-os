@@ -12,16 +12,15 @@ use crate::lv::*;
 use crate::frame::{is_tall, EDGE};
 use crate::text::Text;
 use crate::parts::{self, Look};
-use crate::{banner, bits, cards, game, games, juke, news, music, store, toys, widgets};
+use crate::{banner, bits, cards, game, games, juke, news, music, stills, store, toys, tray, widgets};
 
 pub const GAP: i32 = 12;
 const TOP: i32 = 14;
-const RIGHT: i32 = 14;
 /// Between two widgets, and how high a cell of the board is with that.
 const SEAM: i32 = 14;
 const CELL_H: i32 = 73;
 /// The dock at the side: left and wide.
-const DOCK: (i32, i32) = (12, 86);
+const DOCK: (i32, i32) = (12, 80);
 /// Where the one large widget stands, and the board beside it, or under both on a glass that stands.
 struct Plan {
     /// Left, top, wide, high.
@@ -38,17 +37,15 @@ fn plan() -> Plan {
     if is_tall() {
         let wide = page.page_w - 2 * TOP;
         const STAGE_H: i32 = 424;
-        Plan { stage: (TOP, TOP, wide, STAGE_H), board: (TOP, 0, wide), cell: (wide + SEAM) / dash::COLS as i32, down: STAGE_H + TOP }
+        Plan { stage: (TOP, TOP, wide, STAGE_H), board: (TOP, 0, wide), cell: (wide + SEAM) / dash::COLS as i32, down: if MODE.get() == Mode::Tray { 0 } else { STAGE_H + TOP } }
     } else {
-        Plan { stage: (112, TOP, 442, page.page_h - 2 * TOP), board: (568, 0, 442), cell: 114, down: 0 }
+        Plan { stage: (106, TOP, 444, page.page_h - 2 * TOP), board: (564, 0, 446), cell: 115, down: 0 }
     }
 }
 /// The board has room beside it, for the keys at the corners of its widgets.
 const MARGIN: i32 = 8;
 /// The bar one asks at, and the ground it lies on.
 const ASK_H: i32 = 56;
-const ASK_ROOM: i32 = 78;
-const SHELF_H: i32 = 96;
 /// At the foot of the frame round the board while it is arranged: what can be done.
 const KEYS_H: i32 = 84;
 
@@ -56,8 +53,34 @@ const KEYS_H: i32 = 84;
 fn place_of(it: &Item) -> (i32, i32, i32, i32) {
     let (x, y, w, h) = (it.x as i32, it.y as i32, it.w as i32, it.h as i32);
     let Plan { cell, down, .. } = plan();
-    (MARGIN + x * cell, down + TOP + y * CELL_H, w * cell - SEAM, h * CELL_H - SEAM)
+    let (left, top) = (MARGIN + x * cell, down + TOP + y * CELL_H);
+    let (w, h) = (w * cell - SEAM, h * CELL_H - SEAM);
+    (fit(left), fit(top), fit(left + w) - fit(left), fit(top + h) - fit(top))
 }
+/// How large a widget of so many cells is where nothing is arranged.
+pub fn pixels((w, h): (u8, u8)) -> (i32, i32) {
+    (w as i32 * plan().cell - SEAM, h as i32 * CELL_H - SEAM)
+}
+/// While arranging, everything on the board is a little smaller: a length on it as it is on the glass, and back.
+fn fit(v: i32) -> i32 {
+    if is_editing() { v * LEANT / SCALE_ONE as i32 } else { v }
+}
+fn unfit(v: i32) -> i32 {
+    if is_editing() { v * SCALE_ONE as i32 / LEANT } else { v }
+}
+/// Where the board is on the glass: left, top, wide, high.
+fn board_box() -> (i32, i32, i32, i32) {
+    let (page, (left, top, wide)) = (stage(), plan().board);
+    if !is_editing() {
+        return (left - MARGIN, top, page.page_w - left + MARGIN, page.page_h - top);
+    }
+    let across = fit(wide + 2 * MARGIN);
+    let half = page.page_h / 2;
+    let y = if MODE.get() == Mode::Tray && is_tall() { half + HEAD_H } else { half - fit(half) };
+    (left + wide / 2 - across / 2, y, across, page.page_h - KEYS_H - TOP - y)
+}
+/// Over the frame: what this is and how it is done.
+const HEAD_H: i32 = 38;
 /// The nearest number of cells in so many pixels.
 fn cells(px: i32, cell: i32) -> i32 {
     (px + cell / 2).div_euclid(cell)
@@ -65,7 +88,7 @@ fn cells(px: i32, cell: i32) -> i32 {
 /// The part of the glass on which the board is seen: from which row to which.
 pub fn view() -> (i32, i32) {
     let h = stage().page_h;
-    (plan().board.1, if is_editing() { h / 2 + (h / 2 - KEYS_H - TOP) * SCALE_ONE as i32 / LEANT } else if can_ask() { h - ASK_ROOM } else { h })
+    (plan().board.1, h)
 }
 /// Is there an assistant to ask? The hub has it, so a device that belongs to one can.
 pub fn can_ask() -> bool {
@@ -77,7 +100,7 @@ const GRIP: i32 = 34;
 
 /// What an A_DASH press asks for; what it is about is added in steps of STEP.
 #[derive(Clone, Copy)]
-pub enum Do { Done, Tray, Reset, Open, Drop, Poke, Add, Page, StorePage, StoreSystem, StoreOrder, StoreSearch, Music, Row, Story, Tick, Front, Still, Arrange, Grid, Leaf, Bring, Sleep, Face, Ask, Stage, Nod }
+pub enum Do { Done, Tray, Reset, Open, Drop, Poke, Add, Page, StorePage, StoreSystem, StoreOrder, StoreSearch, Music, Row, Story, Tick, Front, Still, Arrange, Grid, Leaf, Bring, Sleep, Face, Ask, Stage, Nod, Speak, GameSystem }
 const STEP: i32 = 32;
 impl Do {
     pub const fn action(self, about: i32) -> Action {
@@ -114,14 +137,8 @@ static SHOWN: Kept<[Shown; MAX]> = Kept::new([NOT_SHOWN; MAX]);
 static ON_STAGE: Kept<Shown> = Kept::new(NOT_SHOWN);
 static BOARD_AT: Kept<Obj> = Kept::new(Obj::NONE);
 static PUSHED: Kept<i32> = Kept::new(0);
-static COULD_ASK: Kept<bool> = Kept::new(false);
-/// Which corner of the widget that is being drawn has the key to the stage.
-static KEYED: Kept<bool> = Kept::new(false);
-/// What stands at the right of its head makes way by so much.
-pub fn key_at_right() -> i32 {
-    if KEYED.get() { 34 } else { 0 }
-}
-
+/// The size the board that is there was drawn at.
+static DRAWN_AT: Kept<i32> = Kept::new(SCALE_ONE as i32);
 pub fn is_editing() -> bool {
     MODE.get() != Mode::Still
 }
@@ -129,20 +146,12 @@ pub fn is_editing() -> bool {
 const LEANT: i32 = SCALE_ONE as i32 * 86 / 100;
 const LEAN_MS: f32 = 300.0;
 /// How large they are drawn now, and from where and since when they are on their way.
-#[derive(Clone, Copy)]
-struct Lean {
-    at: i32,
-    from: i32,
-    to: i32,
-    since: u32,
-}
-const UPRIGHT: Lean = Lean { at: SCALE_ONE as i32, from: SCALE_ONE as i32, to: SCALE_ONE as i32, since: 0 };
-static LEAN: Kept<Lean> = Kept::new(UPRIGHT);
-/// What the finger went that was too little for a pixel of the board.
-static REST: Kept<(i32, i32)> = Kept::new((0, 0));
-
-fn is_leaning() -> bool {
-    LEAN.get().at != SCALE_ONE as i32
+/// From the last picture of the way there until the screen is drawn anew the glass is left as it is.
+static HELD: Kept<bool> = Kept::new(false);
+fn hold_glass(is_held: bool) {
+    if HELD.replace(is_held) != is_held {
+        unsafe { lv_display_enable_invalidation(core::ptr::null_mut(), !is_held) };
+    }
 }
 /// How far along it is so many ms after it set off: a little past the end, and back.
 fn along(ms: u32) -> f32 {
@@ -229,51 +238,15 @@ fn sweep(to: i32) -> bool {
     unsafe { foil_big_free(px.cast()) };
     is_shown
 }
-/// The arranging begins or ends.
+/// The arranging begins or ends. The way there is only a picture; what stands there then is drawn at that size.
 fn set_mode(to: Mode) {
-    let was = is_editing();
-    MODE.set(to);
-    if was == is_editing() {
+    let was = MODE.replace(to);
+    if (was == Mode::Still) == (to == Mode::Still) || was == Mode::Tray || BOARD_AT.get().is_none() {
         return;
     }
-    let (one, size) = (SCALE_ONE as i32, if was { SCALE_ONE as i32 } else { LEANT });
-    // With no board to see it is of that size when it comes.
-    if BOARD_AT.get().is_none() || sweep(if was { one * one / LEANT } else { LEANT }) {
-        LEAN.set(Lean { at: size, from: size, to: size, since: 0 });
-        lean_all();
-    }
-}
-/// Where the glass cannot be written LVGL draws it on the way too: a PC is quick enough.
-fn lean() {
-    let (mut l, now) = (LEAN.get(), unsafe { lv_tick_get() });
-    let to = if is_editing() { LEANT } else { SCALE_ONE as i32 };
-    if l.to != to {
-        l = Lean { from: l.at, to, since: now, ..l };
-    } else if l.at == l.to {
-        return;
-    }
-    let gone = now.wrapping_sub(l.since);
-    l.at = l.from + ((l.to - l.from) as f32 * along(gone)) as i32;
-    if gone >= LEAN_MS as u32 {
-        l.at = l.to;
-    }
-    LEAN.set(l);
-    lean_all();
-}
-fn lean_all() {
-    let (at, plan, y) = (LEAN.get().at, plan(), stage().page_h / 2);
-    let board = (BOARD_AT.get(), plan.board.0 - MARGIN, plan.board.1);
-    let big = if is_tall() { Obj::NONE } else { ON_STAGE.get().obj };
-    let middles = areas().map(|a| a.map_or(0, |a| a.2));
-    for ((o, left, top), x) in [(big, plan.stage.0, plan.stage.1), board].into_iter().zip(middles) {
-        if !o.is_none() {
-            unsafe {
-                lv_obj_set_style_transform_pivot_x(o.0, x - left, 0);
-                lv_obj_set_style_transform_pivot_y(o.0, y - top, 0);
-                lv_obj_set_style_transform_scale_x(o.0, at, 0);
-                lv_obj_set_style_transform_scale_y(o.0, at, 0);
-            }
-        }
+    let one = SCALE_ONE as i32;
+    if sweep(if to == Mode::Still { one * one / LEANT } else { LEANT }) {
+        hold_glass(true);
     }
 }
 pub fn is_full() -> bool {
@@ -281,17 +254,17 @@ pub fn is_full() -> bool {
 }
 /// The screen is about to change: nothing on it may be touched any more.
 pub fn forget() {
+    hold_glass(false);
     if !BOARD_AT.get().is_none() {
-        PUSHED.set(unsafe { lv_obj_get_scroll_y(BOARD_AT.get().0) });
+        PUSHED.set(unsafe { lv_obj_get_scroll_y(BOARD_AT.get().0) } * SCALE_ONE as i32 / DRAWN_AT.get());
     }
     BOARD_AT.set(Obj::NONE);
     ON_STAGE.set(NOT_SHOWN);
-    (DIM.set(Obj::NONE), GHOST.set(Obj::NONE));
+    (DIM.set(Obj::NONE), GHOST.set(Obj::NONE), SLOT.set(Obj::NONE));
+    tray::forget();
     SHOWN.set([NOT_SHOWN; MAX]);
     HAND.set(None);
-    banner::forget();
-    toys::forget();
-    cards::forget();
+    forget_players();
 }
 /// What a widget lies on.
 pub fn ground() -> u32 {
@@ -329,7 +302,7 @@ unsafe extern "C" fn hold(_: *mut c_void) {
     if is_editing() || cards::was_leafed() {
         return;
     }
-    // The page is drawn anew once the finger is gone; until then the sound and lean() tell that it was heard.
+    // The page is drawn anew once the finger is gone; until then the sound and the sweep tell that it was heard.
     foil_chime(CHIME_LIFT);
     // The finger that opened this must not also press what is under it.
     lv_indev_wait_release(lv_indev_active());
@@ -369,7 +342,7 @@ unsafe extern "C" fn rest(e: *mut c_void) {
 /// One is taken up: it lies on the others, and they make way for it while it moves.
 fn take(i: usize, is_grip: bool) {
     unsafe { foil_chime(CHIME_LIFT) };
-    REST.set((0, 0));
+    AT_LEAST.set(false);
     HAND.set(Some(Hand { i, was: DASH.get(), is_grip }));
     if let Some(at) = SHOWN.get().get(i) {
         unsafe {
@@ -425,11 +398,12 @@ fn redraw_changed(held: Option<usize>) {
         }
     }
 }
-/// The others go to where they belong, a part of the way every time, and every grip stays at its corner.
+/// The others go to where they belong, a part of the way every time, and every grip stays at its corner. Without
+/// one it is still the board that is not arranged, about to be drawn anew.
 fn glide() {
     let hand = HAND.get();
     for (i, (it, at)) in DASH.get().items().iter().zip(&SHOWN.get()).enumerate() {
-        if at.obj.is_none() || hand.is_some_and(|h| h.i == i) {
+        if at.grip.is_none() || hand.is_some_and(|h| h.i == i) {
             continue;
         }
         let (x, y) = unsafe { (lv_obj_get_x_aligned(at.obj.0), lv_obj_get_y_aligned(at.obj.0)) };
@@ -453,15 +427,11 @@ unsafe extern "C" fn drag(e: *mut c_void) {
     }
 }
 /// Near the top or the foot of what is seen the board is pushed along. By how much it went.
-fn push_along() -> i32 {
-    let (board, mut at) = (BOARD_AT.get(), lv_point_t { x: 0, y: 0 });
-    let middle = stage().page_h / 2;
-    let on_glass = |y: i32| middle + (y - middle) * LEANT / SCALE_ONE as i32;
-    let (top, foot) = (on_glass(view().0), on_glass(view().1));
+fn push_along(at: lv_point_t) -> i32 {
+    let (board, (_, top, _, high)) = (BOARD_AT.get(), board_box());
     unsafe {
-        lv_indev_get_point(lv_indev_active(), &mut at);
         let was = lv_obj_get_scroll_y(board.0);
-        let by = if at.y < top + 50 { -9 } else if at.y > foot - 50 { 9 } else { 0 };
+        let by = if at.y < top + 50 { -9 } else if at.y > top + high - 50 { 9 } else { 0 };
         let most = was + lv_obj_get_scroll_bottom(board.0).max(0);
         let to = (was + by).clamp(0, most.max(was));
         if to != was {
@@ -469,6 +439,13 @@ fn push_along() -> i32 {
         }
         to - was
     }
+}
+/// Is the one that is drawn to another size as small as it can be?
+static AT_LEAST: Kept<bool> = Kept::new(false);
+/// The cell whose corner is nearest to a place on the board.
+fn cell_at(x: i32, y: i32) -> (i32, i32) {
+    let plan = plan();
+    (cells(unfit(x) - MARGIN, plan.cell), cells(unfit(y) - TOP - plan.down, CELL_H))
 }
 /// The one in the hand follows the finger, by its middle or by its corner.
 fn carry() {
@@ -485,33 +462,35 @@ fn carry() {
         offer(hand.i, finger);
     } else {
         withdraw();
-    }
-    // The board is drawn smaller than it is, so the finger goes further on it than on the glass.
-    let (one, at_now, rest) = (SCALE_ONE as i32, LEAN.get().at, REST.get());
-    let far = (by.x * one + rest.0, by.y * one + rest.1);
-    (by.x, by.y) = (far.0 / at_now, far.1 / at_now);
-    REST.set((far.0 % at_now, far.1 % at_now));
-    if !is_over {
-        by.y += push_along();
+        by.y += push_along(finger);
     }
     if by.x == 0 && by.y == 0 {
         return;
     }
     let place = |o: Obj| unsafe { (lv_obj_get_x_aligned(o.0), lv_obj_get_y_aligned(o.0)) };
-    let (gx, gy) = place(at.grip);
+    let ((gx, gy), (x, y)) = (place(at.grip), place(at.obj));
     let (gx, gy) = (gx + by.x, gy + by.y);
     let mut next = hand.was;
     if hand.is_grip {
-        let (x, y) = place(at.obj);
-        let (w, h) = ((gx + GRIP - x).max(60), (gy + GRIP - y).max(50));
+        let (w, h) = (gx + GRIP - x, gy + GRIP - y);
+        // No smaller than it can be, and then its edge says so.
+        let least = DASH.get().items().get(hand.i).map_or((60, 50), |it| {
+            let (w, h) = pixels(it.kind.least());
+            (fit(w), fit(h))
+        });
+        let is_least = w < least.0 || h < least.1;
+        if AT_LEAST.replace(is_least) != is_least {
+            at.obj.outline(if is_least { ALERT } else { accent() }, 3);
+        }
+        let (w, h) = (w.max(least.0), h.max(least.1));
         unsafe { lv_obj_set_size(at.obj.0, w, h) };
         at.grip.pos(x + w - GRIP, y + h - GRIP);
-        next.resize(hand.i, cells(w + SEAM, plan().cell), cells(h + SEAM, CELL_H));
+        next.resize(hand.i, cells(unfit(w) + SEAM, plan().cell), cells(unfit(h) + SEAM, CELL_H));
     } else {
-        let (x, y) = place(at.obj);
         at.obj.pos(x + by.x, y + by.y);
         at.grip.pos(gx, gy);
-        next.shift(hand.i, cells(x + by.x - MARGIN, plan().cell), cells(y + by.y - TOP - plan().down, CELL_H));
+        let (cx, cy) = cell_at(x + by.x, y + by.y);
+        next.shift(hand.i, cx, cy);
     }
     if is_over {
         next = hand.was; // nobody makes way for what leaves
@@ -522,38 +501,123 @@ fn carry() {
     }
 }
 
+/// Where one from the tray would come to lie.
+static SLOT: Kept<Obj> = Kept::new(Obj::NONE);
+pub fn arranged() -> Dash {
+    DASH.get()
+}
+/// One from the tray is held over the glass: over the board the others make way for it.
+pub fn hover(kind: Kind, was: &Dash, at: lv_point_t) {
+    let (left, top, wide, high) = board_box();
+    let (x, y) = (at.x - stage().page_x - left, at.y - top);
+    let mut next = *was;
+    let mut mine = None;
+    if (0..wide).contains(&x) && (0..high).contains(&y) {
+        push_along(at);
+        let (w, h) = pixels(kind.start());
+        let (cx, cy) = cell_at(x - fit(w) / 2, y - fit(h) / 2 + unsafe { lv_obj_get_scroll_y(BOARD_AT.get().0) });
+        mine = next.insert(kind, cx, cy).then(|| next.items().len() - 1);
+    }
+    if next != DASH.get() {
+        DASH.set(next);
+        redraw_changed(None);
+    }
+    let slot = SLOT.get();
+    match mine {
+        Some(i) => {
+            let (x, y, w, h) = place_of(&next.items()[i]);
+            let slot = if slot.is_none() {
+                let o = BOARD_AT.get().plate(x, y, w, h, accent(), fit(CARD)).opacity(60).outline(accent(), 3).unflag(LV_OBJ_FLAG_CLICKABLE);
+                SLOT.set(o);
+                o
+            } else {
+                slot
+            };
+            unsafe { lv_obj_set_size(slot.0, w, h) };
+            slot.pos(x, y);
+        }
+        None if !slot.is_none() => {
+            unsafe { lv_obj_delete(slot.0) };
+            SLOT.set(Obj::NONE);
+        }
+        None => {}
+    }
+}
+/// And let go there.
+pub fn land(kind: Kind) {
+    let mut d = DASH.get();
+    let is_in = d.has(kind);
+    unsafe { foil_chime(if is_in { CHIME_ADD } else { CHIME_DROP }) };
+    if is_in {
+        d.rise();
+        keep(d);
+        FULL.set(false);
+        again();
+    }
+}
+/// Tapped, it goes where there is room.
+pub fn put_in(kind: Kind) {
+    let mut d = DASH.get();
+    FULL.set(!d.add(kind));
+    d.rise();
+    keep(d);
+    again();
+}
+
 fn corner_key(b: Obj, corner: lv_align_t, icon: Fixed, color: u32, ink: u32, action: Action) {
     let x = if corner == LV_ALIGN_TOP_LEFT { 5 } else { -5 };
     let y = if corner == LV_ALIGN_BOTTOM_RIGHT { -5 } else { 5 };
     let k = b.plate(0, 0, KEY, KEY, color, PILL).align(corner, x, y);
-    unsafe { lv_obj_set_ext_click_area(k.0, 10) };
-    k.press(shade(color, 80), action);
+    k.press(shade(color, 80), action).steady();
+    unsafe { lv_obj_set_ext_click_area(k.0, 12) };
     k.icon(icon, ink).scale(SCALE_ONE * 9 / 16).center();
 }
 
-/// The key that gives a widget the stage.
-fn stage_key(b: Obj, kind: Kind, i: usize) {
-    let t = theme();
-    let (corner, x) = if kind == Kind::Music { (LV_ALIGN_TOP_LEFT, 8) } else { (LV_ALIGN_TOP_RIGHT, -8) };
-    let k = b.plate(0, 0, 32, 32, t.line, PILL).align(corner, x, 8);
-    unsafe { lv_obj_set_ext_click_area(k.0, 18) };
-    k.press(t.quiet, Do::Stage.action(i as i32));
-    k.icon(fixed!(foil_icon_large), t.ink).center();
+/// The key that gives a widget the stage, in the corner that is left.
+fn stage_key(b: Obj, i: usize) {
+    let k = b.plate(0, 0, 28, 28, INK, PILL).align(LV_ALIGN_BOTTOM_LEFT, 5, -5);
+    k.press(accent(), Do::Stage.action(i as i32)).steady();
+    unsafe { lv_obj_set_ext_click_area(k.0, 10) };
+    k.icon(fixed!(foil_icon_large), WHITE).scale(SCALE_ONE * 7 / 8).center();
 }
 
 /// `i` is its place among the others.
 fn draw_widget(i: usize, it: &Item) -> Shown {
     let (x, y, w, h) = place_of(it);
-    let (b, stamp) = fill_widget(BOARD_AT.get(), it.kind, (x, y, w, h), Some(i));
     if !is_editing() {
+        let (b, stamp) = fill_widget(BOARD_AT.get(), it.kind, (x, y, w, h));
         return Shown { obj: b, stamp, size: (w, h), ..NOT_SHOWN };
     }
-    b.flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN).outline(accent(), 3);
-    for code in [LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST] {
-        b.on(code, drag, i);
-    }
+    let b = draw_still(BOARD_AT.get(), it.kind, pixels((it.w, it.h)), (x, y, w, h), 3);
     corner_key(b, LV_ALIGN_TOP_LEFT, fixed!(foil_icon_stop), INK, WHITE, Do::Drop.action(i as i32));
-    Shown { obj: b, grip: draw_grip(i, (x + w - GRIP, y + h - GRIP)), stamp, size: (w, h) }
+    draw_handle(b, h, i);
+    if it.kind.is_large() && h > 90 {
+        stage_key(b, i);
+    }
+    Shown { obj: b, grip: draw_grip(i, (x + w - GRIP, y + h - GRIP)), stamp: 0, size: (w, h) }
+}
+/// A card with the picture of what is on it.
+fn draw_still(on: Obj, kind: Kind, full: (i32, i32), (x, y, w, h): (i32, i32, i32, i32), line: i32) -> Obj {
+    let still = stills::of(kind, full, (w, h));
+    let b = on.plate(x, y, w, h, still.map_or(theme().card, |s| s.color), fit(CARD)).unflag(LV_OBJ_FLAG_CLICKABLE).outline(accent(), line);
+    match still {
+        Some(s) => s.on(b).pos(-line, -line),
+        None => b.icon(widgets::face(kind).0, theme().ink).center(),
+    };
+    b
+}
+/// By this alone it is moved: a finger anywhere else pushes the board.
+const HANDLE: i32 = 38;
+fn draw_handle(b: Obj, h: i32, i: usize) {
+    let is_low = h < 2 * HANDLE + 10;
+    let k = b.plate(0, 0, HANDLE, HANDLE, INK, PILL).flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+    // Beside the corner it is drawn larger by, where there is no room above that.
+    if is_low { k.align(LV_ALIGN_RIGHT_MID, -GRIP - 8, 0) } else { k.align(LV_ALIGN_TOP_RIGHT, -4, 4) };
+    unsafe { lv_obj_set_ext_click_area(k.0, 10) };
+    k.icon(fixed!(foil_icon_move), WHITE).center();
+    for code in [LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST] {
+        k.on(code, drag, i);
+    }
 }
 /// What lies over the stage while arranging, and the small card that goes with a finger over it: the widget itself
 /// ends with the board.
@@ -568,10 +632,7 @@ fn is_over_stage(at: lv_point_t) -> bool {
     }
     let mut a = lv_area_t { x1: 0, y1: 0, x2: 0, y2: 0 };
     unsafe { lv_obj_get_coords(DIM.get().0, &mut a) };
-    let (x, y) = (areas()[is_tall() as usize].map_or(0, |a| a.2), stage().page_h / 2);
-    // Back from where it is seen to where LVGL has it.
-    let (px, py) = (x + (at.x - x) * SCALE_ONE as i32 / LEANT, y + (at.y - y) * SCALE_ONE as i32 / LEANT);
-    (a.x1..=a.x2).contains(&px) && (a.y1..=a.y2).contains(&py)
+    (a.x1..=a.x2).contains(&at.x) && (a.y1..=a.y2).contains(&at.y)
 }
 /// The stage shows that it would take what is in the hand, and what that is goes along under the finger.
 fn offer(i: usize, at: lv_point_t) {
@@ -611,14 +672,20 @@ fn withdraw() -> bool {
 pub fn draw_stage() {
     let kind = DASH.get().stage;
     let at = plan().stage;
-    let (b, stamp) = if is_tall() {
-        fill_widget(BOARD_AT.get(), kind, (MARGIN, at.1, at.2, at.3), None)
-    } else {
-        fill_widget(Obj::root(), kind, at, None)
-    };
-    if is_editing() {
+    if !is_editing() {
+        let (b, stamp) = if is_tall() {
+            fill_widget(BOARD_AT.get(), kind, (MARGIN, at.1, at.2, at.3))
+        } else {
+            fill_widget(Obj::root(), kind, at)
+        };
+        return ON_STAGE.set(Shown { obj: b, stamp, size: (at.2, at.3), ..NOT_SHOWN });
+    }
+    let (w, h, half) = (fit(at.2), fit(at.3), stage().page_h / 2);
+    let (on, x, y) = if is_tall() { (BOARD_AT.get(), fit(MARGIN), fit(at.1)) } else { (Obj::root(), at.0 + (at.2 - w) / 2, half - fit(half - at.1)) };
+    let b = draw_still(on, kind, (at.2, at.3), (x, y, w, h), 0);
+    {
         // It is not arranged here, so it steps back.
-        let dim = b.plate(0, 0, at.2, at.3, 0, CARD).opacity(105).unflag(LV_OBJ_FLAG_CLICKABLE);
+        let dim = b.plate(0, 0, w, h, 0, fit(CARD)).opacity(105).unflag(LV_OBJ_FLAG_CLICKABLE);
         let sign = dim.plate(0, 0, 330, 60, theme().line, 18).align(LV_ALIGN_BOTTOM_MID, 0, -26).unflag(LV_OBJ_FLAG_CLICKABLE);
         let row = sign.row(12);
         row.icon(fixed!(foil_icon_large), accent());
@@ -630,10 +697,20 @@ pub fn draw_stage() {
         row.center();
         DIM.set(dim);
     }
-    ON_STAGE.set(Shown { obj: b, stamp, size: (at.2, at.3), ..NOT_SHOWN });
+    ON_STAGE.set(Shown { obj: b, size: (w, h), ..NOT_SHOWN });
 }
-/// A card and what is on it. `at` is its place on the board, none is the stage.
-fn fill_widget(on: Obj, kind: Kind, (x, y, w, h): (i32, i32, i32, i32), at: Option<usize>) -> (Obj, u32) {
+/// A widget by itself, for its picture to be taken.
+pub fn draw_full(on: Obj, kind: Kind, at: (i32, i32, i32, i32)) -> Obj {
+    fill_widget(on, kind, at).0
+}
+/// Whatever plays on a widget is gone with it.
+pub fn forget_players() {
+    banner::forget();
+    toys::forget();
+    cards::forget();
+}
+/// A card and what is on it.
+fn fill_widget(on: Obj, kind: Kind, (x, y, w, h): (i32, i32, i32, i32)) -> (Obj, u32) {
     GROUND.set(theme().paper);
     let b = on.plate(x, y, w, h, theme().card, CARD);
     let stamp = widgets::stamp(kind, &moment());
@@ -643,10 +720,7 @@ fn fill_widget(on: Obj, kind: Kind, (x, y, w, h): (i32, i32, i32, i32), at: Opti
         set_stage(ui_t { T: block, ..was });
         b.ground(theme().card);
     }
-    let key = at.filter(|_| kind.is_large() && !is_editing());
-    KEYED.set(key.is_some() && kind != Kind::Music);
     let action = widgets::fill(b, kind, w, h);
-    KEYED.set(false);
     // A clock that does not know the time is there to be told.
     let is_clock = matches!(kind, Kind::Clock | Kind::Flip | Kind::Ring | Kind::Binary | Kind::Dial);
     let action = if is_clock && !moment().set { act(A_CLOCK, 0) } else { action };
@@ -661,9 +735,6 @@ fn fill_widget(on: Obj, kind: Kind, (x, y, w, h): (i32, i32, i32, i32), at: Opti
             holds(b);
         }
     }
-    if let Some(i) = key {
-        stage_key(b, kind, i);
-    }
     set_stage(was);
     (b, stamp)
 }
@@ -671,116 +742,60 @@ fn fill_widget(on: Obj, kind: Kind, (x, y, w, h): (i32, i32, i32, i32), at: Opti
 fn draw_grip(i: usize, (x, y): (i32, i32)) -> Obj {
     let g = BOARD_AT.get().plate(x, y, GRIP, GRIP, accent(), PILL).flag(LV_OBJ_FLAG_CLICKABLE);
     g.unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
-    unsafe { lv_obj_set_ext_click_area(g.0, 12) };
-    // Three dots along the corner, as on a window one can draw larger.
-    for (x, y) in [(20, 9), (15, 15), (9, 20)] {
-        g.plate(x, y, 4, 4, INK, PILL);
-    }
+    unsafe { lv_obj_set_ext_click_area(g.0, 10) };
+    g.icon(fixed!(foil_icon_size), INK).center();
     for code in [LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST] {
         g.on(code, drag, i);
     }
     g
 }
 
-/// Every widget that is not there, to be picked.
-fn draw_tray(d: &Dash) {
-    const H: i32 = 72;
-    let across = if is_tall() { 3 } else { 4 };
-    let (t, page, left) = (theme(), stage(), plan().stage.0);
-    let wide = page.page_w - RIGHT - left;
-    let w = (wide - 48 - (across - 1) * GAP) / across;
-    let tray = Obj::root().plate(left, TOP, wide, page.page_h - SHELF_H - 3 * TOP, t.card, CARD);
-    // More than fit at once: it is pushed up and down.
-    tray.flag(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    unsafe {
-        lv_obj_set_scroll_dir(tray.0, LV_DIR_VER);
-        lv_obj_set_scrollbar_mode(tray.0, LV_SCROLLBAR_MODE_OFF);
-    }
-    // Those that somebody put here come first: they are few, and what one looks for after fetching them.
-    let (own, others): (&[Kind], &[Kind]) = (&dash::FOILS, &dash::KINDS[..dash::KINDS.len() - dash::FOILS.len()]);
-    let rest = others.iter().filter(|k| !dash::SHOWY.contains(k));
-    // Of those that nothing was picked for yet one is enough.
-    let mut has_spare = false;
-    let mut is_offered = |k: Kind| !d.has(k) && widgets::is_here(k) && (!crate::own::is_unset(k) || !core::mem::replace(&mut has_spare, true));
-    for (n, kind) in (0..).zip(own.iter().chain(&dash::SHOWY).chain(rest).copied().filter(|&k| is_offered(k))) {
-        let (image, name) = widgets::face(kind);
-        let b = tray.plate(24 + n % across * (w + GAP), 20 + n / across * (H + 10), w, H, t.line, 22);
-        b.press(t.paper, Do::Add.action(kind as i32));
-        b.icon_small(image, t.ink, 34, 0);
-        let line = b.line(name.as_ptr(), plain(), t.ink, 0, 0, w - 72).align(LV_ALIGN_LEFT_MID, 60, 0);
-        if widgets::is_makers_name(kind, name) {
-            line.words(name.as_ptr()); // past the dictionary
-        }
-    }
-}
-
 /// The frame round what can be arranged, with the keys at its foot, and over it what this is and how it is done.
 fn draw_frame() {
     const ROOM: i32 = 18;
-    let (t, page, plan) = (theme(), stage(), plan());
-    let wide = (plan.board.2 * LEANT / SCALE_ONE as i32) + 2 * ROOM;
-    let middle = plan.board.0 + plan.board.2 / 2;
-    let top = page.page_h / 2 - page.page_h / 2 * LEANT / SCALE_ONE as i32 - 4;
-    let tall = page.page_h - TOP - top;
-    let frame = Obj::root().plate(middle - wide / 2, top, wide, tall, t.card, CARD + 6).opacity(0).outline(t.line, 2);
+    let (t, page) = (theme(), stage());
+    let (left, y, wide, _) = board_box();
+    let (x, top, is_tray) = (left + fit(MARGIN) - ROOM, y - 4, MODE.get() == Mode::Tray);
+    let wide = wide - 2 * fit(MARGIN) + 2 * ROOM;
+    let frame = Obj::root().plate(x, top, wide, page.page_h - TOP - top, t.card, CARD + 6).opacity(0).outline(t.line, 2);
     let keys = frame.row(10);
     let key = |icon, words, look, action| parts::pill(keys, Some(icon), words, look, action);
     parts::round(keys, fixed!(foil_icon_again), Some(Do::Reset.action(0)));
-    key(fixed!(foil_icon_plus), c"Add widget", Look::Raised, Do::Tray.action(0));
+    if is_tray {
+        key(fixed!(foil_icon_back), c"Back", Look::Raised, Do::Tray.action(0));
+    } else {
+        key(fixed!(foil_icon_plus), c"Add widget", Look::Raised, Do::Tray.action(0));
+    }
     key(fixed!(foil_icon_check), c"Done", Look::Main, Do::Done.action(0));
     keys.align(LV_ALIGN_BOTTOM_MID, 0, -(KEYS_H - 44) / 2);
+    let (head, how, color) = if is_full() {
+        (c"No room left", c"Remove or shrink one first", ALERT)
+    } else if is_tray {
+        (c"Add widget", c"Drag one onto the board, or tap it", accent())
+    } else {
+        (c"Edit widgets", c"Drag the arrows to move, the corner to resize", accent())
+    };
     let row = Obj::root().row(12);
-    row.text(c"Edit widgets", bold(22), accent());
-    row.text(c"Drag to move, pull the corner to resize", plain(), t.quiet);
+    row.text(head, bold(22), color);
+    row.text(how, plain(), t.quiet);
     unsafe {
         lv_obj_update_layout(row.0);
         let (w, h) = (lv_obj_get_width(row.0), lv_obj_get_height(row.0));
         // Between the dock, where that is at the side, and the edge.
-        let left = if is_tall() { 0 } else { plan.stage.0 };
-        row.pos((left + page.page_w - w) / 2, (top - h) / 2);
+        let left = if is_tall() { 0 } else { plan().stage.0 };
+        row.pos((left + page.page_w - w) / 2, (HEAD_H - h) / 2);
     }
 }
 
 /// The places there are, faintly, down to the foot of what is seen and one row past the last widget.
 fn draw_places(d: &Dash) {
-    let Plan { cell, down, .. } = plan();
-    let rows = (d.tall() as i32 + 1).max((view().1 - down - TOP) / CELL_H);
+    let rows = (d.tall() as i32 + 1).max((unfit(board_box().3) - plan().down - TOP) / CELL_H);
     for i in 0..rows * dash::COLS as i32 {
         let (x, y) = (i % dash::COLS as i32, i / dash::COLS as i32);
-        let place = BOARD_AT.get().plate(MARGIN + x * cell, down + TOP + y * CELL_H, cell - SEAM, CELL_H - SEAM, theme().card, 16);
+        let (x, y, w, h) = place_of(&Item { kind: Kind::Clock, x: x as u8, y: y as u8, w: 1, h: 1 });
+        let place = BOARD_AT.get().plate(x, y, w, h, theme().card, 14);
         place.opacity(0).outline(theme().line, 1).unflag(LV_OBJ_FLAG_CLICKABLE);
     }
-}
-
-/// Under the grid while arranging: what can be done.
-fn draw_shelf() {
-    let (t, page) = (theme(), stage());
-    let is_tray = MODE.get() == Mode::Tray;
-    // Beside the stage, or under the tray, which takes its place.
-    let plan = plan();
-    let (x, w) = if is_tray { (plan.stage.0, page.page_w - RIGHT - plan.stage.0) } else { (plan.board.0, plan.board.2) };
-    let is_worded = is_tray && !is_tall();
-    let b = Obj::root().plate(x, page.page_h - SHELF_H - TOP, w, SHELF_H, t.card, CARD);
-    let (head, words, color) = if is_full() {
-        (c"No room left", c"Remove or shrink one first", ALERT)
-    } else {
-        (c"Add widget", c"Tap one to place it", t.quiet)
-    };
-    // Beside the stage there is room for the keys alone.
-    if is_worded {
-        b.text(head, bold(22), t.ink).align(LV_ALIGN_LEFT_MID, 26, -15);
-        b.text(words, plain(), color).align(LV_ALIGN_LEFT_MID, 26, 15);
-    }
-    let keys = b.row(8);
-    let plain_key = |icon, words, action| parts::pill(keys, Some(icon), words, Look::Raised, action);
-    plain_key(fixed!(foil_icon_again), c"Reset", Do::Reset.action(0));
-    if is_tray {
-        plain_key(fixed!(foil_icon_back), c"Back", Do::Tray.action(0));
-    } else {
-        plain_key(fixed!(foil_icon_plus), c"Add widget", Do::Tray.action(0));
-    }
-    parts::pill(keys, Some(fixed!(foil_icon_check)), c"Done", Look::Main, Do::Done.action(0));
-    if is_worded { keys.align(LV_ALIGN_RIGHT_MID, -20, 0) } else { keys.center() };
 }
 
 /// Which place was lit last, so that the light sets off from there.
@@ -791,7 +806,7 @@ static LIT: Kept<Option<usize>> = Kept::new(None);
 pub fn draw_dock(lit: Option<usize>) {
     const GLIDE_MS: i32 = 220;
     /// Well inside the dock: the light is not a second dock.
-    const INSET: i32 = 10;
+    const INSET: i32 = 8;
     let (t, page, tall) = (theme(), stage(), is_tall());
     let count = crate::frame::DOCK.len() as i32;
     let (wide, high) = if tall { (page.page_w - 2 * DOCK.0, 84) } else { (DOCK.1, page.page_h - 2 * TOP) };
@@ -800,13 +815,16 @@ pub fn draw_dock(lit: Option<usize>) {
     let step = if tall { (wide - 12) / count } else { 79 };
     let place = |i: usize| if tall { (6 + i as i32 * step, 8) } else { (INSET, 12 + i as i32 * step) };
     let size = if tall { (step - 4, high - 16) } else { (wide - 2 * INSET, step - 9) };
+    // The light is a square in the middle of its place.
+    const LIGHT: i32 = 62;
+    let light = |i: usize| (place(i).0 + if tall { (step - LIGHT) / 2 } else { (size.0 - LIGHT) / 2 }, place(i).1 + (size.1 - LIGHT) / 2);
     let was = LIT.replace(lit);
     if let Some(i) = lit {
-        let (x, y) = place(i);
-        let tile = dock.plate(x + if tall { 2 } else { 0 }, y, size.0, size.1, accent(), 16);
+        let (x, y) = light(i);
+        let tile = dock.plate(x, y, LIGHT, LIGHT, accent(), 16);
         if let Some(from) = was.filter(|&from| from != i && !unsafe { ui_frozen() }) {
             unsafe {
-                if tall { ui_slide_x(tile.0, place(from).0 + 2, x + 2, GLIDE_MS) } else { ui_slide(tile.0, place(from).1, y, GLIDE_MS) };
+                if tall { ui_slide_x(tile.0, light(from).0, x, GLIDE_MS) } else { ui_slide(tile.0, light(from).1, y, GLIDE_MS) };
             }
         }
     }
@@ -823,11 +841,11 @@ pub fn draw_dock(lit: Option<usize>) {
         };
         k.press(t.line, to);
         unsafe { ui_sinks(k.0) };
-        let image = k.icon_duo_small(row.image, 28, w / 2, -11);
+        let image = k.icon_duo_small(row.image, 28, w / 2, -10);
         if lit == Some(i) {
             image.tint(INK, INK);
         }
-        k.text(row.name, bold(15), if lit == Some(i) { INK } else { t.ink }).align(LV_ALIGN_BOTTOM_MID, 0, -9);
+        k.text(row.name, bold(15), if lit == Some(i) { INK } else { t.ink }).align(LV_ALIGN_BOTTOM_MID, 0, -11);
     }
 }
 
@@ -854,49 +872,42 @@ extern "C" fn ui_tab_talk(has_bar: bool, is_busy: bool, write: Action, speak: Ac
     set_stage(ui_t { T: stage().T, ..page });
 }
 
-/// The bar one asks at. It lies on the board, on a ground of its own.
-fn draw_ask() {
-    let (t, page) = (theme(), stage());
-    let (y, (left, _, wide)) = (page.page_h - TOP - ASK_H, plan().board);
-    let ground = Obj::root().plate(left - MARGIN, page.page_h - ASK_ROOM, page.page_w - left + MARGIN, ASK_ROOM, t.paper, 0);
-    ground.flag(LV_OBJ_FLAG_CLICKABLE);
-    let bar = Obj::root().plate(left, y, wide, ASK_H, t.card, 16).outline(t.line, 1);
-    bar.press(t.line, Do::Ask.action(0));
-    bar.icon_duo_small(fixed!(foil_icon_chat), 26, 32, 0);
-    bar.text(c"Ask the AI", plain(), t.quiet).align(LV_ALIGN_LEFT_MID, 60, 0);
-    let key = bar.plate(0, 0, 40, 40, accent(), 11).align(LV_ALIGN_RIGHT_MID, -8, 0).unflag(LV_OBJ_FLAG_CLICKABLE);
-    key.icon_small(fixed!(foil_icon_next), INK, 20, 0);
-}
-
 #[no_mangle]
 extern "C" fn ui_tab_home() {
+    static IS_READY: Kept<bool> = Kept::new(false);
+    if !IS_READY.replace(true) {
+        crate::music::prepare();
+    }
     let (d, t, page) = (DASH.get(), theme(), stage());
     // The paper itself, for a finger held where there is no widget.
     let paper = Obj::root().plate(0, 0, page.page_w, page.page_h, t.paper, 0).flag(LV_OBJ_FLAG_CLICKABLE);
     holds(paper);
     draw_dock(Some(0));
-    if MODE.get() == Mode::Tray {
-        draw_shelf();
-        return draw_tray(&d);
+    DRAWN_AT.set(fit(SCALE_ONE as i32));
+    if !is_editing() {
+        stills::free();
     }
-    if !is_tall() {
+    let is_tray = MODE.get() == Mode::Tray;
+    if is_tray {
+        let (at, half) = (plan().stage, page.page_h / 2);
+        tray::draw(&d, if is_tall() { (at.0, HEAD_H, at.2, half - HEAD_H - 2 * GAP + 10) } else { (at.0, HEAD_H, at.2 - 10, page.page_h - HEAD_H - TOP) });
+    } else if !is_tall() {
         draw_stage();
     }
     if is_editing() {
         draw_frame();
     }
-    let foot = if is_editing() { view().1 } else { page.page_h };
-    let (left, top, _) = plan().board;
-    let board = Obj::root().plate(left - MARGIN, top, page.page_w - left + MARGIN, foot - top, t.paper, 0).opacity(0);
+    let (left, top, wide, high) = board_box();
+    let board = Obj::root().plate(left, top, wide, high, t.paper, 0).opacity(0);
     board.flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     unsafe {
         lv_obj_set_scroll_dir(board.0, LV_DIR_VER);
         lv_obj_set_scrollbar_mode(board.0, LV_SCROLLBAR_MODE_OFF);
-        lv_obj_set_style_pad_bottom(board.0, page.page_h - view().1 + if is_editing() { CELL_H } else { TOP - SEAM / 2 }, 0);
+        lv_obj_set_style_pad_bottom(board.0, if is_editing() { CELL_H } else { TOP - SEAM / 2 }, 0);
     }
     holds(board);
     BOARD_AT.set(board);
-    if is_tall() {
+    if is_tall() && !is_tray {
         draw_stage();
     }
     if is_editing() {
@@ -913,14 +924,7 @@ extern "C" fn ui_tab_home() {
     SHOWN.set(shown);
     unsafe {
         lv_obj_update_layout(board.0);
-        lv_obj_scroll_to_y(board.0, PUSHED.get().min(lv_obj_get_scroll_bottom(board.0)).max(0), false);
-    }
-    if is_leaning() {
-        lean_all();
-    }
-    COULD_ASK.set(can_ask());
-    if can_ask() && !is_editing() {
-        draw_ask();
+        lv_obj_scroll_to_y(board.0, fit(PUSHED.get()).min(lv_obj_get_scroll_bottom(board.0)).max(0), false);
     }
     if !is_editing() {
         unsafe { ui_push_watch(board.0, view().0, view().1) };
@@ -929,7 +933,7 @@ extern "C" fn ui_tab_home() {
 
 /// What such a press sounds like.
 #[no_mangle]
-extern "C" fn ui_tab_sound(n: i32) {
+pub extern "C" fn ui_tab_sound(n: i32) {
     static TAPS: Kept<i32> = Kept::new(0);
     let taps = TAPS.replace(TAPS.get().wrapping_add(1));
     let is = |to: Do| n % STEP == to as i32;
@@ -975,6 +979,10 @@ extern "C" fn ui_tab_act(n: i32) {
         x if x == Do::Music as i32 => return music::widget_key(about),
         x if x == Do::Row as i32 => return widgets::open_row(about),
         x if x == Do::Story as i32 => return news::open(about),
+        x if x == Do::GameSystem as i32 => {
+            games::pick_system(at);
+            return turn();
+        }
         x if x == Do::Grid as i32 => {
             games::show_all(about == 1);
             return turn();
@@ -994,6 +1002,7 @@ extern "C" fn ui_tab_act(n: i32) {
             ui_chat_begin();
             return ui_app_show(&raw const ui_app_chat);
         },
+        x if x == Do::Speak as i32 => return unsafe { ui_chat_speak() },
         x if x == Do::Stage as i32 => {
             if d.to_stage(at) {
                 keep(d);
@@ -1013,7 +1022,9 @@ extern "C" fn ui_tab_act(n: i32) {
                 full = !d.add(kind);
                 d.rise();
             }
-            MODE.set(Mode::Editing);
+            if !is_editing() {
+                MODE.set(Mode::Editing);
+            }
             keep(d);
         }
     }
@@ -1036,7 +1047,12 @@ extern "C" fn ui_tab_back() -> bool {
 /// Called all the time. Only the widgets whose own facts changed are drawn again.
 #[no_mangle]
 extern "C" fn ui_tab_tick(now: screen_t) {
-    unsafe { ui_push_tick() };
+    unsafe {
+        ui_push_tick();
+        if !port_revealing() {
+            ui_art_tick();
+        }
+    }
     let time = moment();
     if now == S_STORE {
         store::tick();
@@ -1046,7 +1062,7 @@ extern "C" fn ui_tab_tick(now: screen_t) {
     }
     if now != S_MENU {
         MODE.set(Mode::Still);
-        LEAN.set(UPRIGHT);
+        stills::free();
         banner::tick(); // he stays while one talks to him
         if now == S_HOME {
             juke::tick();
@@ -1054,19 +1070,18 @@ extern "C" fn ui_tab_tick(now: screen_t) {
         return;
     }
     let pressed = unsafe { lv_indev_get_state(lv_indev_get_next(core::ptr::null_mut())) == LV_INDEV_STATE_PRESSED };
-    lean();
-    if is_editing() {
-        return glide();
-    }
-    if is_leaning() {
+    if HELD.get() {
         return; // what plays writes onto the glass itself, where it does not lie yet
+    }
+    if is_editing() {
+        if MODE.get() == Mode::Tray {
+            tray::tick();
+        }
+        return glide();
     }
     if pressed {
         // Nothing is taken away under a finger, but what plays goes on.
         return play();
-    }
-    if COULD_ASK.get() != can_ask() {
-        return again();
     }
     let (d, mut shown) = (DASH.get(), SHOWN.get());
     let mut changed = false;

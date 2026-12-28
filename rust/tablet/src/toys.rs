@@ -39,8 +39,6 @@ struct Toy {
     is_flying: bool,
     /// What is written on it once it lies still.
     label: Obj,
-    /// The key to the stage lies on its right corner.
-    has_key: bool,
 }
 static TOYS: Kept<[Option<Toy>; MOST]> = Kept::new([None; MOST]);
 static LAST: Kept<u32> = Kept::new(0);
@@ -88,7 +86,7 @@ fn made(b: Obj, kind: Kind, w: i32, h: i32) -> Option<Toy> {
     let (obj, px) = sheet(b, w, h)?;
     obj.pos(0, 0);
     let was = TOYS.get().iter().flatten().find(|t| t.kind == kind).map_or(Hand::AWAY, |t| t.hand);
-    Some(Toy { kind, obj, px: px.as_mut_ptr(), w, h, look: look(), ground: ground(), hand: was, side: 0, thrown: 0, is_flying: false, label: Obj::NONE, has_key: crate::home::key_at_right() > 0 })
+    Some(Toy { kind, obj, px: px.as_mut_ptr(), w, h, look: look(), ground: ground(), hand: was, side: 0, thrown: 0, is_flying: false, label: Obj::NONE })
 }
 
 /// Its sheet, over the whole widget, and its first picture.
@@ -215,11 +213,6 @@ extern "C" fn help(work: *mut c_void) {
 fn local(finger: Option<(f32, f32)>, (x, y): (i32, i32)) -> Option<(f32, f32)> {
     finger.map(|(fx, fy)| (fx - x as f32, fy - y as f32))
 }
-/// Half as wide as the round key is in this row: 32 across, 8 from the corner (home.rs, stage_key).
-fn key_half(row: i32) -> usize {
-    let off = 2 * row - 47;
-    (0..=16).rev().find(|n| 4 * n * n + off * off <= 32 * 32).unwrap_or(0) as usize
-}
 /// From its sheet onto the glass, which stands on its head.
 fn show(toy: &Toy, (x, y): (i32, i32), glass: *mut u16, across: usize) {
     let w = toy.w as usize;
@@ -234,14 +227,7 @@ fn show(toy: &Toy, (x, y): (i32, i32), glass: *mut u16, across: usize) {
                     to = to.add(1);
                 }
             };
-            // What LVGL drew of the key stays.
-            let half = if toy.has_key { key_half(row as i32) } else { 0 };
-            if half == 0 || w < 40 {
-                put(0..w);
-            } else {
-                put(0..w - 24 - half);
-                put(w - 24 + half..w);
-            }
+            put(0..w);
         }
     }
 }

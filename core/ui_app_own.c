@@ -7,7 +7,7 @@
 #include "own.h"
 #include "ui_kit.h"
 
-enum { K_FIELD = 0, K_ASK = 20, K_CLEAR, K_CHOICE = 100, CHOICES = 40, K_READY = 200 };
+enum { K_FIELD = 0, K_ASK = 20, K_CLEAR, K_SHARE, K_CHOICE = 100, CHOICES = 40, K_READY = 200 };
 static int which;
 static foil_own_field_t typing;
 static int seen;
@@ -28,6 +28,13 @@ static void typed(const char *text)
     ui_app_show(&ui_app_own);
 }
 
+static void typed_share(const char *text)
+{
+    is_refused = text[0] && !foil_own_take_share(which, text);
+    if (!is_refused && text[0]) foil_own_ask(which);
+    ui_app_show(&ui_app_own);
+}
+
 static void key(int n)
 {
     static const char *const TITLES[FOIL_OWN_FIELDS] = {"Web address", "Path of the value", "Name", "Unit", "Token"};
@@ -41,6 +48,10 @@ static void key(int n)
     } else if (n >= K_CHOICE) {
         if (foil_own_choice(which, n - K_CHOICE, path, sizeof path, value, sizeof value)) foil_own_set(which, FOIL_OWN_PATH, path);
         ui_again();
+    } else if (n == K_SHARE) {
+        ui_keys_begin_long("Stock code", "", typed_share);
+        ui_keys_english();
+        ui_go(S_KEYS);
     } else if (n == K_ASK) {
         foil_own_ask(which);
         ui_again();
@@ -100,11 +111,15 @@ static void screen(void)
         }
         ui_app_trash(K_CLEAR);
     } else {
-        static const lv_image_dsc_t *const ICONS[] = {&foil_icon_sky, &foil_icon_bars, &foil_icon_world, &foil_icon_note, &foil_icon_cal, &foil_icon_games};
+        static const lv_image_dsc_t *const ICONS[] = {&foil_icon_sky, &foil_icon_bars, &foil_icon_bars, &foil_icon_world, &foil_icon_note, &foil_icon_cal, &foil_icon_games};
         const char *group, *name;
         size_t groups = 0;
         for (int i = 0; (name = foil_own_ready(i, &group, path, sizeof path)); i++) {
             if (group) ui_section(l, group), groups++;
+            if (group && !strcmp(group, "Stocks")) {
+                ui_lead(&foil_icon_search);
+                ui_row(l, "Any stock by its code", "Samsung 005930, Apple AAPL", ACT(A_TOOL, K_SHARE));
+            }
             ui_lead(ICONS[(groups - 1) % (sizeof ICONS / sizeof *ICONS)]);
             UI_AS_IS(ui_row(l, ui_word(name), path, ACT(A_TOOL, K_READY + i)));
         }

@@ -38,7 +38,8 @@ pub fn on_card(draw: impl FnOnce()) {
 
 /// What a card at (x, y) is, and how many there are in it.
 pub fn title(words: &CStr, count: Option<i32>, x: i32, y: i32) {
-    let row = Obj::root().row(12).pos(x + HEAD_IN, y);
+    let back = if x == EDGE && unsafe { ui_head_back() } { UI_HEAD_BACK as i32 } else { 0 };
+    let row = Obj::root().row(12).pos(x + HEAD_IN + back, y);
     unsafe { lv_obj_set_height(row.0, HEAD) };
     row.text(words, bold(26), theme().ink);
     if let Some(n) = count {
@@ -58,6 +59,12 @@ pub fn pill(row: Obj, icon: Option<Fixed>, words: &CStr, look: Look, action: Act
     }
     b.text(words, plain(), ink);
     b.press(pill_down(look), action);
+}
+/// In the place of a key that was pressed, until what it asked for is there.
+pub fn busy_pill(row: Obj, words: &CStr) {
+    let (b, ink) = pill_plate(row, Look::Raised);
+    unsafe { ui_spin(b.icon(fixed!(foil_icon_again), ink).0) };
+    b.text(words, plain(), ink);
 }
 /// The same with a stranger's words on it, which are shown as they are.
 pub fn own_pill(row: Obj, words: &CStr, look: Look, action: Action) {

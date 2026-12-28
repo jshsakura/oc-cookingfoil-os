@@ -199,9 +199,13 @@ unsafe extern "C" fn ui_tab_version(version: *const c_char, newer: *const c_char
         let bar = b.plate(0, 0, BAR, 14, t.line, PILL).align(LV_ALIGN_TOP_MID, 0, 340);
         bar.plate(0, 0, (BAR * progress / 100).max(14), 14, accent(), PILL);
         b.text_at(Text::<8>::new().num(progress, 1).add(b"%").as_ptr(), bold(20), t.quiet).align(LV_ALIGN_TOP_MID, 0, 366);
-    } else if !key.is_null() {
+    } else {
         let row = b.row(0);
-        parts::pill(row, Some(if *newer != 0 { fixed!(foil_icon_down) } else { fixed!(foil_icon_again) }), CStr::from_ptr(key), Look::Main, Action(action));
+        if key.is_null() {
+            parts::busy_pill(row, c"Checking");
+        } else {
+            parts::pill(row, Some(if *newer != 0 { fixed!(foil_icon_down) } else { fixed!(foil_icon_again) }), CStr::from_ptr(key), Look::Main, Action(action));
+        }
         row.align(LV_ALIGN_TOP_MID, 0, 344);
     }
 }

@@ -4,6 +4,7 @@ pub type lv_obj_t = c_void; pub type lv_event_t = c_void; pub type lv_font_t = c
 pub type lv_display_t = c_void; pub type lv_image_dsc_t = c_void; pub type ui_app_t = c_void; pub type lv_event_dsc_t = c_void;
 
 pub const FOIL_ART_SIDE: u32 = 144;
+pub const UI_HEAD_BACK: u32 = 52;
 pub const LV_RESULT_INVALID: lv_result_t = 0;
 pub const LV_RESULT_OK: lv_result_t = 1;
 pub type lv_result_t = core::ffi::c_uint;
@@ -382,7 +383,7 @@ pub const BANNER_SHUT: _bindgen_ty_2 = 1;
 pub const BANNER_TALK: _bindgen_ty_2 = 2;
 pub const BANNER_GREET: _bindgen_ty_2 = 3;
 pub const BANNER_LINE: _bindgen_ty_2 = 9;
-pub const BANNER_PARTS: _bindgen_ty_2 = 17;
+pub const BANNER_PARTS: _bindgen_ty_2 = 16;
 pub type _bindgen_ty_2 = core::ffi::c_uint;
 pub const CHIME_TAP: foil_chime_t = 0;
 pub const CHIME_OPEN: foil_chime_t = 1;
@@ -901,6 +902,7 @@ unsafe extern "C" {
     pub fn lv_event_get_user_data(e: *mut lv_event_t) -> *mut core::ffi::c_void;
     pub fn lv_display_get_horizontal_resolution(disp: *const lv_display_t) -> i32;
     pub fn lv_display_get_vertical_resolution(disp: *const lv_display_t) -> i32;
+    pub fn lv_display_enable_invalidation(disp: *mut lv_display_t, en: bool);
     pub fn lv_obj_delete(obj: *mut lv_obj_t);
     pub fn lv_obj_move_to_index(obj: *mut lv_obj_t, index: i32);
     pub fn lv_obj_get_child(obj: *const lv_obj_t, idx: i32) -> *mut lv_obj_t;
@@ -923,6 +925,7 @@ unsafe extern "C" {
     pub fn lv_obj_set_ext_click_area(obj: *mut lv_obj_t, size: i32);
     pub fn lv_obj_set_scrollbar_mode(obj: *mut lv_obj_t, mode: lv_scrollbar_mode_t);
     pub fn lv_obj_set_scroll_dir(obj: *mut lv_obj_t, dir: lv_dir_t);
+    pub fn lv_obj_get_scroll_x(obj: *const lv_obj_t) -> i32;
     pub fn lv_obj_get_scroll_y(obj: *const lv_obj_t) -> i32;
     pub fn lv_obj_get_scroll_bottom(obj: *const lv_obj_t) -> i32;
     pub fn lv_obj_scroll_by(obj: *mut lv_obj_t, dx: i32, dy: i32, anim_en: lv_anim_enable_t);
@@ -933,26 +936,6 @@ unsafe extern "C" {
         part: lv_part_t,
         prop: lv_style_prop_t,
     ) -> lv_style_value_t;
-    pub fn lv_obj_set_style_transform_scale_x(
-        obj: *mut lv_obj_t,
-        value: i32,
-        selector: lv_style_selector_t,
-    );
-    pub fn lv_obj_set_style_transform_scale_y(
-        obj: *mut lv_obj_t,
-        value: i32,
-        selector: lv_style_selector_t,
-    );
-    pub fn lv_obj_set_style_transform_pivot_x(
-        obj: *mut lv_obj_t,
-        value: i32,
-        selector: lv_style_selector_t,
-    );
-    pub fn lv_obj_set_style_transform_pivot_y(
-        obj: *mut lv_obj_t,
-        value: i32,
-        selector: lv_style_selector_t,
-    );
     pub fn lv_obj_set_style_pad_bottom(
         obj: *mut lv_obj_t,
         value: i32,
@@ -1035,7 +1018,7 @@ unsafe extern "C" {
     pub fn lv_label_set_long_mode(obj: *mut lv_obj_t, long_mode: lv_label_long_mode_t);
     pub fn foil_art(key: *const core::ffi::c_char) -> *const lv_image_dsc_t;
     pub fn foil_art_has(key: *const core::ffi::c_char) -> bool;
-    pub static foil_banner_parts: [foil_part_t; 17usize];
+    pub static foil_banner_parts: [foil_part_t; 16usize];
     pub fn foil_banner(part: core::ffi::c_int) -> *const lv_image_dsc_t;
     pub fn foil_chime(which: foil_chime_t);
     pub fn foil_chime_step(which: foil_chime_t, step: core::ffi::c_int);
@@ -1215,6 +1198,8 @@ unsafe extern "C" {
     pub static foil_icon_media: lv_image_dsc_t;
     pub static foil_icon_music: lv_image_dsc_t;
     pub static foil_icon_large: lv_image_dsc_t;
+    pub static foil_icon_move: lv_image_dsc_t;
+    pub static foil_icon_size: lv_image_dsc_t;
     pub static foil_icon_apps: lv_image_dsc_t;
     pub static foil_icon_search: lv_image_dsc_t;
     pub static foil_icon_calc: lv_image_dsc_t;
@@ -1363,6 +1348,7 @@ unsafe extern "C" {
     pub fn ui_size_words(bytes: u64, out: *mut core::ffi::c_char, size: core::ffi::c_int);
     pub fn ui_system_words(game: *const foil_game_t) -> *const core::ffi::c_char;
     pub fn ui_plays(file: *const core::ffi::c_char) -> bool;
+    pub fn ui_is_like(game: *const foil_game_t, file: *const core::ffi::c_char) -> bool;
     pub fn ui_go(s: screen_t);
     pub fn ui_do(action: *mut core::ffi::c_void);
     pub fn ui_sleep();
@@ -1422,6 +1408,18 @@ unsafe extern "C" {
         h: core::ffi::c_int,
     ) -> *mut lv_obj_t;
     pub fn ui_image_pixels(image: *const lv_image_dsc_t) -> *const u16;
+    pub fn ui_head_back() -> bool;
+    pub fn ui_look(o: *mut lv_obj_t, w: core::ffi::c_int, h: core::ffi::c_int) -> *mut u32;
+    pub fn ui_still(
+        parent: *mut lv_obj_t,
+        pixels: *const u16,
+        w: core::ffi::c_int,
+        h: core::ffi::c_int,
+    ) -> *mut lv_obj_t;
+    pub fn ui_spin(image: *mut lv_obj_t);
+    pub fn ui_art_now(now: bool);
+    pub fn ui_art_tick();
+    pub fn ui_steady(key: *mut lv_obj_t);
     pub fn ui_code(
         parent: *mut lv_obj_t,
         data: *const core::ffi::c_char,
@@ -1464,6 +1462,7 @@ unsafe extern "C" {
     pub fn ui_app_talking() -> bool;
     pub fn ui_chat_open() -> bool;
     pub fn ui_chat_begin();
+    pub fn ui_chat_speak();
     pub static ui_app_calc: ui_app_t;
     pub static ui_app_watch: ui_app_t;
     pub static ui_app_timer: ui_app_t;

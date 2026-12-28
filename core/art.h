@@ -55,6 +55,15 @@ const lv_image_dsc_t *foil_art(const char *key);
  */
 const lv_image_dsc_t *foil_art_cut(const char *key, int side, int radius);
 int foil_art_cut_room(int side);
+
+/* Is it in memory already, so that foil_art_cut() of this size is there at once? Any thread. */
+bool foil_art_ready(const char *key, int side);
+/*
+ * Unpacks a poster on a thread of its own, one at a time, so that the interface goes on meanwhile. To be asked again
+ * until it says so. Only the thread that runs LVGL may call this.
+ */
+typedef enum { FOIL_AHEAD_WAIT, FOIL_AHEAD_READY, FOIL_AHEAD_FAILED } foil_ahead_t;
+foil_ahead_t foil_art_ahead(const char *key);
 /* How many bytes the cut posters of one size may take; for a board with more memory. */
 void foil_art_cut_budget(int bytes);
 

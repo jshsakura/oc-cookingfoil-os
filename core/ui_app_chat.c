@@ -466,3 +466,10 @@ static bool chat_back(void)
 }
 
 const ui_app_t ui_app_chat = {&foil_icon_chat, "Talk", chat_screen, chat_key, chat_tick, NULL, chat_back, NULL};
+
+void ui_chat_speak(void)
+{
+    ui_chat_begin();
+    chat_key(K_SPEAK);
+    ui_app_show(&ui_app_chat);
+}

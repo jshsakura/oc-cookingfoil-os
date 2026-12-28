@@ -6,12 +6,14 @@ use crate::c::*;
 use crate::frame::{is_tall, BODY, EDGE, TOP};
 use crate::home::{Do, GAP};
 use crate::lv::*;
+use crate::parts::Segment;
+use crate::store::{GAMES, SYSTEMS};
 use crate::{juke, parts};
 
 
 static PAGE: Kept<i32> = Kept::new(0);
 /// Side by side in an arch, or all of them in rows.
-static ALL: Kept<bool> = Kept::new(false);
+static ALL: Kept<bool> = Kept::new(true);
 pub fn show_all(yes: bool) {
     ALL.set(yes);
 }
@@ -63,17 +65,35 @@ pub fn last() -> Option<Game> {
     all().find(Game::was_last).or_else(|| all().next())
 }
 
+/// Which system is looked at, by its place in the store's list; 0 is all of them.
+static SYSTEM: Kept<usize> = Kept::new(0);
+pub fn pick_system(at: usize) {
+    SYSTEM.set(at);
+    PAGE.set(0);
+}
+fn is_of(g: &Game, at: usize) -> bool {
+    at == 0 || SYSTEMS.get(at).is_some_and(|s| unsafe { ui_is_like(g.at, s.file.as_ptr()) })
+}
+
 #[no_mangle]
 extern "C" fn ui_tab_games() {
     if !ALL.get() || count() == 0 {
         return juke::draw();
     }
-    parts::page(c"My games", Some(count()));
+    unsafe { ui_page_card() };
     let (t, root) = (theme(), Obj::root());
+    // The systems there are games of, as in the store; the one that was looked at may have lost its last.
+    let has = |at: usize| all().any(|g| is_of(&g, at));
+    if !has(SYSTEM.get()) {
+        SYSTEM.set(0);
+    }
+    let system = SYSTEM.get();
+    let shown = || all().filter(move |g| is_of(g, system));
+    let count = shown().count() as i32;
     // How many in a row and one over the other, and from one to the next.
     let (across, down, pitch, step) = if is_tall() { (3, 3, 182, 270) } else { (5, 2, 175, 250) };
     let (per_page, side) = (across * down, pitch - GAP);
-    let pages = (count() + per_page - 1) / per_page;
+    let pages = (count + per_page - 1) / per_page;
     let page = PAGE.get().clamp(0, (pages - 1).max(0));
     PAGE.set(page);
     let turn = root.row(8);
@@ -81,7 +101,21 @@ extern "C" fn ui_tab_games() {
     parts::round(turn, fixed!(foil_icon_view), Some(Do::Grid.action(0)));
     parts::round(turn, fixed!(foil_icon_save), Some(go(S_SAVES)));
     parts::corner(turn, stage().page_w - EDGE, TOP);
-    for (n, g) in (0..per_page).zip(all().skip((page * per_page) as usize)) {
+    let taken = unsafe {
+        lv_obj_update_layout(turn.0);
+        lv_obj_get_width(turn.0)
+    };
+    let everything = Segment { image: fixed!(foil_icon_games), name: c"My games", is_chosen: system == 0, is_picture: false, action: Do::GameSystem.action(0) };
+    let others = SYSTEMS.iter().enumerate().skip(GAMES).filter(|&(at, _)| has(at)).map(|(at, s)| Segment {
+        image: s.image,
+        name: s.name,
+        is_chosen: at == system,
+        is_picture: true,
+        action: Do::GameSystem.action(at as i32),
+    });
+    let x = EDGE + 10;
+    parts::strip(x, TOP + 6, stage().page_w - x - EDGE - parts::KEYS_IN - taken - 12, core::iter::once(everything).chain(others));
+    for (n, g) in (0..per_page).zip(shown().skip((page * per_page) as usize)) {
         let (x, y) = (EDGE + 13 + n % across * pitch, BODY + n / across * step);
         g.cover_key(root, x, y, side);
         root.own_line(g.name(), plain(), t.ink, x, y + side + 8, side);

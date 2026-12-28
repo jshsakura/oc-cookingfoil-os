@@ -21,6 +21,8 @@
 
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
+#include "esp_pthread.h"
+#include "freertos/FreeRTOS.h"
 #endif
 
 #define TAIL ".565"
@@ -322,7 +324,8 @@ static uint32_t next_tick(void)
     return tick;
 }
 
-const lv_image_dsc_t *foil_art(const char *key)
+/* Pixels that were unpacked elsewhere, or NULL: then the disk is read here. */
+static const lv_image_dsc_t *shelve(const char *key, const uint16_t *made)
 {
     char name[FOIL_ART_NAME], path[400];
     if (!key_path(key, name, path, sizeof path)) return NULL;
@@ -347,7 +350,8 @@ const lv_image_dsc_t *foil_art(const char *key)
         }
         if (oldest->dsc.data) {
             oldest->used = 0; /* whatever it held is being written over */
-            if (load(path, (uint16_t *) oldest->dsc.data)) {
+            if (made) memcpy((void *) (uintptr_t) oldest->dsc.data, made, FOIL_ART_BYTES);
+            if (made || load(path, (uint16_t *) oldest->dsc.data)) {
                 memcpy(oldest->name, name, sizeof name);
                 slot = oldest;
             }
@@ -358,6 +362,75 @@ const lv_image_dsc_t *foil_art(const char *key)
     }
     pthread_mutex_unlock(&shelf);
     return slot ? &slot->dsc : NULL;
+}
+
+const lv_image_dsc_t *foil_art(const char *key) { return shelve(key, NULL); }
+
+/* ------------------------------------------------------------------ unpacked on the side */
+
+static struct {
+    enum { AHEAD_IDLE, AHEAD_WORKS, AHEAD_DONE, AHEAD_FAILED } state;
+    char path[400], name[FOIL_ART_NAME];
+    uint16_t *pixels;
+} ahead;
+
+/* The file is read with the shelf held, as nobody may change it then; unpacking it takes much longer and needs nothing. */
+static void *work_ahead(void *none)
+{
+    (void) none;
+    uint8_t *bytes = big_alloc(FOIL_ART_FILE_MAX);
+    size_t size = 0;
+    pthread_mutex_lock(&shelf);
+    FILE *file = bytes ? fopen(ahead.path, "rb") : NULL;
+    if (file) size = fread(bytes, 1, FOIL_ART_FILE_MAX, file), fclose(file);
+    pthread_mutex_unlock(&shelf);
+    bool done = size > 0;
+    if (size == FOIL_ART_BYTES) memcpy(ahead.pixels, bytes, size);
+    else done = done && unpack(bytes, size, ahead.pixels);
+    free(bytes);
+    pthread_mutex_lock(&shelf);
+    ahead.state = done ? AHEAD_DONE : AHEAD_FAILED;
+    pthread_mutex_unlock(&shelf);
+    return NULL;
+}
+
+foil_ahead_t foil_art_ahead(const char *key)
+{
+    char name[FOIL_ART_NAME], path[400];
+    if (!key_path(key, name, path, sizeof path)) return FOIL_AHEAD_FAILED;
+    pthread_mutex_lock(&shelf);
+    const int state = ahead.state;
+    pthread_mutex_unlock(&shelf);
+    if (state == AHEAD_WORKS) return FOIL_AHEAD_WAIT;
+    if (state != AHEAD_IDLE) {
+        /* Whoever asked for it, it is here now. */
+        const bool mine = !strcmp(ahead.name, name);
+        ahead.state = AHEAD_IDLE;
+        if (mine) return state == AHEAD_DONE && shelve(key, ahead.pixels) ? FOIL_AHEAD_READY : FOIL_AHEAD_FAILED;
+    }
+    if (!ahead.pixels) ahead.pixels = big_alloc(FOIL_ART_BYTES);
+    if (!ahead.pixels) return FOIL_AHEAD_FAILED;
+    snprintf(ahead.path, sizeof ahead.path, "%s", path);
+    snprintf(ahead.name, sizeof ahead.name, "%s", name);
+    ahead.state = AHEAD_WORKS;
+    pthread_t thread;
+#ifdef ESP_PLATFORM
+    esp_pthread_cfg_t was, mine = esp_pthread_get_default_config();
+    const bool had = esp_pthread_get_cfg(&was) == ESP_OK;
+    mine.stack_size = 16 * 1024;
+    mine.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    mine.prio = 2;
+    mine.pin_to_core = !xPortGetCoreID();
+    esp_pthread_set_cfg(&mine);
+#endif
+    const bool up = pthread_create(&thread, NULL, work_ahead, NULL) == 0;
+#ifdef ESP_PLATFORM
+    if (!had) was = esp_pthread_get_default_config();
+    esp_pthread_set_cfg(&was);
+#endif
+    if (up) pthread_detach(thread);
+    else work_ahead(NULL); /* a page in a browser has no other thread */
+    return FOIL_AHEAD_WAIT;
 }
 
 /* ------------------------------------------------------------------ cut to size */
@@ -465,6 +538,17 @@ static slot_t *cut_place(int side)
     empty->dsc.header.w = empty->dsc.header.h = (uint32_t) side;
     empty->dsc.header.stride = (uint32_t) side * 2;
     return empty;
+}
+
+bool foil_art_ready(const char *key, int side)
+{
+    char name[FOIL_ART_NAME];
+    if (!key || !foil_art_file_name(key, name, sizeof name)) return false;
+    pthread_mutex_lock(&shelf);
+    bool there = cut_kept(name, side) != NULL;
+    for (int i = 0; i < FOIL_ART_CACHE && !there; i++) there = slots[i].used && !strcasecmp(slots[i].name, name);
+    pthread_mutex_unlock(&shelf);
+    return there;
 }
 
 const lv_image_dsc_t *foil_art_cut(const char *key, int side, int radius)

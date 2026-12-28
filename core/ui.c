@@ -659,6 +659,17 @@ static void menu(void)
 /* The way back is always in the same place: a dark tab on the left rim, where the thumb already is. */
 /* A tab on the rim: the one way back that sits in the same place on every screen. On
    light paper it is dark; on dark paper it is a card, so it does not glare. */
+static bool installing;
+/* A page of the settings, or what was opened from one: on the wide screen those have a key back in their head, as
+ * the dock leads to none of them. */
+/* Every page that is not one of the dock's places has a key back in its head, at the same spot. */
+bool ui_head_back(void)
+{
+    const screen_t s = ui_building();
+    return ui_wide() && !ui.top && !installing && s != S_NONE && s != S_MENU && s != S_PLAY && s != S_PAUSE && s != S_CLOCK && s != S_TOUCH &&
+           s != S_MESSAGE && s != S_KEYS;
+}
+
 static void back_tab(screen_t s)
 {
     ui_rim_tab(true, &foil_icon_back, ACT(A_BACK, 0));
@@ -731,7 +742,7 @@ static void settings_ring(void)
     ver_checking = upd.checking;
     ver_progress = upd.progress;
     const char *ver_btn = upd.progress >= 0 ? "Getting" : upd.available ? "Update" : upd.checking ? "Checking" : "OK";
-    const char *ver_about = upd.progress >= 0 ? "It comes while you\ngo on using this"
+    const char *ver_about = upd.progress >= 0 ? "It restarts by itself\nwhen it is done"
                           : upd.error     ? upd.error
                           : upd.available ? "A new version is ready\nto install"
                           : upd.checking  ? "Checking the hub for\na new version"
@@ -850,12 +861,12 @@ static void version_screen(void)
 #ifdef FOIL_TABLET
     if (ui_wide()) {
         const bool busy = u.progress >= 0 || u.checking;
-        const char *about = u.progress >= 0 ? "You can keep using it meanwhile"
+        const char *about = u.progress >= 0 ? "It restarts by itself when it is done"
                           : u.error         ? u.error
-                          : u.available     ? "A new version can be installed"
+                          : u.available     ? "A new version is out"
                           : u.checking      ? "Asking the hub for a new version"
                           : u.ready         ? "Already up to date"
-                                            : foil_hub_state() == FOIL_HUB_READY ? "The hub can be asked for a new version" : "Check the connection to the hub";
+                                            : foil_hub_state() == FOIL_HUB_READY ? "See if there is a new version" : "Check the connection to the hub";
         return ui_tab_version(FOIL_VERSION_WORDS, u.available ? u.version : "", about,
                               busy ? NULL : u.available ? "Update" : "Check for updates", ACT(u.available ? A_OTA_GO : A_OTA_CHECK, 0), u.progress);
     }
@@ -1117,6 +1128,7 @@ static void build(screen_t s)
     }
     ui_rim_front(false);
     ui.T = ui_page_theme();
+    if (ui_head_back()) ui_wide_back();
     if (ui_wide()) ui_tab_shell(s);
     lv_obj_add_event_cb(ui.root, on_swipe, LV_EVENT_GESTURE, NULL);
 #ifdef FOIL_TABLET
@@ -1614,7 +1626,7 @@ static void remember(screen_t from, screen_t to)
     while (met < depth && trail[met] != to) met++;
     if (backing) {
         if (depth) depth--;
-    } else if (to == S_HOME) {
+    } else if (to == (ui_wide() ? S_MENU : S_HOME)) {
         depth = 0;
     } else if (met < depth) {
         depth = met;
@@ -1627,8 +1639,8 @@ static void remember(screen_t from, screen_t to)
 
 static screen_t behind(screen_t s)
 {
-    /* What the dock leads to is one step from home, however one came there. */
-    if (ui_wide() && ui.top && s == now) return S_MENU;
+    /* A step back leads to what was seen last, from every place alike. */
+    if (ui_wide() && ui.top && s == now) return depth ? trail[depth - 1] : S_MENU;
     if (depth && s != S_HOME && s != S_PLAY && s != S_PAUSE && s != S_CLOCK) return trail[depth - 1];
     switch (s) {
     case S_HOME: return S_MENU;

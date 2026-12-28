@@ -52,6 +52,28 @@ impl<T: Copy> Kept<T> {
     }
 }
 
+/// The same for a table that is large and not needed quickly: it lives in the outer memory from its first use on. The
+/// inner one is small, and the tablet does not even start when too much of it is set aside.
+pub struct Afar<T>(Cell<*mut T>);
+unsafe impl<T> Sync for Afar<T> {}
+impl<T: Copy> Afar<T> {
+    pub const fn new() -> Self {
+        Afar(Cell::new(core::ptr::null_mut()))
+    }
+    /// `first` is what it holds to begin with.
+    pub fn at(&self, first: T) -> Option<*mut T> {
+        if self.0.get().is_null() {
+            let to: *mut T = unsafe { crate::c::foil_big_alloc(core::mem::size_of::<T>()) }.cast();
+            if to.is_null() {
+                return None;
+            }
+            unsafe { to.write(first) };
+            self.0.set(to);
+        }
+        Some(self.0.get())
+    }
+}
+
 /// A picture or an app of the C side: only its address is used.
 #[derive(Clone, Copy)]
 pub struct Fixed(pub *const c_void);
@@ -250,6 +272,11 @@ impl Obj {
     }
     pub fn words(self, words: *const c_char) {
         unsafe { c::lv_label_set_text(self.0, words) }
+    }
+    /// Too small to give way under a finger as large keys do: it only changes its colour.
+    pub fn steady(self) -> Obj {
+        unsafe { c::ui_steady(self.0) };
+        self
     }
     pub fn press(self, down: u32, action: Action) -> Obj {
         unsafe { c::ui_press(self.0, down, action.0) };

@@ -50,7 +50,11 @@
 #define LV_FONT_DEFAULT &lv_font_unscii_8
 #define LV_FONT_FMT_TXT_LARGE 0
 #define LV_USE_QRCODE 1
+#define LV_USE_SNAPSHOT 1 /* the home while it is arranged, rust/tablet/src/stills.rs */
 #define LV_USE_TINY_TTF 1
+/* A test ends at a mistake instead of standing still. */
+#define LV_ASSERT_HANDLER_INCLUDE <stdlib.h>
+#define LV_ASSERT_HANDLER abort();
 #define LV_USE_LOG 1
 #define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
 #define LV_LOG_PRINTF 1

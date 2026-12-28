@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use crate::airs;
 use crate::c::*;
 use crate::games::{self, Game};
-use crate::home::{ground, holds, is_editing, key_at_right, Do};
+use crate::home::{ground, holds, is_editing, Do};
 use crate::lv::*;
 use crate::paper::Paper;
 use crate::store::as_game;
@@ -107,12 +107,13 @@ fn paint(p: &mut Paper, g: &Game) {
     let from = unsafe { ui_image_pixels(foil_art(g.at.file.as_ptr())) };
     if from.is_null() {
         // Until there is a cover: its colour, and the first letter in the middle.
-        static LETTER: Kept<[u16; 96 * 96]> = Kept::new([0; 96 * 96]);
+        static LETTER: Afar<[u16; 96 * 96]> = Afar::new();
         let color = unsafe { ui_tile_color(g.name()) };
         let ground = shade(color, 30);
         p.fill(ground);
-        unsafe { ui_letter(LETTER.at().cast(), 96, g.name(), ground, color) };
-        let letter = unsafe { &*LETTER.at() };
+        let Some(letter) = LETTER.at([0; 96 * 96]) else { return };
+        unsafe { ui_letter(letter.cast(), 96, g.name(), ground, color) };
+        let letter = unsafe { &*letter };
         let (x, y) = (p.w.saturating_sub(96) / 2, p.h.saturating_sub(96) / 3);
         for (row, line) in letter.chunks_exact(96).enumerate() {
             if let Some(to) = p.px.get_mut((y + row) * p.w + x..(y + row) * p.w + x + 96) {
@@ -241,7 +242,7 @@ pub fn reel(b: Obj, w: i32, h: i32) -> Action {
     r.title = b.line(c"".as_ptr(), bold(name), WHITE, foot, h - foot - 28 - name * 6 / 5, room);
     r.under = b.line(c"".as_ptr(), plain(), 0xe5e1d8, foot, h - foot - 24, room);
     if !is_small && count() > 1 {
-        r.dots = b.inner(count() * (DOT + 6) + LONG_DOT, DOT).align(LV_ALIGN_TOP_RIGHT, -foot - key_at_right(), foot + 4);
+        r.dots = b.inner(count() * (DOT + 6) + LONG_DOT, DOT).align(LV_ALIGN_TOP_RIGHT, -foot, foot + 4);
         (0..count()).for_each(|_| { r.dots.plate(0, 0, DOT, DOT, WHITE, PILL); });
     }
     if !is_editing() {
@@ -407,7 +408,7 @@ pub fn weather(b: Obj, w: i32, h: i32) -> Action {
     let Some((o, px)) = sheet(b, w, h) else { return airs::opens() };
     let large = if h > 170 { 46 } else { 36 };
     let temp = b.text(c"", bold(large), WHITE).pos(20 + widgets::key_room(), 12);
-    let when = b.text(c"", bold(18), WHITE).align(LV_ALIGN_TOP_RIGHT, -20 - key_at_right(), 14);
+    let when = b.text(c"", bold(18), WHITE).align(LV_ALIGN_TOP_RIGHT, -20, 14);
     if h > 170 && !is_editing() {
         let sky = airs::now().map_or(0, |n| n.sky as i32);
         b.line(unsafe { ui_sky_words(sky) }, plain(), WHITE, 21, 64, w / 2 - 12);

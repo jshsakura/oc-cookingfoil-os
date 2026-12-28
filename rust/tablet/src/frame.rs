@@ -20,7 +20,7 @@ pub const HEAD: i32 = 64;
 /// Under the head of a card that begins there.
 pub const BODY: i32 = TOP + HEAD;
 /// Where the page beside the dock begins, and how much the dock takes from the foot of a glass that stands.
-const PAGE: i32 = 94;
+const PAGE: i32 = 88;
 const DOCK_ROOM: i32 = 98;
 
 /// The glass stands on its short side: the dock lies at its foot, and what stood side by side stands one over the other.
@@ -42,7 +42,7 @@ const fn row(image: Fixed, name: &'static CStr, to: Action) -> Row {
 const MUSIC: i32 = 8;
 const HOME: Row = row(fixed!(foil_icon_home), c"Home", go(S_MENU));
 const TALK: Row = row(fixed!(foil_icon_chat), c"Talk", act(A_SHOW, 0));
-const SHOP: Row = row(fixed!(foil_icon_grid), c"App store", go(S_STORE));
+const SHOP: Row = row(fixed!(foil_icon_grid), c"Store", go(S_STORE));
 const GAMES: Row = row(fixed!(foil_icon_games), c"Games", go(S_HOME));
 const MEDIA: Row = row(fixed!(foil_icon_media), c"Media", act(A_APP, MUSIC));
 const APPS: Row = row(fixed!(foil_icon_apps), c"Apps", go(S_APPS));

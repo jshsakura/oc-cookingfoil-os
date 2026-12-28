@@ -97,6 +97,8 @@ LV_IMAGE_DECLARE(foil_icon_games);
 LV_IMAGE_DECLARE(foil_icon_media);
 LV_IMAGE_DECLARE(foil_icon_music);
 LV_IMAGE_DECLARE(foil_icon_large);
+LV_IMAGE_DECLARE(foil_icon_move);
+LV_IMAGE_DECLARE(foil_icon_size);
 LV_IMAGE_DECLARE(foil_icon_apps);
 LV_IMAGE_DECLARE(foil_icon_search);
 LV_IMAGE_DECLARE(foil_icon_calc);
@@ -328,6 +330,7 @@ void ui_size_words(uint64_t bytes, char *out, int size);
 const char *ui_system_words(const foil_game_t *game);
 /* Is there an engine for a file of this name? */
 bool ui_plays(const char *file);
+bool ui_is_like(const foil_game_t *game, const char *file); /* is it for the system that such a file is for? */
 
 /* ---- moving around (ui.c) */
 void ui_go(screen_t s);
@@ -484,6 +487,17 @@ void ui_show_game(int index);
 lv_obj_t *ui_canvas(lv_obj_t *parent, const uint16_t *pixels, int w, int h);
 /* The colours of a picture that has them in memory; NULL for none. */
 const uint16_t *ui_image_pixels(const lv_image_dsc_t *image);
+bool ui_head_back(void); /* the page being built has a key back in its head: its heading begins UI_HEAD_BACK further in */
+void ui_wide_back(void);
+#define UI_HEAD_BACK 52
+/* What a thing without a shadow looks like, w * h pixels of 0xAARRGGBB; to be given back with foil_big_free(). */
+uint32_t *ui_look(lv_obj_t *o, int w, int h);
+/* A picture of w * h pixels in 565 and behind them how solid each is. They stay the caller's. */
+lv_obj_t *ui_still(lv_obj_t *parent, const uint16_t *pixels, int w, int h);
+void ui_spin(lv_obj_t *image); /* it goes round until it is gone: something is awaited */
+void ui_art_now(bool now); /* covers are waited for from here on, or no longer */
+void ui_art_tick(void);
+void ui_steady(lv_obj_t *key); /* it keeps its size while it is held */
 /* A square code a phone reads, `size` pixels across with its white edge. */
 lv_obj_t *ui_code(lv_obj_t *parent, const char *data, int size);
 /* What the tablet's home shows of the apps. The first line and the rest of the newest note, "" when there is none. */
@@ -590,6 +604,7 @@ void ui_chat_begin(void);
 enum { UI_ARRANGED = 99 }; /* A_ARRANGE with this ends it, with less it presses a place */
 bool ui_arranging(int *lifted);
 void ui_arrange_disc(lv_obj_t *disc, int place);
+void ui_chat_speak(void); /* opens it and listens at once */
 void ui_apps_screen(void);
 void ui_app_screen(void);
 void ui_apps_pick(int which);

@@ -56,6 +56,10 @@ mod sky;
 #[cfg(not(test))]
 mod songs;
 #[cfg(not(test))]
+mod stills;
+#[cfg(not(test))]
+mod tray;
+#[cfg(not(test))]
 mod store;
 #[cfg_attr(test, allow(dead_code))]
 mod text;

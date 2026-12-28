@@ -5,7 +5,7 @@ use core::ffi::CStr;
 
 use crate::airs;
 use crate::c::*;
-use crate::home::{is_editing, Do};
+use crate::home::{can_ask, holds, is_editing, Do};
 use crate::lv::*;
 use crate::news;
 
@@ -17,9 +17,9 @@ const BLINK_MS: u32 = 130;
 
 /// The order is that of tools/pack_banner.py.
 static GREETS: [&CStr; 6] = [c"Still awake?", c"Good morning", c"Good afternoon", c"Good evening", c"Good work today", c"Hello"];
-static LINES: [&CStr; 8] = [
-    c"There is still something to do. Will you finish it today?", c"New games came to the app store.", c"It is cold outside. Dress warmly.",
-    c"It may rain. Take an umbrella.", c"It is very hot. Drink plenty of water.", c"Ask me anything at the bottom right.",
+static LINES: [&CStr; 7] = [
+    c"There is still something to do. Will you finish it today?", c"New games came to the store.", c"It is cold outside. Dress warmly.",
+    c"It may rain. Take an umbrella.", c"It is very hot. Drink plenty of water.",
     c"Hold the screen to move the widgets.", c"Apps and music work without the internet.",
 ];
 const _: () = assert!(GREETS.len() == (BANNER_LINE - BANNER_GREET) as usize && LINES.len() == (BANNER_PARTS - BANNER_LINE) as usize);
@@ -72,8 +72,7 @@ fn holds_true(line: usize) -> bool {
             2 => airs::now().is_some_and(|n| n.feels <= 5),
             3 => airs::now().is_some_and(|n| n.rain >= 60),
             4 => airs::now().is_some_and(|n| n.feels >= 30),
-            5 => crate::home::can_ask(),
-            6 => true,
+            5 => true,
             _ => foil_wifi_state() != FOIL_WIFI_UP,
         }
     }
@@ -82,7 +81,7 @@ fn holds_true(line: usize) -> bool {
 fn tells() -> usize {
     let of = |i: &usize| holds_true(*i);
     let count = (0..LINES.len()).filter(of).count().max(1);
-    (0..LINES.len()).filter(of).nth(SAID.get() as usize % count).unwrap_or(6)
+    (0..LINES.len()).filter(of).nth(SAID.get() as usize % count).unwrap_or(5)
 }
 /// Pressed, he has the next thing to say at once.
 pub fn nod() {
@@ -109,7 +108,7 @@ pub fn stamp() -> u32 {
         SAID.set(SAID.get().wrapping_add(1));
         BANNER.set(Banner { since: ms().max(1), ..b });
     }
-    (greets() << 8 | tells()) as u32
+    ((can_ask() as usize) << 16 | greets() << 8 | tells()) as u32
 }
 
 fn part(on: Obj, which: u32, x: i32, y: i32) -> Obj {
@@ -130,18 +129,55 @@ fn says(b: Obj, which: usize, is_greeting: bool, (x, y): (i32, i32), room: i32) 
         let o = b.icon(Fixed(d), theme().ink).pos(x, y);
         return y + unsafe { lv_image_get_src_height(o.0) };
     }
-    let size = if !is_greeting { 20 } else if room >= 390 { 32 } else { 24 };
+    let size = if !is_greeting { 20 } else if room >= 390 { 32 } else if room >= 200 { 24 } else { 20 };
     let line = unsafe { lv_font_get_line_height(bold(size)) };
     let rows = if is_greeting { 1 } else { 3 };
     news::lines(b, word(words).as_ptr(), bold(size), theme().ink, (x, y), room, rows);
     y + line
 }
 
+const ASK_IN: i32 = 14;
+const ASK_H: i32 = 52;
+const BUBBLE_H: i32 = 44;
+/// Where one asks him, at his feet: a bar where the card is large, a bubble where it is small. Its tail goes up to
+/// him, whose middle is at `him`.
+fn draw_ask(b: Obj, w: i32, h: i32, him: i32) {
+    let t = theme();
+    let pressed = |o: Obj| if is_editing() { o.unflag(LV_OBJ_FLAG_CLICKABLE) } else { holds(o.press(t.paper, Do::Ask.action(0))); o };
+    if w >= 400 && h >= 278 {
+        let bar = pressed(b.plate(ASK_IN, h - ASK_IN - ASK_H, w - 2 * ASK_IN, ASK_H, t.card, 16));
+        bar.icon_duo_small(fixed!(foil_icon_chat), 26, 32, 0);
+        bar.text(c"Ask the AI", plain(), t.ink).align(LV_ALIGN_LEFT_MID, 58, 0);
+        mic(bar, 7);
+        return;
+    }
+    let wide = if w >= 300 { (w / 2 + 12).max(204) } else { w - 12 };
+    let (x, y) = (if w >= 300 { 10 } else { 6 }, h - 8 - BUBBLE_H);
+    // The tail, a line at a time.
+    let tip = him.clamp(x + 24, x + wide - 24);
+    for i in 0..5 {
+        b.plate(tip - 1 - i * 2, y - 9 + i * 2, 2 + i * 4, 2, t.ink, 0).unflag(LV_OBJ_FLAG_CLICKABLE);
+    }
+    let bubble = b.plate(x, y, wide, BUBBLE_H, t.ink, 18);
+    if is_editing() { bubble.unflag(LV_OBJ_FLAG_CLICKABLE) } else { holds(bubble.press(t.quiet, Do::Ask.action(0))); bubble };
+    bubble.text(c"Ask the AI", plain(), t.paper).align(LV_ALIGN_LEFT_MID, 14, 0);
+    mic(bubble, 3);
+}
+
+/// To say it instead of writing it.
+fn mic(b: Obj, inset: i32) {
+    let k = b.plate(0, 0, 38, 38, accent(), 12);
+    if is_editing() { k.unflag(LV_OBJ_FLAG_CLICKABLE) } else { k.press(accent_down(), Do::Speak.action(0)).steady() };
+    unsafe { lv_obj_set_ext_click_area(k.0, 6) };
+    k.align(LV_ALIGN_RIGHT_MID, -inset, 0).icon_small(fixed!(foil_icon_mic), INK, 19, 0);
+}
+
 pub fn fill(b: Obj, w: i32, h: i32) -> Action {
     b.ground(theme().line);
     let was = BANNER.get();
     let mut now = Banner { since: if was.since == 0 { ms().max(1) } else { was.since }, blink: ms().wrapping_add(2400), ..AWAY };
-    if h >= 420 && h > w {
+    let mut him_at = w / 2;
+    if h >= 560 && w >= 400 {
         let (x, y) = ((w - SIDE) / 2, h - SIDE + 14);
         part(b, BANNER_MONI, x, y);
         now.shut = part(b, BANNER_SHUT, x, y);
@@ -156,22 +192,37 @@ pub fn fill(b: Obj, w: i32, h: i32) -> Action {
         now.line = b.plate(24, now.rest, w - 48, 90, 0, 0).opacity(0).unflag(LV_OBJ_FLAG_CLICKABLE);
         says(now.line, tells(), false, (0, 0), w - 48);
     } else {
-        // Beside him what he greets with, when there is room for it.
-        let side = (h * 21 / 20).min(SIDE);
+        // What he greets with stands beside him on a wide card and over him on a high one; on a small one he is alone.
+        let is_beside = w >= 300 && h * 10 < w * 9;
+        let is_over = !is_beside && h >= 270;
+        let (x, top, room) = if is_beside { (20 + crate::widgets::key_room(), 18, w / 2 - 20) } else { (18, 18, w - 36) };
+        let mut foot = 0;
+        if is_beside || is_over {
+            let y = says(b, greets(), true, (x, top), room);
+            now.rest = y + 8;
+            foot = now.rest;
+            // Only one thing where two would leave no room for him.
+            if is_beside || h - foot - 70 >= w * 3 / 4 {
+                now.line = b.plate(x, now.rest, room, 80, 0, 0).opacity(0).unflag(LV_OBJ_FLAG_CLICKABLE);
+                says(now.line, tells(), false, (0, 0), room);
+                foot += 58;
+            }
+        }
+        let side = if is_beside { h * 21 / 20 } else { (h - foot + 8).min(w * 11 / 10) }.min(SIDE);
         let him = b.picture(Fixed(unsafe { foil_banner(BANNER_MONI as i32) }));
         him.scale(SCALE_ONE * side as u32 / SIDE as u32);
         let over = (SIDE - side) / 2;
-        him.pos(if w >= 300 { w - side } else { (w - side) / 2 } - over, h - side + 8 - over);
-        if w >= 300 {
-            let y = says(b, greets(), true, (20 + crate::widgets::key_room(), 18), w / 2 - 10);
-            now.rest = y + 8;
-            now.line = b.plate(20, now.rest, w / 2 - 20, 80, 0, 0).opacity(0).unflag(LV_OBJ_FLAG_CLICKABLE);
-            says(now.line, tells(), false, (0, 0), w / 2 - 20);
+        if is_beside {
+            him_at = w - side / 2;
         }
+        him.pos(him_at - side / 2 - over, h - side + 8 - over);
+        unsafe { lv_obj_move_to_index(him.0, 0) };
     }
     BANNER.set(now);
     rise(&now);
-    // What he is asked has a key of its own under the board.
+    if can_ask() {
+        draw_ask(b, w, h, him_at);
+    }
     if is_editing() { Do::Still.action(0) } else { Do::Nod.action(0) }
 }
 

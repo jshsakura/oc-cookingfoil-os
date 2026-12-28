@@ -308,9 +308,48 @@ impl Dash {
         Some(Item { w: held(w, w0, COLS - it.x), h: held(h, h0, ROWS - it.y), ..it })
     }
 
-    /// To any size. The others make way as they do for one that is moved.
+    /// To any size. What it comes to lie on goes down, and every line under that with it, as long as there is room.
     pub fn resize(&mut self, i: usize, w: i32, h: i32) -> bool {
-        self.stretched(i, w, h).is_some_and(|it| self.put(i, it))
+        self.stretched(i, w, h).is_some_and(|it| self.press_down(i, it) || self.put(i, it))
+    }
+
+    /// A new one with its corner in that cell. What is there goes down line by line, else each finds another place.
+    pub fn insert(&mut self, kind: Kind, x: i32, y: i32) -> bool {
+        let i = self.items().len();
+        if self.has(kind) || i == MAX {
+            return false;
+        }
+        for (w, h) in [kind.start(), kind.least()] {
+            let mut next = *self;
+            let it = item(kind, x.clamp(0, (COLS - w) as i32) as u8, y.clamp(0, (ROWS - h) as i32) as u8, w, h);
+            if next.push(it) && (next.press_down(i, it) || next.put(i, it)) {
+                *self = next;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Puts `it` in place of widget i. The line it covers and all under it go down together, so that they stay as they
+    /// are to each other. False when they would leave the board, and then nothing has changed.
+    fn press_down(&mut self, i: usize, it: Item) -> bool {
+        if !it.inside() {
+            return false;
+        }
+        let covered = |(k, at): &(usize, &Item)| *k != i && at.cells() & it.cells() != 0;
+        let mut next = *self;
+        next.item[i] = it;
+        if let Some(top) = self.items().iter().enumerate().filter(covered).map(|(_, at)| at.y).min() {
+            let by = it.y + it.h - top;
+            for (_, at) in next.item.iter_mut().take(self.count as usize).enumerate().filter(|(k, at)| *k != i && at.y >= top) {
+                at.y += by;
+                if at.y + at.h > ROWS {
+                    return false;
+                }
+            }
+        }
+        *self = next;
+        true
     }
 
     /// In a free place, else where the others have to change least to make room.
@@ -555,6 +594,23 @@ mod tests {
         assert!(!d.resize(1, 4, 16) && d == was);
     }
 
+    #[test]
+    fn a_line_goes_down_as_one() {
+        let mut d = Dash::EMPTY;
+        for (kind, x, y, w, h) in [(Kind::Music, 0, 0, 2, 2), (Kind::Sound, 2, 0, 1, 2), (Kind::Todo, 0, 2, 3, 2), (Kind::Bright, 3, 2, 1, 2), (Kind::News, 0, 4, 4, 2)] {
+            assert!(d.push(item(kind, x, y, w, h)));
+        }
+        assert!(d.resize(0, 2, 4));
+        let at = |k: Kind| d.items().iter().find(|it| it.kind == k).map(|it| (it.x, it.y, it.w, it.h));
+        assert_eq!(at(Kind::Music), Some((0, 0, 2, 4)));
+        assert_eq!(at(Kind::Sound), Some((2, 0, 1, 2)));
+        assert_eq!((at(Kind::Todo), at(Kind::Bright)), (Some((0, 4, 3, 2)), Some((3, 4, 1, 2))));
+        assert_eq!(at(Kind::News), Some((0, 6, 4, 2)));
+        let was = d;
+        assert!(d.insert(Kind::Clock, 0, 4) && d.items().len() == 6);
+        assert_eq!(d.items()[5].y, 4);
+        assert!(!d.insert(Kind::Clock, 0, 0) && was.items().len() == 5);
+    }
     #[test]
     fn one_more_finds_room() {
         let mut d = Dash::first();
