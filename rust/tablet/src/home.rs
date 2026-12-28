@@ -286,6 +286,7 @@ pub fn forget() {
     }
     BOARD_AT.set(Obj::NONE);
     ON_STAGE.set(NOT_SHOWN);
+    (DIM.set(Obj::NONE), GHOST.set(Obj::NONE));
     SHOWN.set([NOT_SHOWN; MAX]);
     HAND.set(None);
     banner::forget();
@@ -380,6 +381,13 @@ fn take(i: usize, is_grip: bool) {
 /// It is put down: it goes to its place, and the others close up from below.
 fn put_down() {
     let Some(hand) = HAND.replace(None) else { return };
+    if withdraw() {
+        let mut d = hand.was;
+        let is_taken = d.to_stage(hand.i);
+        unsafe { foil_chime(if is_taken { CHIME_ADD } else { CHIME_DROP }) };
+        keep(d);
+        return again();
+    }
     unsafe { foil_chime(CHIME_DROP) };
     if hand.is_grip {
         // It was drawn out to where the finger was, which need not be the size it has now.
@@ -467,13 +475,25 @@ fn carry() {
     let Some(hand) = HAND.get() else { return };
     let Some(at) = SHOWN.get().get(hand.i).copied() else { return };
     let mut by = lv_point_t { x: 0, y: 0 };
-    unsafe { lv_indev_get_vect(lv_indev_active(), &mut by) };
+    let mut finger = by;
+    unsafe {
+        lv_indev_get_vect(lv_indev_active(), &mut by);
+        lv_indev_get_point(lv_indev_active(), &mut finger);
+    }
+    let is_over = !hand.is_grip && is_over_stage(finger);
+    if is_over {
+        offer(hand.i, finger);
+    } else {
+        withdraw();
+    }
     // The board is drawn smaller than it is, so the finger goes further on it than on the glass.
     let (one, at_now, rest) = (SCALE_ONE as i32, LEAN.get().at, REST.get());
     let far = (by.x * one + rest.0, by.y * one + rest.1);
     (by.x, by.y) = (far.0 / at_now, far.1 / at_now);
     REST.set((far.0 % at_now, far.1 % at_now));
-    by.y += push_along();
+    if !is_over {
+        by.y += push_along();
+    }
     if by.x == 0 && by.y == 0 {
         return;
     }
@@ -492,6 +512,9 @@ fn carry() {
         at.obj.pos(x + by.x, y + by.y);
         at.grip.pos(gx, gy);
         next.shift(hand.i, cells(x + by.x - MARGIN, plan().cell), cells(y + by.y - TOP - plan().down, CELL_H));
+    }
+    if is_over {
+        next = hand.was; // nobody makes way for what leaves
     }
     if next != DASH.get() {
         DASH.set(next);
@@ -513,7 +536,7 @@ fn stage_key(b: Obj, kind: Kind, i: usize) {
     let t = theme();
     let (corner, x) = if kind == Kind::Music { (LV_ALIGN_TOP_LEFT, 8) } else { (LV_ALIGN_TOP_RIGHT, -8) };
     let k = b.plate(0, 0, 32, 32, t.line, PILL).align(corner, x, 8);
-    unsafe { lv_obj_set_ext_click_area(k.0, 8) };
+    unsafe { lv_obj_set_ext_click_area(k.0, 18) };
     k.press(t.quiet, Do::Stage.action(i as i32));
     k.icon(fixed!(foil_icon_large), t.ink).center();
 }
@@ -532,6 +555,58 @@ fn draw_widget(i: usize, it: &Item) -> Shown {
     corner_key(b, LV_ALIGN_TOP_LEFT, fixed!(foil_icon_stop), INK, WHITE, Do::Drop.action(i as i32));
     Shown { obj: b, grip: draw_grip(i, (x + w - GRIP, y + h - GRIP)), stamp, size: (w, h) }
 }
+/// What lies over the stage while arranging, and the small card that goes with a finger over it: the widget itself
+/// ends with the board.
+static DIM: Kept<Obj> = Kept::new(Obj::NONE);
+static GHOST: Kept<Obj> = Kept::new(Obj::NONE);
+const GHOST_SIZE: (i32, i32) = (230, 72);
+
+/// Is the finger over the stage?
+fn is_over_stage(at: lv_point_t) -> bool {
+    if DIM.get().is_none() {
+        return false;
+    }
+    let mut a = lv_area_t { x1: 0, y1: 0, x2: 0, y2: 0 };
+    unsafe { lv_obj_get_coords(DIM.get().0, &mut a) };
+    let (x, y) = (areas()[is_tall() as usize].map_or(0, |a| a.2), stage().page_h / 2);
+    // Back from where it is seen to where LVGL has it.
+    let (px, py) = (x + (at.x - x) * SCALE_ONE as i32 / LEANT, y + (at.y - y) * SCALE_ONE as i32 / LEANT);
+    (a.x1..=a.x2).contains(&px) && (a.y1..=a.y2).contains(&py)
+}
+/// The stage shows that it would take what is in the hand, and what that is goes along under the finger.
+fn offer(i: usize, at: lv_point_t) {
+    if GHOST.get().is_none() {
+        let Some(&it) = DASH.get().items().get(i) else { return };
+        let (image, name) = widgets::face(it.kind);
+        let g = Obj::root().plate(0, 0, GHOST_SIZE.0, GHOST_SIZE.1, theme().card, CARD).outline(accent(), 3);
+        g.unflag(LV_OBJ_FLAG_CLICKABLE);
+        g.icon_small(image, accent(), 40, 0);
+        let line = g.line(name.as_ptr(), bold(20), theme().ink, 0, 0, GHOST_SIZE.0 - 84).align(LV_ALIGN_LEFT_MID, 68, 0);
+        if widgets::is_makers_name(it.kind, name) {
+            line.words(name.as_ptr());
+        }
+        if is_tall() {
+            g.flag(LV_OBJ_FLAG_HIDDEN); // there the stage lies on the board, and the widget itself is seen
+        }
+        GHOST.set(g);
+        DIM.get().opacity(20).outline(accent(), 5);
+        unsafe { foil_chime(CHIME_TAP) };
+    }
+    GHOST.get().pos(at.x - GHOST_SIZE.0 / 2, at.y - GHOST_SIZE.1 / 2);
+}
+/// The finger went away again. True when it was there.
+fn withdraw() -> bool {
+    let ghost = GHOST.replace(Obj::NONE);
+    if ghost.is_none() {
+        return false;
+    }
+    unsafe { lv_obj_delete(ghost.0) };
+    if !DIM.get().is_none() {
+        DIM.get().opacity(105).outline(accent(), 0);
+    }
+    true
+}
+
 /// The one that has the stage.
 pub fn draw_stage() {
     let kind = DASH.get().stage;
@@ -543,7 +618,17 @@ pub fn draw_stage() {
     };
     if is_editing() {
         // It is not arranged here, so it steps back.
-        b.plate(0, 0, at.2, at.3, 0, CARD).opacity(130).unflag(LV_OBJ_FLAG_CLICKABLE);
+        let dim = b.plate(0, 0, at.2, at.3, 0, CARD).opacity(105).unflag(LV_OBJ_FLAG_CLICKABLE);
+        let sign = dim.plate(0, 0, 330, 60, theme().line, 18).align(LV_ALIGN_BOTTOM_MID, 0, -26).unflag(LV_OBJ_FLAG_CLICKABLE);
+        let row = sign.row(12);
+        row.icon(fixed!(foil_icon_large), accent());
+        row.text(c"Drop one here to make it large", plain(), theme().ink);
+        unsafe {
+            lv_obj_update_layout(row.0);
+            lv_obj_set_width(sign.0, lv_obj_get_width(row.0) + 44);
+        }
+        row.center();
+        DIM.set(dim);
     }
     ON_STAGE.set(Shown { obj: b, stamp, size: (at.2, at.3), ..NOT_SHOWN });
 }

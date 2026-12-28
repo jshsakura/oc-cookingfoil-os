@@ -783,3 +783,4 @@
 "Turn Bluetooth off" "블루투스 끄기"
 "Edit widgets" "위젯 편집"
 "Drag to move, pull the corner to resize" "끌어서 옮기고, 모서리를 당겨 크기를 바꿉니다"
+"Drop one here to make it large" "여기에 놓으면 크게 봅니다"
