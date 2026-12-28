@@ -1,5 +1,6 @@
 //! The home. On the left the dock, beside it the stage with one large widget, on the right half the board:
-//! widgets where the person put them, pushed up and down, and over its foot the bar one asks at.
+//! widgets where the person put them, pushed up and down, and over its foot the bar one asks at. On a glass that
+//! stands the large one heads the board and is pushed along with it.
 
 use core::ffi::{c_void, CStr};
 
@@ -19,7 +20,7 @@ const SEAM: i32 = 14;
 const CELL_H: i32 = 73;
 /// The dock at the side: left and wide.
 const DOCK: (i32, i32) = (12, 86);
-/// Where the one large widget stands, and the board: beside it, or under it on a glass that stands.
+/// Where the one large widget stands, and the board beside it, or under both on a glass that stands.
 struct Plan {
     /// Left, top, wide, high.
     stage: (i32, i32, i32, i32),
@@ -27,15 +28,17 @@ struct Plan {
     board: (i32, i32, i32),
     /// How wide a cell of the board is.
     cell: i32,
+    /// How far down the board its cells begin: under the large one where that lies on it.
+    down: i32,
 }
 fn plan() -> Plan {
     let page = stage();
     if is_tall() {
         let wide = page.page_w - 2 * TOP;
         const STAGE_H: i32 = 424;
-        Plan { stage: (TOP, TOP, wide, STAGE_H), board: (TOP, STAGE_H + TOP, wide), cell: (wide + SEAM) / dash::COLS as i32 }
+        Plan { stage: (TOP, TOP, wide, STAGE_H), board: (TOP, 0, wide), cell: (wide + SEAM) / dash::COLS as i32, down: STAGE_H + TOP }
     } else {
-        Plan { stage: (112, TOP, 442, page.page_h - 2 * TOP), board: (568, 0, 442), cell: 114 }
+        Plan { stage: (112, TOP, 442, page.page_h - 2 * TOP), board: (568, 0, 442), cell: 114, down: 0 }
     }
 }
 /// The board has room beside it, for the keys at the corners of its widgets.
@@ -48,8 +51,8 @@ const SHELF_H: i32 = 96;
 /// Where a widget is on the board: left, top, wide, high.
 fn place_of(it: &Item) -> (i32, i32, i32, i32) {
     let (x, y, w, h) = (it.x as i32, it.y as i32, it.w as i32, it.h as i32);
-    let cell = plan().cell;
-    (MARGIN + x * cell, TOP + y * CELL_H, w * cell - SEAM, h * CELL_H - SEAM)
+    let Plan { cell, down, .. } = plan();
+    (MARGIN + x * cell, down + TOP + y * CELL_H, w * cell - SEAM, h * CELL_H - SEAM)
 }
 /// The nearest number of cells in so many pixels.
 fn cells(px: i32, cell: i32) -> i32 {
@@ -193,8 +196,12 @@ fn take(i: usize, is_grip: bool) {
 }
 /// It is put down: it goes to its place, and the others close up from below.
 fn put_down() {
-    if HAND.replace(None).is_none() {
-        return;
+    let Some(hand) = HAND.replace(None) else { return };
+    if hand.is_grip {
+        // It was drawn out to where the finger was, which need not be the size it has now.
+        let mut shown = SHOWN.get();
+        shown[hand.i].size = (0, 0);
+        SHOWN.set(shown);
     }
     let mut d = DASH.get();
     d.rise();
@@ -293,7 +300,7 @@ fn carry() {
         let (x, y) = place(at.obj);
         at.obj.pos(x + by.x, y + by.y);
         at.grip.pos(gx, gy);
-        next.shift(hand.i, cells(x + by.x - MARGIN, plan().cell), cells(y + by.y - TOP, CELL_H));
+        next.shift(hand.i, cells(x + by.x - MARGIN, plan().cell), cells(y + by.y - TOP - plan().down, CELL_H));
     }
     if next != DASH.get() {
         DASH.set(next);
@@ -338,7 +345,11 @@ fn draw_widget(i: usize, it: &Item) -> Shown {
 pub fn draw_stage() {
     let kind = DASH.get().stage;
     let at = plan().stage;
-    let (b, stamp) = fill_widget(Obj::root(), kind, at, None);
+    let (b, stamp) = if is_tall() {
+        fill_widget(BOARD_AT.get(), kind, (MARGIN, at.1, at.2, at.3), None)
+    } else {
+        fill_widget(Obj::root(), kind, at, None)
+    };
     ON_STAGE.set(Shown { obj: b, stamp, size: (at.2, at.3), ..NOT_SHOWN });
 }
 /// A card and what is on it. `at` is its place on the board, none is the stage.
@@ -552,7 +563,9 @@ extern "C" fn ui_tab_home() {
     if MODE.get() == Mode::Tray {
         return draw_tray(&d);
     }
-    draw_stage();
+    if !is_tall() {
+        draw_stage();
+    }
     let foot = if is_editing() { view().1 } else { page.page_h };
     let (left, top, _) = plan().board;
     let board = Obj::root().plate(left - MARGIN, top, page.page_w - left + MARGIN, foot - top, t.paper, 0).opacity(0);
@@ -564,8 +577,12 @@ extern "C" fn ui_tab_home() {
     }
     holds(board);
     BOARD_AT.set(board);
+    if is_tall() {
+        draw_stage();
+    }
     if d.items().is_empty() && !is_editing() {
-        board.text(c"Hold the screen to place widgets", plain(), t.quiet).center();
+        let l = board.text(c"Hold the screen to place widgets", plain(), t.quiet);
+        if is_tall() { l.align(LV_ALIGN_TOP_MID, 0, plan().down + 120) } else { l.center() };
     }
     let mut shown = [NOT_SHOWN; MAX];
     for (i, (it, at)) in d.items().iter().zip(&mut shown).enumerate() {
