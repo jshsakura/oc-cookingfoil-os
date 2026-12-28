@@ -18,6 +18,7 @@
 #include "ui_kit.h"
 #include "lvgl.h"
 #include "net_console.h"
+#include "come.h"
 #include "port.h"
 
 static int W = 466, H = 466;
@@ -109,7 +110,43 @@ void port_audio_write(const int16_t *stereo, int frames)
 }
 void port_audio_close(void) {}
 void port_reveal(const port_box_t *from, const port_box_t *to, bool closing) { (void) from, (void) to, (void) closing; }
-bool port_revealing(void) { return false; }
+
+/* What the glass of the round device shows: the same as `frame` but while a screen comes in, as on the board. */
+static struct {
+    enum { COME_STILL, COME_DRAWING, COME_MOVING } state;
+    foil_come_t shape;
+    int64_t began;
+    uint16_t *glass;
+} come;
+bool port_revealing(void) { return come.state != COME_STILL; }
+static void come_piece(void *ctx, int x, int y, int w, int h, int from_x, int from_y)
+{
+    (void) ctx;
+    if ((x | y | w | h) & 1 || w * h > W * FOIL_COME_SHEET) abort(); /* the panel would not take it */
+    for (int row = 0; row < h; row++) {
+        uint16_t *to = come.glass + (y + row) * W + x;
+        memcpy(to, frame + (from_y + row) * W + from_x, (size_t) w * 2);
+        int bright[4];
+        foil_come_bright(&come.shape, y + row, x, w, bright);
+        for (int i = 0; i < 4; i += 2) for (int k = bright[i]; k < bright[i + 1]; k++) to[k] = FOIL_COME_BRIGHT;
+    }
+}
+static void come_tick(void)
+{
+    if (come.state != COME_MOVING) return;
+    const int part = (int) ((port_us() - come.began) / FOIL_COME_MS);
+    foil_come_step(&come.shape, part, come_piece, NULL);
+    if (part >= 1000) come.state = COME_STILL;
+}
+bool port_come(int how, int x, int y)
+{
+    if (W != H || !round_screen || getenv("FOIL_NO_COME")) return false;
+    if (!come.glass) come.glass = malloc((size_t) W * H * 2);
+    if (come.state != COME_MOVING) memcpy(come.glass, frame, (size_t) W * H * 2);
+    foil_come_begin(&come.shape, (foil_come_how_t) how, W, x, y);
+    come.state = COME_DRAWING;
+    return true;
+}
 /* A picture on a screen is always the right way up, so only its shape changes. */
 void port_turn(int quarters)
 {
@@ -172,7 +209,12 @@ int64_t port_us(void)
 }
 
 static uint32_t tick(void) { return (uint32_t) (port_us() / 1000); }
-static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) { (void) a, (void) px; lv_display_flush_ready(d); }
+static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    (void) a, (void) px;
+    if (come.state == COME_DRAWING && lv_display_flush_is_last(d)) come.state = COME_MOVING, come.began = port_us();
+    lv_display_flush_ready(d);
+}
 
 static void read_finger(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -188,8 +230,11 @@ static void run(int ms)
 {
     const int64_t until = port_us() + ms * 1000LL;
     while (port_us() < until) {
-        lv_timer_handler();
-        foil_ui_tick();
+        come_tick();
+        if (come.state != COME_MOVING) {
+            lv_timer_handler();
+            foil_ui_tick();
+        }
         usleep(4000);
     }
 }
@@ -316,7 +361,7 @@ static int follow_commands(void)
         else if (sscanf(line, "save %299s", name) == 1) {
             FILE *f = fopen(name, "wb");
             const uint16_t size[2] = {(uint16_t) W, (uint16_t) H};
-            if (!f || fwrite(size, 2, 2, f) != 2 || fwrite(frame, 2, (size_t) W * H, f) != (size_t) W * H) {
+            if (!f || fwrite(size, 2, 2, f) != 2 || fwrite(come.state == COME_STILL ? frame : come.glass, 2, (size_t) W * H, f) != (size_t) W * H) {
                 printf("could not write %s\n", name);
                 return 1;
             }

@@ -10,6 +10,9 @@ typedef enum { BOARD_KEY_NONE, BOARD_KEY_HOME, BOARD_KEY_HOME_LONG, BOARD_KEY_PO
 /* The two side keys. Call often from the interface thread. */
 board_key_t board_key(void);
 
+/* Takes a screen that comes in one step further. True while it is under way: nothing else is drawn then. */
+bool board_come(void);
+
 /* A finger that is not there, for driving the device over the serial line. */
 void board_fake_touch(int x, int y, bool down);
 /* Microseconds the last game picture took to reach the panel. */

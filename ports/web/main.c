@@ -138,6 +138,7 @@ void port_reveal(const port_box_t *from, const port_box_t *to, bool closing)
     reveal.state = DRAWING;
 }
 bool port_revealing(void) { return reveal.state != STILL; }
+bool port_come(int how, int x, int y) { return (void) how, (void) x, (void) y, false; }
 
 /* A picture on a screen is always the right way up, so only its shape changes. */
 void port_turn(int quarters)

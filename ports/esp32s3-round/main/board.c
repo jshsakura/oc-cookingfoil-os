@@ -41,6 +41,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "come.h"
 #include "port.h"
 #include "turn.h"
 #include "port_blue.h"
@@ -550,6 +551,10 @@ void port_brightness(int percent)
 }
 
 static void game_covered(const lv_area_t *area);
+static struct {
+    int x, y, src_w, src_h, out_w, out_h, zoom;
+    bool stale; /* the panel no longer shows the last picture there, so all of it goes out again */
+} window;
 
 /* How often the device was turned to the right, and where a piece of the picture is turned round. That is the second
  * of the display's two buffers: turned, it draws into the first alone while the copy goes out. */
@@ -576,9 +581,107 @@ static void IRAM_ATTR flush_turned(lv_display_t *display, const lv_area_t *area,
     lv_display_flush_ready(display);
 }
 
+static uint16_t *strip; /* room for GAME_LINES rows on their way to the panel */
+
+/* A screen that comes in (core/come.h). It is drawn into `next`, as the panel has it, and sent bit by bit; the panel
+ * itself still shows the one before. The room for it is only taken for that long. */
+static struct {
+    enum { STILL, DRAWING, COMING } state;
+    foil_come_t shape;
+    uint16_t *next;
+    int64_t began;
+    int steps, worst_us;
+} come;
+
+/* With the panel held. */
+static void come_piece(void *ctx, int x, int y, int w, int h, int from_x, int from_y)
+{
+    (void) ctx;
+    const foil_turned_t to = foil_turned(quarters, SIZE, x, y, w, h);
+    const foil_turned_t from = foil_turned(quarters, SIZE, from_x, from_y, w, h);
+    for (int row = 0; row < to.h; row++) memcpy(strip + row * to.w, come.next + (from.y + row) * SIZE + from.x, (size_t) to.w * 2);
+    for (int row = 0; row < h; row++) {
+        int bright[4];
+        foil_come_bright(&come.shape, y + row, x, w, bright);
+        uint16_t *at = strip + to.first + row * to.down;
+        for (int i = 0; i < 4; i += 2) for (int k = bright[i]; k < bright[i + 1]; k++) at[k * to.along] = __builtin_bswap16(FOIL_COME_BRIGHT);
+    }
+    push(to.x, to.y, to.w, to.h, strip);
+}
+
+/* False when it is all there. */
+static bool come_further(int part)
+{
+    xSemaphoreTake(panel_lock, portMAX_DELAY);
+    foil_come_step(&come.shape, part, come_piece, NULL);
+    window.stale = true;
+    xSemaphoreGive(panel_lock);
+    if (part < 1000) return true;
+    come.state = STILL;
+    heap_caps_free(come.next);
+    come.next = NULL;
+    return false;
+}
+
+bool port_revealing(void) { return come.state != STILL; }
+
+bool port_come(int how, int x, int y)
+{
+    if (come.state == COMING) come_further(1000);
+    if (!strip) return false;
+    if (!come.next) come.next = heap_caps_malloc(SIZE * SIZE * 2, MALLOC_CAP_SPIRAM);
+    if (!come.next) return false;
+    foil_come_begin(&come.shape, (foil_come_how_t) how, SIZE, x, y);
+    come.began = esp_timer_get_time();
+    come.steps = come.worst_us = 0;
+    come.state = DRAWING;
+    return true;
+}
+
+bool board_come(void)
+{
+    if (come.state == STILL) return false;
+    const int64_t now = esp_timer_get_time();
+    if (come.state == DRAWING) {
+        /* It was never drawn: as if nothing had been asked for. */
+        if (now - come.began > 1000000) {
+            come.state = STILL;
+            heap_caps_free(come.next);
+            come.next = NULL;
+            lv_obj_invalidate(lv_screen_active());
+        }
+        return false;
+    }
+    const int64_t part = (now - come.began) / FOIL_COME_MS;
+    const bool more = come_further(part > 1000 ? 1000 : (int) part);
+    const int took = (int) (esp_timer_get_time() - now);
+    come.steps++;
+    if (took > come.worst_us) come.worst_us = took;
+    if (!more) printf("COME steps=%d worst_us=%d\n", come.steps, come.worst_us);
+    return more;
+}
+
+static void come_draw(lv_display_t *display, const lv_area_t *area, const uint16_t *pixels)
+{
+    const int w = lv_area_get_width(area), h = lv_area_get_height(area);
+    const foil_turned_t t = foil_turned(quarters, SIZE, area->x1, area->y1, w, h);
+    /* The same walk as on the way to the panel, only that the rows are those of the whole glass. */
+    const int along = quarters == 0 ? 1 : quarters == 2 ? -1 : quarters == 1 ? -SIZE : SIZE;
+    const int down = quarters == 0 ? SIZE : quarters == 2 ? -SIZE : quarters == 1 ? 1 : -1;
+    uint16_t *first = come.next + t.y * SIZE + t.x + t.first / t.w * SIZE + t.first % t.w;
+    for (int y = 0; y < h; y++) {
+        uint16_t *to = first + y * down;
+        for (int x = 0; x < w; x++, to += along) *to = __builtin_bswap16(*pixels++);
+    }
+    if (lv_display_flush_is_last(display)) come.state = COMING, come.began = esp_timer_get_time();
+    lv_display_flush_ready(display);
+}
+
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
     const int w = lv_area_get_width(area), h = lv_area_get_height(area);
+    if (come.state == DRAWING) return come_draw(display, area, (const uint16_t *) pixels);
+    if (come.state == COMING) come_further(1000);
     if (quarters) return flush_turned(display, area, (const uint16_t *) pixels);
     lv_draw_sw_rgb565_swap(pixels, (uint32_t) (w * h));
     /* Not waited for: the next piece is drawn into the other buffer while this one goes
@@ -606,11 +709,6 @@ static void even_area(lv_event_t *event)
 
 /* ------------------------------------------------------------------------ game */
 
-static struct {
-    int x, y, src_w, src_h, out_w, out_h, zoom;
-    bool stale; /* the panel no longer shows the last picture there, so all of it goes out again */
-} window;
-static uint16_t *strip;
 /* The picture as the panel last got it. Most frames of a game leave most of the screen as
  * it was, and a band that did not change is not sent. */
 static uint16_t *shown;
@@ -668,7 +766,7 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
 {
     const int64_t began = esp_timer_get_time();
     xSemaphoreTake(panel_lock, portMAX_DELAY);
-    if (window.zoom) {
+    if (window.zoom && come.state == STILL) {
         for (int top = 0; top < window.out_h; top += GAME_LINES) {
             const int lines = window.out_h - top < GAME_LINES ? window.out_h - top : GAME_LINES;
             const int first = top * FOIL_ZOOM / window.zoom, rows = (top + lines - 1) * FOIL_ZOOM / window.zoom - first + 1;

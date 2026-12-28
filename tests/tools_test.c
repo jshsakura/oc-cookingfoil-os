@@ -8,6 +8,7 @@
 #include "../core/app.h"
 #include "../core/chats.h"
 #include "../core/chime.h"
+#include "come.h"
 #include "../core/turn.h"
 #include "../core/hangul.h"
 #include "../core/port.h"
@@ -44,6 +45,54 @@ static void wait_for(foil_rec_state_t state)
         const struct timespec ms = {.tv_nsec = 1000000};
         nanosleep(&ms, NULL);
     }
+}
+
+/* A screen that comes in: whatever is sent fits the panel, little is sent twice, no bright rim is left behind, and at the
+ * end all of the round glass shows the new one at its own place. */
+static uint32_t came[466 * 466];
+static int came_wrong, came_sent;
+static foil_come_t coming_in;
+static void came_piece(void *ctx, int x, int y, int w, int h, int from_x, int from_y)
+{
+    (void) ctx;
+    came_wrong += ((x | y | w | h) & 1) || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > 466 || y + h > 466 || w * h > 466 * 24;
+    if (came_wrong) return;
+    came_sent += w * h;
+    for (int row = 0; row < h; row++) {
+        uint32_t *at = &came[(y + row) * 466 + x];
+        for (int i = 0; i < w; i++) at[i] = 2 + (uint32_t) ((from_y + row) * 466 + from_x + i);
+        int bright[4];
+        foil_come_bright(&coming_in, y + row, x, w, bright);
+        for (int i = 0; i < 4; i += 2) {
+            came_wrong += bright[i] < 0 || bright[i + 1] > w;
+            for (int k = bright[i]; k < bright[i + 1]; k++) at[k] = 1;
+        }
+    }
+}
+static void coming(void)
+{
+    static const int places[][2] = {{233, 233}, {20, 233}, {0, 0}, {465, 300}, {301, 77}};
+    int missing = 0, most = 0;
+    for (int how = FOIL_COME_OPEN; how <= FOIL_COME_DOWN; how++) {
+        for (int p = 0; p < 5; p++) {
+            memset(came, 0, sizeof came);
+            came_sent = 0;
+            foil_come_begin(&coming_in, (foil_come_how_t) how, 466, places[p][0], places[p][1]);
+            for (int part = 0; part <= 1000; part += 37 + p) foil_come_step(&coming_in, part, came_piece, NULL);
+            foil_come_step(&coming_in, 1000, came_piece, NULL);
+            if (how <= FOIL_COME_CLOSE && came_sent > most) most = came_sent;
+            for (int y = 0; y < 466; y++) {
+                for (int x = 0; x < 466; x++) {
+                    const int dx = 2 * x - 465, dy = 2 * y - 465;
+                    if (dx * dx + dy * dy < 465 * 465) missing += came[y * 466 + x] != 2 + (uint32_t) (y * 466 + x);
+                }
+            }
+        }
+    }
+    printf("COME missing=%d sent=%d%% of the glass\n", missing, most * 100 / (466 * 466));
+    check(!came_wrong, "a screen comes in by pieces the panel takes");
+    check(most < 466 * 466 * 2, "and a circle sends less than two whole pictures");
+    check(!missing, "at the end all of it is there and no rim is left");
 }
 
 /* A picture sent in pieces to a glass held four ways: put together it is the whole one turned, and a finger comes back
@@ -220,6 +269,7 @@ static void chats(void)
 int main(int argc, char **argv)
 {
     turning();
+    coming();
     chimes(argc > 2 ? argv[2] : NULL);
     chats();
     sound();

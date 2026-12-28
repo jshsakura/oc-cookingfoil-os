@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "come.h"
 #include "foil_app.h"
 #include "widget.h"
 #include "chime.h"
@@ -40,6 +41,8 @@ static const char *const SCREEN_NAMES[] = {"none", "home", "menu", "store", "det
 
 static screen_t now, wanted;
 #define ARRIVE_MS 160
+/* A press this long ago still says where the next screen comes from. */
+#define PRESS_MS 1500
 static int picked, shown, slide, armed = -1;
 static int place_for; /* the game in the hub's list that waits for an answer */
 static char message[160];
@@ -219,6 +222,10 @@ static bool turning, leaving; /* the same screen with something else on it; a st
 static struct { lv_area_t box; uint32_t at; bool any; } pressed;
 static lv_area_t came_from[S_PLACE + 1];
 #endif
+
+/* Round, a screen opens out of the place that was touched, and the way back closes there again. */
+static struct { lv_point_t at; uint32_t since; bool any; } touched;
+static lv_point_t opened_at[S_SPOT + 1];
 
 static void step_game(int by)
 {
@@ -887,6 +894,27 @@ static void measure(void)
     ui.y = (h - ui.stage) / 2;
 }
 
+/* How the round device goes from the screen that is on to `s`. True when it does so by itself. */
+static bool come_in(screen_t s, bool turned)
+{
+    const lv_point_t middle = {ui.x + ui.stage / 2, ui.y + ui.stage / 2};
+    if (ui_wide() || frozen.on || s == S_NONE || s == S_PLAY) return false;
+    if (turned) return port_come(FOIL_COME_OPEN, middle.x, middle.y);
+    if (now == S_NONE || now == s) return false;
+    switch (arrive) {
+    case LV_SCREEN_LOAD_ANIM_MOVE_LEFT: return port_come(FOIL_COME_LEFT, 0, 0);
+    case LV_SCREEN_LOAD_ANIM_MOVE_RIGHT: return port_come(FOIL_COME_RIGHT, 0, 0);
+    case LV_SCREEN_LOAD_ANIM_MOVE_TOP: return port_come(FOIL_COME_UP, 0, 0);
+    case LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM: return port_come(FOIL_COME_DOWN, 0, 0);
+    case LV_SCREEN_LOAD_ANIM_FADE_IN: return port_come(FOIL_COME_CLOSE, opened_at[now].x, opened_at[now].y);
+    default: break;
+    }
+    const bool fresh = touched.any && lv_tick_elaps(touched.since) < PRESS_MS;
+    opened_at[s] = fresh ? touched.at : middle;
+    touched.any = false;
+    return port_come(FOIL_COME_OPEN, opened_at[s].x, opened_at[s].y);
+}
+
 #ifdef FOIL_TABLET
 /* Turns the glass if it does not stand that way already. */
 static bool stand(int turn)
@@ -931,7 +959,8 @@ static void build(screen_t s)
 #endif
     /* Round, nothing has to be laid out anew. */
     static int way;
-    if (!ui_wide() && way != (s == S_TOUCH ? 0 : foil_settings.turn)) port_turn(way = s == S_TOUCH ? 0 : foil_settings.turn);
+    const bool other_way = !ui_wide() && way != (s == S_TOUCH ? 0 : foil_settings.turn);
+    if (other_way) port_turn(way = s == S_TOUCH ? 0 : foil_settings.turn);
     ui.T = &THEMES[foil_settings.theme];
     ui_accent = ACCENTS[foil_settings.theme];
     ui_accent_down = ui_shade(ui_accent, 87);
@@ -1012,7 +1041,8 @@ static void build(screen_t s)
     turning = leaving = false;
 #endif
     /* A game draws straight onto the panel, so nothing may still be sliding when it starts. */
-    const bool moving = arrive != LV_SCREEN_LOAD_ANIM_NONE && old && now != S_NONE && now != S_PLAY && s != S_PLAY && !frozen.on;
+    const bool comes = old && come_in(s, other_way && now != S_PLAY);
+    const bool moving = !comes && arrive != LV_SCREEN_LOAD_ANIM_NONE && old && now != S_NONE && now != S_PLAY && s != S_PLAY && !frozen.on;
     const bool rising = moving && arrive == LV_SCREEN_LOAD_ANIM_FADE_IN;
     lv_screen_load_anim(ui.root, moving && !rising ? arrive : LV_SCREEN_LOAD_ANIM_NONE, moving && !rising ? ARRIVE_MS : 0, 0, true);
     lv_obj_update_layout(ui.root); /* a finger may be read before the first picture is drawn, and has to find the keys in place */
@@ -1128,6 +1158,12 @@ void ui_do(void *action)
 {
     const intptr_t code = (intptr_t) action;
     const int n = (int) (code >> 8);
+    lv_indev_t *finger = lv_indev_active();
+    if (finger) {
+        lv_indev_get_point(finger, &touched.at);
+        touched.since = lv_tick_get();
+        touched.any = true;
+    }
     press_sound((int) (code & 0xff), n);
     switch (code & 0xff) {
     case A_GO:

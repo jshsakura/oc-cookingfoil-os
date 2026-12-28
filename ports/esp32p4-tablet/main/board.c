@@ -630,6 +630,8 @@ void port_reveal(const port_box_t *from, const port_box_t *to, bool closing)
     reveal.steps = reveal.worst_us = 0;
 }
 
+bool port_come(int how, int x, int y) { return (void) how, (void) x, (void) y, false; }
+
 void port_turn(int to)
 {
     static uint16_t *own;
