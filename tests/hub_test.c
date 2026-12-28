@@ -102,6 +102,9 @@ int port_mic_read(int16_t *mono, int frames)
     return frames;
 }
 void port_mic_close(void) { mic_open = false; }
+bool port_audio_open(void) { return true; }
+void port_audio_write(const int16_t *stereo, int frames) { (void) stereo, (void) frames; }
+void port_audio_close(void) {}
 static void check(bool good, const char *what)
 {
     printf("%-52s %s\n", what, good ? "ok" : "WRONG");

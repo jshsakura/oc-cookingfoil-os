@@ -1,3 +1,4 @@
+#include "chime.h"
 #include "recorder.h"
 
 #include <pthread.h>
@@ -252,7 +253,7 @@ static foil_rec_state_t record(void)
     head(h, 0);
     int blocks = 0;
     pthread_t writer;
-    const bool heard = fwrite(h, 1, HEAD, f) == HEAD && port_mic_open();
+    const bool heard = fwrite(h, 1, HEAD, f) == HEAD && foil_mic_open();
     if (heard && threaded(&writer, write_down, f)) {
         blocks = hear(most);
         hold();
@@ -261,7 +262,7 @@ static foil_rec_state_t record(void)
         let();
         pthread_join(writer, NULL);
     }
-    if (heard) port_mic_close();
+    if (heard) foil_mic_close();
     const bool good = keep(f, temp, rec.full ? (int) rec.out - 1 : blocks);
     foil_big_free(rec.queue);
     return good || rec.drop ? FOIL_REC_DONE : FOIL_REC_FAILED;
@@ -276,7 +277,7 @@ static foil_rec_state_t play(void)
     FILE *f;
     int blocks = open_note(rec.path, &f), before = 0;
     if (!blocks) return FOIL_REC_FAILED;
-    if (!port_audio_open()) {
+    if (!foil_speaker_open()) {
         fclose(f);
         return FOIL_REC_FAILED;
     }
@@ -298,7 +299,7 @@ static foil_rec_state_t play(void)
         let();
         if (stop) break;
     }
-    port_audio_close();
+    foil_speaker_close();
     fclose(f);
     return FOIL_REC_DONE;
 }

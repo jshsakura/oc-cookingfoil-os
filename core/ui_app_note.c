@@ -13,7 +13,7 @@
 #include "ui_kit.h"
 
 enum { NOTES = 60, NAME = 48, LONG = 1200 };
-enum { N_ADD = 1000, N_EDIT, N_DELETE };
+enum { N_ADD = 1000, N_EDIT, N_DELETE, N_REMIND };
 
 static FOIL_FAR struct {
     char name[NOTES][NAME];
@@ -100,8 +100,10 @@ static void note_key(int key)
         ui_keys_begin_long("메모", notes.text, written);
         return ui_go(S_KEYS);
     }
+    if (key == N_REMIND) return ui_remind_ask('n', notes.text);
     if (key == N_DELETE) {
         if (!ui_app_sure()) return;
+        ui_remind_drop('n', notes.text);
         note_path(notes.name[notes.open], path, sizeof path);
         remove(path);
         notes.open = -1;
@@ -132,6 +134,8 @@ static void one_note(void)
         ui_lead(&foil_icon_keys);
         ui_row(l, "편집", "", ACT(A_TOOL, N_EDIT));
     }
+    ui_lead(&foil_icon_clock);
+    ui_row(l, "미리 알림", ui_remind_when('n', notes.text), ACT(A_TOOL, N_REMIND));
     ui_app_trash(N_DELETE);
 }
 
@@ -164,7 +168,7 @@ const ui_app_t ui_app_note = {&foil_icon_note, "메모", note_screen, note_key, 
 
 /* ------------------------------------------------------------------ things to do */
 
-enum { TODOS = 40, T_ADD = 1000, T_SWEEP };
+enum { TODOS = 40, T_ADD = 1000, T_SWEEP, T_REMIND };
 
 static FOIL_FAR struct {
     struct {
@@ -225,6 +229,7 @@ static void todo_key(int key)
         ui_keys_begin("새 할 일", "", todo_written);
         return ui_go(S_KEYS);
     }
+    if (key >= T_REMIND) return ui_remind_ask('t', todo.item[key - T_REMIND].text);
     if (key == T_SWEEP) {
         if (!ui_app_sure()) return;
         int kept = 0;
@@ -234,6 +239,7 @@ static void todo_key(int key)
         todo.count = kept;
     } else if (key >= 0 && key < todo.count) {
         todo.item[key].done = !todo.item[key].done;
+        if (todo.item[key].done) ui_remind_drop('t', todo.item[key].text);
     }
     ui_again();
     todo_save();
@@ -247,7 +253,17 @@ static void todo_screen(void)
     for (int i = 0; i < todo.count; i++) {
         done += todo.item[i].done;
         ui_lead(todo.item[i].done ? &foil_icon_check : &foil_icon_open);
-        lv_obj_t *front = lv_obj_get_child(ui_row(l, todo.item[i].text, "", ACT(A_TOOL, i)), 0);
+        const char *when = todo.item[i].done ? "" : ui_remind_when('t', todo.item[i].text);
+        lv_obj_t *row = ui_row(l, todo.item[i].text, when[0] ? when : todo.item[i].done ? "" : "      ", ACT(A_TOOL, i)), *front = lv_obj_get_child(row, 0);
+        if (!todo.item[i].done) {
+            /* The end of the row sets a reminder; the rest of it ticks the thing off. */
+            lv_obj_t *key = ui_box(row, 0, 0, 74, 62, ui.T->card, R_LARGE);
+            lv_obj_add_flag(key, LV_OBJ_FLAG_IGNORE_LAYOUT);
+            lv_obj_set_style_bg_opa(key, LV_OPA_TRANSP, 0);
+            lv_obj_align(key, LV_ALIGN_RIGHT_MID, 0, 0);
+            ui_press(key, ui.T->line, ACT(A_TOOL, T_REMIND + i));
+            if (!when[0]) lv_obj_center(ui_icon(key, &foil_icon_clock, ui.T->quiet));
+        }
         if (!todo.item[i].done) continue;
         lv_obj_t *badge = lv_obj_get_child(front, 0);
         lv_obj_set_style_bg_color(badge, C(BUTTER), 0);

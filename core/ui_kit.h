@@ -50,6 +50,7 @@ enum {
     A_WIFI_FORGET, A_PAIR, A_HUB_FORGET, A_HUB_ADDRESS, A_GET, A_CANCEL, A_REFRESH, A_TRIM, A_BACK, A_APP, A_TOOL, A_SHOP, A_FIND, A_KEY, A_PAGE, A_SHOW, A_ITEM, A_ERASE, A_SHELF, A_PALETTE, A_LOCK, A_FACE, A_MARK,
     A_TICK, A_CLEAN, A_SWEEP, A_BLUE, A_OTA_CHECK, A_OTA_GO, A_PLACE, A_CARD, A_RADIO,
     A_SPOT, A_SPOT_USE, A_SPOT_DROP,
+    A_EFFECTS, A_NOTICE,
 };
 #define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
 
@@ -415,17 +416,28 @@ bool ui_app_sure(void);
 void ui_app_modes(void);
 /* What an empty list says. */
 void ui_app_empty(const lv_image_dsc_t *image, const char *words);
-/* Three short notes. */
+/* The sound of an alarm, once. */
 void ui_app_call(void);
 bool ui_app_back(void);
 bool ui_app_turn(int by);
-extern const ui_app_t ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils;
+extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils;
 void ui_apps_tick(bool showing);
 void ui_app_key(int n);
 /* The earliest moment any app needs the device awake, or 0. */
 int64_t ui_apps_due(void);
 /* Time is up: wakes the glass, brings the app forward and sounds a short call. */
 void ui_app_ring(const ui_app_t *app);
+/* A wheel of two digits, `at` picked. */
+lv_obj_t *ui_wheel(lv_obj_t *card, int x, int count, int at, lv_event_cb_t turned);
+/* A card from the top (ui_notice.c). `action` is what a press on it does, `sound` a foil_chime_t. One that `stays`
+ * waits for somebody to see it, and stops a game; the others go by themselves and wait for a game to end. */
+void ui_notice(const lv_image_dsc_t *image, const char *title, const char *words, void *action, int sound, bool stays);
+void ui_notice_tick(void);
+/* A reminder of a note ('n') or a thing to do ('t'), told by its first line. */
+void ui_remind_ask(char kind, const char *words);
+void ui_remind_drop(char kind, const char *words);
+/* When it comes, in words; "" when there is none. */
+const char *ui_remind_when(char kind, const char *words);
 /* Opens an app from somewhere other than the list of apps. */
 void ui_app_show(const ui_app_t *app);
 /* Minutes and seconds of a span given in microseconds, rounded up to the second. */

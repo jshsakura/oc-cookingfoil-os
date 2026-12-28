@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "chime.h"
 #include "art.h"
 #include "card.h"
 #include "hub_blue.h"
@@ -12,9 +13,8 @@
 #include "ui_kit.h"
 
 #define REST_AFTER_MS 60000
-#define REST_AFTER_BAT_MS 25000
-#define REST_STAY_MS 20000
-#define REST_STAY_BAT_MS 10000
+#define REST_AFTER_BAT_MS 30000
+#define LOCK_STAY_MS 10000 /* the lock screen, once it woke and nobody goes on */
 #define REST_BRIGHTNESS 12
 
 static const theme_t THEMES[FOIL_THEMES] = {
@@ -613,8 +613,8 @@ static void settings_ring(void)
         {&foil_icon_paint, "테마", THEME_NAMES[foil_settings.theme], "변경", "화면의 색과\n분위기를 바꿉니다", 0, 0, ACT(A_THEME, 0), NULL, NULL, 0, false},
         {&foil_icon_sun, "밝기", level ? "" : "자동", NULL, "가운데를 누르면\n자동으로 맞춥니다", lit() / 10, 10, ACT(A_BRIGHT, 2), ACT(A_BRIGHT, -1), ACT(A_BRIGHT, 1), 0, false},
         {&foil_icon_globe, "언어", foil_settings.lang ? "English" : "한국어", "변경", "메뉴와 안내에\n쓰는 말입니다", 0, 0, ACT(A_LANG, 0), NULL, NULL, 0, false},
-        {&foil_icon_clock, "잠금 화면", ui_face_name(foil_settings.rest_clock ? foil_settings.lock : -1), "변경", "쉬는 동안 보여 줄\n시계를 고릅니다", 0, 0, ACT(A_REST, 0), NULL, NULL, 0, false},
-        {&foil_icon_sound, "소리", "", NULL, "게임과 알림의\n소리 크기", foil_settings.volume / 10, 10, NULL, ACT(A_VOLUME, -1), ACT(A_VOLUME, 1), 0, false},
+        {&foil_icon_clock, "잠금 화면", ui_face_name(foil_settings.rest_clock ? foil_settings.lock : -1), "변경", "깨울 때 보여 줄\n시계를 고릅니다", 0, 0, ACT(A_REST, 0), NULL, NULL, 0, false},
+        {&foil_icon_sound, "소리", "", NULL, foil_settings.effects ? "효과음 켜짐\n누르면 끕니다" : "효과음 꺼짐\n누르면 켭니다", foil_settings.volume / 10, 10, ACT(A_EFFECTS, 0), ACT(A_VOLUME, -1), ACT(A_VOLUME, 1), 0, false},
         {&foil_icon_net, "와이파이", wifi == FOIL_WIFI_UP ? foil_wifi_name() : wifi == FOIL_WIFI_JOINING ? "연결 중" : wifi == FOIL_WIFI_ASLEEP ? "쉬는 중" : "꺼짐", "열기", "인터넷에 연결할\n와이파이입니다", 0, 0,
          ACT(A_GO, S_WIFI), NULL, NULL, 0, false},
         {&foil_icon_blue, "블루투스", ui_blue_word(), "열기", "와이파이 없이\n시간을 맞춥니다", 0, 0, ACT(A_GO, S_BLUE), NULL, NULL, 0, false},
@@ -651,6 +651,8 @@ static void settings(void)
     ui_section(l, "소리");
     ui_lead(&foil_icon_sound);
     ui_row_level(l, "소리", volume_level(), 3, ACT(A_VOLUME, 0));
+    ui_lead(&foil_icon_bolt);
+    ui_row_switch(l, "효과음", foil_settings.effects, ACT(A_EFFECTS, 0));
     ui_section(l, "연결");
     const foil_wifi_state_t wifi = foil_wifi_state();
     ui_lead(&foil_icon_net);
@@ -863,10 +865,25 @@ void ui_play_next_view(void)
     ui_again();
 }
 
+/* What a press sounds like. What starts a game is silent: the game takes the speaker that moment. */
+static void press_sound(int act, int n)
+{
+    switch (act) {
+    case A_VOLUME: case A_EFFECTS: case A_PLAY: break; /* the first two have their own */
+    case A_BACK: foil_chime(CHIME_BACK); break;
+    case A_GO:
+        if (n != S_PLAY) foil_chime(CHIME_OPEN);
+        break;
+    case A_APP: case A_DETAIL: case A_ITEM: case A_SHOP: case A_SHOW: case A_SPOT: foil_chime(CHIME_OPEN); break;
+    default: foil_chime(CHIME_TAP); break;
+    }
+}
+
 void ui_on_action(lv_event_t *e)
 {
     const intptr_t code = (intptr_t) lv_event_get_user_data(e);
     const int n = (int) (code >> 8);
+    press_sound((int) (code & 0xff), n);
     switch (code & 0xff) {
     case A_GO:
         if (n == S_PLAY) {
@@ -1061,6 +1078,13 @@ void ui_on_action(lv_event_t *e)
     case A_VOLUME:
         if (n) foil_settings.volume = clamp(foil_settings.volume / 10 * 10 + n * 10, 0, 100);
         else foil_settings.volume = foil_settings.volume >= 100 ? 0 : foil_settings.volume < 40 ? 40 : foil_settings.volume + 30;
+        foil_chime(CHIME_LEVEL); /* how loud that is can only be heard */
+        goto changed;
+    case A_NOTICE: ui_app_show(n == 0 ? &ui_app_note : n == 1 ? &ui_app_todo : &ui_app_alarm); break;
+    case A_EFFECTS:
+        if (foil_settings.effects) foil_chime(CHIME_OFF);
+        foil_settings.effects = !foil_settings.effects;
+        if (foil_settings.effects) foil_chime(CHIME_ON);
         goto changed;
     changed:
         foil_settings_save();
@@ -1101,6 +1125,7 @@ static void nap(void)
     /* Waking comes up on the lock screen, and a touch there goes on to where one was. */
     if (foil_settings.rest_clock) {
         if (back != S_CLOCK) lock_back = back;
+        choosing = false;
         back = S_CLOCK;
     } else if (now == S_CLOCK && resting) {
         back = S_MENU;
@@ -1113,6 +1138,7 @@ static void nap(void)
     if (foil_wifi_state() == FOIL_WIFI_SETUP) foil_wifi_setup_end();
     const bool rested = foil_net_rest(true);
     foil_play_keep();
+    foil_chime_hush();
     port_sleep();
     foil_net_rest(rested);
     rest_lit = true;
@@ -1174,8 +1200,6 @@ static screen_t behind(screen_t s)
     }
 }
 
-static void rest(void);
-
 void foil_ui_key(foil_key_t key, bool long_press)
 {
     /* A long press of the home key is kept for talking to the assistant. */
@@ -1187,13 +1211,8 @@ void foil_ui_key(foil_key_t key, bool long_press)
         return;
     }
     if (key == FOIL_KEY_POWER) {
-        /* The first press locks: the lock screen comes up. A press on the lock screen puts the glass out. */
-        if (!foil_settings.rest_clock || (now == S_CLOCK && resting)) return nap();
-        if (foil_play_state() == FOIL_PLAY_RUNNING) {
-            foil_play_pause();
-            build(S_PAUSE);
-        }
-        return rest();
+        /* One press and the glass is out. The lock screen is what it wakes to. */
+        return nap();
     }
     lv_display_trigger_activity(NULL);
     if (now == S_PLAY) {
@@ -1221,10 +1240,9 @@ void foil_ui_key(foil_key_t key, bool long_press)
     }
 }
 
+/* A clock opened by hand on a device that hangs on its cable stays, dimmed. Everything else goes dark at once. */
 static void rest(void)
 {
-    if (now != S_CLOCK) lock_back = now;
-    choosing = false;
     resting = true;
     build(S_CLOCK);
     wanted = now;
@@ -1242,7 +1260,13 @@ void foil_ui_rescan(void)
     char at[2][sizeof foil_games[0].file] = {"", ""};
     if (picked < foil_game_count) snprintf(at[0], sizeof at[0], "%s", foil_games[picked].file);
     if (shown < foil_game_count) snprintf(at[1], sizeof at[1], "%s", foil_games[shown].file);
+    const int before = foil_game_count;
     foil_library_scan();
+    if (foil_game_count > before) {
+        char many[48];
+        snprintf(many, sizeof many, ui_word("새 게임 %d개"), foil_game_count - before);
+        ui_notice(&foil_icon_games, "게임을 추가했습니다", many, ACT(A_GO, S_HOME), CHIME_DONE, false);
+    }
     picked = shown = 0;
     bool there = false;
     for (int i = 0; i < foil_game_count; i++) {
@@ -1343,6 +1367,14 @@ void foil_ui_tick(void)
         charge_at = lv_tick_get();
         if (ui_battery_stale()) ui_again();
     }
+    static uint32_t cable_at;
+    static int cable = -1;
+    if (lv_tick_elaps(cable_at) > 700) {
+        cable_at = lv_tick_get();
+        const int in = port_external_power();
+        if (cable == 0 && in) foil_chime(CHIME_PLUG);
+        cable = in;
+    }
     if (ui_game_stale()) ui_again();
     if (now == S_MENU) hub_update();
     if (now == S_VERSION || now == S_SET) {
@@ -1364,20 +1396,22 @@ void foil_ui_tick(void)
     ui_apps_tick(now == S_APP);
     dial_tick();
     ui_net_tick();
+    ui_notice_tick();
     if (now == S_PLAY || frozen.on) return;
     if (ui_net_busy()) lv_display_trigger_activity(NULL);
     const bool plugged = port_external_power();
-    const uint32_t after_ms = plugged ? REST_AFTER_MS : REST_AFTER_BAT_MS;
-    const uint32_t stay_ms = plugged ? REST_STAY_MS : REST_STAY_BAT_MS;
-    const bool idle = lv_display_get_inactive_time(NULL) > after_ms;
-    if (now == S_CLOCK && resting) {
-        if (lv_tick_elaps(rest_since) > stay_ms) {
-            if (!plugged) return nap();
-            if (rest_lit) port_brightness(REST_BRIGHTNESS);
+    /* Opened by hand it leads home; the lock screen leads back to where one was. */
+    const bool desk = now == S_CLOCK && !choosing && lock_back == S_NONE;
+    const bool locked = now == S_CLOCK && !choosing && !desk;
+    const uint32_t after_ms = locked ? LOCK_STAY_MS : plugged ? REST_AFTER_MS : REST_AFTER_BAT_MS;
+    if (resting) {
+        if (!plugged) return nap();
+        if (rest_lit && lv_tick_elaps(rest_since) > LOCK_STAY_MS) {
+            port_brightness(REST_BRIGHTNESS);
             rest_lit = false;
         }
-    } else if (idle) {
-        if (foil_settings.rest_clock) rest();
+    } else if (lv_display_get_inactive_time(NULL) > after_ms) {
+        if (desk && plugged && foil_settings.rest_clock) rest();
         else nap();
     }
 }

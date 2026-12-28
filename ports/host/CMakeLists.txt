@@ -85,7 +85,7 @@ target_compile_options(rom_test PRIVATE -Wall -Wextra)
 target_link_libraries(rom_test engines art foil_rust)
 
 # The terminal is plain C with nothing under it.
-add_executable(tools_test ${ROOT}/tests/tools_test.c ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/zones.c)
+add_executable(tools_test ${ROOT}/tests/tools_test.c ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c)
 target_include_directories(tools_test PRIVATE ${ROOT}/core)
 target_link_libraries(tools_test engines pthread m)
 add_executable(term_test ${ROOT}/tests/term_test.c ${ROOT}/core/term.c)
@@ -114,11 +114,11 @@ target_link_libraries(shell_test shell)
 
 file(GLOB ASSETS ${ROOT}/ui/assets/*.c)
 file(GLOB UI ${ROOT}/core/ui*.c)
-list(APPEND UI ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/zones.c)
+list(APPEND UI ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c)
 # FOIL_EXTRA adds sources from outside the tree, such as a stand-in for the network.
 set(NET ${ROOT}/core/hub.c ${ROOT}/core/hub_store.c ${ROOT}/core/sha256.c ${ROOT}/core/hub_art.c ${ROOT}/core/hub_chat.c ${ROOT}/core/hub_voice.c ${ROOT}/core/hub_about.c ${ROOT}/core/hub_weather.c ${ROOT}/core/hub_blue.c ${ROOT}/core/weather.c ${ROOT}/core/hub_json.c ${ROOT}/core/net_console.c net.c)
 find_package(CURL REQUIRED)
-add_executable(hub_test ${ROOT}/tests/hub_test.c ${ROOT}/core/hangul.c ${ROOT}/core/library.c ${NET})
+add_executable(hub_test ${ROOT}/tests/hub_test.c ${ROOT}/core/chime.c ${ROOT}/core/hangul.c ${ROOT}/core/library.c ${NET})
 target_compile_definitions(hub_test PRIVATE UPDATE_PAUSE_MS=200 FOIL_NET_IDLE_MS=400 FOIL_PAIR_POLL_MS=100 FOIL_TESTS="${ROOT}/tests")
 target_compile_options(hub_test PRIVATE -Wall -Wextra)
 target_link_libraries(hub_test engines art CURL::libcurl pthread)

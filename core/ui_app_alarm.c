@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "chime.h"
 #include "ui_kit.h"
 
 enum { ALARMS = 8, CALL_EVERY_MS = 3000, CALLS = 20, LATE = 600 };
@@ -117,7 +118,7 @@ static void turned(lv_event_t *e)
     alarms.one[alarms.open].on = true;
 }
 
-static lv_obj_t *wheel(lv_obj_t *card, int x, int count, int at)
+lv_obj_t *ui_wheel(lv_obj_t *card, int x, int count, int at, lv_event_cb_t turned)
 {
     char all[60 * 3 + 1];
     int n = 0;
@@ -142,8 +143,8 @@ static void set_one(void)
 {
     lv_obj_t *l = ui_list("알람");
     lv_obj_t *card = ui_box(l, 0, 0, 342, 158, ui.T->card, R_LARGE);
-    alarms.hour = wheel(card, -78, 24, alarms.one[alarms.open].hour);
-    alarms.minute = wheel(card, 78, 60, alarms.one[alarms.open].minute);
+    alarms.hour = ui_wheel(card, -78, 24, alarms.one[alarms.open].hour, turned);
+    alarms.minute = ui_wheel(card, 78, 60, alarms.one[alarms.open].minute, turned);
     lv_obj_align(ui_text(card, ":", ui_font(56), ui.T->ink), LV_ALIGN_CENTER, 0, -P(4));
     ui_lead(&foil_icon_clock);
     ui_row_switch(l, "켜기", alarms.one[alarms.open].on, ACT(A_TOOL, L_ON));
@@ -209,7 +210,14 @@ static void alarm_tick(bool showing)
     }
     if (alarms.ringing) {
         if (!showing && ui_now() != S_APP && ui_now() != S_NONE && lv_tick_elaps(alarms.called) > 1000) alarms.ringing = 0; /* sent away by a key */
-        else if (lv_tick_elaps(alarms.called) > CALL_EVERY_MS) ring();
+        else if (lv_tick_elaps(alarms.called) > CALL_EVERY_MS) {
+            ring();
+            if (!alarms.ringing) {
+                char words[16];
+                snprintf(words, sizeof words, "%d:%02d", alarms.one[alarms.which].hour, alarms.one[alarms.which].minute);
+                ui_notice(&foil_icon_alarm, "놓친 알람", words, ACT(A_NOTICE, 2), CHIME_REPLY, true);
+            }
+        }
         if (!alarms.ringing) ui_again();
         return;
     }

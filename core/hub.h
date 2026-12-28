@@ -128,6 +128,8 @@ int foil_store_progress(void);
 void foil_store_cancel(void);
 /* Counts up each time a fetch has finished and the library has a new game. */
 int foil_store_arrivals(void);
+/* The file of the last one. */
+void foil_store_arrived(char file[112]);
 
 typedef struct {
     char version[32];

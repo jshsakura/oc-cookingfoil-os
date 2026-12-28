@@ -636,6 +636,7 @@ static void fetch(void)
     if (done && !cancelled) {
         kept = true;
         net.arrivals++;
+        keep(net.arrived, sizeof net.arrived, e.item.file);
         net.progress = 100;
     } else if (!cancelled) {
         if (f.disk_full) say("게임을 저장하지 못했습니다. 저장 공간을 확인해 주세요.");
@@ -888,6 +889,13 @@ int foil_store_arrivals(void)
     const int arrivals = net.arrivals;
     unlock();
     return arrivals;
+}
+
+void foil_store_arrived(char file[112])
+{
+    lock();
+    keep(file, 112, net.arrived);
+    unlock();
 }
 
 void foil_store_gone(const char *file)

@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "art.h"
+#include "chime.h"
 #include "hub_art.h"
 #include "hub_blue.h"
 #include "net_console.h"
@@ -665,6 +666,11 @@ void ui_net_tick(void)
     if (foil_store_arrivals() != arrivals) {
         arrivals = foil_store_arrivals();
         foil_library_scan();
+        char file[112];
+        foil_store_arrived(file);
+        for (int i = 0; i < foil_game_count; i++) {
+            if (!strcmp(foil_games[i].file, file)) ui_notice(&foil_icon_games, "게임을 추가했습니다", foil_games[i].name, ACT(A_DETAIL, i), CHIME_DONE, false);
+        }
     }
     /* Games were packed, or a picture was found in one. */
     static int packed;

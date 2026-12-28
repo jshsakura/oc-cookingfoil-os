@@ -74,6 +74,7 @@ typedef struct {
     int getting; /* index, -1 when nothing is being fetched */
     bool cancel;
     int progress, arrivals;
+    char arrived[112];
 } hub_net_t;
 
 extern hub_net_t net;

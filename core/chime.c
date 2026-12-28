@@ -1,0 +1,213 @@
+#include "chime.h"
+
+#include <math.h>
+#include <pthread.h>
+#include <string.h>
+#include <time.h>
+
+#include "app.h"
+#include "engine.h"
+#include "port.h"
+
+#define BLOCK 320      /* 10 ms */
+#define VOICES 3
+#define LINGER_S 8     /* the speaker takes a moment to wake, which the next key would have to wait for */
+#define STACK 6144
+
+/* A note begins at `at`, rings for `ms` and fades all the way. */
+typedef struct { uint16_t at, hz, ms, loud; } note_t;
+
+/* The speaker is the size of a fingernail: under 500 Hz there is next to nothing. All of it is one family of
+   notes, C D E G A, so no two of them clash. */
+static const note_t NOTES[CHIMES][6] = {
+    [CHIME_TAP] = {{0, 1568, 38, 9000}},
+    [CHIME_OPEN] = {{0, 1047, 45, 8000}, {38, 1568, 70, 9500}},
+    [CHIME_BACK] = {{0, 1319, 45, 8000}, {38, 880, 70, 9000}},
+    [CHIME_ON] = {{0, 1175, 60, 10000}, {60, 1760, 120, 12000}},
+    [CHIME_OFF] = {{0, 1175, 60, 10000}, {60, 784, 120, 11000}},
+    [CHIME_SEND] = {{0, 784, 60, 10000}, {50, 1175, 110, 12000}},
+    [CHIME_REPLY] = {{0, 1047, 90, 11000}, {70, 1319, 90, 11000}, {140, 1568, 220, 13000}},
+    [CHIME_FAIL] = {{0, 784, 130, 12000}, {120, 587, 240, 13000}},
+    [CHIME_DONE] = {{0, 1047, 160, 12000}, {90, 1319, 160, 12000}, {180, 1568, 180, 13000}, {270, 2093, 480, 15000}},
+    [CHIME_PLUG] = {{0, 784, 160, 12000}, {110, 1568, 360, 14000}},
+    [CHIME_LEVEL] = {{0, 1047, 180, 15000}, {110, 1568, 300, 15000}},
+    [CHIME_CALL] = {{0, 1760, 170, 20000}, {200, 1760, 170, 20000}, {400, 2349, 300, 21000}, {900, 1760, 170, 20000}, {1100, 1760, 170, 20000}, {1300, 2349, 420, 21000}},
+};
+
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t more, freed;
+    bool up;      /* the thread is there, and with it the speaker */
+    int taken;    /* others who have the speaker or the microphone */
+    struct { bool on; foil_chime_t which; int at; } voice[VOICES];
+} chime = {.lock = PTHREAD_MUTEX_INITIALIZER, .more = PTHREAD_COND_INITIALIZER, .freed = PTHREAD_COND_INITIALIZER};
+
+static void hold(void) { pthread_mutex_lock(&chime.lock); }
+static void let(void) { pthread_mutex_unlock(&chime.lock); }
+
+/* A quarter of a wave is enough to know all of it. */
+static float wave(uint32_t phase)
+{
+    static float quarter[129];
+    if (quarter[128] == 0.0f) {
+        for (int i = 0; i <= 128; i++) quarter[i] = sinf((float) i * 3.14159265f / 256.0f);
+    }
+    const uint32_t in = phase << 2 >> 2, half = phase >> 31, back = phase >> 30 & 1;
+    const float at = (float) (in >> 14) / 65536.0f * 128.0f;
+    const float where = back ? 128.0f - at : at;
+    const int i = where >= 128.0f ? 127 : (int) where;
+    const float v = quarter[i] + (quarter[i + 1] - quarter[i]) * (where - (float) i);
+    return half ? -v : v;
+}
+
+bool foil_chime_mix(foil_chime_t which, int at, int16_t *stereo, int frames, int volume)
+{
+    enum { ATTACK = FOIL_RATE / 400 };
+    bool more = false;
+    for (int n = 0; n < 6 && NOTES[which][n].hz; n++) {
+        const note_t *note = &NOTES[which][n];
+        const int from = note->at * (FOIL_RATE / 1000), all = note->ms * (FOIL_RATE / 1000);
+        if (at + frames < from + all) more = true;
+        const uint32_t step = (uint32_t) (((uint64_t) note->hz << 32) / FOIL_RATE);
+        const float loud = (float) note->loud * (float) volume / 100.0f;
+        for (int i = from > at ? from - at : 0; i < frames; i++) {
+            const int t = at + i - from;
+            if (t >= all) break;
+            const float left = 1.0f - (float) t / (float) all, body = left * left * left;
+            const float in = t < ATTACK ? (float) t / (float) ATTACK : 1.0f;
+            /* An overtone that dies sooner makes it a struck thing and not a beep. */
+            const float v = loud * in * (wave(step * (uint32_t) t) * body * 0.8f + wave(step * 3u * (uint32_t) t) * body * body * left * 0.2f);
+            for (int side = 0; side < 2; side++) {
+                const int sum = stereo[i * 2 + side] + (int) v;
+                stereo[i * 2 + side] = (int16_t) (sum > 32767 ? 32767 : sum < -32768 ? -32768 : sum);
+            }
+        }
+    }
+    return more;
+}
+
+static void *run(void *unused)
+{
+    (void) unused;
+    int16_t *block = foil_big_alloc(BLOCK * 4);
+    const bool open = block && port_audio_open();
+    hold();
+    while (open && !chime.taken) {
+        bool any = false;
+        memset(block, 0, BLOCK * 4);
+        for (int i = 0; i < VOICES; i++) {
+            if (!chime.voice[i].on) continue;
+            any = true;
+            chime.voice[i].on = foil_chime_mix(chime.voice[i].which, chime.voice[i].at, block, BLOCK, foil_settings.volume);
+            chime.voice[i].at += BLOCK;
+        }
+        if (any) {
+            let();
+            port_audio_write(block, BLOCK);
+            hold();
+            continue;
+        }
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_sec += LINGER_S;
+        if (pthread_cond_timedwait(&chime.more, &chime.lock, &until) != 0) {
+            for (int i = 0; i < VOICES; i++) any |= chime.voice[i].on;
+            if (!any) break;
+        }
+    }
+    let();
+    if (open) port_audio_close();
+    foil_big_free(block);
+    hold();
+    memset(chime.voice, 0, sizeof chime.voice);
+    chime.up = false;
+    pthread_cond_broadcast(&chime.freed);
+    let();
+    return NULL;
+}
+
+void foil_chime(foil_chime_t which)
+{
+    if (!foil_settings.volume || (!foil_settings.effects && which != CHIME_LEVEL && which != CHIME_CALL)) return;
+    hold();
+    if (!chime.taken) {
+        int to = 0;
+        for (int i = 0; i < VOICES; i++) {
+            /* The same thing again starts over, and does not pile up on itself. */
+            if (chime.voice[i].on && chime.voice[i].which == which) { to = i; break; }
+            if (!chime.voice[i].on || (chime.voice[to].on && chime.voice[i].at > chime.voice[to].at)) to = i;
+        }
+        chime.voice[to].on = true;
+        chime.voice[to].which = which;
+        chime.voice[to].at = 0;
+        if (!chime.up) {
+            pthread_t thread;
+            pthread_attr_t attr;
+            pthread_attr_init(&attr);
+            pthread_attr_setstacksize(&attr, STACK);
+            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+            chime.up = pthread_create(&thread, &attr, run, NULL) == 0;
+            pthread_attr_destroy(&attr);
+        }
+        pthread_cond_signal(&chime.more);
+    }
+    let();
+}
+
+static void take(void)
+{
+    hold();
+    chime.taken++;
+    pthread_cond_signal(&chime.more);
+    while (chime.up) pthread_cond_wait(&chime.freed, &chime.lock);
+    let();
+}
+
+static void give(void)
+{
+    hold();
+    if (chime.taken) chime.taken--;
+    let();
+}
+
+void foil_chime_hush(void)
+{
+    take();
+    give();
+}
+
+bool foil_chime_busy(void)
+{
+    hold();
+    const bool up = chime.up;
+    let();
+    return up;
+}
+
+bool foil_speaker_open(void)
+{
+    take();
+    if (port_audio_open()) return true;
+    give();
+    return false;
+}
+
+void foil_speaker_close(void)
+{
+    port_audio_close();
+    give();
+}
+
+bool foil_mic_open(void)
+{
+    take();
+    if (port_mic_open()) return true;
+    give();
+    return false;
+}
+
+void foil_mic_close(void)
+{
+    port_mic_close();
+    give();
+}

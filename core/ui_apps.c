@@ -4,6 +4,7 @@
  */
 #include <stdio.h>
 
+#include "chime.h"
 #include "recorder.h"
 #include "ui_kit.h"
 
@@ -59,7 +60,8 @@ void ui_apps_pick(int which)
 void ui_app_show(const ui_app_t *app)
 {
     show(app);
-    ui_go(S_APP);
+    if (ui_now() == S_APP) ui_again();
+    else ui_go(S_APP);
 }
 
 /*
@@ -179,6 +181,7 @@ static void each(void (*visit)(const ui_app_t *app, bool showing), bool showing)
         const ui_app_t *app = RING[i / WAYS].way[i % WAYS];
         if (app) visit(app, showing && app == shown);
     }
+    visit(&ui_app_remind, showing && shown == &ui_app_remind);
     visit(&ui_app_light, showing && shown == &ui_app_light);
     visit(&ui_app_dice, showing && shown == &ui_app_dice);
     visit(&ui_app_chat, showing && shown == &ui_app_chat);
@@ -212,22 +215,11 @@ int64_t ui_apps_due(void)
     return first;
 }
 
-/* Three short notes. A game owns the speaker while it is open, so then the screen alone calls. */
+/* A game owns the speaker while it is open, so then the screen alone calls. */
 void ui_app_call(void)
 {
-    enum { RATE = 32000, NOTE = RATE / 8, REST = RATE / 12, WAVE = RATE / 1760 };
-    static FOIL_FAR int16_t sound[(NOTE + REST) * 2];
     foil_rec_stop(false);
-    if (!foil_settings.volume || foil_play_state() != FOIL_PLAY_IDLE || !port_audio_open()) return;
-    const int loud = 9000 * foil_settings.volume / 100;
-    for (int i = 0; i < NOTE + REST; i++) {
-        /* The note fades at both ends so it does not click. */
-        const int edge = i < 200 ? i : NOTE - i < 200 ? NOTE - i : 200;
-        const int v = i < NOTE ? (i % WAVE < WAVE / 2 ? loud : -loud) * edge / 200 : 0;
-        sound[i * 2] = sound[i * 2 + 1] = (int16_t) v;
-    }
-    for (int i = 0; i < 3; i++) port_audio_write(sound, NOTE + REST);
-    port_audio_close();
+    foil_chime(CHIME_CALL);
 }
 
 void ui_app_ring(const ui_app_t *app)

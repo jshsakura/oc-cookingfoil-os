@@ -1,4 +1,5 @@
 #include "hub_voice.h"
+#include "chime.h"
 
 #include <math.h>
 
@@ -212,12 +213,12 @@ void step_voice(void)
     if (hub_coming(since, &why)) return;
     if (why) return finish(FOIL_VOICE_FAILED, why);
     uint8_t *wav = foil_big_alloc(HEAD + MOST * 2);
-    if (!wav || !port_mic_open()) {
+    if (!wav || !foil_mic_open()) {
         foil_big_free(wav);
         return finish(FOIL_VOICE_FAILED, "마이크를 켜지 못했습니다");
     }
     const uint32_t bytes = (uint32_t) listen((int16_t *) (wav + HEAD)) * 2;
-    port_mic_close();
+    foil_mic_close();
     hold();
     const bool cancel = voice.cancel;
     if (!cancel) voice.state = FOIL_VOICE_WRITING;

@@ -13,6 +13,7 @@
 #include <time.h>
 
 #include "app.h"
+#include "chime.h"
 #include "glass.h"
 #include "port.h"
 #include "rom.h"
@@ -129,6 +130,15 @@ static void drop_this_sitting(void)
     rename(was, live);
 }
 
+/* A game that stands still has given the speaker back already. */
+static bool speaker(bool on)
+{
+    static bool held_now;
+    if (on && !held_now) held_now = foil_speaker_open();
+    else if (!on && held_now) foil_speaker_close(), held_now = false;
+    return held_now;
+}
+
 static bool open_game(void)
 {
     engine = foil_engine_for(game_path);
@@ -147,7 +157,7 @@ static bool open_game(void)
     owed = stored = false;
     keep_first_spot();
     if (want_resume) engine->resume();
-    if (!port_audio_open()) {
+    if (!speaker(true)) {
         engine->close();
         foil_engine_fail("소리를 켜지 못했습니다");
         return false;
@@ -168,7 +178,7 @@ static void close_game(bool keep)
     engine->close();
     if (keep) keep_first_spot_done();
     else drop_this_sitting();
-    port_audio_close();
+    speaker(false);
     port_game_window(0, 0, 0, 0, 0);
     foil_shrink_hold(false);
 }
@@ -229,7 +239,7 @@ static void *run(void *unused)
             continue;
         case CMD_PAUSE:
             if (state == FOIL_PLAY_RUNNING) {
-                port_audio_close();
+                speaker(false);
                 port_game_window(0, 0, 0, 0, 0);
                 owed = !stored;
                 finish_command(FOIL_PLAY_PAUSED);
@@ -238,7 +248,7 @@ static void *run(void *unused)
             }
             continue;
         case CMD_CONTINUE:
-            if (state == FOIL_PLAY_PAUSED && port_audio_open()) {
+            if (state == FOIL_PLAY_PAUSED && speaker(true)) {
                 held = true;
                 owed = false;
                 finish_command(FOIL_PLAY_RUNNING);

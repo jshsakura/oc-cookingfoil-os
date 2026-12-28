@@ -79,6 +79,7 @@ const char *foil_wifi_setup_name(void) { return "CookingFoil-1A2B"; }
 const char *foil_wifi_setup_key(void) { return "48213370"; }
 const char *foil_wifi_setup_page(void) { return "http://4.3.2.1"; } /* as on the board, privacy-ok */
 void foil_wifi_forget(void) {}
+void foil_store_arrived(char file[112]) { snprintf(file, 112, "%s", getenv("FOIL_FAKE_CAME") ? getenv("FOIL_FAKE_CAME") : ""); }
 int foil_wifi_spots(void) { return mode() >= 3 ? 3 : 0; }
 bool foil_wifi_spot(int index, char name[33])
 {
@@ -108,7 +109,8 @@ bool foil_store_get(int i) { (void) i; return false; }
 int foil_store_getting(void) { return mode() == 7 ? 1 : -1; }
 int foil_store_progress(void) { return 62; }
 void foil_store_cancel(void) {}
-int foil_store_arrivals(void) { return 0; }
+/* FOIL_FAKE_CAME names the file of a game that comes a moment after the start. */
+int foil_store_arrivals(void) { static int asked; return getenv("FOIL_FAKE_CAME") && ++asked > 20; }
 #include "hub_about.h"
 static bool told;
 void foil_about_open(const char *file, const char *id, const char *name) { (void) id, (void) name; told = !USUAL || !strcmp(file, "libbet.gb"); }

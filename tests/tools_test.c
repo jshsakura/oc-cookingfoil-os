@@ -7,12 +7,13 @@
 
 #include "../core/app.h"
 #include "../core/chats.h"
+#include "../core/chime.h"
 #include "../core/hangul.h"
 #include "../core/port.h"
 #include "../core/recorder.h"
 #include "../core/zones.h"
 
-foil_settings_t foil_settings = {.volume = 100};
+foil_settings_t foil_settings = {.volume = 100, .effects = true};
 static int bad, voice_at, played;
 static uint64_t room = 1 << 30;
 static double played_power;
@@ -42,6 +43,43 @@ static void wait_for(foil_rec_state_t state)
         const struct timespec ms = {.tv_nsec = 1000000};
         nanosleep(&ms, NULL);
     }
+}
+
+/* Every sound of the system: loud enough, never cut off, and the speaker handed over when asked for. */
+static void chimes(const char *folder)
+{
+    enum { MOST = FOIL_RATE * 3 };
+    static int16_t all[MOST * 2];
+    for (int c = 0; c < CHIMES; c++) {
+        memset(all, 0, sizeof all);
+        int at = 0, peak = 0;
+        while (at < MOST - 320 && foil_chime_mix((foil_chime_t) c, at, all + at * 2, 320, 100)) at += 320;
+        at += 320;
+        for (int i = 0; i < at * 2; i++) if (abs(all[i]) > peak) peak = abs(all[i]);
+        check(at < MOST - 320, "a sound ends");
+        check(peak > 4000 && peak < 32700, "it is heard and not cut off");
+        check(abs(all[0]) < 700 && abs(all[at * 2 - 2]) < 300, "it begins and ends without a click");
+        if (folder) {
+            char path[300];
+            snprintf(path, sizeof path, "%s/%02d.raw", folder, c);
+            FILE *f = fopen(path, "wb");
+            if (f) fwrite(all, 4, (size_t) at, f), fclose(f);
+        }
+    }
+    foil_chime(CHIME_DONE);
+    check(foil_chime_busy(), "a sound takes the speaker");
+    check(foil_speaker_open(), "a game takes it over");
+    check(!foil_chime_busy(), "and the system is silent by then");
+    foil_chime(CHIME_TAP);
+    check(!foil_chime_busy(), "and stays so");
+    foil_speaker_close();
+    foil_settings.effects = false;
+    foil_chime(CHIME_TAP);
+    check(!foil_chime_busy(), "with the effects off a key is silent");
+    foil_chime(CHIME_LEVEL);
+    check(foil_chime_busy(), "but how loud it is can be heard");
+    foil_chime_hush();
+    foil_settings.effects = true;
 }
 
 static void sound(void)
@@ -152,6 +190,7 @@ static void chats(void)
 
 int main(int argc, char **argv)
 {
+    chimes(argc > 2 ? argv[2] : NULL);
     chats();
     sound();
     files(argc > 1 ? argv[1] : "note.wav");

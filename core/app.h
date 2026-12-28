@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.2.3" /* every release moves the last number by one; the others move only when the owner says so */
+#define FOIL_VERSION "0.2.4" /* every release moves the last number by one; the others move only when the owner says so */
 #ifndef FOIL_BOARD
 #define FOIL_BOARD "ws-amoled-175c"
 #endif
@@ -28,6 +28,7 @@ typedef struct {
     bool big;        /* keys on the glass, and the picture as large as they allow */
     int brightness;  /* 10..100, or 0 to follow the hour */
     int volume;      /* 0..100 */
+    bool effects;    /* the system's own sounds: see chime.h */
     bool rest_clock; /* left alone, the device shows its lock screen instead of going dark */
     int lock;        /* which lock screen, 0..FOIL_LOCKS-1; see ui_face.c */
     bool ampm, date; /* on every lock screen: hours to twelve with AM or PM on a label, and the date */
