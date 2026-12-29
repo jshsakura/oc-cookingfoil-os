@@ -8,7 +8,7 @@ use crate::dash::{self, Dash, Kind};
 use crate::frame::is_tall;
 use crate::home::{self, Do};
 use crate::lv::*;
-use crate::{stills, widgets};
+use crate::{parts, stills, widgets};
 
 const GAP: i32 = 12;
 /// On a page of them.
@@ -19,7 +19,18 @@ const KEY_WIDE: i32 = 64;
 const DOT: i32 = 8;
 /// So far a finger goes before it is told whether it pushes the pictures along or takes one.
 const FAR: i32 = 14;
-const MOST: usize = dash::FOILS.len() + dash::OFFERED.len();
+/// The shelves are chosen among over the pictures.
+const HEAD: i32 = 60;
+const MOST: usize = {
+    let (mut most, mut i) = (0, 0);
+    while i < dash::SHELVES.len() {
+        if dash::SHELVES[i].len() > most {
+            most = dash::SHELVES[i].len();
+        }
+        i += 1;
+    }
+    most + dash::FOILS.len()
+};
 
 #[derive(Clone, Copy)]
 struct Tile {
@@ -32,6 +43,7 @@ static GALLERY: Kept<Obj> = Kept::new(Obj::NONE);
 /// The page that is seen, and how many there are.
 static PAGE: Kept<i32> = Kept::new(0);
 static PAGES: Kept<i32> = Kept::new(1);
+static SHELF: Kept<usize> = Kept::new(0);
 /// A page, wide and high, and a tile on it.
 static LEAF: Kept<(i32, i32)> = Kept::new((1, 1));
 static SIZE: Kept<(i32, i32)> = Kept::new((1, 1));
@@ -65,8 +77,22 @@ fn cells_of(kind: Kind) -> (u8, u8) {
     if w <= 2 && h <= 3 { (2, 3) } else { kind.start() }
 }
 
+pub fn pick(shelf: usize) {
+    SHELF.set(shelf.min(dash::SHELVES.len() - 1));
+    PAGE.set(0);
+}
+
 pub fn draw(d: &Dash, (x, y, w, h): (i32, i32, i32, i32)) {
     let t = theme();
+    let named = [
+        (fixed!(foil_icon_star), c"Picks"), (fixed!(foil_icon_clock), c"Clocks"), (fixed!(foil_icon_sky), c"Facts"),
+        (fixed!(foil_icon_games), c"Games"), (fixed!(foil_icon_bolt), c"Device"), (fixed!(foil_icon_dice), c"Fun"),
+    ];
+    let shelf = SHELF.get();
+    parts::strip(x, y, w, named.into_iter().enumerate().map(|(i, (image, name))| {
+        parts::Segment { image, name, is_chosen: i == shelf, is_picture: false, action: Do::Shelf.action(i as i32) }
+    }));
+    let (y, h) = (y + HEAD, h - HEAD);
     let (across, down) = if is_tall() { (3, 2) } else { (2, 3) };
     let leaf = (w, h - FOOT_H);
     let (wide, high) = ((w - (across + 1) * GAP) / across, (leaf.1 - down * GAP) / down);
@@ -85,7 +111,7 @@ pub fn draw(d: &Dash, (x, y, w, h): (i32, i32, i32, i32)) {
     let mut has_spare = false;
     let mut is_offered = |k: Kind| !d.has(k) && widgets::is_here(k) && (!crate::own::is_unset(k) || !core::mem::replace(&mut has_spare, true));
     let (mut tiles, mut pages) = ([None; MOST], 0);
-    let shown = dash::FOILS.iter().chain(&dash::OFFERED).copied().filter(|&k| is_offered(k));
+    let shown = dash::FOILS.iter().filter(|_| shelf == 0).chain(dash::SHELVES[shelf]).copied().filter(|&k| is_offered(k));
     for (n, (tile, kind)) in tiles.iter_mut().zip(shown).enumerate() {
         if n % EACH == 0 {
             let (x, y) = if is_tall() { (pages * leaf.0, 0) } else { (0, pages * leaf.1) };

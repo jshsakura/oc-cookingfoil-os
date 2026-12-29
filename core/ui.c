@@ -1490,7 +1490,7 @@ void ui_do(void *action)
         leaving = true;
         go(S_WIFI, LV_SCREEN_LOAD_ANIM_FADE_IN);
         break;
-    case A_SPOT_DROP: ui_spot_act(false); leaving = true; go(foil_wifi_spots() ? S_SPOTS : S_WIFI, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
+    case A_SPOT_DROP: ui_spot_act(false); leaving = true; go(foil_wifi_spots() && !ui_wide() ? S_SPOTS : S_WIFI, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
     case A_PAIR:
         if (n) foil_hub_forget(); /* what the hub knows this device as is told only when it is paired anew */
         foil_hub_pair_begin();
@@ -1773,7 +1773,7 @@ static screen_t behind(screen_t s)
     case S_STORAGE: case S_WIFI: case S_HUB: case S_BLUE: case S_VERSION: case S_TOUCH: case S_GROUP: return S_SET;
     case S_PICKS: case S_CLEAN: return S_STORAGE;
     case S_SPOTS: return S_WIFI;
-    case S_SPOT: return S_SPOTS;
+    case S_SPOT: return ui_wide() ? S_WIFI : S_SPOTS; /* the tablet has them on the one page */
     case S_DETAIL: return S_HOME;
     case S_APP: return S_APPS;
     case S_SHOP: return S_STORE;
@@ -2057,8 +2057,7 @@ void foil_ui_tick(void)
             rest_lit = false;
         }
     } else if (after_ms && lv_display_get_inactive_time(NULL) > after_ms) {
-        if (desk && plugged && has_lock()) rest();
-        else nap();
+        nap();
     }
 }
 

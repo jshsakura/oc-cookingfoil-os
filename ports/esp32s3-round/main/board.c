@@ -1294,6 +1294,8 @@ void port_sleep(void)
     touch_quiet = true;
     xSemaphoreTake(touch_bus, portMAX_DELAY);
     xSemaphoreGive(touch_bus);
+    /* A finger that is still there from before has to go first, or it would end the sleep as it begins. */
+    bool lifted = false;
     for (;;) {
         bool felt = true;
         if (foil_asleep_tick() || plugged_in() || ((port_wifi_state() != PORT_WIFI_OFF || port_blue_on()) && esp_timer_get_time() - began < RADIO_WAIT_US)) {
@@ -1320,8 +1322,10 @@ void port_sleep(void)
         if (boot_down()) break;
         if (wake_at && port_us() >= wake_at) break;
         if (axp_read(AXP_IRQ_STATUS2) & (AXP_KEY_SHORT | AXP_KEY_LONG)) break;
-        if (felt) touch_poll();
-        if (port_touch(&point, 1) > 0) break;
+        if (felt || !lifted) touch_poll();
+        const bool on = port_touch(&point, 1) > 0;
+        if (on && lifted) break;
+        if (!on) lifted = true;
     }
     axp_write(AXP_IRQ_STATUS2, AXP_KEY_SHORT | AXP_KEY_LONG);
     while (boot_down()) vTaskDelay(pdMS_TO_TICKS(10));

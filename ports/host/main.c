@@ -361,6 +361,63 @@ static void expect_play(const char *name, int ms)
 int foil_letters_test(void); /* tests/letters_test.c */
 static bool commands;
 
+/* "fits": whatever is cut off by the glass or by what it lies on, though nothing there can be pushed along, and keys
+ * that lie over each other. */
+static const char *told_as(lv_obj_t *o)
+{
+    if (lv_obj_check_type(o, &lv_label_class)) return lv_label_get_text(o);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        const char *words = told_as(lv_obj_get_child(o, (int32_t) i));
+        if (words) return words;
+    }
+    return NULL;
+}
+static void check_fit(lv_obj_t *o, lv_area_t room, bool pushed)
+{
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    const bool label = lv_obj_check_type(o, &lv_label_class), key = lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) && lv_obj_get_event_count(o);
+    const char *words = told_as(o);
+    if (a.x1 >= W || a.x2 < 0) return; /* put aside on purpose */
+    if ((label || key) && !pushed && lv_area_get_width(&a) > 1) {
+        const int out = LV_MAX(LV_MAX(room.x1 - a.x1, a.x2 - room.x2), LV_MAX(room.y1 - a.y1, a.y2 - room.y2));
+        if (out > 3) printf("FIT %s cut by %d at %d,%d %dx%d \"%.40s\"\n", label ? "words" : "key", out, (int) a.x1, (int) a.y1, (int) lv_area_get_width(&a), (int) lv_area_get_height(&a), words ? words : "");
+    }
+    if (label) {
+        lv_point_t size;
+        const lv_label_long_mode_t mode = lv_label_get_long_mode(o);
+        /* What has room for more lines than one may use them. */
+        const bool many = mode == LV_LABEL_LONG_MODE_DOTS && lv_obj_get_content_height(o) >= 2 * lv_font_get_line_height(lv_obj_get_style_text_font(o, 0));
+        lv_text_get_size(&size, words, lv_obj_get_style_text_font(o, 0), lv_obj_get_style_text_letter_space(o, 0), lv_obj_get_style_text_line_space(o, 0),
+                         mode == LV_LABEL_LONG_MODE_WRAP || many ? lv_obj_get_content_width(o) : LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (size.x > lv_obj_get_content_width(o) + 3 || (many && size.y > lv_obj_get_content_height(o) + 3)) printf("FIT words run on (%s) at %d,%d %d of %d \"%.40s\"\n", mode == LV_LABEL_LONG_MODE_DOTS ? "dots" : "slides", (int) a.x1, (int) a.y1, (int) lv_obj_get_content_width(o), (int) size.x, words);
+    }
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_bottom(o) + lv_obj_get_scroll_top(o) + lv_obj_get_scroll_left(o) + lv_obj_get_scroll_right(o) > 0) pushed = true;
+    if (lv_area_get_width(&a) > 1) {
+        if (a.x1 > room.x1) room.x1 = a.x1;
+        if (a.y1 > room.y1) room.y1 = a.y1;
+        if (a.x2 < room.x2) room.x2 = a.x2;
+        if (a.y2 < room.y2) room.y2 = a.y2;
+    }
+    const uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t *c = lv_obj_get_child(o, (int32_t) i);
+        check_fit(c, room, pushed);
+        const char *mine = told_as(c);
+        for (uint32_t k = i + 1; k < n; k++) {
+            lv_obj_t *d = lv_obj_get_child(o, (int32_t) k);
+            lv_area_t p, q, both;
+            lv_obj_get_coords(c, &p), lv_obj_get_coords(d, &q);
+            const bool talks = lv_obj_check_type(c, &lv_label_class) && lv_obj_check_type(d, &lv_label_class);
+            const bool presses = lv_obj_has_flag(c, LV_OBJ_FLAG_CLICKABLE) && lv_obj_get_event_count(c) && lv_obj_has_flag(d, LV_OBJ_FLAG_CLICKABLE) && lv_obj_get_event_count(d);
+            if (lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN) || lv_obj_has_flag(d, LV_OBJ_FLAG_HIDDEN) || !(talks || presses)) continue;
+            both = (lv_area_t) {LV_MAX(p.x1, q.x1), LV_MAX(p.y1, q.y1), LV_MIN(p.x2, q.x2), LV_MIN(p.y2, q.y2)};
+            if (lv_area_get_width(&both) > 4 && lv_area_get_height(&both) > (talks ? 8 : 4)) printf("FIT over each other by %dx%d at %d,%d \"%.30s\" \"%.30s\"\n", (int) lv_area_get_width(&both), (int) lv_area_get_height(&both), (int) both.x1, (int) both.y1, mine ? mine : "", told_as(d) ? told_as(d) : "");
+        }
+    }
+}
+
 static int follow_commands(void)
 {
     char line[400];
@@ -385,6 +442,10 @@ static int follow_commands(void)
                 lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
                 lv_obj_align(l, LV_ALIGN_TOP_MID, 0, at);
             }
+        } else if (!strcmp(line, "fits")) {
+            printf("FITS %s\n", foil_ui_screen());
+            check_fit(lv_screen_active(), (lv_area_t) {0, 0, W - 1, H - 1}, false);
+            fflush(stdout);
         } else if (!strcmp(line, "letters")) return foil_letters_test();
         else if (!strcmp(line, "power")) foil_ui_key(FOIL_KEY_POWER, false);
         else if (!strcmp(line, "up")) finger_down = false;

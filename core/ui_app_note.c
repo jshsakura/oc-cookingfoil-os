@@ -266,7 +266,7 @@ static void todo_screen(void)
             lv_obj_t *key = ui_box(row, 0, 0, 74, 62, ui.T->card, R_LARGE);
             lv_obj_add_flag(key, LV_OBJ_FLAG_IGNORE_LAYOUT);
             lv_obj_set_style_bg_opa(key, LV_OPA_TRANSP, 0);
-            if (ui_wide()) lv_obj_align(key, LV_ALIGN_TOP_RIGHT, 22, -14); /* a card, with the words at its foot */
+            if (ui_wide()) lv_obj_align(key, LV_ALIGN_TOP_RIGHT, 16, -16); /* a card, with the words at its foot */
             else lv_obj_align(key, LV_ALIGN_RIGHT_MID, 0, 0);
             ui_press(key, ui.T->line, ACT(A_TOOL, T_REMIND + i));
             if (!when[0] || ui_wide()) lv_obj_center(ui_icon(key, &foil_icon_clock, when[0] ? BUTTER : ui.T->quiet));

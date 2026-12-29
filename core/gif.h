@@ -13,3 +13,5 @@ void foil_gif_want(const char *name);
 /* What was asked for, or NULL while it comes. foil_gif_failed(): it will not. */
 const uint8_t *foil_gif(size_t *size);
 bool foil_gif_failed(void);
+/* Deletes the i-th for good and counts again. False while one is being read, or when it could not be. */
+bool foil_gif_drop(int i);

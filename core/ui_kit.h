@@ -274,6 +274,8 @@ uint32_t ui_shade(uint32_t color, int keep);
 void ui_lead(const lv_image_dsc_t *image);
 /* The next row starts with this game's tile. */
 void ui_lead_game(const foil_game_t *game);
+/* A box that is placed and sized in the pixels of the tablet's glass. */
+lv_obj_t *ui_slab(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color, int radius);
 lv_obj_t *ui_button(int x, int y, int w, int h, const char *words, void *action);
 /* A small quiet button under the main one. */
 lv_obj_t *ui_link(int y, const char *words, void *action);

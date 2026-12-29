@@ -101,31 +101,163 @@ static void done(const char *heading, const char *name, const char *words)
 }
 
 /* When the radio is on, as three segments of one pill. */
+static const char *const MODES[FOIL_WIFI_MODES] = {"Auto", "Always", "Turn off"};
+static const char *const WHEN[FOIL_WIFI_MODES] = {"On only when needed,\nto save the battery", "Connected as long as\nthe screen is on", "Not connected until\nyou turn it on"};
+
+/* What was asked for by hand did not work, and another was taken instead. */
+static const char *missed(void)
+{
+    static char words[60];
+    if (!foil_wifi_missed()[0]) return NULL;
+    snprintf(words, sizeof words, ui_word("Could not join\n%s"), foil_wifi_missed());
+    return words;
+}
+
+#ifdef FOIL_TABLET
+/* On the tablet a page of the network has two halves: how it is now, and what can be done about it. */
+enum { N_X = 34, N_Y = 78, N_FOOT = 34, N_GAP = 16, N_KEY = 60, N_STEP = N_KEY + 10 };
+typedef struct {
+    int x, y, w, h;
+} half_t;
+
+static lv_obj_t *middle(lv_obj_t *on, const char *words, const lv_font_t *font, uint32_t color, int width)
+{
+    lv_obj_t *l = ui_text(on, words, font, color);
+    lv_obj_set_width(l, width);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_line_space(l, 4, 0);
+    return l;
+}
+
+static half_t wide_now(const lv_image_dsc_t *image, bool good, const char *name, bool is_word, const char *words)
+{
+    const bool tall = ui_tall();
+    const int all = ui.page_w - 2 * N_X, high = ui.page_h - N_Y - N_FOOT;
+    const int w = tall ? all : (all - N_GAP) / 2, h = tall ? 280 : high;
+    lv_obj_t *card = ui_slab(ui.root, N_X, N_Y, w, h, ui.T->card, 16);
+    lv_obj_t *stack = ui_group(card, 0);
+    lv_obj_set_flex_flow(stack, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(stack, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(stack, 14, 0);
+    lv_obj_t *mark = ui_slab(stack, 0, 0, 104, 104, good ? BUTTER : ui.T->line, LV_RADIUS_CIRCLE);
+    lv_obj_center(ui_icon(mark, image, good ? INK : ui.T->ink));
+    if (is_word) middle(stack, name, ui_font(26), ui.T->ink, w - 40);
+    else UI_AS_IS(middle(stack, name, ui_font(26), ui.T->ink, w - 40)); /* an address or a radio's name */
+    middle(stack, words, &foil_text_20, ui.T->quiet, w - 40);
+    lv_obj_center(stack);
+    return tall ? (half_t) {N_X, N_Y + h + N_GAP, w, high - h - N_GAP} : (half_t) {N_X + w + N_GAP, N_Y, w, h};
+}
+
+/* A key along the foot of the half; the next one stands over it. */
+static void wide_key(half_t *at, const lv_image_dsc_t *image, const char *words, bool strong, void *action)
+{
+    lv_obj_t *k = ui_slab(ui.root, at->x, at->y + at->h - N_KEY, at->w, N_KEY, strong ? BUTTER : ui.T->card, 16);
+    lv_obj_t *row = ui_group(k, 10);
+    ui_icon(row, image, strong ? INK : ui.T->ink);
+    ui_text(row, words, &foil_bold_25, strong ? INK : ui.T->ink);
+    lv_obj_center(row);
+    ui_press(k, strong ? BUTTER_DOWN : ui.T->quiet, action);
+    at->h -= N_STEP;
+}
+
+static void wide_wifi(const char *head)
+{
+    const foil_wifi_state_t wifi = foil_wifi_state();
+    const bool up = wifi == FOIL_WIFI_UP, off = wifi == FOIL_WIFI_OFF, known = up || off || wifi == FOIL_WIFI_ASLEEP;
+    title(known ? "Wi-Fi" : head);
+    half_t at = wide_now(off ? &foil_icon_cut : known ? &foil_icon_net : &foil_icon_signal, up,
+                         known ? foil_wifi_name() : wifi == FOIL_WIFI_FAILED ? "Could not join Wi-Fi" : "Wi-Fi is needed", !known,
+                         missed() ? missed() : up ? "Connected." : off ? "Off" : known ? "Asleep" :
+                         wifi == FOIL_WIFI_FAILED ? "Check the password" : "Games on the device work without it");
+    wide_key(&at, &foil_icon_plus, "Add Wi-Fi", !foil_wifi_spots(), ACT(A_WIFI_SETUP, 0));
+    /* When it is on. */
+    lv_obj_t *all = ui_slab(ui.root, at.x, at.y, at.w, 56, ui.T->card, 16);
+    const int one = (at.w - 8) / FOIL_WIFI_MODES;
+    for (int i = 0; i < FOIL_WIFI_MODES; i++) {
+        const bool on = i == foil_settings.wifi;
+        lv_obj_t *k = ui_slab(all, 4 + i * one, 4, one, 48, on ? BUTTER : ui.T->card, 13);
+        if (!on) ui_press(k, ui.T->line, ACT(A_RADIO, i));
+        lv_obj_center(ui_text(k, MODES[i], &foil_text_20, on ? INK : ui.T->ink));
+    }
+    lv_obj_set_pos(middle(ui.root, WHEN[foil_settings.wifi], &foil_text_20, ui.T->quiet, at.w), at.x, at.y + 66);
+    /* The ones it knows, as many as there are. */
+    lv_obj_t *l = ui_slab(ui.root, at.x, at.y + 132, at.w, at.h - 132, ui.T->paper, 16);
+    lv_obj_set_style_bg_opa(l, LV_OPA_TRANSP, 0);
+    lv_obj_add_flag(l, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(l, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(l, LV_SCROLLBAR_MODE_OFF);
+    char name[33];
+    for (int i = 0; foil_wifi_spot(i, name); i++) {
+        const bool here = !i && up;
+        lv_obj_t *row = ui_slab(l, 0, i * N_STEP, at.w, N_KEY, ui.T->card, 16), *words;
+        ui_press(row, ui.T->line, ACT(A_SPOT, i));
+        lv_obj_align(ui_icon(row, &foil_icon_net, here ? ui.T->good : ui.T->quiet), LV_ALIGN_LEFT_MID, 16, 0);
+        UI_AS_IS(words = ui_text(row, name, &foil_text_20, ui.T->ink));
+        lv_label_set_long_mode(words, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_size(words, at.w - 64 - (here ? 120 : 20), lv_font_get_line_height(&foil_text_20));
+        lv_obj_align(words, LV_ALIGN_LEFT_MID, 60, 0);
+        if (here) lv_obj_align(ui_text(row, "Connected", &foil_text_20, ui.T->quiet), LV_ALIGN_RIGHT_MID, -18, 0);
+    }
+}
+
+static void wide_hub(void)
+{
+    static const struct {
+        const lv_image_dsc_t *image;
+        const char *words;
+    } GIVES[] = {{&foil_icon_store, "Games, apps and music\nfrom the store"}, {&foil_icon_save, "A copy of every save"}, {&foil_icon_again, "New versions of the device"}};
+    const foil_hub_state_t hub = foil_hub_state();
+    const bool ready = hub == FOIL_HUB_READY, none = hub == FOIL_HUB_NONE, named = foil_hub_address()[0];
+    title("Hub");
+    half_t at = wide_now(ready ? &foil_icon_check : &foil_icon_link, ready,
+                         ready || (none && named) ? foil_hub_address() : none ? "No hub address" : hub == FOIL_HUB_DENIED ? "Pairing was refused" : "The hub is out of reach",
+                         !(ready || (none && named)),
+                         ready ? "This device is paired" : !none ? foil_hub_error() : named ? "Connect this device to the hub" : "Type the address of the hub\nyour games come from");
+    if (ready) {
+        wide_key(&at, &foil_icon_stop, "Disconnect", false, ACT(A_HUB_FORGET, 0));
+        wide_key(&at, &foil_icon_store, "Open store", true, ACT(A_GO, S_STORE));
+    } else {
+        wide_key(&at, &foil_icon_keys, named ? "Change address" : "Type address", !named, ACT(A_HUB_ADDRESS, 0));
+        if (named) wide_key(&at, none ? &foil_icon_link : &foil_icon_again, none ? "Pair device" : "Try again", true, ACT(A_PAIR, 0));
+    }
+    lv_obj_t *card = ui_slab(ui.root, at.x, at.y, at.w, at.h, ui.T->card, 16);
+    enum { MANY = sizeof GIVES / sizeof *GIVES };
+    for (int i = 0; i < MANY; i++) {
+        const int step = (at.h - 20) / MANY;
+        lv_obj_t *row = ui_slab(card, 0, 10 + i * step, at.w, step, ui.T->card, 0);
+        lv_obj_t *mark = ui_slab(row, 0, 0, 48, 48, ui.T->line, 14);
+        lv_obj_align(mark, LV_ALIGN_LEFT_MID, 20, 0);
+        lv_obj_t *sign = ui_icon_duo(mark, GIVES[i].image);
+        lv_image_set_scale(sign, 256 * 28 / GIVES[i].image->header.w); /* they come in sizes of their own */
+        lv_obj_center(sign);
+        lv_obj_t *words = ui_text(row, GIVES[i].words, &foil_text_20, ui.T->ink);
+        lv_obj_set_width(words, at.w - 104);
+        lv_obj_align(words, LV_ALIGN_LEFT_MID, 84, 0);
+    }
+}
+#endif
+
 static void radio_modes(int y)
 {
-    static const char *const NAMES[FOIL_WIFI_MODES] = {"Auto", "Always", "Turn off"};
     lv_obj_t *all = ui_box(ui.root, 73, y, 320, 56, ui.T->card, KEY_ROUND);
     for (int i = 0; i < FOIL_WIFI_MODES; i++) {
         const bool on = i == foil_settings.wifi;
         lv_obj_t *one = ui_box(all, 4 + i * 104, 4, 104, 48, on ? BUTTER : ui.T->card, KEY_ROUND);
         if (!on) ui_press(one, ui.T->line, ACT(A_RADIO, i));
-        lv_obj_center(ui_text(one, NAMES[i], &foil_text_20, on ? INK : ui.T->ink));
+        lv_obj_center(ui_text(one, MODES[i], &foil_text_20, on ? INK : ui.T->ink));
     }
 }
 
 /* A network is saved: whether it is on right now, and when it should be. */
 static void saved_network(foil_wifi_state_t wifi)
 {
-    static const char *const WHEN[FOIL_WIFI_MODES] = {"On only when needed,\nto save the battery", "Connected as long as\nthe screen is on", "Not connected until\nyou turn it on"};
     title("Wi-Fi");
     lv_obj_t *mark = ui_box(ui.root, 201, 92, 64, 64, wifi == FOIL_WIFI_UP ? BUTTER : ui.T->card, R_PILL);
     lv_obj_center(ui_icon(mark, wifi == FOIL_WIFI_OFF ? &foil_icon_cut : &foil_icon_net, wifi == FOIL_WIFI_UP ? INK : ui.T->quiet));
     UI_AS_IS(ui_line(168, 300, foil_wifi_name(), ui_font(29), ui.T->ink));
     ui_words(208, 300, wifi == FOIL_WIFI_UP ? "Connected." : wifi == FOIL_WIFI_ASLEEP ? "Asleep" : "Off", ui.T->quiet);
     radio_modes(244);
-    static char missed[60]; /* what was asked for by hand did not work, and this one was taken instead */
-    snprintf(missed, sizeof missed, ui_word("Could not join\n%s"), foil_wifi_missed());
-    ui_words(312, 300, foil_wifi_missed()[0] ? missed : WHEN[foil_settings.wifi], ui.T->quiet);
+    ui_words(312, 300, missed() ? missed() : WHEN[foil_settings.wifi], ui.T->quiet);
     ui_lead(&foil_icon_net);
     ui_link(378, "Saved Wi-Fi", ACT(A_GO, S_SPOTS));
 }
@@ -171,6 +303,9 @@ void ui_spot_screen(void)
 void ui_wifi_screen(const char *head)
 {
     rim = NULL;
+#ifdef FOIL_TABLET
+    if (ui_wide() && foil_wifi_state() != FOIL_WIFI_SETUP && foil_wifi_state() != FOIL_WIFI_JOINING) return wide_wifi(head);
+#endif
     switch (foil_wifi_state()) {
     case FOIL_WIFI_SETUP:
         title("Wi-Fi setup");
@@ -297,6 +432,9 @@ void ui_hub_screen(void)
 {
     rim = NULL;
     if (foil_wifi_state() != FOIL_WIFI_UP) return ui_wifi_screen("Hub");
+#ifdef FOIL_TABLET
+    if (ui_wide() && foil_hub_state() != FOIL_HUB_ASKING && foil_hub_state() != FOIL_HUB_WAITING) return wide_hub();
+#endif
     switch (foil_hub_state()) {
     case FOIL_HUB_ASKING: waiting("Hub", "Asking the hub"); break;
     case FOIL_HUB_WAITING:
@@ -321,11 +459,8 @@ void ui_hub_screen(void)
             ui_words(202, 300, "Type the address of the hub\nyour games come from", ui.T->quiet);
             ui_lead(&foil_icon_keys);
             ui_button(118, 300, 230, 60, "Type address", ACT(A_HUB_ADDRESS, 0));
-            /* The tablet types everything itself. */
-            if (!ui_wide()) {
-                ui_lead(&foil_icon_phone);
-                ui_link(372, "Set up by phone", ACT(A_WIFI_SETUP, 0));
-            }
+            ui_lead(&foil_icon_phone);
+            ui_link(372, "Set up by phone", ACT(A_WIFI_SETUP, 0));
             break;
         }
         ui_line(160, 320, "Connect this device to the hub", &foil_bold_25, ui.T->ink);

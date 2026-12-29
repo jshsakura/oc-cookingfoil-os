@@ -30,7 +30,10 @@ static struct {
     uint32_t last;
     float t; /* seconds it has been up */
     int parts; /* what alone was drawn anew, 0 for all of it */
-    lv_area_t part[8];
+    lv_area_t part[24];
+    lv_area_t next[8]; /* the squares to lay anew in the next one */
+    int nexts, second; /* and up to which second the ring is filled on the ground */
+    bool is_laid; /* `lid` is the ground of this picture */
     struct tm now;
 } a;
 
@@ -109,36 +112,6 @@ static void star(int x, int y, int r, uint16_t color)
     corner(x, y - r, x - r * 7 / 8, y + r / 2, x + r * 7 / 8, y + r / 2, color), corner(x, y + r, x - r * 7 / 8, y - r / 2, x + r * 7 / 8, y - r / 2, color);
 }
 
-/* Degrees clockwise from the top, to a tenth of one, without asking the slow library for every dot. */
-static float bearing(float dx, float dy)
-{
-    const float ax = fabsf(dx), ay = fabsf(dy), most = LV_MAX(ax, ay);
-    if (most < .001f) return 0;
-    const float k = LV_MIN(ax, ay) / most, q = k * k;
-    float deg = ((-.0464964749f * q + .15931422f) * q - .327622764f) * q * k + k;
-    deg *= 57.29578f;
-    if (ax > ay) deg = 90 - deg;
-    return dy > 0 ? (dx < 0 ? 180 + deg : 180 - deg) : dx < 0 ? 360 - deg : deg;
-}
-
-/* Lights that run round a ring, `n` of them evenly apart, each with a tail that thins out over so many degrees.
- * A way of -1 runs against the clock. */
-static void comets(float head, int n, int way, float tail, float r0, float r1, uint16_t color, int most)
-{
-    const float apart = 360.f / (float) n, out = r1 * r1, in = r0 * r0;
-    for (int y = LV_MAX(0, (int) (MID - r1)); y <= LV_MIN(BASE - 1, (int) (MID + r1)); y++) {
-        const float dy = (float) y + .5f - MID;
-        if (dy * dy >= out) continue;
-        const int reach = (int) sqrtf(out - dy * dy), skip = in > dy * dy ? (int) sqrtf(in - dy * dy) : 0;
-        for (int x = LV_MAX(0, MID - reach); x < LV_MIN(BASE, MID + reach); x++) {
-            if (skip && x >= MID - skip && x < MID + skip) x = MID + skip;
-            if (x >= BASE) break;
-            const float deg = bearing((float) x + .5f - MID, dy), behind = fmodf((head - deg) * (float) way + 3600, apart);
-            if (behind < tail) { uint16_t *px = a.c.px + y * BASE + x; *px = blend(*px, color, (int) ((float) most * (1 - behind / tail))); }
-        }
-    }
-}
-
 /* ------------------------------------------------------------------------------------------------- */
 
 /* A light without an edge: orange that thins out, and yellow in the middle of a bright one. */
@@ -160,7 +133,59 @@ static void part(int x, int y, int w, int h)
     const int x1 = LV_MIN(BASE, x + w), y1 = LV_MIN(BASE, y + h);
     x = LV_MAX(0, x), y = LV_MAX(0, y);
     for (int v = y; v < y1; v++) memcpy(a.c.px + v * BASE + x, a.lid + v * BASE + x, (size_t) (x1 - x) * 2);
-    a.part[a.parts++] = (lv_area_t) {x, y, x1 - 1, y1 - 1};
+    if (a.parts < 24) a.part[a.parts++] = (lv_area_t) {x, y, x1 - 1, y1 - 1};
+}
+/* The square a part of a ring lies in, a little wider. */
+static lv_area_t arc_box(float from, float to, float r0, float r1)
+{
+    const int x[4] = {px(from, r0), px(from, r1), px(to, r0), px(to, r1)}, y[4] = {py(from, r0), py(from, r1), py(to, r0), py(to, r1)};
+    lv_area_t at = {BASE, BASE, 0, 0};
+    for (int i = 0; i < 4; i++) at.x1 = LV_MIN(at.x1, x[i]), at.x2 = LV_MAX(at.x2, x[i]), at.y1 = LV_MIN(at.y1, y[i]), at.y2 = LV_MAX(at.y2, y[i]);
+    for (int q = (int) ceilf(from / 90); (float) q * 90 <= to; q++) {
+        const int side = (q % 4 + 4) % 4, r = (int) r1;
+        if (side == 0) at.y1 = MID - r; else if (side == 1) at.x2 = MID + r; else if (side == 2) at.y2 = MID + r; else at.x1 = MID - r;
+    }
+    return (lv_area_t) {LV_MAX(0, at.x1 - 2), LV_MAX(0, at.y1 - 2), LV_MIN(BASE - 1, at.x2 + 2), LV_MIN(BASE - 1, at.y2 + 2)};
+}
+/* A square something moves in: laid anew now, and once more in the next picture, when it has left it. */
+static void moved(lv_area_t at)
+{
+    part(at.x1, at.y1, lv_area_get_width(&at), lv_area_get_height(&at));
+    if (a.nexts < 8) a.next[a.nexts++] = at;
+}
+/* True when the still ground of a picture has to be drawn, which laid() then keeps. Otherwise what moved last time is
+ * laid over. Without the memory for it every picture is drawn whole. */
+static bool fresh(void)
+{
+    if (!a.lid) a.lid = foil_big_alloc(BASE * BASE * 2);
+    if (a.t > 0 && a.is_laid) {
+        lv_area_t was[8];
+        const int n = a.nexts;
+        memcpy(was, a.next, sizeof was);
+        a.nexts = 0;
+        for (int i = 0; i < n; i++) part(was[i].x1, was[i].y1, lv_area_get_width(&was[i]), lv_area_get_height(&was[i]));
+        return false;
+    }
+    a.nexts = 0;
+    a.second = 0;
+    return true;
+}
+static void laid(void)
+{
+    if (a.lid) memcpy(a.lid, a.c.px, BASE * BASE * 2), a.is_laid = true;
+}
+/* The ring the second fills: only what has come to it since, on the ground itself. A new minute begins it again. */
+static void second_ring(float r0, float r1, uint16_t color)
+{
+    if (!a.is_laid) return arc(0, seconds() * 6, r0, r1, color);
+    if (a.now.tm_sec == a.second) return;
+    const lv_area_t at = arc_box((float) a.second * 6 - 1, (float) a.now.tm_sec * 6, r0, r1);
+    uint16_t *glass = a.c.px;
+    a.c.px = a.lid;
+    arc((float) a.second * 6 - (a.second ? 1 : 0), (float) a.now.tm_sec * 6, r0, r1, color);
+    a.c.px = glass;
+    a.second = a.now.tm_sec;
+    part(at.x1, at.y1, lv_area_get_width(&at), lv_area_get_height(&at));
 }
 /* The radar's grid and the mark in its middle, which only change when it looks closer. */
 static bool orbs_ground(float zoom)
@@ -217,30 +242,31 @@ static void orbs(void)
 
 static void core(void)
 {
-    const uint16_t back = RGB(4, 10, 18), blue = RGB(70, 190, 255), pale = RGB(225, 248, 255);
-    /* Every six seconds it loads up: the light runs faster, then all of it flashes. */
-    const float load = every(6, 0), rush = load > 3.4f && load < 5 ? ease((load - 3.4f) / 1.6f) : 0, flash = load >= 5 ? 1 - ease((load - 5) / .9f) : 0;
-    const float beat = .5f + .5f * sine(a.t * 140), round = a.t * 5 + rush * 14;
-    fill(back);
-    for (int i = 0; i < 4; i++) disc(MID, MID, 200 - i * 14 + (int) (flash * 14), blend(back, blue, 8 + i * 10 + (int) (beat * 12 + flash * 70)));
-    ring(228, 4, blend(back, blue, 70));
-    arc(0, seconds() * 6, 212, 224, blue);
-    /* Sparks fall in towards the middle. */
-    for (int i = 0; i < 12; i++) {
-        const float k = fmodf(a.t * .7f + (float) i * .37f, 1);
-        disc(px((float) (i * 137), 226 - k * 82), py((float) (i * 137), 226 - k * 82), 1 + (int) (k * 3), blend(back, pale, (int) (k * 220)));
+    const uint16_t back = RGB(4, 10, 18), blue = RGB(70, 190, 255), pale = RGB(225, 248, 255), dim = blend(back, blend(blue, pale, 60), 200);
+    if (a.is_laid && a.now.tm_sec < a.second) a.is_laid = false;
+    if (fresh()) {
+        fill(back);
+        for (int i = 0; i < 4; i++) disc(MID, MID, 200 - i * 14, blend(back, blue, 14 + i * 10));
+        ring(228, 4, blend(back, blue, 70));
+        for (int i = 0; i < 10; i++) {
+            arc((float) i * 36 + 4, (float) i * 36 + 32, 146, 190, blend(back, blue, 80));
+            arc((float) i * 36 + 8, (float) i * 36 + 28, 155, 181, dim);
+            spoke((float) i * 36, 142, 196, 6, RGB(120, 96, 60));
+        }
+        ring(136, 6, RGB(150, 170, 184));
+        disc(MID, MID, 124, blend(back, blue, 90));
+        disc(MID, MID, 112, blend(blue, pale, 150));
+        laid();
     }
-    for (int i = 0; i < 10; i++) {
-        const float turn = fmodf(round - (float) i + 100, 10), grow = ease(a.t * 2.4f - (float) i * .16f);
-        const int lit = LV_MIN(256, 90 + (turn < 3 ? (int) (160 - turn * 50) : 0) + (int) (flash * 166));
-        arc((float) i * 36 + 4, (float) i * 36 + 32, 146, 190, blend(back, blue, 80));
-        arc((float) i * 36 + 8, (float) i * 36 + 28, 155, 181, blend(back, blend(blue, pale, lit), a.t > 0 ? (int) (grow * 256) : 256));
-        spoke((float) i * 36, 142, 196, 6, RGB(120, 96, 60));
+    second_ring(212, 224, blue);
+    if (a.t <= 0) return;
+    /* One coil after another lights up and fades. */
+    const float turn = a.t * 2;
+    for (int k = 0; k < 2; k++) {
+        const float at = (float) (((int) turn - k + 10) % 10) * 36, in = turn - floorf(turn);
+        if (a.is_laid) moved(arc_box(at + 8, at + 28, 155, 181));
+        arc(at + 8, at + 28, 155, 181, blend(dim, pale, (int) ((k ? 1 - in : in) * 256)));
     }
-    ring(136, 6, RGB(150, 170, 184));
-    disc(MID, MID, 124, blend(back, blue, 90));
-    for (int i = 0; i < 3; i++) arc(fmodf(-a.t * 70, 360) + (float) i * 120, fmodf(-a.t * 70, 360) + (float) i * 120 + 64, 115, 123, blend(blue, pale, 120 + (int) (rush * 130)));
-    disc(MID, MID, 112, blend(blue, pale, LV_MIN(256, 130 + (int) (beat * 70 + flash * 60))));
 }
 
 static void cells(void)
@@ -268,64 +294,58 @@ static void cells(void)
     foil_canvas_clip(&a.c, 103, 292, full, 9), box(103 + gleam, 292, 36, 9, 4, blend(hot, WHITE, 150)), foil_canvas_clip(&a.c, 0, 0, BASE, BASE);
 }
 
-static void sweep(float hand, float reach, int steps, float wide, uint16_t back, uint16_t ink, int most)
+/* The hand of a scope from r0 to r1 and three steps of light behind it, under the rings that lie there. */
+static void sweep(float hand, float r0, float r1, uint16_t back, uint16_t ink, uint16_t line, int gap)
 {
-    for (int i = steps; i > 0; i--) arc(hand - (float) i * wide, hand - (float) (i - 1) * wide + .7f, 0, reach, blend(back, ink, (steps + 1 - i) * most / steps));
-    spoke(hand, 0, reach, 4, ink);
+    const lv_area_t at = arc_box(hand - 27, hand + 2, r0, r1);
+    for (int i = 3; i > 0; i--) arc(hand - (float) i * 9, hand - (float) (i - 1) * 9 + .7f, r0, r1, blend(back, ink, (4 - i) * 36));
+    foil_canvas_clip(&a.c, at.x1, at.y1, lv_area_get_width(&at), lv_area_get_height(&at));
+    for (int r = (int) r1; r > (int) r0; r -= gap) ring(r, 2, line);
+    foil_canvas_clip(&a.c, 0, 0, BASE, BASE);
+    spoke(hand, r0, r1 - 2, 4, ink);
+}
+/* What the hand has passed shines and fades until it comes again. */
+static void blips(float hand, int n, uint16_t back, uint16_t ink, uint16_t bright, bool lay)
+{
+    for (int i = 0; i < n; i++) {
+        const float at = fmodf((float) (i * 137) + a.t * (i & 1 ? 2.4f : -1.8f) + 7200, 360), far = (float) (150 + i * 53 % 46), behind = fmodf(hand - at + 720, 360);
+        const int x = px(at, far), y = py(at, far), r = 6 + i % 3 * 2;
+        if (lay) moved((lv_area_t) {x - 12, y - 12, x + 12, y + 12});
+        else disc(x, y, r, blend(back, behind < 24 ? bright : ink, 250 - (int) (behind * .6f)));
+    }
 }
 static void sonar(void)
 {
     const uint16_t back = RGB(2, 16, 34), line = RGB(18, 84, 110), ink = RGB(90, 240, 210);
-    const float hand = fmodf(a.t * 72, 360);
-    fill(back);
-    /* Bubbles on their way up. */
-    for (int i = 0; i < 9; i++) {
-        const float k = fmodf(a.t * (.10f + (float) (i % 3) * .03f) + (float) i * .29f, 1);
-        const int x = 60 + i * 43 + (int) (sine(a.t * 90 + (float) i * 50) * 7), y = 466 - (int) (k * 480), r = 3 + i % 3 * 2;
-        foil_canvas_frame(&a.c, x - r, y - r, r * 2, r * 2, r, 1, blend(back, line, 200));
+    const float hand = fmodf(a.t * 60, 360);
+    if (a.is_laid && a.now.tm_sec < a.second) a.is_laid = false;
+    if (fresh()) {
+        fill(back);
+        for (int r = 156; r <= 208; r += 52) ring(r, 2, line);
+        for (int i = 0; i < 36; i++) spoke((float) i * 10, i % 3 ? 216 : 210, 226, i % 3 ? 2 : 4, line);
+        disc(MID, MID, 102, blend(back, line, 60)), ring(102, 2, line);
+        laid();
     }
-    sweep(hand, 208, 9, 8, back, RGB(20, 130, 130), 190);
-    for (int r = 104; r <= 208; r += 52) ring(r, 2, line);
-    for (int i = 0; i < 36; i++) spoke((float) i * 10, i % 3 ? 216 : 210, 226, i % 3 ? 2 : 4, line);
-    /* What the hand has just passed answers with a ring of its own. They swim. */
-    for (int i = 0; i < 6; i++) {
-        const float at = fmodf((float) (i * 137) + a.t * (i & 1 ? 2.4f : -1.8f) + 720, 360), far = (float) (150 + i * 53 % 46), behind = fmodf(hand - at + 720, 360);
-        const int x = px(at, far), y = py(at, far), r = 6 + i % 3 * 2;
-        if (behind < 80) { const int out = r + (int) (behind * .4f); foil_canvas_frame(&a.c, x - out, y - out, out * 2, out * 2, out, 2, blend(back, ink, 220 - (int) (behind * 2.6f))); }
-        disc(x, y, r + (behind < 24 ? 3 : 0), blend(back, behind < 24 ? WHITE : ink, 250 - (int) (behind * .6f)));
-    }
-    const float ping = every(5, 0) * 90;
-    disc(MID, MID, 102, blend(back, line, 60)), ring(102, 2, line);
-    if (ping < 110) ring(102 + (int) ping, 3, blend(back, ink, 200 - (int) (ping * 1.7f)));
-    arc(0, seconds() * 6, 97, 102, ink);
+    second_ring(97, 102, ink);
+    if (a.is_laid) moved(arc_box(hand - 27, hand + 2, 104, 208)), blips(hand, 6, back, ink, WHITE, true);
+    sweep(hand, 104, 208, back, RGB(30, 170, 160), line, 52);
+    blips(hand, 6, back, ink, WHITE, false);
 }
 static void glow(void)
 {
-    /* An old tube: its light trembles, a pale band rolls down it, and now and then the picture jumps. */
-    const float jump = every(7, 0), torn = jump > 6.6f ? 1 : 0;
-    const uint16_t ink = blend(0, RGB(70, 255, 110), 236 + noise((int) (a.t * 14)) % 20), back = blend(0, ink, 22), dim = blend(back, ink, 80);
-    const float hand = fmodf(a.t * 80, 360);
-    fill(back);
-    sweep(hand, 200, 10, 7, back, ink, 110);
-    for (int r = 66; r <= 200; r += 67) ring(r, 2, dim);
-    for (int i = 0; i < 8; i++) spoke((float) i * 45, 16, 200, 2, dim);
-    for (int i = 0; i < 7; i++) {
-        const float at = fmodf((float) (i * 137) + a.t * (i & 1 ? 1.5f : -2) + 720, 360), far = (float) (150 + i * 53 % 46) - fmodf(a.t * 2, 30), behind = fmodf(hand - at + 720, 360);
-        const int x = px(at, far), y = py(at, far), r = 6 + i % 3 * 2;
-        const uint16_t c = blend(back, ink, 256 - (int) (behind * .62f));
-        if (i == 3) { corner(x, y - 11, x - 10, y + 8, x + 10, y + 8, c); if (behind < 150) foil_canvas_frame(&a.c, x - 18, y - 18, 36, 36, 4, 2, c); }
-        else disc(x, y, r + (behind < 20 ? 4 : 0), c);
+    const uint16_t ink = RGB(70, 250, 110), back = blend(0, ink, 22), dim = blend(back, ink, 80);
+    const float hand = fmodf(a.t * 60, 360);
+    if (fresh()) {
+        fill(back);
+        for (int r = 66; r <= 200; r += 67) ring(r, 2, dim);
+        for (int i = 0; i < 8; i++) spoke((float) i * 45, 16, 200, 2, dim);
+        ring(228, 4, dim);
+        arc(0, a.battery < 0 ? 0 : (float) a.battery * 3.6f, 211, 217, ink);
+        laid();
     }
-    ring(228, 4, dim);
-    arc(0, a.battery < 0 ? 0 : (float) a.battery * 3.6f, 211, 217, ink);
-    const int roll = (int) (every(4.4f, 0) * 130) - 60;
-    foil_canvas_box(&a.c, 0, roll, BASE, 46, 0, ink, 22), foil_canvas_box(&a.c, 0, roll + 16, BASE, 14, 0, ink, 26);
-    for (int y = (int) (a.t * 22) % 5; y < BASE; y += 5) foil_canvas_box(&a.c, 0, y, BASE, 1, 0, 0, 100);
-    if (torn) for (int i = 0; i < 5; i++) {
-        /* Bands of it slip sideways. */
-        const int y = noise((int) (a.t * 12) * 5 + i) % (BASE - 20), by = 8 + noise(i + (int) (a.t * 12)) % 22;
-        for (int v = y; v < y + 12; v++) memmove(a.c.px + v * BASE + by, a.c.px + v * BASE, (size_t) (BASE - by) * 2);
-    }
+    if (a.is_laid) moved(arc_box(hand - 27, hand + 2, 68, 200)), blips(hand, 7, back, ink, ink, true);
+    sweep(hand, 68, 200, back, ink, dim, 67);
+    blips(hand, 7, back, ink, ink, false);
 }
 
 static void stone(void)
@@ -554,26 +574,26 @@ static void tape(void)
 }
 static void record(void)
 {
-    const uint16_t vinyl = RGB(16, 16, 19), label = RGB(255, 178, 60);
-    fill(RGB(6, 6, 8));
-    disc(MID, MID, 230, vinyl);
-    for (int r = 124; r < 228; r += 7) ring(r, 2, r > 170 && r < 180 ? RGB(6, 6, 8) : RGB(30, 30, 35));
-    /* The gleam sways, as a record that is not quite flat makes it. */
-    const float sway = sine(a.t * 200) * 5;
-    for (int k = 0; k < 2; k++) for (int i = 0; i < 4; i++) arc((float) (34 + k * 180 + i * 5) + sway, (float) (39 + k * 180 + i * 5) + sway, 122, 227, blend(vinyl, WHITE, i == 1 || i == 2 ? 44 : 22));
-    /* The music stands round the label. */
-    for (int i = 0; i < 36; i++) { const float up = loud(i % 9) * 26; spoke((float) i * 10, 120, 122 + up, 5, blend(vinyl, label, 110 + (int) (up * 5))); }
-    disc(MID, MID, 116, label);
-    for (int i = 0; i < 12; i++) spoke(a.t * 100 + (float) i * 30, 98, 110, 5, blend(label, 0, i ? 40 : 170));
-    disc(MID, MID, 92, blend(label, WHITE, 210));
-    /* The arm comes down on the outer groove and rides there. */
-    const float down = a.t > 0 ? ease(a.t / 1.4f) : 1, tx = 420 - down * 34, ty = 40 + down * 142 + sine(a.t * 200) * 1.5f;
-    const uint16_t steel = RGB(190, 194, 204);
-    disc(424, 60, 26, RGB(60, 62, 72)), bar(424, 60, tx + 22, ty - 40, 9, steel), bar(tx + 22, ty - 40, tx, ty, 9, steel), bar(tx + 5, ty - 9, tx - 6, ty + 12, 16, RGB(230, 90, 70)), disc(424, 60, 11, steel);
+    const uint16_t vinyl = RGB(16, 16, 19), label = RGB(255, 178, 60), steel = RGB(190, 194, 204);
+    if (fresh()) {
+        fill(RGB(6, 6, 8));
+        disc(MID, MID, 230, vinyl);
+        for (int r = 124; r < 228; r += 7) ring(r, 2, r > 170 && r < 180 ? RGB(6, 6, 8) : RGB(30, 30, 35));
+        for (int k = 0; k < 2; k++) for (int i = 0; i < 4; i++) arc((float) (34 + k * 180 + i * 5), (float) (39 + k * 180 + i * 5), 122, 227, blend(vinyl, WHITE, i == 1 || i == 2 ? 44 : 22));
+        disc(MID, MID, 116, label);
+        disc(MID, MID, 92, blend(label, WHITE, 210));
+        disc(424, 60, 26, RGB(60, 62, 72)), bar(424, 60, 408, 142, 9, steel), bar(408, 142, 386, 182, 9, steel), bar(391, 173, 380, 194, 16, RGB(230, 90, 70)), disc(424, 60, 11, steel);
+        laid();
+    }
+    /* Three marks on the label go round with it. */
+    for (int i = 0; i < 3; i++) {
+        const float at = fmodf(a.t * 80, 360) + (float) i * 120;
+        if (a.is_laid) moved(arc_box(at - 3, at + 3, 97, 111));
+        spoke(at, 98, 110, 6, blend(label, 0, 120));
+    }
 }
 
-/* The lid of a silver watch. The picture lies still, and light passes over it: a gleam across the metal, one round
- * the rim, and now and then blue sparks that run along the edge and leave the beast glowing for a moment. */
+/* The lid of a silver watch. */
 static bool lid_ready(void)
 {
     if (a.lid) return true;
@@ -596,63 +616,11 @@ static void bolt(float x0, float y0, float x1, float y1, int seed, uint16_t colo
         x = nx, y = ny;
     }
 }
-/* Seven seconds: the circle draws itself all the way round, its two rings turn against each other, it goes off with
- * bolts on every side, and a gleam crosses the metal. */
+/* It lies still. */
 static void medal(void)
 {
     if (!lid_ready()) return fill(RGB(120, 126, 136));
     memcpy(a.c.px, a.lid, BASE * BASE * 2);
-    if (a.t <= 0) return;
-    const uint16_t blue = RGB(70, 190, 255), pale = RGB(200, 244, 255);
-    const float u = every(7, 0), drawn = ease(u / 1.3f), gone = 1 - ease((u - 4.6f) / .9f), circle = LV_MIN(drawn, 1) * gone;
-    const float power = u > 1.5f && u < 4.4f ? LV_MIN(ease((u - 1.5f) / .4f), 1 - ease((u - 3.6f) / .8f)) * (.78f + .22f * sine(a.t * 1300)) : 0;
-    if (power > .04f) for (int i = 0; i < BASE * BASE; i++) {
-        /* Only what is bright takes the light, so the lines stay dark. */
-        const int light = a.c.px[i] >> 6 & 31;
-        a.c.px[i] = blend(a.c.px[i], blue, (int) (power * (float) light * 4.6f));
-    }
-    if (circle > 0) {
-        const int lit = (int) (circle * 230);
-        const uint16_t metal = RGB(150, 160, 174), on = blend(metal, blue, lit), bright = blend(metal, pale, lit);
-        /* It grows from the top down both sides until it closes at the foot. */
-        const float half = drawn * 180;
-        arc(-half, half, 224, 229, on), arc(-half, half, 205, 208, on);
-        for (int i = 0; i < 24; i++) {
-            const float d = fmodf((float) i * 15 + a.t * 46, 360), off = d > 180 ? 360 - d : d;
-            if (off < half) spoke(d, 210, i % 3 ? 216 : 223, i % 3 ? 3 : 6, i % 3 ? on : bright);
-        }
-        for (int i = 0; i < 6; i++) {
-            /* Six small seals that go the other way. */
-            const float d = fmodf(360 + (float) i * 60 - fmodf(a.t * 34, 360), 360), off = d > 180 ? 360 - d : d;
-            if (off >= half) continue;
-            const int x = px(d, 196), y = py(d, 196);
-            foil_canvas_frame(&a.c, x - 13, y - 13, 26, 26, 13, 3, bright);
-            for (int k = 0; k < 3; k++) {
-                const float e = d * 2 + (float) k * 120, g = e + 120;
-                bar((float) x + sine(e) * 10, (float) y - cosine(e) * 10, (float) x + sine(g) * 10, (float) y - cosine(g) * 10, 2, on);
-            }
-        }
-    }
-    comets(a.t * 170, 3, 1, 84, 212, 228, circle > .3f ? pale : WHITE, 235);
-    if (power > .1f) {
-        const float wave = (u - 1.5f) * 420;
-        if (wave < 240) ring((int) wave, 7, blend(blue, WHITE, 150));
-        const int seed = (int) (a.t * 13) * 9;
-        for (int i = 0; i < 8; i++) {
-            const float from = (float) (i * 45 + noise(seed + i) % 40), to = from + (float) (20 + noise(seed + i + 50) % 30);
-            if (noise(seed + i + 90) % 3) bolt(MID + sine(from) * 220, MID - cosine(from) * 220, MID + sine(to) * (float) (150 + noise(seed + i) % 66), MID - cosine(to) * (float) (150 + noise(seed + i) % 66), seed + i, blue);
-        }
-    }
-    /* The gleam: a slanting band, and a narrow one behind it. */
-    const float at = (u - 4.7f) * 460 - 100;
-    for (int y = 0; u > 4.7f && at < 960 && y < BASE; y++) {
-        const int from = (int) at - y * 6 / 10;
-        for (int k = 0; k < 2; k++) for (int x = LV_MAX(0, from + k * 74), end = LV_MIN(BASE, from + k * 74 + (k ? 14 : 56)); x < end; x++) {
-            const int in = LV_MIN(x - from - k * 74, end - x), part = LV_MIN(150, in * (k ? 14 : 6));
-            uint16_t *px = a.c.px + y * BASE + x;
-            *px = blend(*px, WHITE, part);
-        }
-    }
 }
 
 /* ------------------------------------------------------------------------------------------------- the sky outside */
@@ -822,7 +790,7 @@ lv_obj_t *ui_art_begin(lv_obj_t *on, int kind, bool still)
     lv_image_set_pivot(a.image, 0, 0);
     if (ui.stage != BASE) lv_image_set_scale(a.image, (uint32_t) (ui.stage * 256 / BASE));
     draw();
-    if (!still && !ui_frozen()) a.last = lv_tick_get(), a.alive = lv_timer_create(step, TICK, NULL);
+    if (!still && !ui_frozen() && kind != ART_MEDAL) a.last = lv_tick_get(), a.alive = lv_timer_create(step, TICK, NULL);
     return a.image;
 }
 
@@ -845,6 +813,9 @@ const ui_art_words_t *ui_art_words(int kind)
 void ui_art_paint(int kind, uint16_t *dots, float seconds)
 {
     if (a.image) return;
+    if (a.kind != kind) foil_big_free(a.lid), a.lid = NULL;
+    a.is_laid = false;
+    a.parts = 0;
     a.c = (foil_canvas_t) {.px = dots, .w = BASE, .h = BASE};
     a.kind = kind;
     a.t = seconds;

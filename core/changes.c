@@ -10,9 +10,33 @@
 #include "hub_json.h"
 #include "port.h"
 
-enum { MOST = 9000, TEXT = 700, END = 0x1e };
+enum { MOST = 9000, TEXT = 700, END = 0x1e, LINE = 0x1f };
 
-static void path_of(char *out, size_t size) { snprintf(out, size, "%s/config/changes.txt", port_data_dir()); }
+static void path_of(char *out, size_t size) { snprintf(out, size, "%s/config/changes.txt", port_home_dir()); }
+
+/* A string of the answer with its line breaks, which foil_json_string() makes into spaces. */
+static void lines(const char *value, char *out, size_t size)
+{
+    out[0] = 0;
+    const size_t length = foil_json_size(value);
+    char *raw = value && length ? foil_big_alloc(length + 1) : NULL;
+    if (!raw) return;
+    memcpy(raw, value, length);
+    raw[length] = 0;
+    for (char *p = raw; *p; p++) {
+        if (*p != '\\' || !p[1]) continue;
+        if (p[1] == 'n') p[0] = LINE, p[1] = LINE;
+        p++;
+    }
+    foil_json_string(raw, out, size);
+    foil_big_free(raw);
+    char *to = out;
+    for (const char *p = out; *p; p++) {
+        if (*p != LINE) *to++ = *p;
+        else if (to == out || to[-1] != '\n') *to++ = '\n';
+    }
+    *to = 0;
+}
 
 void foil_changes_take(const char *list)
 {
@@ -23,7 +47,7 @@ void foil_changes_take(const char *list)
     for (const char *c = foil_json_first(list); c && count < FOIL_CHANGES; c = foil_json_next(c)) {
         char version[24], text[TEXT];
         foil_json_string(foil_json_member(c, "version"), version, sizeof version);
-        foil_json_string(foil_json_member(c, "text"), text, sizeof text);
+        lines(foil_json_member(c, "text"), text, sizeof text);
         if (!version[0] || !text[0] || strchr(version, '\n') || strchr(text, END)) continue;
         const int wrote = snprintf(all + n, MOST - n, "%s\n%s%c", version, text, END);
         if (wrote < 0 || (size_t) wrote >= MOST - n) break;
