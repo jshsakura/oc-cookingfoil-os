@@ -155,6 +155,12 @@ int main(int argc, char **argv)
     if (system(text)) return 2;
     snprintf(pack, sizeof pack, "%s/games/net.foil", data);
     snprintf(save, sizeof save, "%s/saves/net", data);
+    foil_settings.lang = 0;
+    foil_library_scan();
+    CHECK(foil_game_count == 1 && !strcmp(foil_games[0].name, "통신 시험"), "a .foil put in by hand has its own name");
+    foil_settings.lang = 1;
+    foil_library_scan();
+    CHECK(!strcmp(foil_games[0].name, "Net test"), "and in English that one");
     port = listen_on(&one), port2 = listen_on(&two);
     snprintf(url, sizeof url, "http://127.0.0.1:%d", port), snprintf(url2, sizeof url2, "http://127.0.0.1:%d", port2);
 

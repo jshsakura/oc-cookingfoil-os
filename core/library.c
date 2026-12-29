@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 
 #include "card.h"
+#include "foil_app.h"
 #include "port.h"
 #include "rom.h"
 #include "weather.h"
@@ -198,6 +199,12 @@ static void scan(bool card)
             if (fgets(g->name, sizeof g->name, f)) g->name[strcspn(g->name, "\r\n")] = 0;
             fclose(f);
         }
+        /* One that was put here by hand says itself what it is called. */
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        const char *tail = strrchr(e->d_name, '.');
+        foil_about_app_t about;
+        if (!g->name[0] && tail && !strcasecmp(tail, ".foil") && foil_app_about(path, &about))
+            snprintf(g->name, sizeof g->name, "%s", about.name[foil_settings.lang != 0]);
         if (!g->name[0]) {
             snprintf(g->name, sizeof g->name, "%s", e->d_name);
             char *dot = strrchr(g->name, '.');
