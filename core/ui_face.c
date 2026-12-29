@@ -363,7 +363,7 @@ static void face_art(int kind)
         [ART_ORBS] = {40, 96, 134, 0xffffff, 0xffe27a, 0xf0f8e8}, [ART_CORE] = {74, -8, 46, 0x08406e, 0x0a5c9c, 0x08406e},
         [ART_CELLS] = {112, 2, -70, 0xffa028, 0xffa028, 0xffa028}, [ART_SONAR] = {74, -8, 48, PALE, 0x6cf4d8, 0x9fd8d8},
         [ART_GLOW] = {96, -8, 60, 0x7dffa0, 0x7dffa0, 0x5fd880}, [ART_STONE] = {96, -10, 62, 0xe8fbff, 0x74dcff, 0xb4e4f0},
-        [ART_CAPSULE] = {74, 0, 118, INK, INK, 0x55555c}, [ART_PLANE] = {84, -78, 126, 0xffffff, 0xffe27a, 0xffffff},
+        [ART_CAPSULE] = {62, 0, 118, INK, INK, 0x55555c}, [ART_PLANE] = {74, -86, 126, 0xffffff, 0xffe27a, 0xffffff},
         [ART_COMPASS] = {40, 92, 134, PALE, 0xffd98a, 0xd8c8a0}, [ART_SCOPE] = {84, 84, 146, PALE, 0xffbe4a, QUIET},
         [ART_MAP] = {62, 100, 144, PALE, 0x7cc4ff, QUIET}, [ART_TAPE] = {74, -72, 174, 0x32323c, 0xd8583c, PALE},
         [ART_RECORD] = {62, -10, 38, 0x32323c, 0xc86a10, 0x55555c}};
