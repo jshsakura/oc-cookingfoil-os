@@ -576,18 +576,24 @@ fn sonar_bed(p: &mut Paper) {
 fn sonar(p: &mut Paper, top: usize, h: usize, bed: &[u16], now: &Now) {
     let hand = now.s * 48.0;
     let first = (hand.rem(360.0) * 256.0 / 360.0) as u16;
-    // What every sort of dot is now.
-    let mut tones = [0u16; 4096];
-    for (i, to) in tones.iter_mut().enumerate() {
-        let (way, out, is_line) = (i as u16 & 255, i >> 8 & 7, i >> 11 != 0);
-        let behind = (first.wrapping_sub(way) & 255) as f32 / 256.0;
-        let lit = (1.0 - behind * 1.7).max(0.0);
-        let ground = blend(0x07304a, 0x010a14, out as f32 / 7.0);
-        let c = blend(ground, 0x2ee6c0, lit * lit * 0.62);
-        *to = plain(if is_line { blend(c, 0x5fe0d0, 0.26 + 0.3 * lit) } else { c });
+    // How lit each way is, and what each sort of ground looks like so lit. Both are small: the stack of the second core
+    // holds 10 KB in all.
+    let mut lit = [0u8; 256];
+    for (way, to) in lit.iter_mut().enumerate() {
+        let behind = (first.wrapping_sub(way as u16) & 255) as f32 / 256.0;
+        *to = ((1.0 - behind * 1.7).max(0.0) * 63.0 + 0.5) as u8;
+    }
+    let mut tones = [[0u16; 64]; 16];
+    for (sort, row) in tones.iter_mut().enumerate() {
+        let ground = blend(0x07304a, 0x010a14, (sort & 7) as f32 / 7.0);
+        for (i, to) in row.iter_mut().enumerate() {
+            let lit = i as f32 / 63.0;
+            let c = blend(ground, 0x2ee6c0, lit * lit * 0.62);
+            *to = plain(if sort > 7 { blend(c, 0x5fe0d0, 0.26 + 0.3 * lit) } else { c });
+        }
     }
     for (to, &of) in p.px.iter_mut().zip(&bed[top * p.w..]) {
-        *to = tones[of as usize & 4095];
+        *to = tones[of as usize >> 8 & 15][lit[of as usize & 255] as usize & 63];
     }
     let (w, h) = (p.w as f32, h as f32);
     let (cx, cy) = (w / 2.0, h / 2.0 - top as f32);

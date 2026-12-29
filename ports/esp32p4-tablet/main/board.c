@@ -570,7 +570,7 @@ static void other_task(void *ctx)
 
 void port_both(void (*work)(void *), void *ctx)
 {
-    if (!other.task) xTaskCreatePinnedToCore(other_task, "draw", 6144, NULL, uxTaskPriorityGet(NULL), &other.task, !xPortGetCoreID());
+    if (!other.task) xTaskCreatePinnedToCore(other_task, "draw", 10240, NULL, uxTaskPriorityGet(NULL), &other.task, !xPortGetCoreID());
     if (!other.task) return work(ctx);
     other.asked = xTaskGetCurrentTaskHandle();
     other.work = work;

@@ -314,7 +314,7 @@ int ui_pad_stamp(void)
 {
     int n = 0;
     while (port_pad_found(n)) n++;
-    return (int) port_pad_state() | n << 4 | (port_pad_battery() + 1) << 8;
+    return (int) port_pad_state() | n << 4 | (port_pad_battery() + 1) << 8 | (port_pad_name()[0] != 0) << 16;
 }
 
 const char *ui_pad_word(void)
