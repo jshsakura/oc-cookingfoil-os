@@ -951,6 +951,10 @@ void board_fake_touch(int x, int y, bool down)
  * the game loop above all, only looks at the result. */
 static port_point_t seen[4];
 static int seen_count;
+/* A quick tap can come and go while a picture is being drawn. It waits here until the interface asks. */
+static port_point_t tap_at;
+static bool tapped;
+static int64_t tap_when;
 static volatile bool touch_quiet;
 
 static _Atomic int trim_x = 1000, trim_dx, trim_y = 1000, trim_dy;
@@ -984,6 +988,7 @@ static void touch_poll(void)
     }
     xSemaphoreGive(touch_bus);
     xSemaphoreTake(touch_lock, portMAX_DELAY);
+    if (count && !seen_count) tapped = true, tap_at = now[0], tap_when = esp_timer_get_time();
     memcpy(seen, now, sizeof(seen));
     seen_count = count;
     if (count) fake.on = false;
@@ -1020,7 +1025,16 @@ static void read_pointer(lv_indev_t *indev, lv_indev_data_t *data)
     static port_point_t last;
     port_point_t p;
     (void) indev;
-    if (port_touch(&p, 1) > 0) {
+    bool down = port_touch(&p, 1) > 0;
+    xSemaphoreTake(touch_lock, portMAX_DELAY);
+    if (!down && tapped && esp_timer_get_time() - tap_when < 900000) {
+        p = tap_at;
+        foil_turn_back(quarters, SIZE, &p.x, &p.y);
+        down = true;
+    }
+    tapped = false;
+    xSemaphoreGive(touch_lock);
+    if (down) {
         last = p;
         data->state = LV_INDEV_STATE_PRESSED;
     } else {

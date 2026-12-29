@@ -10,6 +10,7 @@
 #include "engine.h"
 #include "../ui/assets/medal.h"
 #include "ui_face_art.h"
+#include "weather.h"
 #include "webp/decode.h"
 
 #define MID (BASE / 2)
@@ -67,12 +68,21 @@ static void arc(float from, float to, float r0, float r1, uint16_t color)
     const float sx = sine(from), sy = -cosine(from), ex = sine(to), ey = -cosine(to);
     const bool wide = to - from > 180, all = to - from >= 360;
     const float out = (r1 + .5f) * (r1 + .5f), full = (r1 - .5f) * (r1 - .5f), in = r0 > .5f ? (r0 - .5f) * (r0 - .5f) : -1, from_in = (r0 + .5f) * (r0 + .5f);
-    const int top = LV_MAX(0, (int) (MID - r1 - 1)), foot = LV_MIN(BASE - 1, (int) (MID + r1 + 1));
+    /* Only the box this part lies in is looked at: its four corners, and wherever it passes a quarter. */
+    const float in_r = LV_MAX(r0, 0), cx[4] = {sx * in_r, sx * r1, ex * in_r, ex * r1}, cy[4] = {sy * in_r, sy * r1, ey * in_r, ey * r1};
+    float x0 = cx[0], x1 = cx[0], y0 = cy[0], y1 = cy[0];
+    for (int i = 1; i < 4; i++) x0 = LV_MIN(x0, cx[i]), x1 = LV_MAX(x1, cx[i]), y0 = LV_MIN(y0, cy[i]), y1 = LV_MAX(y1, cy[i]);
+    for (int q = (int) ceilf(from / 90); (float) q * 90 <= to; q++) {
+        const int side = (q % 4 + 4) % 4;
+        if (side == 0) y0 = -r1; else if (side == 1) x1 = r1; else if (side == 2) y1 = r1; else x0 = -r1;
+    }
+    const int left = LV_MAX(0, (int) (MID + x0 - 2)), right = LV_MIN(BASE, (int) (MID + x1 + 3));
+    const int top = LV_MAX(0, (int) (MID + y0 - 2)), foot = LV_MIN(BASE - 1, (int) (MID + y1 + 2));
     for (int y = top; y <= foot; y++) {
         const float dy = (float) y + .5f - MID, half = out - dy * dy;
         if (half <= 0) continue;
         const int reach = (int) sqrtf(half) + 1, skip = in - dy * dy > 0 ? (int) sqrtf(in - dy * dy) - 1 : 0;
-        for (int x = LV_MAX(0, MID - reach); x < LV_MIN(BASE, MID + reach); x++) {
+        for (int x = LV_MAX(left, MID - reach); x < LV_MIN(right, MID + reach); x++) {
             if (skip > 0 && x > MID - skip && x < MID + skip) x = MID + skip;
             const float dx = (float) x + .5f - MID, d = dx * dx + dy * dy;
             if (d >= out || d <= in) continue;
@@ -95,6 +105,24 @@ static void star(int x, int y, int r, uint16_t color)
     corner(x, y - r, x - r * 7 / 8, y + r / 2, x + r * 7 / 8, y + r / 2, color), corner(x, y + r, x - r * 7 / 8, y - r / 2, x + r * 7 / 8, y - r / 2, color);
 }
 
+/* Lights that run round a ring, `n` of them evenly apart, each with a tail that thins out over so many degrees.
+ * A way of -1 runs against the clock. */
+static void comets(float head, int n, int way, float tail, float r0, float r1, uint16_t color, int most)
+{
+    const float apart = 360.f / (float) n, out = r1 * r1, in = r0 * r0;
+    for (int y = LV_MAX(0, (int) (MID - r1)); y <= LV_MIN(BASE - 1, (int) (MID + r1)); y++) {
+        const float dy = (float) y + .5f - MID;
+        if (dy * dy >= out) continue;
+        const int reach = (int) sqrtf(out - dy * dy), skip = in > dy * dy ? (int) sqrtf(in - dy * dy) : 0;
+        for (int x = LV_MAX(0, MID - reach); x < LV_MIN(BASE, MID + reach); x++) {
+            if (skip && x >= MID - skip && x < MID + skip) x = MID + skip;
+            if (x >= BASE) break;
+            const float deg = atan2f((float) x + .5f - MID, -dy) * 57.29578f, behind = fmodf((head - deg) * (float) way + 3600, apart);
+            if (behind < tail) { uint16_t *px = a.c.px + y * BASE + x; *px = blend(*px, color, (int) ((float) most * (1 - behind / tail))); }
+        }
+    }
+}
+
 /* ------------------------------------------------------------------------------------------------- */
 
 /* A light without an edge: orange that thins out, and yellow in the middle of a bright one. */
@@ -110,46 +138,74 @@ static void shine(int x, int y, int r, bool bright, int part)
         if (bright && d < .3f) *px = blend(*px, yellow, LV_MIN(256, (int) ((.3f - d) * 1500) * part >> 8));
     }
 }
+/* A beast of light: a head and a long body behind it that winds as it swims round. */
+static void beast(float head, float far, int part)
+{
+    const uint16_t gold = RGB(255, 214, 80), pale = RGB(255, 250, 214);
+    for (int i = 33; i >= 0; i--) {
+        const float d = head - (float) i * 6.2f, r = far + sine(a.t * 260 - (float) i * 30) * 20, wide = 13 - (float) i * .33f;
+        const int x = px(d, r), y = py(d, r), w = LV_MAX(2, (int) wide);
+        foil_canvas_box(&a.c, x - w - 5, y - w - 5, w * 2 + 10, w * 2 + 10, w + 5, gold, part * 70 >> 8);
+        foil_canvas_box(&a.c, x - w, y - w, w * 2, w * 2, w, i % 3 ? gold : pale, part * 240 >> 8);
+        if (i % 4 == 2 && i < 28 && part > 128) corner(px(d, r + wide + 10), py(d, r + wide + 10), px(d - 3, r + wide - 2), py(d - 3, r + wide - 2), px(d + 3, r + wide - 2), py(d + 3, r + wide - 2), pale);
+    }
+    if (part < 128) return;
+    /* Horns, whiskers and an eye. */
+    const float r = far + sine(a.t * 260) * 20;
+    bar(MID + sine(head) * (r + 8), MID - cosine(head) * (r + 8), MID + sine(head - 6) * (r + 32), MID - cosine(head - 6) * (r + 32), 5, pale);
+    bar(MID + sine(head) * (r - 8), MID - cosine(head) * (r - 8), MID + sine(head - 7) * (r - 30), MID - cosine(head - 7) * (r - 30), 5, pale);
+    bar(MID + sine(head + 4) * r, MID - cosine(head + 4) * r, MID + sine(head + 13) * (r + 14), MID - cosine(head + 13) * (r + 14), 3, gold);
+    bar(MID + sine(head + 4) * r, MID - cosine(head + 4) * r, MID + sine(head + 13) * (r - 12), MID - cosine(head + 13) * (r - 12), 3, gold);
+    disc(px(head + 1, r + 3), py(head + 1, r + 3), 3, RGB(200, 40, 30));
+}
+/* The whole glass is the screen of it. In eleven seconds: it looks about, looks closer, finds one after another,
+ * all seven come together, and what was called comes out. */
 static void orbs(void)
 {
-    const uint16_t glass = RGB(84, 110, 73), line = RGB(158, 190, 150), ink = RGB(48, 48, 40), metal = RGB(208, 210, 196), shade = RGB(158, 156, 142);
+    const uint16_t green = RGB(84, 110, 73), line = RGB(158, 190, 150), gold = RGB(255, 206, 70), found = RGB(255, 246, 170);
     /* Where they lie from the middle, how far the light goes, and which are near. */
-    static const struct { int16_t x, y; uint8_t r, bright; } ORB[7] = {{-20, -40, 34, 1}, {20, -45, 34, 1}, {-172, -14, 26, 0}, {-166, 34, 35, 1}, {100, -152, 29, 0}, {-12, 176, 26, 0}, {138, 62, 26, 0}};
+    static const struct { int16_t x, y; uint8_t r, bright; } ORB[7] = {{-40, -64, 34, 1}, {38, -84, 34, 1}, {-186, -20, 27, 0}, {-160, 60, 35, 1}, {118, -160, 30, 0}, {-16, 196, 27, 0}, {168, 44, 27, 0}};
+    const float u = every(11, 0), near = ease((u - 1.2f) / .7f) * (1 - ease((u - 5.2f) / .6f)), zoom = 1 + .32f * near;
+    const float meet = ease((u - 5.4f) / 1.3f) * (1 - ease((u - 9.7f) / 1.1f)), call = u > 6.7f && u < 10.1f ? LV_MIN(ease((u - 6.7f) / .4f), 1 - ease((u - 9.4f) / .7f)) : 0;
+    const float wx = sine(a.t * 33) * 22 * (1 - meet), wy = cosine(a.t * 27) * 18 * (1 - meet);
+    const uint16_t glass = blend(green, RGB(58, 40, 14), (int) (call * 236)), grid = blend(line, RGB(140, 96, 34), (int) (call * 220));
     fill(glass);
-    /* Now and then the knob goes down and it looks closer, or out again; and the one who carries it walks on. */
-    const float turn = fmodf(a.t + 5, 14), into = turn < 7 ? turn / .8f : (turn - 7) / .8f, k = into < 1 ? into * into * (3 - 2 * into) : 1;
-    const float zoom = 1 + .5f * (turn < 7 ? 1 - k : k), wx = sine(a.t * 13) * 26, wy = cosine(a.t * 9) * 20;
-    const bool pressed = into < .45f && a.t > 1;
-    for (int i = -8; i <= 8; i++) {
-        const float step = 34 * zoom, off = (float) i * step, s = .342f, c = .94f;
+    if (call > 0) for (int i = 0; i < 12; i++) spoke((float) i * 30 + a.t * 30, 40, 250, 24, blend(glass, gold, (int) (call * (38 + 18 * sine(a.t * 300 + (float) i * 80)))));
+    for (int i = -9; i <= 9; i++) {
+        const float gap = 34 * zoom, off = (float) i * gap, s = .342f, c = .94f;
         for (int n = 0; n < 2; n++) {
-            const float nx = n ? s : c, ny = n ? c : -s, tx = n ? c : s, ty = n ? -s : c, off_n = off + fmodf((wx * nx + wy * ny) * zoom, step);
-            if (fabsf(off_n) > 222) continue;
-            foil_canvas_line(&a.c, (int) (MID + nx * off_n - tx * 224), (int) (MID + ny * off_n - ty * 224), (int) (MID + nx * off_n + tx * 224), (int) (MID + ny * off_n + ty * 224), 2, line);
+            const float nx = n ? s : c, ny = n ? c : -s, tx = n ? c : s, ty = n ? -s : c, off_n = off + fmodf((wx * nx + wy * ny) * zoom, gap);
+            if (fabsf(off_n) > 238) continue;
+            foil_canvas_line(&a.c, (int) (MID + nx * off_n - tx * 240), (int) (MID + ny * off_n - ty * 240), (int) (MID + nx * off_n + tx * 240), (int) (MID + ny * off_n + ty * 240), 2, grid);
         }
     }
-    /* A wave goes out every other second and a bit. What it passes flares up and fades until the next. */
-    const float wave = fmodf(a.t, 2.4f) * 130;
-    if (wave > 12 && wave < 206) ring((int) wave, 4, blend(glass, RGB(206, 255, 190), 190 - (int) (wave * .7f))), ring((int) wave - 6, 3, blend(glass, line, 90));
+    /* A wave goes out, over the edge of the glass. What it passes flares up. */
+    const float wave = fmodf(a.t, 1.9f) * 170;
+    if (wave > 12 && wave < 250 && call < .2f) ring((int) wave, 4, blend(glass, RGB(206, 255, 190), 200 - (int) (wave * .6f))), ring((int) wave - 7, 3, blend(glass, line, 90));
+    if (call < .1f) comets(a.t * 150, 1, 1, 70, 6, 236, RGB(190, 250, 170), 74);
+    const int aim = u > 1.9f && u < 5.2f ? (int) ((u - 1.9f) / .47f) : -1;
     for (int i = 0; i < 7; i++) {
+        const float round = (float) i * 51.4f + a.t * 170, home = 50 + sine(a.t * 200) * 5;
         float x = ((float) ORB[i].x + wx) * zoom, y = ((float) ORB[i].y + wy) * zoom;
         const float far = sqrtf(x * x + y * y);
-        if (far > 184) x *= 184 / far, y *= 184 / far;
-        const float since = fmodf(wave - LV_MIN(far, 184) + 312, 312) / 130, flare = since < .7f ? 1 - since / .7f : 0;
-        shine(MID + (int) x, MID + (int) y, ORB[i].r + (int) (flare * 14), ORB[i].bright || flare > .5f, a.alive || a.t > 0 ? 150 + (int) (flare * 106) : 256);
+        if (far > 214) x *= 214 / far, y *= 214 / far;
+        const float since = fmodf(wave - LV_MIN(far, 214) + 323, 323) / 170, flare = since < .6f ? 1 - since / .6f : 0;
+        x += (sine(round) * home - x) * meet, y += (-cosine(round) * home - 34 * meet - y) * meet;
+        const bool seen = aim >= i && aim >= 0;
+        shine(MID + (int) x, MID + (int) y, ORB[i].r + (int) (flare * 14 + call * 12), ORB[i].bright || flare > .5f || seen || meet > .2f, a.t > 0 ? LV_MIN(256, 165 + (int) (flare * 90 + meet * 90)) : 256);
+        if (aim == i) {
+            /* Found: four corners close in on it, and a line from where one stands. */
+            const float in = fmodf((u - 1.9f) / .47f, 1);
+            const int cx = MID + (int) x, cy = MID + (int) y, r = 24 + (int) ((1 - ease(in * 2)) * 40);
+            for (int k = 0; k < 4; k++) { const int ex = k & 1 ? cx + r : cx - r, ey = k & 2 ? cy + r : cy - r; box(k & 1 ? ex - 13 : ex, ey - 1, 14, 4, 0, found), box(ex - 1, k & 2 ? ey - 13 : ey, 4, 14, 0, found); }
+            for (float k = .12f; k < .86f; k += .1f) disc(MID + (int) (x * k), MID + (int) (y * k), 2, found);
+        }
     }
-    corner(MID, 228, MID - 12, 250, MID + 12, 250, RGB(214, 40, 34));
-    /* The case, inked as it is drawn by hand: light from above, a shadow below, and a few scratches. */
-    arc(0, 360, 207, 234, metal);
-    arc(118, 236, 221, 234, shade);
-    arc(20, 100, 206, 211, RGB(58, 74, 52));
-    ring(220, 2, blend(metal, ink, 150)), ring(209, 3, ink), ring(233, 2, ink);
-    static const uint16_t NICK[6] = {62, 134, 152, 209, 247, 292};
-    for (int i = 0; i < 6; i++) spoke(NICK[i], 224, 230, 2, ink), spoke((float) NICK[i] + 2, 225, 229, 2, ink);
-    /* The knob on top. */
-    const int low = pressed ? 9 : 0;
-    box(MID - 46, -8, 92, 36 - low, 9, ink), box(MID - 43, -8, 86, 33 - low, 7, pressed ? RGB(150, 150, 140) : RGB(128, 128, 120));
-    for (int i = -3; i <= 3; i++) box(MID + i * 12 - 1, 0, 3, 21 - low, 1, RGB(70, 70, 64));
+    if (call > 0) {
+        const float burst = (u - 6.7f) * 330;
+        if (burst < 250) ring((int) burst, 8, blend(glass, found, 230 - (int) (burst * .7f)));
+        beast(a.t * 118, 172, (int) (call * 256));
+    } else if (meet < .3f) corner(MID, 222, MID - 12, 244, MID + 12, 244, RGB(214, 40, 34));
 }
 
 static void core(void)
@@ -522,44 +578,173 @@ static bool lid_ready(void)
     if (!good) foil_big_free(a.lid), a.lid = NULL;
     return good;
 }
+/* One bolt, in a few crooked steps from place to place. */
+static void bolt(float x0, float y0, float x1, float y1, int seed, uint16_t color)
+{
+    float x = x0, y = y0;
+    for (int k = 1; k <= 6; k++) {
+        const float to = (float) k / 6, off = k < 6 ? 15 : 0;
+        const float nx = x0 + (x1 - x0) * to + ((float) (noise(seed * 7 + k) % 200) / 100 - 1) * off, ny = y0 + (y1 - y0) * to + ((float) (noise(seed * 11 + k) % 200) / 100 - 1) * off;
+        bar(x, y, nx, ny, 5, color), bar(x, y, nx, ny, 2, WHITE);
+        x = nx, y = ny;
+    }
+}
+/* Seven seconds: the circle draws itself all the way round, its two rings turn against each other, it goes off with
+ * bolts on every side, and a gleam crosses the metal. */
 static void medal(void)
 {
     if (!lid_ready()) return fill(RGB(120, 126, 136));
     memcpy(a.c.px, a.lid, BASE * BASE * 2);
     if (a.t <= 0) return;
-    const uint16_t blue = RGB(90, 200, 255);
-    const float turn = every(9, 0), power = turn > 6 && turn < 8.4f ? sine((turn - 6) / 2.4f * 180) : 0;
+    const uint16_t blue = RGB(70, 190, 255), pale = RGB(200, 244, 255);
+    const float u = every(7, 0), drawn = ease(u / 1.3f), gone = 1 - ease((u - 4.6f) / .9f), circle = LV_MIN(drawn, 1) * gone;
+    const float power = u > 1.5f && u < 4.4f ? LV_MIN(ease((u - 1.5f) / .4f), 1 - ease((u - 3.6f) / .8f)) * (.78f + .22f * sine(a.t * 1300)) : 0;
+    if (power > .04f) for (int i = 0; i < BASE * BASE; i++) {
+        /* Only what is bright takes the light, so the lines stay dark. */
+        const int light = a.c.px[i] >> 6 & 31;
+        a.c.px[i] = blend(a.c.px[i], blue, (int) (power * (float) light * 4.6f));
+    }
+    if (circle > 0) {
+        const int lit = (int) (circle * 230);
+        const uint16_t metal = RGB(150, 160, 174), on = blend(metal, blue, lit), bright = blend(metal, pale, lit);
+        /* It grows from the top down both sides until it closes at the foot. */
+        const float half = drawn * 180;
+        arc(-half, half, 224, 229, on), arc(-half, half, 205, 208, on);
+        for (int i = 0; i < 24; i++) {
+            const float d = fmodf((float) i * 15 + a.t * 46, 360), off = d > 180 ? 360 - d : d;
+            if (off < half) spoke(d, 210, i % 3 ? 216 : 223, i % 3 ? 3 : 6, i % 3 ? on : bright);
+        }
+        for (int i = 0; i < 6; i++) {
+            /* Six small seals that go the other way. */
+            const float d = fmodf(360 + (float) i * 60 - fmodf(a.t * 34, 360), 360), off = d > 180 ? 360 - d : d;
+            if (off >= half) continue;
+            const int x = px(d, 196), y = py(d, 196);
+            foil_canvas_frame(&a.c, x - 13, y - 13, 26, 26, 13, 3, bright);
+            for (int k = 0; k < 3; k++) {
+                const float e = d * 2 + (float) k * 120, g = e + 120;
+                bar((float) x + sine(e) * 10, (float) y - cosine(e) * 10, (float) x + sine(g) * 10, (float) y - cosine(g) * 10, 2, on);
+            }
+        }
+    }
+    comets(a.t * 170, 3, 1, 84, 212, 228, circle > .3f ? pale : WHITE, 235);
+    if (power > .1f) {
+        const float wave = (u - 1.5f) * 420;
+        if (wave < 240) ring((int) wave, 7, blend(blue, WHITE, 150));
+        const int seed = (int) (a.t * 13) * 9;
+        for (int i = 0; i < 8; i++) {
+            const float from = (float) (i * 45 + noise(seed + i) % 40), to = from + (float) (20 + noise(seed + i + 50) % 30);
+            if (noise(seed + i + 90) % 3) bolt(MID + sine(from) * 220, MID - cosine(from) * 220, MID + sine(to) * (float) (150 + noise(seed + i) % 66), MID - cosine(to) * (float) (150 + noise(seed + i) % 66), seed + i, blue);
+        }
+    }
     /* The gleam: a slanting band, and a narrow one behind it. */
-    const float at = turn * 260 - 160;
-    for (int y = 0; at < 960 && y < BASE; y++) {
+    const float at = (u - 4.7f) * 460 - 100;
+    for (int y = 0; u > 4.7f && at < 960 && y < BASE; y++) {
         const int from = (int) at - y * 6 / 10;
         for (int k = 0; k < 2; k++) for (int x = LV_MAX(0, from + k * 74), end = LV_MIN(BASE, from + k * 74 + (k ? 14 : 56)); x < end; x++) {
-            const int in = LV_MIN(x - from - k * 74, end - x), part = LV_MIN(120, in * (k ? 14 : 5));
+            const int in = LV_MIN(x - from - k * 74, end - x), part = LV_MIN(150, in * (k ? 14 : 6));
             uint16_t *px = a.c.px + y * BASE + x;
             *px = blend(*px, WHITE, part);
         }
     }
-    if (power > 0) for (int i = 0; i < BASE * BASE; i++) {
-        /* Only what is bright takes the light, so the lines stay dark. */
-        const int light = a.c.px[i] >> 6 & 31;
-        a.c.px[i] = blend(a.c.px[i], blue, (int) (power * (float) light * 3.6f));
+}
+
+/* ------------------------------------------------------------------------------------------------- the sky outside */
+
+static void cloud(int x, int y, int r, uint16_t color, int part)
+{
+    foil_canvas_box(&a.c, x - r * 2, y, r * 4, r, r / 2, color, part);
+    foil_canvas_box(&a.c, x - r * 3 / 2, y - r * 2 / 3, r * 3 / 2, r * 3 / 2, r * 3 / 4, color, part);
+    foil_canvas_box(&a.c, x - r * 2 / 5, y - r * 7 / 5, r * 2, r * 2, r, color, part);
+}
+static void tree(int x, int y, int h, float lean, uint16_t color)
+{
+    bar((float) x, (float) y, (float) x + lean / 3, (float) (y - h / 3), 5, RGB(74, 54, 44));
+    for (int i = 0; i < 3; i++) { const int foot = y - h / 4 - i * h / 5, w = h / 3 - i * h / 14; corner(x - w + (int) (lean * (float) i / 4), foot, x + w + (int) (lean * (float) i / 4), foot, x + (int) (lean * (float) (i + 2) / 3), foot - h * 2 / 5, color); }
+}
+/* The weather there is now, as a view from a window: sun or stars, clouds as fast as the wind, rain, snow, fog, lightning. */
+static void sky(void)
+{
+    foil_weather_t w;
+    if (!foil_weather(&w)) memset(&w, 0, sizeof w), w.sky = SKY_PARTLY, w.wind = 8;
+    const int minute = a.now.tm_hour * 60 + a.now.tm_min;
+    const bool night = w.sky == SKY_NIGHT || (w.sunset > w.sunrise ? minute < w.sunrise || minute >= w.sunset : a.now.tm_hour < 6 || a.now.tm_hour >= 19);
+    const bool low = !night && w.sunset > w.sunrise && (LV_ABS(minute - w.sunrise) < 45 || LV_ABS(minute - w.sunset) < 60);
+    const bool wet = w.sky == SKY_RAIN || w.sky == SKY_STORM, snow = w.sky == SKY_SNOW, grey = wet || snow || w.sky == SKY_CLOUDY || w.sky == SKY_FOG;
+    const bool open = !grey;
+    uint16_t top = night ? RGB(8, 12, 40) : low ? RGB(66, 60, 130) : RGB(30, 110, 210), foot = night ? RGB(38, 48, 104) : low ? RGB(255, 150, 96) : RGB(140, 205, 248);
+    if (grey && !night) top = wet ? RGB(40, 54, 78) : snow ? RGB(92, 112, 146) : RGB(84, 104, 130), foot = wet ? RGB(92, 112, 136) : RGB(158, 176, 198);
+    if (grey && night) top = RGB(12, 16, 32), foot = RGB(50, 60, 88);
+    /* Lightning lights all of it, twice in quick succession. */
+    const float storm = every(3.6f, 1.8f);
+    const bool flash = w.sky == SKY_STORM && a.t > 0 && (storm < .12f || (storm > .2f && storm < .3f));
+    if (flash) top = blend(top, WHITE, 110), foot = blend(foot, WHITE, 150);
+    for (int y = 0; y < BASE; y++) {
+        /* Sixteen bits hold too few shades for a soft sky: a fine grain takes the bands out. */
+        static const uint8_t GRAIN[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+        const int part = LV_MIN(256, y * 256 / 380);
+        const int r = (top >> 11) * (256 - part) + (foot >> 11) * part, g = (top >> 5 & 63) * (256 - part) + (foot >> 5 & 63) * part, b = (top & 31) * (256 - part) + (foot & 31) * part;
+        uint16_t four[4], *row = a.c.px + y * BASE;
+        for (int x = 0; x < 4; x++) { const int up = GRAIN[y & 3][x] * 16; four[x] = (uint16_t) (LV_MIN(31, (r + up) >> 8) << 11 | LV_MIN(63, (g + up) >> 8) << 5 | LV_MIN(31, (b + up) >> 8)); }
+        for (int x = 0; x < BASE; x++) row[x] = four[x & 3];
     }
-    const float run = fmodf(a.t * 60, 360);
-    for (int i = 0; i < 12; i++) arc(run + (float) (i * 2), run + 50 - (float) (i * 2), 214, 227, blend(RGB(178, 184, 192), WHITE, 16 + i * 20));
-    if (power > .1f) for (int i = 0; i < 7; i++) {
-        /* A spark jumps from place to place in a few crooked steps. */
-        const int seed = (int) (a.t * 14) * 7 + i;
-        float deg = (float) (noise(seed) % 360), far = 212;
-        for (int k = 0; k < 5; k++) {
-            const float next = deg + (float) (6 + noise(seed * 5 + k) % 9), out = (float) (198 + noise(seed * 9 + k) % 30);
-            const float x0 = MID + sine(deg) * far, y0 = MID - cosine(deg) * far, x1 = MID + sine(next) * out, y1 = MID - cosine(next) * out;
-            bar(x0, y0, x1, y1, 5, blue), bar(x0, y0, x1, y1, 2, WHITE);
-            deg = next, far = out;
+    if (open && night) {
+        for (int i = 0; i < 46; i++) {
+            const int x = noise(i * 3) % BASE, y = noise(i * 5 + 1) % 330, lit = 130 + (int) (120 * sine(a.t * (float) (90 + i * 17 % 160) + (float) (i * 67)));
+            disc(x, y, i % 7 ? 1 : 2, blend(blend(top, foot, y * 256 / 380), WHITE, LV_CLAMP(20, lit, 256)));
         }
+        disc(338, 92, 34, RGB(255, 240, 196)), disc(322, 82, 30, blend(top, foot, 60));
+        const float fall = every(3.4f, 2.6f);
+        if (fall < .7f) { const float x = 60 + fall * 420, y = 50 + fall * 170; for (int i = 5; i >= 0; i--) bar(x - (float) i * 13, y - (float) i * 5.3f, x - (float) (i + 1) * 13, y - (float) (i + 1) * 5.3f, 3, blend(top, WHITE, 240 - i * 38)); }
+    } else if (open) {
+        const int x = 344, y = low ? 250 : 92;
+        for (int k = 4; k > 0; k--) foil_canvas_box(&a.c, x - 34 - k * 14, y - 34 - k * 14, 68 + k * 28, 68 + k * 28, 34 + k * 14, RGB(255, 230, 120), 22 + (int) (8 * sine(a.t * 110 + (float) k * 60)));
+        for (int i = 0; i < 12; i++) {
+            const float d = (float) i * 30 + a.t * 22, far = 60 + (float) (i & 1) * 9 + sine(a.t * 160 + (float) i * 60) * 5;
+            bar((float) x + sine(d) * 43, (float) y - cosine(d) * 43, (float) x + sine(d) * far, (float) y - cosine(d) * far, 6, RGB(255, 220, 90));
+        }
+        disc(x, y, 34, RGB(255, 214, 70)), disc(x - 5, y - 5, 25, RGB(255, 228, 110));
+    }
+    if (open && !night) {
+        const float far = every(9, 3) * 78 - 60;
+        for (int i = 0; i < 4; i++) { const float x = far - (float) i * 25, y = 142 - (float) (i & 1) * 13 + sine(a.t * 80 + (float) i * 50) * 5, flap = sine(a.t * 640 + (float) i * 90) * 7; bar(x - 10, y - flap, x, y, 3, RGB(40, 60, 96)), bar(x, y, x + 10, y - flap, 3, RGB(40, 60, 96)); }
+    }
+    const int clouds = w.sky == SKY_CLEAR || w.sky == SKY_NIGHT ? 2 : w.sky == SKY_PARTLY ? 4 : 7;
+    const float speed = 10 + (float) LV_MIN(w.wind, 50) * .9f;
+    const uint16_t white = night ? RGB(120, 130, 164) : wet ? RGB(126, 140, 162) : low ? RGB(255, 214, 196) : RGB(248, 251, 255);
+    for (int i = 0; i < clouds; i++) {
+        const int r = 20 + i * 11 % 19, x = (int) fmodf((float) (i * 157) + a.t * speed * (.7f + (float) (i % 3) * .3f), 640) - 88, y = (i * 47) % 88 + (clouds > 4 ? 34 : 76);
+        cloud(x, y, r, flash ? WHITE : white, grey ? 200 : 235);
+    }
+    if (w.sky == SKY_STORM && a.t > 0 && storm < .34f) { const int seed = (int) ((a.t + 1.8f) / 3.6f), x = 110 + noise(seed) % 250; bolt((float) x, 90, (float) (x + noise(seed + 3) % 90 - 45), 340, seed, RGB(255, 236, 130)); }
+    /* Two hills, a house with a light, and trees that lean with the wind. */
+    const float lean = sine(a.t * (float) (70 + w.wind * 3)) * (2 + (float) LV_MIN(w.wind, 40) * .3f) + (float) LV_MIN(w.wind, 40) * .2f;
+    const uint16_t back = snow ? RGB(196, 210, 230) : night ? RGB(26, 44, 66) : RGB(86, 160, 104), front = snow ? RGB(238, 244, 252) : night ? RGB(18, 34, 48) : wet ? RGB(48, 104, 82) : RGB(62, 138, 82), leaf = snow ? RGB(70, 118, 112) : night ? RGB(14, 46, 48) : RGB(34, 100, 66);
+    disc(350, 640, 270, night && snow ? blend(back, 0, 110) : back);
+    tree(392, 384, 58, lean, leaf), tree(330, 378, 46, lean, leaf);
+    disc(110, 690, 310, night && snow ? blend(front, 0, 100) : front);
+    tree(66, 396, 66, lean, leaf), tree(196, 398, 52, lean, leaf);
+    box(112, 366, 44, 32, 0, night ? RGB(96, 72, 74) : RGB(240, 222, 196)), corner(104, 368, 164, 368, 134, 342, snow ? WHITE : RGB(196, 84, 70));
+    box(127, 376, 14, 14, 2, night || wet ? RGB(255, 214, 100) : RGB(110, 160, 190));
+    for (int i = 0; i < 3; i++) { const float k = fmodf(a.t * .35f + (float) i / 3, 1); foil_canvas_box(&a.c, 146 + (int) (k * (8 + (float) w.wind)) - (int) (4 + k * 6), 340 - (int) (k * 44) - (int) (4 + k * 6), 8 + (int) (k * 12), 8 + (int) (k * 12), 4 + (int) (k * 6), WHITE, (int) (120 * (1 - k))); }
+    if (wet) {
+        const float slant = 4 + (float) LV_MIN(w.wind, 40) * .3f;
+        for (int i = 0; i < 64; i++) {
+            const float k = fmodf(a.t * (1.5f + (float) (i % 4) * .22f) + (float) (noise(i) % 1000) / 1000, 1), x = (float) (noise(i * 3 + 1) % 540) - 30 + k * slant * 8, y = 80 + k * 360;
+            if (k > .93f) { const int r = (int) ((k - .93f) * 150); bar(x - (float) r, y, x + (float) r, y, 2, RGB(190, 220, 244)); }
+            else bar(x, y, x + slant, y + 19, i % 3 ? 2 : 3, blend(foot, RGB(170, 214, 255), i % 3 ? 150 : 230));
+        }
+    }
+    if (snow) for (int i = 0; i < 70; i++) {
+        const float k = fmodf(a.t * (.16f + (float) (i % 5) * .035f) + (float) (noise(i) % 1000) / 1000, 1);
+        disc((int) ((float) (noise(i * 3 + 1) % BASE) + sine(a.t * 80 + (float) (i * 41)) * 14 + k * (float) w.wind), (int) (k * 480) - 8, 2 + i % 4, i % 3 ? WHITE : RGB(216, 230, 248));
+    }
+    if (w.sky == SKY_FOG) for (int i = 0; i < 7; i++) {
+        const int x = (int) (sine(a.t * (float) (14 + i * 3) + (float) (i * 70)) * 80), y = 96 + i * 46;
+        foil_canvas_box(&a.c, x - 60 + i * 23 % 90, y, 420, 30, 15, WHITE, 62), foil_canvas_box(&a.c, x + 60 - i * 31 % 90, y + 14, 360, 22, 11, WHITE, 52);
     }
 }
 
-static void (*const DRAW[ART_COUNT])(void) = {orbs, core, cells, sonar, glow, stone, capsule, plane, compass, scope, map, tape, record, medal};
+static void (*const DRAW[ART_COUNT])(void) = {orbs, core, cells, sonar, glow, stone, capsule, plane, compass, scope, map, tape, record, medal, sky};
 
 static void draw(void)
 {
@@ -581,8 +766,11 @@ static void step(lv_timer_t *t)
     lv_timer_set_period(t, LV_CLAMP(TICK, lv_tick_elaps(a.last) * 5 / 2, 250));
 }
 
+/* Drawn anew, as when the battery says another number, the same picture goes on where it was. */
+static struct { int kind; float t; uint32_t at; } kept = {.kind = -1};
 static void drop(void)
 {
+    if (a.alive) kept.kind = a.kind, kept.t = a.t, kept.at = lv_tick_get();
     if (a.alive) lv_timer_delete(a.alive);
     foil_big_free(a.c.px);
     foil_big_free(a.lid);
@@ -602,6 +790,8 @@ lv_obj_t *ui_art_begin(lv_obj_t *on, int kind, bool still)
     if (!px || kind < 0 || kind >= ART_COUNT) { foil_big_free(px); return NULL; }
     a.c = (foil_canvas_t) {.px = px, .w = BASE, .h = BASE};
     a.kind = kind;
+    if (!still && !ui_frozen() && kept.kind == kind && lv_tick_elaps(kept.at) < 700) a.t = kept.t;
+    kept.kind = -1;
     a.picture = (lv_image_dsc_t) {.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = BASE, .h = BASE, .stride = BASE * 2}, .data_size = BASE * BASE * 2, .data = (const uint8_t *) px};
     a.image = lv_image_create(on);
     lv_obj_add_event_cb(a.image, gone, LV_EVENT_DELETE, NULL);
