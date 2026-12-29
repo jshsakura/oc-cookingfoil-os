@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.2.42" /* every release moves the last number by one; the others move only when the owner says so */
+#define FOIL_VERSION "0.2.43" /* every release moves the last number by one; the others move only when the owner says so */
 /* What a person is shown: a build of one's own also says when it was made, or two of them look the same. */
 #ifdef FOIL_BUILD
 #define FOIL_VERSION_WORDS FOIL_VERSION " (" FOIL_BUILD ")"
@@ -41,6 +41,7 @@ typedef struct {
     int tone;        /* what those are struck on, FOIL_TONE_* */
     bool rest_clock; /* left alone, the device shows its lock screen instead of going dark */
     int dark;        /* on the tablet: minutes until it shows its clock, 0 for never */
+    int stay;        /* on the round one: seconds the lock screen stays lit */
     int off;         /* and until the light goes out over the clock there, 0 for not while it has a cable */
     int lock;        /* which lock screen, 0..FOIL_LOCKS-1; see ui_face.c */
     int face;        /* and which on the tablet once was; now it is how it is put together, see locks.rs */

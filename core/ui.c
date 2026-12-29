@@ -19,7 +19,6 @@
 
 #define REST_AFTER_MS 60000
 #define REST_AFTER_BAT_MS 30000
-#define LOCK_STAY_MS 10000 /* the lock screen, once it woke and nobody goes on */
 #define REST_BRIGHTNESS 12
 
 static const theme_t THEMES[FOIL_THEMES] = {
@@ -825,6 +824,9 @@ static void group_screen(void)
         row_step(l, "Brightness", foil_settings.brightness ? percent : "Auto", ACT(A_BRIGHT, -1), ACT(A_BRIGHT, 1), ACT(A_BRIGHT, 2));
         ui_lead(&foil_icon_clock);
         ui_row(l, "Lock screen", ui_face_name(foil_settings.rest_clock ? foil_settings.lock : -1), ACT(A_REST, 0));
+        snprintf(percent, sizeof percent, ui_word("%d s"), foil_settings.stay);
+        ui_lead(&foil_icon_watch);
+        ui_row(l, "Lock screen time", percent, ACT(A_STAY, 0));
         ui_lead(&foil_icon_spin);
         ui_row(l, "Rotate screen", WAYS[foil_settings.turn & 3], ACT(A_TURN, 1));
     } else if (group == G_SOUND) {
@@ -960,11 +962,11 @@ static void version_screen(void)
         char sub[48];
         snprintf(sub, sizeof sub, "v%s", u.version);
         ui_lead(&foil_icon_down);
-        ui_row(l, "Update", sub, ACT(A_OTA_GO, 0));
+        ui_news_key(ui_row(l, "Update", sub, ACT(A_OTA_GO, 0)));
     } else {
         const char *st = u.checking ? "Checking" : u.ready ? "Up to date" : u.failed ? "Check failed" : FOIL_VERSION;
         ui_lead(&foil_icon_again);
-        ui_row(l, "Updates", st, u.checking ? NULL : ACT(A_OTA_CHECK, 0));
+        ui_news_key(ui_row(l, "Updates", st, u.checking ? NULL : ACT(A_OTA_CHECK, 0)));
     }
     const char *why = u.progress >= 0 || u.checking ? NULL : u.error ? u.error : u.failed ? u.why : NULL;
     if (why) lv_obj_set_style_text_align(ui_text(l, why, &foil_text_20, ui.T->quiet), LV_TEXT_ALIGN_CENTER, 0);
@@ -1128,6 +1130,7 @@ screen_t ui_building(void) { return building; }
 
 static void build(screen_t s)
 {
+    if (s != now) ui_news_shut();
     building = s;
 #ifdef FOIL_TABLET
     const int was_x = ui.page_x;
@@ -1556,6 +1559,14 @@ void ui_do(void *action)
         }
         next_view();
         goto changed;
+    case A_STAY: {
+        static const int16_t STAYS[] = {10, 20, 30, 60};
+        int i = 0;
+        while (i < 4 && STAYS[i] <= foil_settings.stay) i++;
+        foil_settings.stay = STAYS[i % 4];
+        goto changed;
+    }
+    case A_NEWS: ui_news_open(); break;
     case A_TURN:
         if (!ui_wide()) {
             foil_settings.turn = (foil_settings.turn + n) & 3;
@@ -1788,6 +1799,7 @@ void foil_ui_key(foil_key_t key, bool long_press)
         return nap();
     }
     lv_display_trigger_activity(NULL);
+    if (ui_news_shut()) return;
     if (now == S_PLAY) {
         foil_play_pause();
         wanted = S_PAUSE;
@@ -2021,7 +2033,7 @@ void foil_ui_tick(void)
     /* Opened by hand it leads home; the lock screen leads back to where one was. */
     const bool desk = now == S_CLOCK && !choosing && lock_back == S_NONE;
     const bool locked = now == S_CLOCK && !choosing && !desk;
-    const uint32_t after_ms = ui_wide() ? (uint32_t) foil_settings.dark * 60000 : locked ? LOCK_STAY_MS : plugged ? REST_AFTER_MS : REST_AFTER_BAT_MS;
+    const uint32_t after_ms = ui_wide() ? (uint32_t) foil_settings.dark * 60000 : locked ? (uint32_t) foil_settings.stay * 1000 : plugged ? REST_AFTER_MS : REST_AFTER_BAT_MS;
     /* While a song plays the chip stays up and only the glass goes dark. */
     static bool unlit;
     if (!ui_wide() && ui_disc_plays()) {
@@ -2040,13 +2052,12 @@ void foil_ui_tick(void)
 #endif
     if (resting) {
         if (!plugged) return nap();
-        if (rest_lit && lv_tick_elaps(rest_since) > LOCK_STAY_MS) {
+        if (rest_lit && lv_tick_elaps(rest_since) > (uint32_t) foil_settings.stay * 1000) {
             port_brightness(REST_BRIGHTNESS);
             rest_lit = false;
         }
     } else if (after_ms && lv_display_get_inactive_time(NULL) > after_ms) {
-        if (desk && plugged && has_lock()) rest();
-        else nap();
+        nap();
     }
 }
 
@@ -2093,7 +2104,8 @@ static void update_tick(void)
         const char *words = foil_update_settle();
         if (quiet && ui_wide()) quiet = false, rest();
         else if (quiet) nap(); /* what became of it is said to the one who wakes it */
-        if (words && now != S_PLAY) {
+        if (words && !strcmp(words, "The update is in") && ui_news_any()) ui_notice(&foil_icon_check, "The update is in", ui_word("See what's new"), ACT(A_NEWS, 0), CHIME_DONE, false);
+        else if (words && now != S_PLAY) {
             snprintf(message, sizeof message, "%s", ui_word(words));
             if (!strcmp(words, "The update is in")) {
                 passing_until = (lv_tick_get() + PASSING_MS) | 1;

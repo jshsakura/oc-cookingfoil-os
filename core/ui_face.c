@@ -667,7 +667,7 @@ static void on_side(lv_event_t *e)
     ui_do(ACT(A_FACE, p.x < (all.x1 + all.x2) / 2 ? -1 : 1));
 }
 
-/* While choosing: a large key on either side of the glass for the one before and the one after, and below what the
+/* While choosing: a key on either side of the glass for the one before and the one after, and below what the
  * clock carries, and the key that takes it. */
 static void chooser(int kind)
 {
@@ -677,14 +677,13 @@ static void chooser(int kind)
     if (kind >= 0) lv_obj_set_y(f.all, -P(UP[kind]));
     ui_box(ui.root, 0, 344, BASE, BASE - 344, TRACK, 0);
     for (int side = 0; side < 2; side++) {
-        lv_obj_t *turn = ui_box(ui.root, 0, 0, 148, 148, BUTTER, R_PILL);
+        lv_obj_t *turn = ui_box(ui.root, 0, 0, 52, 52, BUTTER, R_PILL);
         ui_press(turn, BUTTER_DOWN, ACT(A_FACE, side ? 1 : -1));
-        lv_obj_set_ext_click_area(turn, P(26));
-        lv_obj_align(turn, LV_ALIGN_CENTER, P(side ? 233 : -233), P(-42));
+        lv_obj_set_ext_click_area(turn, P(40)); /* small to look at, large to hit */
+        lv_obj_align(turn, LV_ALIGN_CENTER, P(side ? 198 : -198), 0);
         lv_obj_t *arrow = ui_icon(turn, &foil_icon_back, INK);
-        lv_image_set_scale(arrow, 448);
         if (side) lv_image_set_rotation(arrow, 1800);
-        lv_obj_align(arrow, LV_ALIGN_CENTER, P(side ? -36 : 36), 0);
+        lv_obj_center(arrow);
     }
     if (kind >= 0) marks(kind);
     lv_obj_t *apply = ui_box(ui.root, 0, 0, 148, 38, BUTTER, R_PILL);

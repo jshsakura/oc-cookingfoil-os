@@ -15,6 +15,7 @@ names="$names|FOIL_KIND_SONG|port_pad_[a-z]+|PORT_PAD_[A-Z]+|UI_PAD_[A-Z]+|UI_CL
 names="$names|LV_SCROLL_SNAP_START|lv_(image_set_rotation|color_hex|font_get_line_height|image_create|image_set_src|image_set_scale|image_get_src_width|image_get_src_height|image_set_inner_align|label_set_text|label_set_long_mode)"
 names="$names|lv_(tick_get|event_get_target|event_get_code|event_get_user_data|indev_active|indev_get_vect|indev_get_point|indev_get_next|indev_get_state|indev_wait_release)"
 names="$names|lv_obj_(update_layout|get_width|get_height|get_coords|invalidate|set_width|set_scroll_dir|set_scrollbar_mode|get_scroll_y|get_scroll_bottom|scroll_to_y|scroll_to_x|scroll_by|set_scroll_snap_x|set_scroll_snap_y|set_style_(text_line_space|pad_bottom))"
+names="$names|ui_news_any"
 names="$names|lv_display_get_(horizontal|vertical)_resolution"
 names="$names|lv_obj_(align|center|set_pos|set_size|set_x|set_height|add_flag|has_flag|remove_flag|add_event_cb|set_ext_click_area|move_to_index|get_index"
 names="$names|delete|get_child|get_child_count|get_parent|get_x_aligned|get_y_aligned|get_style_prop"

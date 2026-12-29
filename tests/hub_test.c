@@ -14,6 +14,7 @@
 
 #include "app.h"
 #include "card.h"
+#include "changes.h"
 #include "hub.h"
 #include "hub_blue.h"
 #include "hub_about.h"
@@ -531,6 +532,12 @@ static void homebrew(void)
     check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 1, "and is searched on the device");
     foil_store_open("w4", "");
     check(foil_store_count() == 5 && asked(&same) == before, "none of which asks the hub");
+
+    foil_change_t news[FOIL_CHANGES];
+    int count;
+    char *said = foil_changes_read(news, &count);
+    check(count == 2 && !strcmp(news[0].version, "1.9") && !strcmp(news[0].text, "가나\n둘째") && !strcmp(news[1].version, "1.8"), "what each version of the firmware brought is kept, without what says nothing");
+    foil_big_free(said);
 
     const int one = find("Snake"), two = find("가나 게임"), firm = find("Firm");
     char file[112];
