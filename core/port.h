@@ -127,6 +127,8 @@ int port_battery(bool *charging);
 /* What the charger does with the cable in. A board that cannot tell says GOING. */
 typedef enum { PORT_CHARGE_NONE, PORT_CHARGE_GOING, PORT_CHARGE_FULL, PORT_CHARGE_PAUSED } port_charge_t;
 port_charge_t port_charge(void);
+/* Why it paused, as the chip says it: for whoever mends it. */
+uint32_t port_charge_code(void);
 /* True while the device runs from a cable, so it need not save the battery. */
 bool port_external_power(void);
 /* Sets the time of day, in seconds since 1970, and keeps it across a restart where the board can. */

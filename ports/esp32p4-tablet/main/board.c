@@ -971,6 +971,7 @@ int port_battery(bool *charging)
     if (charging) *charging = there && foil_cell_charging(&cell);
     return there ? foil_cell_percent(cell.mv) : -1;
 }
+uint32_t port_charge_code(void) { return 0; }
 port_charge_t port_charge(void)
 {
     bool charging = false;

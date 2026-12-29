@@ -89,6 +89,11 @@ static const model_t *model = &MODEL_175C;
 #define AXP_IRQ_STATUS1 0x48
 #define AXP_IRQ_STATUS2 0x49
 #define AXP_PERCENT 0xa4
+#define AXP_IRQ_STATUS3 0x4a
+#define AXP_ADC 0x30
+#define AXP_TS 0x50
+#define AXP_CHARGE_CURRENT 0x62
+#define AXP_CHARGE_VOLTS 0x64
 #define AXP_KEY_SHORT 0x08
 #define AXP_KEY_LONG 0x04
 
@@ -135,13 +140,21 @@ static void power_start(void)
     const i2c_device_config_t dev = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = AXP_ADDR, .scl_speed_hz = 400000};
     ESP_ERROR_CHECK(i2c_master_bus_add_device(i2c, &dev, &axp));
     /* The rails that feed the panel and the touch chip are left as the chip starts them. */
-    axp_write(AXP_GAUGE, axp_read(AXP_GAUGE) | 0x08);
+    /* The maker's own setup says that charging goes wrong on these boards while the pin for a battery's temperature is
+       heeded. The chip still holds back when it gets hot itself. */
+    axp_write(AXP_TS, (axp_read(AXP_TS) & 0xe0) | 0x10);
+    axp_write(AXP_ADC, axp_read(AXP_ADC) & ~0x02);
+    /* 4.2 V, and 300 mA where the chip came with next to nothing. */
+    axp_write(AXP_CHARGE_VOLTS, (axp_read(AXP_CHARGE_VOLTS) & ~0x07) | 0x03);
+    if ((axp_read(AXP_CHARGE_CURRENT) & 0x1f) < 8) axp_write(AXP_CHARGE_CURRENT, (axp_read(AXP_CHARGE_CURRENT) & ~0x1f) | 9);
+    axp_write(AXP_GAUGE, axp_read(AXP_GAUGE) | 0x0a); /* the gauge and the charger */
     axp_write(AXP_IRQ_ENABLE2, axp_read(AXP_IRQ_ENABLE2) | AXP_KEY_SHORT | AXP_KEY_LONG);
     for (uint8_t reg = AXP_IRQ_STATUS1; reg <= AXP_IRQ_STATUS1 + 2; reg++) axp_write(reg, 0xff);
     clock_load();
 }
 
 static foil_charge_t charge;
+static int charge_code; /* what the chip complained of when it last gave up */
 int port_battery(bool *charging)
 {
     static int64_t read_at;
@@ -151,13 +164,27 @@ int port_battery(bool *charging)
         const uint8_t status1 = axp_read(AXP_STATUS1);
         percent = (status1 & 0x08) ? axp_read(AXP_PERCENT) : -1;
         if (percent > 100) percent = 100;
-        foil_charge_saw(&charge, foil_axp_charge(status1, axp_read(AXP_STATUS2)));
+        const uint8_t status2 = axp_read(AXP_STATUS2);
+        foil_charge_saw(&charge, foil_axp_charge(status1, status2));
+        /* A charger that gave up, on its own clock for one, begins anew when it is switched off and on. Once for every cable. */
+        static bool tried;
+        if (charge.is == PORT_CHARGE_NONE) tried = false;
+        if (charge.is == PORT_CHARGE_PAUSED && (status2 & 7) > 4 && !tried) {
+            tried = true;
+            charge_code = axp_read(AXP_IRQ_STATUS1) << 8 | axp_read(AXP_IRQ_STATUS3);
+            const uint8_t on = axp_read(AXP_GAUGE);
+            axp_write(AXP_GAUGE, on & ~0x02);
+            vTaskDelay(pdMS_TO_TICKS(20));
+            axp_write(AXP_GAUGE, on | 0x02);
+            charge.is = PORT_CHARGE_GOING, charge.streak = 0;
+        }
         read_at = now;
     }
     if (charging) *charging = charge.is != PORT_CHARGE_NONE;
     return percent;
 }
 port_charge_t port_charge(void) { return charge.is; }
+uint32_t port_charge_code(void) { return (uint32_t) board_power_raw() << 16 | (uint32_t) charge_code; }
 
 /* What the power chip says, as it says it: status 1 in the high byte, status 2 in the low one. */
 int board_power_raw(void) { return axp_read(AXP_STATUS1) << 8 | axp_read(AXP_STATUS2); }
