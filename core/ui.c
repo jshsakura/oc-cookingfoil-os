@@ -226,7 +226,7 @@ static void status(int y)
     clock_minute = ui_time().tm_min;
     bool charging = false;
     const int battery = ui_battery_now(&charging);
-    if (battery >= 0) ui_battery(row, battery, charging, ui.T->quiet);
+    if (battery >= 0) ui_battery_told(row, battery, charging, ui.T->quiet);
     if (foil_wifi_state() == FOIL_WIFI_UP) ui_icon(row, &foil_icon_wifi, ui.T->quiet); /* asleep it is off, and the mark says so */
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, ui.y + P(y));
 }
@@ -642,7 +642,7 @@ static void hub_update(void)
     lv_obj_clean(hub.state);
     ui_icon(hub.state, up || wait || wifi == FOIL_WIFI_ASLEEP ? &foil_icon_net : &foil_icon_cut, up && !wait ? ui.T->good : ui.T->quiet);
     if (wait) lv_obj_center(ui_icon(lv_obj_get_child(hub.state, 0), &foil_spot_net, BUTTER));
-    if (charge >= 0) ui_battery(hub.state, battery, true, ui.T->quiet); /* only with the cable in; the menu stays bare otherwise */
+    if (charge >= 0) ui_battery_told(hub.state, battery, true, ui.T->quiet); /* only with the cable in; the menu stays bare otherwise */
 }
 
 /* What the menu leads to, in the order it comes with. */
@@ -688,7 +688,7 @@ static void menu(void)
     ui_press(mid, ui.T->line, ACT(A_GO, S_CLOCK));
     hub.time = ui_text(mid, "", &foil_digits_46, ui.T->ink);
     lv_obj_align(hub.time, LV_ALIGN_CENTER, 0, -P(14));
-    hub.state = ui_group(mid, 8);
+    hub.state = ui_group(mid, 4);
     lv_obj_align(hub.state, LV_ALIGN_CENTER, 0, P(32));
     hub.minute = hub.wifi = -1;
     hub.charge = -2;

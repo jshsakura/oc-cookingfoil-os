@@ -307,9 +307,11 @@ lv_obj_t *ui_picture(lv_obj_t *parent, const lv_image_dsc_t *image);
 /* Lays the poster kept under `key` over a tile's letter. False when the device has none. */
 bool ui_tile_art(lv_obj_t *tile, const char *key);
 uint32_t ui_tile_color(const char *name);
-/* True when the cable came or went, or the charger paused, since the battery was last drawn. */
+/* True when the cable came or went, the charger paused or the number changed, since the battery was last drawn. */
 bool ui_battery_stale(void);
 lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t color);
+/* The same with the number beside it, where there is room. */
+void ui_battery_told(lv_obj_t *row, int percent, bool charging, uint32_t color);
 /* The ring on the rim. `percent` from 0 to 100, or -1 for one that keeps turning. */
 lv_obj_t *ui_rim(int percent);
 lv_obj_t *ui_spinner(int x, int y, int size);
