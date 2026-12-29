@@ -32,6 +32,8 @@
 struct foil_entry {
     foil_store_item_t item;
     int likes, day; /* homebrew only, to put it in order */
+    int turn;       /* of the library, at which `newer` was found out */
+    bool newer;
 };
 
 /* ------------------------------------------------------------------ the store */
@@ -607,6 +609,22 @@ static void note_speed(const char *what, uint32_t size, int64_t all_us, int64_t 
     fclose(f);
 }
 
+/* An app that is here is brought up to date where it is; anything else goes where the owner wants it. */
+static bool on_card(const foil_store_item_t *item)
+{
+    char path[340];
+    struct stat st;
+    for (int card = 0; card < 2 && item->kind == FOIL_KIND_HOMEBREW; card++) {
+        const char *home = foil_games_home(card);
+        snprintf(path, sizeof path, "%s/games/%s", home ? home : "/gone", item->file);
+        if (stat(path, &st) == 0) return card != 0;
+    }
+    return foil_settings.place == 2;
+}
+
+/* The sum of an app as it came, so that a newer one is known by it. */
+static void sum_path(const char *file, char *out, size_t size) { snprintf(out, size, "%s/info/%s.sum", port_data_dir(), file); }
+
 static bool stop_fetch(void *ctx)
 {
     fetch_t *f = ctx;
@@ -627,7 +645,7 @@ static void fetch(void)
     const bool song = e.item.kind == FOIL_KIND_SONG, app = song || e.item.kind == FOIL_KIND_HOMEBREW;
     const char *const folder = song ? "music" : "games";
     snprintf(path, sizeof path, app ? "/api/homebrew/%s/download" : "/api/retro/games/%s/rom", e.item.id);
-    const bool card = foil_settings.place == 2;
+    const bool card = on_card(&e.item);
     const char *home = foil_games_home(card);
     snprintf(game, sizeof game, "%s/%s", home ? home : "/gone", folder);
     if (song && home) mkdir(game, 0777);
@@ -665,7 +683,15 @@ static void fetch(void)
         if (!song) foil_write_file(side, e.item.name, strlen(e.item.name));
         remove(game);
         done = rename(part, game) == 0;
-        if (!done) remove(side);
+        struct stat st;
+        if (!done && stat(game, &st) != 0) remove(side);
+        if (done && e.item.kind == FOIL_KIND_HOMEBREW) {
+            char kept[260];
+            snprintf(kept, sizeof kept, "%s/info", port_data_dir());
+            mkdir(kept, 0777); /* the first time there is none */
+            sum_path(e.item.file, kept, sizeof kept);
+            foil_write_file(kept, e.item.sha, sizeof e.item.sha);
+        }
     }
     if (!done || cancelled) remove(part);
     else {
@@ -911,22 +937,81 @@ bool foil_song_path(const char *file, char *out, size_t size)
     return false;
 }
 
+/* Another size says it at once. The same size and no sum kept, as for one that was put in by hand, passes for the same. */
+static bool is_newer(const foil_store_item_t *item, uint32_t size)
+{
+    if (item->kind != FOIL_KIND_HOMEBREW) return false;
+    if (size != item->size) return true;
+    char path[260];
+    uint8_t sum[32];
+    sum_path(item->file, path, sizeof path);
+    FILE *f = fopen(path, "rb");
+    const bool known = f && fread(sum, sizeof sum, 1, f) == 1;
+    if (f) fclose(f);
+    return known && memcmp(sum, item->sha, sizeof sum) != 0;
+}
+
+int foil_store_find(const char *file)
+{
+    int at = -1;
+    lock();
+    for (int i = 0; i < net.count && at < 0; i++) if (!strcasecmp(net.entries[i].item.file, file)) at = i;
+    unlock();
+    return at;
+}
+
+int foil_store_next_newer(int from)
+{
+    const int count = foil_store_count();
+    for (int i = from; i < count; i++) {
+        const foil_store_item_t *item = foil_store_item(i);
+        if (item && item->newer) return i;
+    }
+    return -1;
+}
+
+bool foil_store_app_newer(const char *file)
+{
+    kept_head_t head;
+    bool newer = false;
+    struct foil_entry *apps = kept_list(HOMEBREW, FOIL_BY_NAME, &head);
+    for (int i = 0; apps && i < head.count; i++) {
+        if (strcasecmp(apps[i].item.file, file)) continue;
+        for (int k = 0; k < foil_game_count; k++) if (!strcasecmp(foil_games[k].file, file)) newer = is_newer(&apps[i].item, foil_games[k].size);
+    }
+    free(apps);
+    return newer;
+}
+
 const foil_store_item_t *foil_store_item(int index)
 {
     static foil_store_item_t out;
     char file[112];
+    int turn = 0;
+    bool newer = false;
     lock();
     const bool there = index >= 0 && index < net.count;
     if (there) {
         out = net.entries[index].item;
         memcpy(file, net.entries[index].item.file, sizeof file);
+        turn = net.entries[index].turn;
+        newer = net.entries[index].newer;
     }
     unlock();
     if (!there) return NULL;
     /* The library belongs to the interface's thread, which is the one calling. FAT ignores case. */
-    out.have = false;
+    out.have = out.newer = false;
     for (int i = 0; i < foil_game_count; i++) {
-        if (!strcasecmp(foil_games[i].file, file)) out.have = true;
+        if (strcasecmp(foil_games[i].file, file)) continue;
+        out.have = true;
+        /* A page asks many times over, and the answer lies in a file: it stands until the library is looked through again. */
+        if (turn != foil_library_turn) {
+            newer = is_newer(&out, foil_games[i].size);
+            lock();
+            if (index < net.count && !strcmp(net.entries[index].item.file, file)) net.entries[index].turn = foil_library_turn, net.entries[index].newer = newer;
+            unlock();
+        }
+        out.newer = newer;
     }
     if (out.kind == FOIL_KIND_SONG) out.have = foil_song_path(file, NULL, 0);
     return &out;
@@ -935,7 +1020,8 @@ const foil_store_item_t *foil_store_item(int index)
 bool foil_store_get(int index)
 {
     uint64_t total = 0, free_bytes = 0;
-    const bool card = foil_settings.place == 2, there = !card || port_card_dir();
+    const foil_store_item_t *item = foil_store_item(index);
+    const bool card = item ? on_card(item) : foil_settings.place == 2, there = !card || port_card_dir();
     if (card) port_card_usage(&total, &free_bytes);
     else port_storage_usage(&total, &free_bytes);
     foil_net_use();

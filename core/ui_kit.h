@@ -73,7 +73,9 @@ enum {
     A_SPOT, A_SPOT_USE, A_SPOT_DROP, A_EFFECTS, A_NOTICE, A_CHARGE, A_CORES, A_SONG, A_ARRANGE,
     A_OWN, /* the picture of the own lock screen: 0 the next one, 1 the page that takes them from a phone, 2 it goes */
     A_NEWS, A_STAY,
+    A_UPGRADE, /* an app of the library to the newest there is, or UI_ALL_APPS */
 };
+enum { UI_ALL_APPS = 9999 };
 #define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
 
 typedef struct {
@@ -408,6 +410,11 @@ bool ui_game_drop(int index, bool saves);
 /* The page of one game (ui_game.c): of the library, or of the store. `armed` is the one about to be deleted. */
 void ui_detail_screen(int index, int armed);
 void ui_item_pick(int index);
+/* Starts to get an item of the store. A game that waits, paused, is let go before its file is another. */
+bool ui_item_get(int index);
+/* One after another, from ui_net_tick() on, until none is left or one does not come. */
+void ui_upgrade(int game);
+void ui_upgrade_stop(void);
 void ui_item_screen(int armed);
 /* True when something the page shows has changed. */
 bool ui_game_stale(void);

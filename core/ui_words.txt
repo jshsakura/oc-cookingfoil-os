@@ -916,3 +916,5 @@
 "Facts" "정보"
 "Fun" "놀이"
 "Yes, delete" "정말 삭제"
+"Update all apps" "모두 업데이트"
+"All apps are up to date" "앱이 모두 최신입니다"

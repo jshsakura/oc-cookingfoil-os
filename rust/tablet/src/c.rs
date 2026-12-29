@@ -494,6 +494,7 @@ pub struct foil_store_item_t {
     pub file: [core::ffi::c_char; 112usize],
     pub size: u32,
     pub have: bool,
+    pub newer: bool,
     pub year: u16,
     pub players: u8,
     pub rating: u8,
@@ -764,6 +765,8 @@ pub const A_ARRANGE: _bindgen_ty_19 = 58;
 pub const A_OWN: _bindgen_ty_19 = 59;
 pub const A_NEWS: _bindgen_ty_19 = 60;
 pub const A_STAY: _bindgen_ty_19 = 61;
+pub const A_UPGRADE: _bindgen_ty_19 = 62;
+pub const UI_ALL_APPS: i32 = 9999;
 pub type _bindgen_ty_19 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -1145,6 +1148,8 @@ unsafe extern "C" {
     pub fn foil_store_count() -> core::ffi::c_int;
     pub fn foil_store_item(index: core::ffi::c_int) -> *const foil_store_item_t;
     pub fn foil_store_getting() -> core::ffi::c_int;
+    pub fn foil_store_next_newer(from: core::ffi::c_int) -> core::ffi::c_int;
+    pub fn foil_store_app_newer(file: *const core::ffi::c_char) -> bool;
     pub fn foil_store_progress() -> core::ffi::c_int;
     pub fn foil_row_want(row: foil_row_t);
     pub fn foil_row_count(row: foil_row_t) -> core::ffi::c_int;

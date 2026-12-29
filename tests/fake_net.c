@@ -37,8 +37,8 @@ static foil_store_item_t items[] = {
 #else
     {.id = "1", .name = "Libbet and the Magic Floor", .system = "gb", .file = "libbet.gb", .size = 131072, .have = true},
     {.id = "2", .name = "우주 고양이 대모험 디럭스 에디션 (한글 v2)", .system = "gb", .file = "cat.gb", .size = 1048576},
-    {.id = "3", .name = "µCity", .system = "gb", .file = "ucity.gbc", .size = 262144}, {.id = "4", .name = "2048", .system = "gb", .file = "2048.gb", .size = 20480, .have = true},
-    {.id = "5", .name = "Dangerous Dave Revival", .system = "gb", .file = "dave.gb", .size = 61440},
+    {.id = "3", .name = "µCity", .system = "gb", .file = "ucity.gbc", .size = 262144, .have = true, .newer = true}, {.id = "4", .name = "2048", .system = "gb", .file = "2048.gb", .size = 20480, .have = true},
+    {.id = "5", .name = "Dangerous Dave Revival", .system = "gb", .file = "dave.gb", .size = 61440, .have = true, .newer = true},
     {.id = "6", .name = "TamaTest", .system = "w4", .file = "tama.bin", .size = 3145728, .kind = FOIL_KIND_FIRMWARE},
     {.id = "7", .name = "We Own The Night", .system = "music", .file = "night.opus", .size = 756000, .have = true, .kind = FOIL_KIND_SONG},
     {.id = "8", .name = "창가의 고양이", .system = "music", .file = "window.opus", .size = 640000, .kind = FOIL_KIND_SONG},
@@ -131,12 +131,29 @@ foil_store_state_t foil_store_state(void) { return mode() >= 6 ? FOIL_STORE_READ
 int foil_store_count(void) { int n = 0; for (int i = 0; i < ITEMS && mode() >= 6; i++) n += shown(i); return n; }
 const foil_store_item_t *foil_store_item(int index) { for (int i = 0; i < ITEMS; i++) if (shown(i) && index-- == 0) return &items[i]; return NULL; }
 bool foil_song_path(const char *file, char *out, size_t size) { (void) out, (void) size; return strstr(file, ".opus") != NULL; }
-bool foil_store_get(int i) { (void) i; return false; }
-int foil_store_getting(void) { return mode() == 7 ? 1 : -1; }
+/* What is newer comes in half a second. */
+static int getting = -1, came;
+static uint32_t get_began;
+bool foil_store_get(int i)
+{
+    const foil_store_item_t *item = foil_store_item(i);
+    if (getting >= 0 || !item || !item->newer) return false;
+    printf("GET %s\n", item->file);
+    getting = i, get_began = lv_tick_get();
+    return true;
+}
+int foil_store_find(const char *file) { for (int i = 0; i < foil_store_count(); i++) if (!strcmp(foil_store_item(i)->file, file)) return i; return -1; }
+int foil_store_next_newer(int from) { for (int i = from; i < foil_store_count(); i++) if (foil_store_item(i)->newer) return i; return -1; }
+bool foil_store_app_newer(const char *file) { (void) file; return getenv("FOIL_FAKE_NEWAPP") != NULL; }
+int foil_store_getting(void)
+{
+    if (getting >= 0 && lv_tick_elaps(get_began) > 500) ((foil_store_item_t *) foil_store_item(getting))->newer = false, getting = -1, came++;
+    return mode() == 7 ? 1 : getting;
+}
 int foil_store_progress(void) { return 62; }
-void foil_store_cancel(void) {}
+void foil_store_cancel(void) { getting = -1; }
 /* FOIL_FAKE_CAME names the file of a game that comes a moment after the start. */
-int foil_store_arrivals(void) { static int asked; return getenv("FOIL_FAKE_CAME") && ++asked > 20; }
+int foil_store_arrivals(void) { static int asked; return came + (getenv("FOIL_FAKE_CAME") && ++asked > 20); }
 #include "hub_about.h"
 static bool told;
 void foil_about_open(const char *file, const char *id, const char *name) { (void) id, (void) name; told = !USUAL || !strcmp(file, "libbet.gb"); }

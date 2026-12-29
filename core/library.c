@@ -240,6 +240,8 @@ bool foil_library_remove(int index, bool saves)
     remove(side);
     snprintf(side, sizeof side, "%s/info/%s.json", port_data_dir(), foil_games[index].file);
     remove(side);
+    snprintf(side, sizeof side, "%s/info/%s.sum", port_data_dir(), foil_games[index].file);
+    remove(side);
     const bool ok = remove(path) == 0;
     if (ok) foil_conf_forget(foil_games[index].file);
     foil_save_path(&foil_games[index], path, sizeof path);
