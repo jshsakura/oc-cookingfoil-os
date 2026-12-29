@@ -699,6 +699,7 @@ pub const S_PLACE: screen_t = 24;
 pub const S_SPOTS: screen_t = 25;
 pub const S_SPOT: screen_t = 26;
 pub const S_GROUP: screen_t = 27;
+pub const S_SEND: screen_t = 28;
 pub type screen_t = core::ffi::c_uint;
 pub const A_GO: _bindgen_ty_19 = 0;
 pub const A_PICK: _bindgen_ty_19 = 1;
@@ -759,6 +760,7 @@ pub const A_CHARGE: _bindgen_ty_19 = 55;
 pub const A_CORES: _bindgen_ty_19 = 56;
 pub const A_SONG: _bindgen_ty_19 = 57;
 pub const A_ARRANGE: _bindgen_ty_19 = 58;
+pub const A_OWN: _bindgen_ty_19 = 59;
 pub type _bindgen_ty_19 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -1261,6 +1263,7 @@ unsafe extern "C" {
     pub fn foil_share_is_open() -> bool;
     pub fn foil_share_address() -> *const core::ffi::c_char;
     pub fn foil_share_count() -> core::ffi::c_int;
+    pub fn foil_share_last() -> *const core::ffi::c_char;
     pub static mut foil_settings: foil_settings_t;
     pub fn foil_settings_save();
     pub static mut foil_games: [foil_game_t; 96usize];
