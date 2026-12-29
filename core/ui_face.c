@@ -47,7 +47,7 @@ static lv_obj_t *state_row(uint32_t ink)
     bool charging = false;
     const int battery = ui_battery_now(&charging);
     lv_obj_t *row = ui_group(f.all, 10);
-    if (battery >= 0) ui_battery(row, battery, charging, ink);
+    if (battery >= 0) ui_battery_told(row, battery, charging, ink);
     if (foil_blue_known() || foil_blue_state() == FOIL_BLUE_PAIRING || foil_blue_state() == FOIL_BLUE_ASKING) ui_icon(row, &foil_icon_blue, ink);
     if (foil_wifi_state() == FOIL_WIFI_UP) ui_icon(row, &foil_icon_wifi, ink);
     return row;

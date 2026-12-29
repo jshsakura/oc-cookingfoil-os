@@ -690,9 +690,11 @@ bool ui_tile_art(lv_obj_t *tile, const char *key)
 }
 
 static port_charge_t battery_shown; /* what the last one drawn said of the charger */
+static int battery_number;
 bool ui_battery_stale(void)
 {
-    return ui_charge() != battery_shown;
+    bool charging = false;
+    return ui_charge() != battery_shown || ui_battery_now(&charging) != battery_number;
 }
 
 static void breathe(void *fill, int32_t opa) { lv_obj_set_style_bg_opa(fill, (lv_opa_t) opa, 0); }
@@ -705,6 +707,7 @@ lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t colo
     lv_obj_set_style_border_width(body, 2, 0);
     lv_obj_set_style_border_color(body, C(color), 0);
     const int room = P(34) - 8, wide = percent <= 0 ? 0 : room * (percent > 100 ? 100 : percent) / 100;
+    battery_number = percent;
     const port_charge_t is = battery_shown = charging ? ui_charge() : PORT_CHARGE_NONE;
     const bool paused = is == PORT_CHARGE_PAUSED;
     lv_obj_t *fill = ui_box(body, 0, 0, 1, 1, charging && !paused ? COMING : percent <= 15 ? ALERT : percent <= 30 ? LOW : color, 3);
@@ -732,6 +735,14 @@ lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t colo
         lv_anim_start(&a);
     }
     return g;
+}
+
+void ui_battery_told(lv_obj_t *row, int percent, bool charging, uint32_t color)
+{
+    char words[8];
+    snprintf(words, sizeof words, "%d%%", percent);
+    ui_battery(row, percent, charging, color);
+    if (!ui_wide()) ui_text(row, words, &foil_text_20, color);
 }
 
 static void turn(void *arc, int32_t angle) { lv_arc_set_rotation(arc, angle); }
