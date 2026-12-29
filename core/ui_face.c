@@ -23,7 +23,7 @@
 /* Kept by number in the settings. */
 enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR, F_ART };
 static const char *const NAMES[FOIL_LOCKS] = {"Digits", "hiphop", "Hands", "Weather clock", "Tall digits", "Orbit", "Hourly sky", "Air",
-    "Orb radar", "Light core", "Energy cells", "Sonar", "Old radar", "Ancient stone", "Toy capsule", "Cockpit", "Compass", "Tracking scope", "Mini map", "Cassette", "Turntable"};
+    "Orb radar", "Light core", "Energy cells", "Sonar", "Old radar", "Ancient stone", "Toy capsule", "Cockpit", "Compass", "Tracking scope", "Mini map", "Cassette", "Turntable", "Silver medal"};
 static const char *const DAYS[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
 /* What changes with the minute. Whatever a face does not have stays NULL. */
@@ -366,7 +366,7 @@ static void face_art(int kind)
         [ART_CAPSULE] = {62, 0, 118, INK, INK, 0x55555c}, [ART_PLANE] = {74, -86, 126, 0xffffff, 0xffe27a, 0xffffff},
         [ART_COMPASS] = {40, 92, 134, PALE, 0xffd98a, 0xd8c8a0}, [ART_SCOPE] = {84, 84, 146, PALE, 0xffbe4a, QUIET},
         [ART_MAP] = {62, 100, 144, PALE, 0x7cc4ff, QUIET}, [ART_TAPE] = {74, -72, 174, 0x32323c, 0xd8583c, PALE},
-        [ART_RECORD] = {62, -10, 38, 0x32323c, 0xc86a10, 0x55555c}};
+        [ART_RECORD] = {62, -10, 38, 0x32323c, 0xc86a10, 0x55555c}, [ART_MEDAL] = {40, 134, 170, 0xffffff, 0xffffff, 0xf0f2f6}};
     if (!ui_art_begin(f.all, kind, f.resting)) return face_digits();
     at(time_row(ON[kind].size, ON[kind].ink, ON[kind].second), 0, ON[kind].y);
     const bool narrow = kind == ART_CORE || kind == ART_SONAR || kind == ART_RECORD;
@@ -476,7 +476,7 @@ static void chooser(int kind)
 {
     /* The keys lie on a ground of their own, and the clock moves up so that its date stays in sight. */
     static const uint8_t UP[FOIL_LOCKS] = {[F_DIGITS] = 22, [F_HANDS] = 24, [F_WEATHER] = 50, [F_TOWER] = 52, [F_ORBIT] = 62, [F_HOURS] = 59, [F_AIR] = 44,
-        [F_ART + ART_ORBS] = 40, [F_ART + ART_CAPSULE] = 28, [F_ART + ART_PLANE] = 36, [F_ART + ART_TAPE] = 84, [F_ART + ART_SCOPE] = 70, [F_ART + ART_MAP] = 60, [F_ART + ART_COMPASS] = 60};
+        [F_ART + ART_ORBS] = 40, [F_ART + ART_CAPSULE] = 28, [F_ART + ART_PLANE] = 36, [F_ART + ART_TAPE] = 84, [F_ART + ART_MEDAL] = 74, [F_ART + ART_SCOPE] = 70, [F_ART + ART_MAP] = 60, [F_ART + ART_COMPASS] = 60};
     if (kind >= 0) lv_obj_set_y(f.all, -P(UP[kind]));
     ui_box(ui.root, 0, 352, BASE, BASE - 352, TRACK, 0);
     for (int side = 0; side < 2; side++) {
