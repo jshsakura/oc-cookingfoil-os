@@ -62,7 +62,8 @@
 
 static QueueHandle_t lines;
 
-/* A file into games/, or a console into its own folder. The sender waits for every PUT line, so nothing outruns the port. */
+/* A file into games/, or a console into its own folder. The sender waits for every PUT line, so nothing outruns the port.
+ * Bytes are missed now and then while the flash is written. Such a piece is asked for once more, by its same place. */
 static void take_file(const char *line, bool console)
 {
     unsigned size = 0, want = 0;
@@ -85,14 +86,18 @@ static void take_file(const char *line, bool console)
     }
     uint32_t crc = 0;
     unsigned got = 0;
+    int missed = 0;
     bool good = true;
     while (good && got < size) {
         printf("PUT %u\n", got);
         const unsigned n = size - got < sizeof piece ? size - got : sizeof piece;
-        for (unsigned have = 0; good && have < n;) {
-            const int r = uart_read_bytes(LINE_UART, piece + have, n - have, pdMS_TO_TICKS(3000));
-            good = r > 0;
-            if (good) have += (unsigned) r;
+        unsigned have = 0;
+        for (int r = 1; r > 0 && have < n; have += r > 0 ? (unsigned) r : 0)
+            r = uart_read_bytes(LINE_UART, piece + have, n - have, pdMS_TO_TICKS(1000));
+        if (have < n) {
+            uart_flush_input(LINE_UART);
+            good = ++missed < 50;
+            continue;
         }
         good = good && fwrite(piece, 1, n, f) == n;
         crc = esp_rom_crc32_le(crc, piece, n);

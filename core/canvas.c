@@ -326,22 +326,24 @@ struct foil_letters {
     uint8_t *data;
     const letter_t *letter;
     int count, height;
+    bool is_fine; /* sixteen steps of ink instead of four */
 };
 
 foil_letters_t *foil_letters_open(uint8_t *data, size_t size)
 {
     foil_letters_t *f = NULL;
     uint16_t head[2];
-    if (size >= 8 && memcmp(data, "TFN1", 4) == 0) {
+    const bool is_fine = size >= 8 && memcmp(data, "TFN2", 4) == 0;
+    if (is_fine || (size >= 8 && memcmp(data, "TFN1", 4) == 0)) {
         memcpy(head, data + 4, sizeof head);
         const letter_t *l = (const void *) (data + 8);
         bool sound = head[0] && 8 + head[0] * sizeof *l <= size;
         for (int i = 0; sound && i < head[0]; i++) {
-            const size_t bytes = (l[i].w * l[i].h + 3u) / 4;
+            const size_t dots = l[i].w * l[i].h, bytes = is_fine ? (dots + 1) / 2 : (dots + 3) / 4;
             sound = l[i].at <= size && bytes <= size - l[i].at && (!i || l[i].code > l[i - 1].code);
         }
         if (sound && (f = foil_big_alloc(sizeof *f)) != NULL) {
-            *f = (foil_letters_t){.data = data, .letter = l, .count = head[0], .height = head[1]};
+            *f = (foil_letters_t){.data = data, .letter = l, .count = head[0], .height = head[1], .is_fine = is_fine};
             return f;
         }
     }
@@ -408,7 +410,7 @@ void foil_canvas_text(const foil_canvas_t *c, const foil_letters_t *f, const cha
         if (l && at < c->x1 && y < c->y1) {
             const uint8_t *bits = f->data + l->at;
             for (int i = 0, n = l->w * l->h; i < n; i++) {
-                const int a = alpha[bits[i >> 2] >> ((i & 3) * 2) & 3];
+                const int a = f->is_fine ? (bits[i >> 1] >> ((i & 1) * 4) & 15) * 17 : alpha[bits[i >> 2] >> ((i & 3) * 2) & 3];
                 if (a) patch(c, at + (l->x + i % l->w) * scale, y + (l->y + i / l->w) * scale, scale, scale, (ink_t){color, (uint8_t) a, 0});
             }
         }

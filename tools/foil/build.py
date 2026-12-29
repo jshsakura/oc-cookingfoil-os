@@ -4,7 +4,8 @@
 The folder holds foil.json:
   sources   C or C++ files of the program
   flags     extra flags for the compiler (optional)
-  letters   {name: {size, text (more letters to bake), font}}   every letter in the sources is baked
+  letters   {name: {size, text (more letters to bake), font, fine}}   every letter in the sources is baked
+            fine: smooth edges, for system 0.2.49 and later; tight: takes so many hundredths of the size off each step
   pictures  {name: {file, cell: [w, h], count, colors}}          a sheet cut left to right, top to bottom
   pieces    {name: file}   as they are: a wave (16 kHz mono IMA ADPCM), a .tpr.z, any data
 Paths are from the folder. ~ works.
@@ -43,11 +44,17 @@ def program(folder, spec):
         return out.read_bytes()
 
 
+def baked(spec, sources):
+    words = spec.get("text", "") + "".join("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', s)) for s in sources)
+    return sorted({ord(c) for c in words if ord(c) > 126} | set(range(32, 127)))
+
+
 def letters(folder, spec, sources):
     from PIL import Image, ImageDraw, ImageFont
+    if spec.get("fine"):
+        return fine_letters(folder, spec, sources)
     font = ImageFont.truetype(str(path(folder, spec["font"]) if "font" in spec else FONT), spec["size"])
-    words = spec.get("text", "") + "".join("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', s)) for s in sources)
-    codes = sorted({ord(c) for c in words if ord(c) > 126} | set(range(32, 127)))
+    codes = baked(spec, sources)
     up, down = font.getmetrics()
     table, shapes, at = b"", b"", 8 + 16 * len(codes)
     for code in codes:
@@ -64,6 +71,31 @@ def letters(folder, spec, sources):
         shapes += bits
         at += len(bits)
     return struct.pack("<4sHH", b"TFN1", len(codes), up + down) + table + shapes
+
+
+def fine_letters(folder, spec, sources):
+    """Drawn eight times as large and brought down, so no stroke is pushed onto the dots, in sixteen steps of ink."""
+    from PIL import Image, ImageDraw, ImageFont
+    big, size = 8, spec["size"]
+    font = ImageFont.truetype(str(path(folder, spec["font"]) if "font" in spec else FONT), size * big)
+    codes = baked(spec, sources)
+    table, shapes, at = b"", b"", 8 + 16 * len(codes)
+    for code in codes:
+        c = chr(code)
+        x0, y0, x1, y1 = font.getbbox(c)
+        x0, y0, x1, y1 = x0 // big, y0 // big, -(-x1 // big), -(-y1 // big)
+        w, h = (x1 - x0, y1 - y0) if c.strip() else (0, 0)
+        bits = bytearray((w * h + 1) // 2)
+        if bits:
+            im = Image.new("L", (w * big, h * big))
+            ImageDraw.Draw(im).text((-x0 * big, -y0 * big), c, 255, font=font)
+            for i, v in enumerate(im.resize((w, h), Image.BOX).tobytes()):
+                bits[i >> 1] |= ((v + 8) // 17) << ((i & 1) * 4)
+        step = round(font.getlength(c) / big - size * spec.get("tight", 0) / 100)
+        table += struct.pack("<IIBBbbB3x", code, at, w, h, x0, y0, step)
+        shapes += bits
+        at += len(bits)
+    return struct.pack("<4sHH", b"TFN2", len(codes), round(sum(font.getmetrics()) / big)) + table + shapes
 
 
 def row(r):
