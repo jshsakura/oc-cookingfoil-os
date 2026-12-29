@@ -96,10 +96,10 @@ impl Over<'_> {
             }
         }
     }
-    fn stroke(&mut self, (ax, ay): (f32, f32), (bx, by): (f32, f32), wide: f32, rgb: u32) {
+    fn stroke(&mut self, (ax, ay): (f32, f32), (bx, by): (f32, f32), wide: f32, rgb: u32, much: f32) {
         let (dx, dy, r) = (bx - ax, by - ay, wide / 2.0);
         let long = (dx * dx + dy * dy).max(0.001);
-        self.shape((ax.min(bx) - r, ay.min(by) - r, ax.max(bx) + r, ay.max(by) + r), rgb, 1.0, |x, y| {
+        self.shape((ax.min(bx) - r, ay.min(by) - r, ax.max(bx) + r, ay.max(by) + r), rgb, much, |x, y| {
             let t = (((x - ax) * dx + (y - ay) * dy) / long).clamp(0.0, 1.0);
             let (ox, oy) = (x - ax - t * dx, y - ay - t * dy);
             root(ox * ox + oy * oy) - r
@@ -109,30 +109,34 @@ impl Over<'_> {
         self.shape((x - r, y - r, x + r, y + r), rgb, much, |px, py| root((px - x) * (px - x) + (py - y) * (py - y)) - r);
     }
 
-    /// Hands over marks; `second` where that is to be seen.
+    /// What moves over a dial whose figures are there already, and the minutes round it; `second` where that is to be seen.
     pub fn dial(&mut self, (x, y, w, h): Place, (hour, minute, second): (u32, u32, Option<u32>), inks: Inks) {
         let (cx, cy, r) = (x + w / 2.0, y + h / 2.0, w.min(h) / 2.0 - 1.0);
-        let at = |turn: f32, far: f32| (cx + far * sin(turn), cy - far * cos(turn));
+        let at = |turn: f32, far: f32| (cx + r * far * sin(turn), cy - r * far * cos(turn));
         for i in 0..60 {
             let turn = i as f32 * 6.0;
-            if i % 15 == 0 {
-                self.stroke(at(turn, r * 0.82), at(turn, r * 0.95), r * 0.045, inks.hour);
-            } else if i % 5 == 0 {
-                self.stroke(at(turn, r * 0.88), at(turn, r * 0.955), r * 0.03, inks.quiet);
+            if i % 5 == 0 {
+                self.stroke(at(turn, 0.885), at(turn, 0.945), r * 0.018, inks.hour, 1.0);
             } else {
-                self.disc(at(turn, r * 0.955), r * 0.011, inks.quiet, 0.8);
+                self.stroke(at(turn, 0.92), at(turn, 0.945), r * 0.009, inks.quiet, 0.55);
             }
         }
         let minutes = minute as f32 * 6.0;
         let hours = (hour % 12) as f32 * 30.0 + minute as f32 * 0.5;
-        self.stroke(at(hours + 180.0, r * 0.10), at(hours, r * 0.50), r * 0.075, inks.hour);
-        self.stroke(at(minutes + 180.0, r * 0.12), at(minutes, r * 0.76), r * 0.05, inks.minute);
+        // Broad blades on thin stems; under each lies its shade.
+        for (turn, far, wide) in [(hours, 0.50, 0.070), (minutes, 0.80, 0.052)] {
+            let low = |(x, y): (f32, f32)| (x, y + r * 0.018);
+            self.stroke(low(at(turn, 0.15)), low(at(turn, far)), r * (wide + 0.012), 0, 0.35);
+            self.stroke((cx, cy), at(turn, 0.16), r * 0.022, inks.hour, 1.0);
+            self.stroke(at(turn, 0.15), at(turn, far), r * wide, inks.hour, 1.0);
+        }
+        self.disc((cx, cy), r * 0.040, inks.hour, 1.0);
         if let Some(second) = second {
             let turn = second as f32 * 6.0;
-            self.stroke(at(turn + 180.0, r * 0.18), at(turn, r * 0.84), r * 0.016, 0xff5a4d);
+            self.stroke(at(turn + 180.0, 0.17), at(turn, 0.88), r * 0.012, inks.minute, 1.0);
         }
-        self.disc((cx, cy), r * 0.055, inks.minute, 1.0);
-        self.disc((cx, cy), r * 0.022, 0x16161a, 1.0);
+        self.disc((cx, cy), r * 0.028, inks.minute, 1.0);
+        self.disc((cx, cy), r * 0.010, 0x16161a, 1.0);
     }
 
     /// Bars that light up, those that do not faintly there. `digits` may have a ':'.
@@ -207,7 +211,7 @@ impl Over<'_> {
         let dot = |turn: f32| (cx + r * 0.95 * sin(turn), cy - r * 0.95 * cos(turn));
         for i in 0..60 {
             let gone = i <= minute;
-            self.stroke((cx + r * 0.90 * sin(i as f32 * 6.0), cy - r * 0.90 * cos(i as f32 * 6.0)), (cx + r * sin(i as f32 * 6.0), cy - r * cos(i as f32 * 6.0)), r * 0.028, if gone { inks.minute } else { inks.quiet });
+            self.stroke((cx + r * 0.90 * sin(i as f32 * 6.0), cy - r * 0.90 * cos(i as f32 * 6.0)), (cx + r * sin(i as f32 * 6.0), cy - r * cos(i as f32 * 6.0)), r * 0.028, if gone { inks.minute } else { inks.quiet }, 1.0);
         }
         self.disc(dot(minute as f32 * 6.0), r * 0.055, inks.hour, 1.0);
     }

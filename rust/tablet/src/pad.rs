@@ -21,7 +21,7 @@ fn key(n: u32) -> Action {
 #[no_mangle]
 unsafe extern "C" fn ui_tab_pad() {
     page_stage();
-    parts::page(c"Game pad", None);
+    parts::page(c"Bluetooth", None);
     let (t, b) = (theme(), parts::body());
     let state = port_pad_state();
     let known = port_pad_name();
@@ -58,7 +58,7 @@ unsafe extern "C" fn ui_tab_pad() {
         PORT_PAD_JOINING => c"Keep the pad close",
         PORT_PAD_ON => c"The arrows move, the lower button presses, the right one goes back",
         _ if has_known => c"Press the button that turns the pad on",
-        _ => c"Pads with Bluetooth LE work, such as Xbox Wireless",
+        _ => c"For pads with Bluetooth LE, such as those of Xbox Series.\nPlayStation and Switch pads speak another Bluetooth",
     };
     let l = b.text(words, plain(), t.quiet);
     lv_obj_set_width(l.0, stage().page_w - 2 * EDGE - 60);

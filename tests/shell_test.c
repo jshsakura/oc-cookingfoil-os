@@ -25,6 +25,7 @@ static char heard[16384];
 static int heard_size;
 
 const char *port_data_dir(void) { return data; }
+void port_random(void *out, size_t size) { for (size_t i = 0; i < size; i++) ((uint8_t *) out)[i] = (uint8_t) (i * 7 + 1); }
 
 static void yes(const char *what, bool right)
 {

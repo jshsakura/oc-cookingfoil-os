@@ -1242,6 +1242,31 @@ static lv_obj_t *show_pixels(lv_obj_t *parent, const uint16_t *pixels, int w, in
     return o;
 }
 
+static void draw_tail(lv_event_t *e)
+{
+    lv_area_t box;
+    lv_obj_t *o = lv_event_get_target(e);
+    lv_obj_get_coords(o, &box);
+    lv_draw_triangle_dsc_t d;
+    lv_draw_triangle_dsc_init(&d);
+    d.color = lv_obj_get_style_text_color(o, LV_PART_MAIN);
+    d.opa = LV_OPA_COVER;
+    d.p[0].x = box.x1, d.p[0].y = box.y2 + 1;
+    d.p[1].x = (box.x1 + box.x2 + 1) / 2, d.p[1].y = box.y1;
+    d.p[2].x = box.x2 + 1, d.p[2].y = box.y2 + 1;
+    lv_draw_triangle(lv_event_get_layer(e), &d);
+}
+lv_obj_t *ui_tail(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_style_text_color(o, C(color), 0);
+    lv_obj_add_event_cb(o, draw_tail, LV_EVENT_DRAW_MAIN, NULL);
+    return o;
+}
 lv_obj_t *ui_canvas(lv_obj_t *parent, const uint16_t *pixels, int w, int h) { return show_pixels(parent, pixels, w, h, LV_COLOR_FORMAT_RGB565); }
 
 static void free_sheet(lv_event_t *e) { foil_big_free(lv_event_get_user_data(e)); }

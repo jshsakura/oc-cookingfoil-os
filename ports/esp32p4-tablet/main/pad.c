@@ -4,17 +4,20 @@
  * (PlayStation, Switch) are never heard.
  *
  * One task does everything that waits. The interface leaves it wishes and reads what came of them.
+ *
+ * The reports are asked for here and not by esp_hid: that one reads what the keys mean while the two are still pairing,
+ * and a pad such as Xbox Wireless tells that only to who has paired. Nor does it hear a pad that names no protocol.
  */
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "board.h"
-#include "esp_hidh.h"
 #include "esp_hosted.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "host/ble_hs.h"
 #include "host/ble_store.h"
@@ -58,7 +61,6 @@ static uint8_t order[NEAR]; /* those that are listed, as they were found */
 static atomic_int listed;
 static foil_pad_t words;
 static portMUX_TYPE words_lock = portMUX_INITIALIZER_UNLOCKED;
-static esp_hidh_dev_t *dev;
 
 void ble_store_config_init(void);
 
@@ -167,23 +169,250 @@ static bool listen(bool all)
     return !err;
 }
 
-/* On the task of esp_hid. */
-static void on_pad(void *arg, esp_event_base_t base, int32_t id, void *data)
+/* ------------------------------------------------------------------ the pad itself */
+
+enum { PARTS = 4, CHARS = 32, DESCS = 8, REPORTS = 16, MAP = 1024, SAYS = 64 };
+enum { REPORT = 0x2a4d, REPORT_MAP = 0x2a4b, PROTOCOL = 0x2a4e, BATTERY = 0x180f, LEVEL = 0x2a19, SUBSCRIBE = 0x2902, REFERENCE = 0x2908 };
+
+/* Written by the task between two waits, or by NimBLE while the task waits. */
+static struct {
+    SemaphoreHandle_t done;
+    volatile int status;
+    volatile uint16_t conn; /* BLE_HS_CONN_HANDLE_NONE without one */
+    volatile bool is_up;    /* all is known, and what it says is heard */
+    int parts, chars, descs, reports, size;
+    struct { uint16_t from, to; } part[PARTS];
+    struct { uint16_t at, value, kind; uint8_t can; } one[CHARS];
+    struct { uint16_t at, kind; } desc[DESCS];
+    struct { uint16_t at; uint8_t map, id; } report[REPORTS];
+    uint16_t level;
+    uint8_t text[MAP];
+} pad = {.conn = BLE_HS_CONN_HANDLE_NONE};
+
+/* What is waited for. A pad that comes back begins to encrypt by itself, and that must not pass for an answer to a question. */
+enum { ANSWER, LINK, KEY };
+static atomic_int awaited;
+static void done(int what, int status)
 {
-    (void) arg, (void) base;
-    const esp_hidh_event_data_t *e = data;
-    if (id == ESP_HIDH_INPUT_EVENT) {
+    if (what != atomic_load(&awaited)) return;
+    pad.status = status;
+    xSemaphoreGive(pad.done);
+}
+/* What was begun comes to its end, or does not. */
+static int wait(int begun, int ms)
+{
+    if (begun) return begun;
+    return xSemaphoreTake(pad.done, pdMS_TO_TICKS(ms)) ? pad.status : BLE_HS_ETIMEOUT;
+}
+
+static void hear(uint16_t at, const struct os_mbuf *om)
+{
+    uint8_t says[SAYS];
+    uint16_t n = 0;
+    if (ble_hs_mbuf_to_flat(om, says, sizeof says, &n) && !n) return;
+    if (at == pad.level) {
+        if (n && says[0] <= 100) atomic_store(&battery, says[0]);
+        return;
+    }
+    for (int i = 0; i < pad.reports; i++) {
+        if (pad.report[i].at != at) continue;
         portENTER_CRITICAL(&words_lock);
-        const uint32_t now = foil_pad_hear(&words, e->input.map_index, (uint8_t) e->input.report_id, e->input.data, e->input.length);
+        const uint32_t now = foil_pad_hear(&words, pad.report[i].map, pad.report[i].id, says, n);
         portEXIT_CRITICAL(&words_lock);
         atomic_store(&held, now);
-    } else if (id == ESP_HIDH_BATTERY_EVENT) {
-        if (e->battery.level <= 100) atomic_store(&battery, e->battery.level);
-    } else if (id == ESP_HIDH_CLOSE_EVENT) {
-        atomic_store(&held, 0);
-        atomic_store(&is_gone, true);
-        esp_hidh_dev_free(e->close.dev);
+        return;
     }
+}
+
+/* On NimBLE's own task. */
+static int on_link(struct ble_gap_event *e, void *unused)
+{
+    (void) unused;
+    switch (e->type) {
+    case BLE_GAP_EVENT_CONNECT:
+        if (!e->connect.status) pad.conn = e->connect.conn_handle;
+        done(LINK, e->connect.status);
+        break;
+    case BLE_GAP_EVENT_DISCONNECT:
+        printf("PAD left: 0x%x\n", e->disconnect.reason);
+        pad.conn = BLE_HS_CONN_HANDLE_NONE;
+        atomic_store(&held, 0);
+        if (pad.is_up) atomic_store(&is_gone, true);
+        pad.is_up = false;
+        done(atomic_load(&awaited), BLE_HS_ENOTCONN);
+        break;
+    case BLE_GAP_EVENT_ENC_CHANGE: done(KEY, e->enc_change.status); break;
+    case BLE_GAP_EVENT_NOTIFY_RX: hear(e->notify_rx.attr_handle, e->notify_rx.om); break;
+    case BLE_GAP_EVENT_REPEAT_PAIRING: {
+        /* It has forgotten us: so do we. */
+        struct ble_gap_conn_desc link;
+        if (!ble_gap_conn_find(e->repeat_pairing.conn_handle, &link)) ble_store_util_delete_peer(&link.peer_id_addr);
+        return BLE_GAP_REPEAT_PAIRING_RETRY;
+    }
+    default: break;
+    }
+    return 0;
+}
+static int on_mtu(uint16_t conn, const struct ble_gatt_error *e, uint16_t mtu, void *unused)
+{
+    (void) conn, (void) mtu, (void) unused;
+    done(ANSWER, e->status);
+    return 0;
+}
+static int ended(int status) { return done(ANSWER, status == BLE_HS_EDONE ? 0 : status), 0; }
+static int on_part(uint16_t conn, const struct ble_gatt_error *e, const struct ble_gatt_svc *svc, void *unused)
+{
+    (void) conn, (void) unused;
+    if (e->status) return ended(e->status);
+    if (pad.parts < PARTS) pad.part[pad.parts].from = svc->start_handle, pad.part[pad.parts++].to = svc->end_handle;
+    return 0;
+}
+static int on_char(uint16_t conn, const struct ble_gatt_error *e, const struct ble_gatt_chr *c, void *unused)
+{
+    (void) conn, (void) unused;
+    if (e->status) return ended(e->status);
+    if (pad.chars < CHARS) {
+        pad.one[pad.chars].at = c->def_handle, pad.one[pad.chars].value = c->val_handle;
+        pad.one[pad.chars].kind = ble_uuid_u16(&c->uuid.u), pad.one[pad.chars++].can = c->properties;
+    }
+    return 0;
+}
+static int on_desc(uint16_t conn, const struct ble_gatt_error *e, uint16_t value, const struct ble_gatt_dsc *d, void *unused)
+{
+    (void) conn, (void) value, (void) unused;
+    if (e->status) return ended(e->status);
+    if (pad.descs < DESCS) pad.desc[pad.descs].at = d->handle, pad.desc[pad.descs++].kind = ble_uuid_u16(&d->uuid.u);
+    return 0;
+}
+static int on_text(uint16_t conn, const struct ble_gatt_error *e, struct ble_gatt_attr *a, void *is_long)
+{
+    (void) conn;
+    if (e->status) return ended(e->status);
+    uint16_t n = 0;
+    if (pad.size < MAP) ble_hs_mbuf_to_flat(a->om, pad.text + pad.size, (uint16_t) (MAP - pad.size), &n);
+    pad.size += n;
+    return is_long ? 0 : ended(0);
+}
+static int on_told(uint16_t conn, const struct ble_gatt_error *e, struct ble_gatt_attr *a, void *unused)
+{
+    (void) conn, (void) a, (void) unused;
+    return ended(e->status);
+}
+
+/* Both agree on a key. A pad that cannot do that says what it has to say all the same. */
+static int secure(void)
+{
+    struct ble_gap_conn_desc link;
+    for (int tries = 0; tries < 2; tries++) {
+        if (ble_gap_conn_find(pad.conn, &link)) return BLE_HS_ENOTCONN;
+        if (link.sec_state.encrypted) return 0;
+        xSemaphoreTake(pad.done, 0);
+        atomic_store(&awaited, KEY);
+        const int begun = ble_gap_security_initiate(pad.conn);
+        int status = wait(begun == BLE_HS_EALREADY ? 0 : begun, 15000);
+        atomic_store(&awaited, ANSWER);
+        if (status && !ble_gap_conn_find(pad.conn, &link) && link.sec_state.encrypted) status = 0; /* it was quicker */
+        printf("PAD pair: 0x%x sc=%d\n", status, ble_hs_cfg.sm_sc);
+        if (!status || pad.conn == BLE_HS_CONN_HANDLE_NONE) return status;
+        ble_hs_cfg.sm_sc = 1; /* unless it takes nothing but the newer one */
+        /* The key of one side is gone. */
+        ble_store_util_delete_peer(&link.peer_id_addr);
+    }
+    return BLE_HS_EAUTHEN;
+}
+/* `at` into pad.text; asked again once it is paired, if that is what it takes. */
+static bool read_text(uint16_t at, bool is_long)
+{
+    for (int tries = 0; tries < 2; tries++) {
+        pad.size = 0;
+        const int status = wait(is_long ? ble_gattc_read_long(pad.conn, at, 0, on_text, &pad) : ble_gattc_read(pad.conn, at, on_text, NULL), 6000);
+        if (!status) return pad.size > 0;
+        printf("PAD read %u: 0x%x\n", at, status);
+        if (status != BLE_HS_ATT_ERR(BLE_ATT_ERR_INSUFFICIENT_AUTHEN) && status != BLE_HS_ATT_ERR(BLE_ATT_ERR_INSUFFICIENT_ENC)) break;
+        if (secure()) break;
+    }
+    return false;
+}
+static bool subscribe(uint16_t at)
+{
+    static const uint8_t ON[2] = {1, 0};
+    const int status = wait(ble_gattc_write_flat(pad.conn, at, ON, sizeof ON, on_told, NULL), 6000);
+    if (status) printf("PAD subscribe %u: 0x%x\n", at, status);
+    return !status;
+}
+static bool find_parts(uint16_t kind)
+{
+    const ble_uuid16_t uuid = BLE_UUID16_INIT(kind);
+    pad.parts = 0;
+    return !wait(ble_gattc_disc_svc_by_uuid(pad.conn, &uuid.u, on_part, NULL), 8000) && pad.parts;
+}
+static bool find_chars(int part)
+{
+    pad.chars = 0;
+    return !wait(ble_gattc_disc_all_chrs(pad.conn, pad.part[part].from, pad.part[part].to, on_char, NULL), 8000);
+}
+/* Those between a value and what comes after it. */
+static void find_descs(int part, int i)
+{
+    const uint16_t last = i + 1 < pad.chars ? pad.one[i + 1].at - 1 : pad.part[part].to;
+    pad.descs = 0;
+    if (last > pad.one[i].value) wait(ble_gattc_disc_all_dscs(pad.conn, pad.one[i].value, last, on_desc, NULL), 8000);
+}
+
+static bool learn(void)
+{
+    static foil_pad_t learned;
+    foil_pad_forget(&learned);
+    pad.reports = 0, pad.level = 0;
+    if (!find_parts(HID_SERVICE)) return printf("PAD no reports in it\n"), false;
+    for (int part = 0; part < pad.parts; part++) {
+        if (!find_chars(part)) continue;
+        for (int i = 0; i < pad.chars; i++) {
+            if (pad.one[i].kind == REPORT_MAP && read_text(pad.one[i].value, true)) foil_pad_learn(&learned, (uint8_t) part, pad.text, (size_t) pad.size);
+            /* Some wake up speaking the short language of keyboards. */
+            if (pad.one[i].kind == PROTOCOL) ble_gattc_write_no_rsp_flat(pad.conn, pad.one[i].value, (const uint8_t[]){1}, 1);
+        }
+        for (int i = 0; i < pad.chars && pad.reports < REPORTS; i++) {
+            if (pad.one[i].kind != REPORT || !(pad.one[i].can & BLE_GATT_CHR_PROP_NOTIFY)) continue;
+            find_descs(part, i);
+            uint16_t bell = 0;
+            uint8_t id = 0;
+            for (int d = 0; d < pad.descs; d++) {
+                if (pad.desc[d].kind == SUBSCRIBE) bell = pad.desc[d].at;
+                if (pad.desc[d].kind == REFERENCE && read_text(pad.desc[d].at, false)) id = pad.text[0];
+            }
+            pad.report[pad.reports].at = pad.one[i].value, pad.report[pad.reports].map = (uint8_t) part, pad.report[pad.reports].id = id;
+            pad.reports++;
+            if (bell) subscribe(bell);
+        }
+    }
+    portENTER_CRITICAL(&words_lock);
+    words = learned;
+    portEXIT_CRITICAL(&words_lock);
+    printf("PAD reports=%d keys=%d buttons=%d\n", pad.reports, learned.count, learned.buttons);
+    if (!learned.count || !pad.reports) return false;
+    /* How full it is, where it tells. */
+    if (find_parts(BATTERY) && find_chars(0)) {
+        for (int i = 0; i < pad.chars; i++) {
+            if (pad.one[i].kind != LEVEL) continue;
+            pad.level = pad.one[i].value;
+            if (read_text(pad.level, false) && pad.text[0] <= 100) atomic_store(&battery, pad.text[0]);
+            find_descs(0, i);
+            for (int d = 0; d < pad.descs; d++) if (pad.desc[d].kind == SUBSCRIBE) subscribe(pad.desc[d].at);
+        }
+    }
+    return pad.conn != BLE_HS_CONN_HANDLE_NONE;
+}
+
+static void leave(void)
+{
+    pad.is_up = false;
+    if (pad.conn != BLE_HS_CONN_HANDLE_NONE) {
+        ble_gap_terminate(pad.conn, BLE_ERR_REM_USER_CONN_TERM);
+        for (int i = 0; i < 20 && pad.conn != BLE_HS_CONN_HANDLE_NONE; i++) vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    atomic_store(&held, 0);
+    atomic_store(&is_gone, false);
 }
 
 /* ------------------------------------------------------------------ the task */
@@ -203,11 +432,14 @@ static bool start_once(void)
     nvs_flash_init(); /* the network may not have been on yet */
     /* What follows gives up on the whole device when the radio chip does not answer, so it is asked first. */
     if (esp_hosted_connect_to_slave() != ESP_OK || nimble_port_init() != ESP_OK) return false;
-    const esp_hidh_config_t config = {.callback = on_pad, .event_stack_size = 4096};
-    if (esp_hidh_init(&config) != ESP_OK) return false;
+    if (!pad.done) pad.done = xSemaphoreCreateBinary();
+    if (!pad.done) return false;
     /* A pad has nothing to show a number on or to type one with. */
     ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
-    ble_hs_cfg.sm_mitm = 0;
+    ble_hs_cfg.sm_mitm = 0, ble_hs_cfg.sm_bonding = 1;
+    /* The newer way to pair fails here on the check of its key ("DHKey check failed", 0x50b), with phones too. The older
+       one is what pads such as Xbox Wireless are used to. */
+    ble_hs_cfg.sm_sc = 0;
     ble_hs_cfg.sm_our_key_dist = ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
     ble_store_config_init();
@@ -237,42 +469,32 @@ static bool join(const known_t *who)
     portENTER_CRITICAL(&words_lock);
     foil_pad_forget(&words);
     portEXIT_CRITICAL(&words_lock);
-    uint8_t address[6];
-    memcpy(address, who->addr.val, sizeof address);
-    dev = esp_hidh_dev_open(address, ESP_HID_TRANSPORT_BLE, who->addr.type);
-    if (!dev) return false;
-    size_t maps = 0;
-    esp_hid_raw_report_map_t *map = NULL;
-    static foil_pad_t learned;
-    foil_pad_forget(&learned);
-    if (esp_hidh_dev_report_maps_get(dev, &maps, &map) == ESP_OK) {
-        for (size_t i = 0; i < maps; i++) foil_pad_learn(&learned, (uint8_t) i, map[i].data, map[i].len);
+    leave();
+    /* It answers fast while it is asked much. */
+    const struct ble_gap_conn_params how = {.scan_itvl = 0x10, .scan_window = 0x10, .itvl_min = 12, .itvl_max = 24, .supervision_timeout = 400};
+    uint8_t own;
+    if (ble_hs_id_infer_auto(0, &own)) return false;
+    xSemaphoreTake(pad.done, 0);
+    atomic_store(&awaited, LINK);
+    const int met_it = wait(ble_gap_connect(own, &who->addr, 12000, &how, on_link, NULL), 14000);
+    atomic_store(&awaited, ANSWER);
+    printf("PAD %s: 0x%x\n", who->name, met_it);
+    if (met_it) {
+        ble_gap_conn_cancel();
+        return leave(), false;
     }
-    printf("PAD %s maps=%u keys=%d buttons=%d\n", who->name, (unsigned) maps, learned.count, learned.buttons);
-    if (!learned.count) {
-        esp_hidh_dev_close(dev);
-        dev = NULL;
-        return false;
-    }
-    portENTER_CRITICAL(&words_lock);
-    words = learned;
-    portEXIT_CRITICAL(&words_lock);
+    wait(ble_gattc_exchange_mtu(pad.conn, on_mtu, NULL), 4000);
+    /* First the key, then the questions. */
+    ble_hs_cfg.sm_sc = 0;
+    secure();
+    ble_hs_cfg.sm_sc = 0;
+    if (pad.conn == BLE_HS_CONN_HANDLE_NONE || !learn()) return leave(), false;
     /* What is pressed is to be heard within a picture of a game. */
-    struct ble_gap_conn_desc link;
-    if (!ble_gap_conn_find_by_addr(&who->addr, &link)) {
-        const struct ble_gap_upd_params quick = {.itvl_min = 6, .itvl_max = 12, .supervision_timeout = 300};
-        ble_gap_update_params(link.conn_handle, &quick);
-    }
+    const struct ble_gap_upd_params quick = {.itvl_min = 6, .itvl_max = 12, .supervision_timeout = 300};
+    ble_gap_update_params(pad.conn, &quick);
+    pad.is_up = true;
+    if (pad.conn == BLE_HS_CONN_HANDLE_NONE) return leave(), false;
     return true;
-}
-
-static void leave(void)
-{
-    if (dev) esp_hidh_dev_close(dev);
-    dev = NULL;
-    atomic_store(&held, 0);
-    vTaskDelay(pdMS_TO_TICKS(300));
-    atomic_store(&is_gone, false);
 }
 
 static void begin_search(void)
@@ -290,7 +512,6 @@ static void pad_task(void *unused)
     for (;; vTaskDelay(pdMS_TO_TICKS(50))) {
         if (atomic_load(&is_gone)) {
             atomic_store(&is_gone, false);
-            dev = NULL;
             atomic_store(&state, PORT_PAD_WAITING);
             listen(false);
         }
@@ -333,7 +554,7 @@ static void pad_task(void *unused)
                 begin_search();
                 listen(true);
                 since = esp_timer_get_time();
-            } else if (!dev) {
+            } else if (!pad.is_up) {
                 atomic_store(&state, PORT_PAD_WAITING);
                 listen(false);
             } else {
@@ -366,7 +587,7 @@ void port_pad_power(bool go)
         nvs_flash_init();
         recall();
         atomic_store(&state, PORT_PAD_WAITING);
-        xTaskCreatePinnedToCore(pad_task, "pad", 5120, NULL, 6, NULL, 0);
+        xTaskCreatePinnedToCore(pad_task, "pad", 6144, NULL, 6, NULL, 0);
     }
     atomic_store(&on, go), atomic_store(&changed, true);
 }

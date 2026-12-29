@@ -13,7 +13,7 @@ use crate::lv::*;
 use crate::paper::Paper;
 
 use crate::play::{self, Hand, Life, Look};
-use crate::tank::{Shoal, Tank};
+use crate::tank::{Marks, Shoal, Shown, Tank};
 use crate::music;
 use crate::text::Text;
 use crate::view;
@@ -233,26 +233,15 @@ fn show(toy: &Toy, (x, y): (i32, i32), glass: *mut u16, across: usize) {
     }
 }
 
-/// A whole sheet from the corner of the glass on. False where there is no such glass and LVGL shows it.
-pub fn onto_glass(px: *mut u16, w: i32, h: i32) -> bool {
-    let glass = unsafe { port_glass_hold(0, 0) };
-    if glass.is_null() {
-        return false;
+/// Rows from `y` on, onto the glass whose corner is `glass`: it lies the other way round, its last dot first.
+///
+/// # Safety
+/// The glass is held, and `px` is as wide as it.
+pub unsafe fn onto_glass(glass: *mut u16, px: &[u16], w: usize, y: usize, (from, end): (usize, usize)) {
+    for (i, row) in px.chunks_exact(w).enumerate() {
+        let to = core::slice::from_raw_parts_mut(glass.sub((y + i) * w + end - 1), end - from);
+        crate::paper::turned(to, &row[from..end]);
     }
-    let across = w as usize;
-    for y in 0..h as usize {
-        unsafe {
-            let from = core::slice::from_raw_parts(px.add(y * across), across);
-            let mut to = glass.sub(y * across + across - 1);
-            for &c in from.iter().rev() {
-                to.write(c);
-                to = to.add(1);
-            }
-            let _ = to;
-        }
-    }
-    unsafe { port_glass_free(0, h) };
-    true
 }
 /// One of the pictures without a finger, as large as the sheet; `as_if` it were another hour and weather.
 pub fn scene(p: &mut Paper, kind: Kind, as_if: Option<(f32, view::Sky)>, dt: f32) {
@@ -264,7 +253,9 @@ pub fn scene(p: &mut Paper, kind: Kind, as_if: Option<(f32, view::Sky)>, dt: f32
         Kind::Fish => {
             let tank = unsafe { &mut *TANK.0.get() };
             tank.step(p.w as f32, p.h as f32, hand, s, dt);
-            swimming(p, tank, s);
+            if let Some(kept) = Bed::of(p) {
+                kept.lay(p, 0, tank, s, &Marks::ALL);
+            }
         }
         _ => {
             let day = as_if.map_or(now.day, |(hour, sky)| view::Day { hour, sky, rise: 6.5, set: 18.5, ..now.day });
@@ -340,31 +331,82 @@ fn has_words(kind: Kind) -> bool {
     matches!(kind, Kind::Wind | Kind::Humid)
 }
 
-/// The tank. What never moves in it and the pictures of the fish are drawn once, and kept while it is asked for in the
-/// same size. Without room for them there is only water.
-fn swimming(p: &mut Paper, tank: &Tank, s: f32) {
-    static KEPT: Kept<(*mut u16, usize, usize)> = Kept::new((core::ptr::null_mut(), 0, 0));
-    let (all, fish) = (p.w * p.h, Shoal::room(p.w, p.h));
-    let (mut px, w, h) = KEPT.get();
-    let is_new = (w, h) != (p.w, p.h) || px.is_null();
-    if is_new {
-        unsafe { foil_big_free(px.cast()) };
-        px = unsafe { foil_big_alloc((all + fish) * 2 + fish) }.cast();
-        KEPT.set((px, p.w, p.h));
-        if px.is_null() {
-            return p.fade(0x3fb6cf, 0x0a3a5e);
+/// What never moves in the tank and the pictures of its fish: drawn once, and kept while it is asked for in the same
+/// size.
+#[derive(Clone, Copy)]
+pub struct Bed {
+    px: *mut u16,
+    w: usize,
+    h: usize,
+}
+impl Bed {
+    /// For a tank as large as `p`. Without room for it there is only water, and it is on `p`.
+    fn of(p: &mut Paper) -> Option<Bed> {
+        static KEPT: Kept<Bed> = Kept::new(Bed { px: core::ptr::null_mut(), w: 0, h: 0 });
+        let (all, fish) = ((p.w * p.h).next_multiple_of(2), Shoal::room(p.w, p.h));
+        let was = KEPT.get();
+        if (was.w, was.h) == (p.w, p.h) && !was.px.is_null() {
+            return Some(was);
         }
+        unsafe { foil_big_free(was.px.cast()) };
+        let bed = Bed { px: unsafe { foil_big_alloc(all * 2 + fish * 5) }.cast(), w: p.w, h: p.h };
+        KEPT.set(bed);
+        if bed.px.is_null() {
+            p.fade(0x3fb6cf, 0x0a3a5e);
+            return None;
+        }
+        let (px, mut shoal) = unsafe {
+            (core::slice::from_raw_parts_mut(bed.px, all), Shoal { px: core::slice::from_raw_parts_mut(bed.px.add(all).cast(), fish), is: core::slice::from_raw_parts_mut(bed.px.add(all + 2 * fish).cast(), fish) })
+        };
+        shoal.is.fill(0); // the room comes as it was left
+        shoal.px.fill(0);
+        let much = Shoal::rough(p.w, p.h);
+        let rough: *mut u16 = unsafe { foil_big_alloc(much * 2) }.cast();
+        if !rough.is_null() {
+            shoal.draw(p.w, p.h, unsafe { core::slice::from_raw_parts_mut(rough, much) });
+            unsafe { foil_big_free(rough.cast()) };
+        }
+        Tank::bed(&mut Paper { px: &mut px[..p.w * p.h], w: p.w, h: p.h });
+        Some(bed)
     }
-    let (bed, mut shoal) = unsafe {
-        (core::slice::from_raw_parts_mut(px, all), Shoal { px: core::slice::from_raw_parts_mut(px.add(all), fish), is: core::slice::from_raw_parts_mut(px.add(all + fish).cast(), fish) })
-    };
-    if is_new {
-        shoal.px.fill(0); // the room comes as it was left
-        shoal.draw(p.w, p.h);
-        Tank::bed(&mut Paper { px: &mut *bed, w: p.w, h: p.h });
+    /// The tank on a strip of it from row `top` on. Any number of cores may do so at once.
+    fn lay(&self, p: &mut Paper, top: usize, tank: &Tank, s: f32, marks: &Marks) {
+        let (all, fish) = ((self.w * self.h).next_multiple_of(2), Shoal::room(self.w, self.h));
+        // Nobody writes there after `of`.
+        let (bed, px, is) = unsafe {
+            (core::slice::from_raw_parts(self.px, all), core::slice::from_raw_parts(self.px.add(all).cast(), fish), core::slice::from_raw_parts(self.px.add(all + 2 * fish).cast(), fish))
+        };
+        for (from, to) in marks.runs(top, self.w) {
+            for (row, bed) in p.px.chunks_exact_mut(self.w).zip(bed[top * self.w..].chunks_exact(self.w)) {
+                row[from..to].copy_from_slice(&bed[from..to]);
+            }
+        }
+        tank.draw(p, top, &Shown { px, is }, s);
     }
-    p.px.copy_from_slice(bed);
-    tank.draw(p, &shoal, s);
+}
+/// The tank as it is at one moment, to be drawn strip by strip.
+#[derive(Clone, Copy)]
+pub struct Swum {
+    bed: Bed,
+    s: f32,
+    /// What is not as it was in the picture before.
+    pub marks: Marks,
+}
+impl Swum {
+    /// `p` is only taken when there is no room for the tank.
+    /// `p` still has the picture before, unless `is_whole`.
+    pub fn on(p: &mut Paper, dt: f32, is_whole: bool) -> Option<Swum> {
+        static LAST: Kept<Marks> = Kept::new(Marks::ALL);
+        let s = Now::read(dt).s;
+        let tank = unsafe { &mut *TANK.0.get() };
+        tank.step(p.w as f32, p.h as f32, &Hand::AWAY, s, dt);
+        let now = tank.marks(s);
+        let last = LAST.replace(now);
+        Bed::of(p).map(|bed| Swum { bed, s, marks: if is_whole { Marks::ALL } else { now.with(last) } })
+    }
+    pub fn lay(&self, p: &mut Paper, top: usize) {
+        self.bed.lay(p, top, unsafe { &*TANK.0.get() }, self.s, &self.marks);
+    }
 }
 
 /// `now.finger` counts from the corner of the widget.
@@ -383,7 +425,9 @@ fn draw(toy: &Toy, now: &Now) {
         Kind::Fish => {
             let tank = unsafe { &mut *TANK.0.get() };
             tank.step(toy.w as f32, toy.h as f32, hand, s, now.dt);
-            swimming(&mut p, tank, s);
+            if let Some(kept) = Bed::of(&mut p) {
+                kept.lay(&mut p, 0, tank, s, &Marks::ALL);
+            }
         }
         Kind::Bars => play::bars(&mut p, look, hand, s, now.is_loud),
         Kind::Wind => play::wind(&mut p, look, hand, s, now.wind),

@@ -25,6 +25,7 @@ typedef enum {
     FOIL_SHELL_REFUSED,    /* nothing listens on that port */
     FOIL_SHELL_TIMEOUT,
     FOIL_SHELL_AUTH,       /* wrong name or password, or the host takes no passwords */
+    FOIL_SHELL_KEYS_ONLY,  /* the host takes no passwords, and does not know the key of this device */
     FOIL_SHELL_HOST_KEY,   /* the person did not trust the key */
     FOIL_SHELL_PROTOCOL,   /* it answered, but not as an SSH server this client can talk to */
 } foil_shell_error_t;
@@ -45,6 +46,10 @@ bool foil_shell_key_changed(void);
    the session with FOIL_SHELL_HOST_KEY. A key that is not in that file never connects
    without this question. */
 void foil_shell_trust(bool yes);
+
+/* The key of this device as a line for ~/.ssh/authorized_keys of a host; "" when there is none. It is made the first
+   time it is asked for. The secret half stays with the settings, the line is also the file ssh-key.pub in the storage. */
+const char *foil_shell_key_line(void);
 
 /* What the remote sent since the last call, at most `max` bytes; 0 when there is nothing. */
 int foil_shell_read(uint8_t *out, int max);

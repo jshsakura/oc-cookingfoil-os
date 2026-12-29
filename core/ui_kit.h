@@ -49,6 +49,7 @@ void ui_on_card(void); /* the colours alone, for a page that has laid its own ca
 int ui_list_width(void); /* of a list on the wide screen */
 /* Is it one of the places the dock leads to, and not something further in? There a press on its key asks for A_UP. */
 bool ui_at_place(void);
+bool ui_newer(void); /* the hub has a newer version than this one */
 bool ui_chat_inside(void);
 bool ui_app_loose(void); /* the app that is shown is not one of the ring's */
 const theme_t *ui_page_theme(void);
@@ -491,6 +492,8 @@ int ui_dot_shape(void); /* how much wider than high a dot of the glass is as it 
 void ui_play_game(int index, bool waits);
 void ui_show_game(int index);
 /* Pixels the caller goes on drawing in, as an object. They must outlive it. */
+/* The tail of a speech bubble, `w` wide where it meets the bubble, its tip up. */
+lv_obj_t *ui_tail(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color);
 lv_obj_t *ui_canvas(lv_obj_t *parent, const uint16_t *pixels, int w, int h);
 /* The colours of a picture that has them in memory; NULL for none. */
 const uint16_t *ui_image_pixels(const lv_image_dsc_t *image);

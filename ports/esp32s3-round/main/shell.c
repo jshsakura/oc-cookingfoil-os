@@ -22,8 +22,16 @@
 /* Without Wi-Fi the answer is known at once; looking the name up would only wait. */
 static foil_shell_error_t connect_online(const char *host, int port, uint8_t key_hash[32], bool (*stop)(void))
 {
+    port_net_awake(true); /* a letter typed is waited for */
     if (port_wifi_state() != PORT_WIFI_UP) return FOIL_SHELL_NO_NETWORK;
     return foil_shell_libssh2.connect(host, port, key_hash, stop);
+}
+
+/* The session calls this after every attempt to connect, made or not. */
+static void close_online(void)
+{
+    foil_shell_libssh2.close();
+    port_net_awake(false);
 }
 
 const foil_shell_link_t *port_shell_link(void)
@@ -31,6 +39,7 @@ const foil_shell_link_t *port_shell_link(void)
     static foil_shell_link_t link;
     link = foil_shell_libssh2;
     link.connect = connect_online;
+    link.close = close_online;
     return &link;
 }
 

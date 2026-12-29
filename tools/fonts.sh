@@ -18,6 +18,8 @@ uv run -q --with fonttools python tools/bare_font.py "$F/CookingFoilSans-Bold.ot
 cp "$F/OFL.txt" "$F/OFL-Baloo2.txt" ui/assets/
 # The terminal: DejaVu Sans Mono (Bitstream Vera licence), ASCII and the box drawing signs.
 conv --font /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf --size 15 -r 0x20-0x7E -r 0x2500-0x257F -r 0x2588 -r 0x2591-0x2593 --lv-font-name foil_mono_15 -o ui/assets/foil_mono_15.c
+# The same for the tablet.
+conv --font /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf --size 20 -r 0x20-0x7E -r 0x2500-0x257F -r 0x2588 -r 0x2591-0x2593 --lv-font-name foil_mono_20 -o ui/assets/foil_mono_20.c
 # The syllables the typeface has no drawing for, needed while a word is being typed.
 uv run -q --with fonttools python tools/more_hangul.py "$F/CookingFoilSans-Bold.otf" "$NOTO" ui/assets/foil_more.ttf
 # Every other script: Noto Sans CJK (SIL OFL 1.1) and, for what it lacks, DejaVu Sans (Bitstream Vera licence).

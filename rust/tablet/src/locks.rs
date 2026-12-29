@@ -1,6 +1,6 @@
 //! What the tablet shows while nobody uses it: a clock put together from parts. What lies behind it, the clock itself,
 //! its typeface and colours, where it stands, what is told with it and what stands beside it are picked each by itself;
-//! sixteen are ready made to begin with.
+//! twelve are ready made to begin with.
 //!
 //! What is written is drawn once, beside the glass, and kept with a shade under it (paint::mark); whatever moves behind
 //! it is drawn picture by picture on one sheet, that is laid over it, and the whole goes onto the glass.
@@ -13,6 +13,7 @@ use crate::frame::{clock_words, page_stage};
 use crate::gif::{self, Gif};
 use crate::lv::*;
 use crate::mark::{Inks, Over};
+use crate::panels;
 use crate::paper::Paper;
 use crate::text::Text;
 use crate::view::Sky;
@@ -29,9 +30,9 @@ const FACES: [(Face, &CStr); 8] = [
 ];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Back { Plain, Moving(Kind, Option<(f32, Sky)>), Photo, Gif }
+enum Back { Plain, Moving(Kind, Option<(f32, Sky)>), Photo, Gif, /** An instrument as large as the glass, with a place of its own for the clock. */ Panel(u8) }
 /// Each with the two colours it is known by; a plain one is made of them.
-const BACKS: [(Back, &CStr, u32, u32); 15] = [
+const BACKS: [(Back, &CStr, u32, u32); 21] = [
     (Back::Plain, c"Black", 0x000000, 0x000000), (Back::Plain, c"Dusk", 0x2a1b52, 0xf0785a), (Back::Plain, c"Sea", 0x08304f, 0x35a5bd),
     (Back::Plain, c"Forest", 0x0c2a22, 0x4f8f63), (Back::Plain, c"Lavender", 0x35285e, 0xa58adb), (Back::Plain, c"Strawberry", 0xffcfdb, 0xff86a8),
     (Back::Plain, c"Morning", 0xfff1d0, 0xffc06e),
@@ -39,6 +40,8 @@ const BACKS: [(Back, &CStr, u32, u32); 15] = [
     (Back::Moving(Kind::Scene, Some((10.0, Sky::Snow))), c"Snowy day", 0x9fb0c4, 0xe8eef4), (Back::Moving(Kind::Planets, None), c"Planets", 0x05060f, 0x1c2350),
     (Back::Moving(Kind::Fish, None), c"Aquarium", 0x3fb6cf, 0x0a3a5e), (Back::Moving(Kind::Stars, None), c"Starry", 0x12121c, 0x2b2b44),
     (Back::Photo, c"Photos", 0x6a5a4a, 0xc9a77f), (Back::Gif, c"GIF", 0x7a3fd0, 0xff6fae),
+    (Back::Panel(panels::GAUGES), c"Gauges", 0x14151c, 0x050507), (Back::Panel(panels::ORBS), c"Orb radar", 0x74975f, 0x4f6f45), (Back::Panel(panels::PILOT), c"Cockpit", 0x3f86cf, 0x6b4522),
+    (Back::Panel(panels::TAPE), c"Cassette", 0x4a4b57, 0x2a2b34), (Back::Panel(panels::CELLS), c"Honeycomb", 0x3a1806, 0xe8600a), (Back::Panel(panels::SONAR), c"Sonar", 0x07304a, 0x127a72),
 ];
 
 const FONTS: usize = 10;
@@ -72,15 +75,16 @@ struct Look {
 const fn look(back: u8, face: u8, font: u8, ink: u8, size: u8, place: u8, shows: u8, side: u8) -> Look {
     Look { back, face, font, ink, size, place, shows, side }
 }
-const MADE: [(&CStr, Look); 16] = [
-    (c"Large digits", look(0, 0, 0, 0, 2, 4, DATE | AIR, 0)), (c"Scenery", look(7, 0, 3, 1, 1, 1, DATE | AIR, 0)), (c"Aquarium", look(11, 0, 3, 1, 1, 1, DATE | AIR, 0)),
-    (c"Flip clock", look(0, 2, 1, 1, 2, 4, DATE | AIR, 0)), (c"Two hands", look(1, 3, 0, 0, 2, 3, DATE | AIR, 0)), (c"Neon", look(4, 0, 8, 7, 1, 4, DATE, 0)),
-    (c"Digital", look(0, 5, 0, 9, 2, 4, DATE | SECONDS, 0)), (c"Light board", look(0, 6, 0, 8, 2, 4, DATE, 0)), (c"Two rows", look(2, 1, 1, 0, 2, 3, DATE | AIR, 0)),
-    (c"Moni", look(6, 0, 3, 12, 1, 5, DATE | AIR, 1)), (c"Planets", look(10, 0, 2, 5, 0, 6, DATE | AIR, 0)), (c"Rainy night", look(8, 0, 4, 1, 1, 4, DATE | AIR, 0)),
-    (c"Spoken", look(3, 7, 0, 0, 1, 4, DATE, 0)), (c"Calendar", look(0, 0, 7, 3, 1, 5, DATE | AIR, 2)), (c"Photos", look(13, 0, 6, 1, 1, 6, DATE | AIR, 0)), (c"Pixels", look(9, 0, 9, 13, 0, 4, DATE | AIR, 0)),
+const MADE: [(&CStr, Look); 12] = [
+    (c"Large digits", look(0, 0, 0, 0, 2, 4, DATE | AIR, 0)), (c"Two hands", look(0, 3, 0, 0, 2, 4, DATE | AIR | SECONDS, 0)),
+    (c"Gauges", look(15, 0, 0, 1, 2, 4, DATE | AIR, 0)), (c"Flip clock", look(0, 2, 0, 1, 2, 4, DATE | AIR, 0)),
+    (c"Orb radar", look(16, 0, 0, 1, 1, 6, DATE, 0)), (c"Cockpit", look(17, 0, 0, 1, 2, 4, DATE, 0)),
+    (c"Cassette", look(18, 0, 0, 11, 2, 4, DATE, 0)), (c"Honeycomb", look(19, 0, 0, 2, 2, 4, DATE, 0)),
+    (c"Sonar", look(20, 0, 0, 1, 1, 4, DATE, 0)), (c"Scenery", look(7, 0, 0, 1, 1, 1, DATE | AIR, 0)),
+    (c"Aquarium", look(11, 0, 0, 1, 1, 1, DATE | AIR, 0)), (c"Moni", look(0, 0, 0, 0, 2, 4, DATE | AIR, 1)),
 ];
 /// Which of those the one before 0.2.22 is nearest to, by its number.
-const ONCE: [u8; 12] = [0, 9, 3, 4, 1, 12, 10, 1, 2, 13, 0, 14];
+const ONCE: [u8; 12] = [0, 11, 3, 1, 9, 0, 9, 9, 10, 11, 0, 9];
 
 fn chosen() -> Look {
     let l = unsafe { foil_settings.look };
@@ -107,7 +111,7 @@ fn inks(l: Look) -> Inks {
     let minute = if l.ink == 0 { accent() } else { minute };
     // Dark digits have dark words with them.
     let is_dark = (hour >> 8 & 255) < 0x60 && (hour >> 16 & 255) < 0x60;
-    Inks { hour, minute, quiet: if is_dark { 0x3a3a44 } else { 0xd8d7d2 } }
+    Inks { hour, minute, quiet: if is_dark { 0x3a3a44 } else if BACKS[l.back as usize].0 == Back::Plain { 0xb9b8b2 } else { PALE } }
 }
 
 /* ---------------------------------------------------------------- what is on the glass */
@@ -145,6 +149,7 @@ pub fn release() {
     unsafe {
         foil_big_free(f.sheet.cast());
         foil_big_free(f.room.cast());
+        foil_big_free(UNDER.replace(NO_UNDER).px.cast());
         foil_gif_want(core::ptr::null());
         if foil_share_is_open() {
             foil_share_close();
@@ -221,9 +226,12 @@ fn write(b: Obj, l: Look, (x0, y0, w, h): (i32, i32, i32, i32), inks: Inks) -> O
     let share = |of: [i32; 3]| of[l.size as usize];
     let (across, down) = (l.place as i32 % 3, l.place as i32 / 3);
     let (hour, minute) = told();
+    if matches!(face, Face::Dial | Face::Ring) && w * 10 > h * 13 {
+        return beside(b, l, (x0, y0, w, h), inks);
+    }
 
     // It is read from across the room.
-    let small = if w < 420 { 26 } else { [28, 34, 38][l.size as usize] };
+    let small = if w < 260 { 6 } else if w < 420 { 26 } else { [28, 34, 38][l.size as usize] };
     // What stands under the time: a line for the day, one for the weather and the battery.
     let line = |words: &Text<96>| (words.bytes().len() > 0).then(|| b.own_text(words.as_ptr(), bold(small), inks.quiet));
     let is_apart = matches!(face, Face::Digits);
@@ -303,18 +311,25 @@ fn write(b: Obj, l: Look, (x0, y0, w, h): (i32, i32, i32, i32), inks: Inks) -> O
             digits(b, minute.as_ptr(), l.font, size, inks.minute, (x, top + one + one / 8));
         }
         Face::Flip => {
-            let gap = 18;
+            let gap = (most_w / 40).clamp(4, 18);
             let one = ((most_w - gap) / 2).min(most_h * 9 / 10);
             (tw, th) = (2 * one + gap, one * 10 / 9);
             top = top_of(th);
             let size = size_for(l.font, c"00".as_ptr(), one * 80 / 100, th * 66 / 100);
             for (i, (words, ink)) in (0..).zip([(hour, inks.hour), (minute, inks.minute)]) {
-                let c = b.plate(left_of(tw) + i * (one + gap), top, one, th, 0x1b1b21, one / 9);
+                let c = b.plate(left_of(tw) + i * (one + gap), top, one, th, 0x1a1a1f, one / 10);
+                // The upper leaf has more light on it.
+                c.plate(0, 0, one, th / 2, 0x222229, one / 10);
+                c.plate(0, th / 4, one, th / 4, 0x222229, 0);
                 let wide = unsafe { ui_text_width(words.as_ptr(), ui_face_font(l.font as i32, size).cast()) };
                 // Dark digits would not be seen on it.
                 let ink = if inks.quiet == 0x3a3a44 { PALE } else { ink };
                 digits(c, words.as_ptr(), l.font, size, ink, ((one - wide) / 2, (th - tall_of(l.font, size)) / 2));
-                c.plate(0, th / 2 - 2, one, 4, 0x08080b, 0);
+                c.plate(0, th / 2 - th / 160, one, (th / 80).max(1), 0x060608, 0);
+                let (pin, long) = ((one / 26).max(2), th / 7);
+                for x in [0, one - pin] {
+                    c.plate(x, (th - long) / 2, pin, long, 0x060608, 0);
+                }
             }
         }
         Face::Words => {
@@ -337,14 +352,8 @@ fn write(b: Obj, l: Look, (x0, y0, w, h): (i32, i32, i32, i32), inks: Inks) -> O
             };
             top = top_of(th);
             let x = left_of(tw);
-            if face == Face::Ring {
-                let all = Text::<16>::new().add(hour.bytes()).add(b":").add(minute.bytes());
-                let size = size_for(l.font, all.as_ptr(), square * 64 / 100, square * 40 / 100);
-                let f = unsafe { ui_face_font(l.font as i32, size) }.cast::<c_void>();
-                let mut at = (x + (square - unsafe { ui_text_width(all.as_ptr(), f.cast()) }) / 2, top + (square - tall_of(l.font, size)) / 2);
-                for (words, ink) in [(hour.as_ptr(), inks.hour), (c":".as_ptr(), inks.quiet), (minute.as_ptr(), inks.minute)] {
-                    at.0 += digits(b, words, l.font, size, ink, at);
-                }
+            if square == tw {
+                under_shape(b, face, l.font, (x, top, square), inks);
             }
             shape = Some(Shape { face, at: (x as f32, top as f32, tw as f32, th as f32) });
         }
@@ -365,15 +374,149 @@ fn write(b: Obj, l: Look, (x0, y0, w, h): (i32, i32, i32, i32), inks: Inks) -> O
     shape
 }
 
+/// What LVGL draws of a round clock: the disc and the figures of a dial, or the time within a ring.
+fn under_shape(b: Obj, face: Face, font: u8, (x, y, side): (i32, i32, i32), inks: Inks) {
+    if face == Face::Ring {
+        let (hour, minute) = told();
+        let all = Text::<16>::new().add(hour.bytes()).add(b":").add(minute.bytes());
+        let size = size_for(font, all.as_ptr(), side * 64 / 100, side * 40 / 100);
+        let f = unsafe { ui_face_font(font as i32, size) }.cast::<c_void>();
+        let mut at = (x + (side - unsafe { ui_text_width(all.as_ptr(), f.cast()) }) / 2, y + (side - tall_of(font, size)) / 2);
+        for (words, ink) in [(hour.as_ptr(), inks.hour), (c":".as_ptr(), inks.quiet), (minute.as_ptr(), inks.minute)] {
+            at.0 += digits(b, words, font, size, ink, at);
+        }
+        return;
+    }
+    if face != Face::Dial {
+        return;
+    }
+    let is_light = inks.quiet == 0x3a3a44;
+    b.plate(x, y, side, side, if is_light { 0xfbfaf6 } else { 0x16161b }, PILL).outline(if is_light { 0xe4e1d8 } else { 0x2d2d35 }, (side / 130).max(2));
+    let (size, far) = (side / 11 / 2 * 2, side as f32 * 0.375);
+    for i in 1..=12 {
+        let turn = i as f32 * 30.0;
+        let words = Text::<8>::new().num(i, 1);
+        let (cx, cy) = (far * crate::vinyl::sin(turn), -far * crate::vinyl::cos(turn));
+        // Their middle, not the middle of the line they stand in.
+        let l = b.own_text(words.as_ptr(), bold(size), inks.hour);
+        let wide = unsafe { ui_text_width(words.as_ptr(), bold(size)) };
+        let (mut top, mut tall) = (0, 0);
+        unsafe { ui_digit_box(bold(size).cast(), &mut top, &mut tall) };
+        l.pos(x + side / 2 + cx as i32 - wide / 2, y + side / 2 + cy as i32 - top - tall / 2);
+    }
+}
+/// A round clock on a glass that lies: what is told stands at its side and not under it.
+fn beside(b: Obj, l: Look, (x0, y0, w, h): (i32, i32, i32, i32), inks: Inks) -> Option<Shape> {
+    let (face, now) = (FACES[l.face as usize].0, moment());
+    let side = (h * [62, 82, 100][l.size as usize] / 100).min(w * 58 / 100);
+    let big = (side / 9).clamp(28, 60) / 2 * 2;
+    let small = big * 6 / 10 / 2 * 2;
+    let column = b.plate(0, 0, 10, 10, 0, 0).opacity(0);
+    let (mut y, mut wide) = (0, 0);
+    let mut put = |o: Obj, step: i32| {
+        o.pos(0, y);
+        unsafe { lv_obj_update_layout(o.0) };
+        wide = wide.max(unsafe { lv_obj_get_width(o.0) });
+        y += step;
+    };
+    if l.shows & DATE != 0 {
+        if now.set {
+            let (date, day) = widgets::day_parts(&now);
+            put(column.own_text(day.as_ptr(), bold(small), inks.minute), small * 14 / 10);
+            put(column.own_text(date.as_ptr(), bold(big), inks.hour), big * 15 / 10);
+        } else {
+            put(column.own_text(word(c"Set once connected").as_ptr(), bold(small), inks.quiet), small * 15 / 10);
+        }
+    }
+    if let Some(air) = airs::now().filter(|_| l.shows & AIR != 0) {
+        let row = column.row(10);
+        row.picture(Fixed(unsafe { ui_sky(air.sky as i32, true) }.cast()));
+        row.text_at(airs::degrees(air.temp).as_ptr(), bold(small), inks.hour);
+        row.text_at(Text::<32>::new().add(airs::degrees(air.low).bytes()).add(b" / ").add(airs::degrees(air.high).bytes()).as_ptr(), bold(small * 3 / 4), inks.quiet);
+        put(row, small * 15 / 10);
+    }
+    if l.shows & CELL != 0 {
+        let mut charging = false;
+        let cell = unsafe { ui_battery_now(&mut charging) };
+        let row = column.row(10);
+        row.icon(if charging || cell < 0 { fixed!(foil_icon_bolt) } else { fixed!(foil_icon_power) }, inks.quiet);
+        if cell >= 0 {
+            row.text_at(Text::<8>::new().num(cell, 1).add(b"%").as_ptr(), bold(small * 3 / 4), inks.quiet);
+        }
+        put(row, small * 15 / 10);
+    }
+    let gap = if wide > 0 { side / 8 } else { 0 };
+    let x = x0 + (w - side - gap - wide).max(0) * (l.place as i32 % 3) / 2;
+    let top = y0 + (h - side) * (l.place as i32 / 3) / 2;
+    column.pos(x + side + gap, top + (side - y) / 2);
+    unsafe { lv_obj_set_size(column.0, wide.max(1), y.max(1)) };
+    under_shape(b, face, l.font, (x, top, side), inks);
+    Some(Shape { face, at: (x as f32, top as f32, side as f32, side as f32) })
+}
+
+/// The figures of the two gauges, the hour in the one and the minute in the other, and under them what is told.
+fn gauge_words(b: Obj, l: Look, (w, h): (i32, i32), inks: Inks) {
+    let now = moment();
+    let (hour, minute) = told();
+    let middle = |words: *const c_char, f: *const c_void, ink: u32, (x, y): (f32, f32)| {
+        let (mut top, mut tall) = (0, 0);
+        unsafe { ui_digit_box(f.cast(), &mut top, &mut tall) };
+        b.own_text(words, f, ink).pos(x as i32 - unsafe { ui_text_width(words, f) } / 2, y as i32 - top - tall / 2);
+    };
+    for (n, (x, y, r)) in panels::gauges_at(w as f32, h as f32).into_iter().enumerate() {
+        let small = (r * 0.115) as i32 / 2 * 2;
+        let (count, step) = if n == 0 { (12, 1) } else { (6, 10) };
+        for i in (0..=count).filter(|_| small >= 14) {
+            let turn = panels::gauge_turn(i as f32 / count as f32);
+            let ink = if i * 6 >= count * 5 { 0xff6a5e } else { 0xd6d7dc };
+            middle(Text::<8>::new().num(i * step, 1).as_ptr(), bold(small), ink, (x + r * 0.755 * crate::vinyl::sin(turn), y - r * 0.755 * crate::vinyl::cos(turn)));
+        }
+        let words = if n == 0 { &hour } else { &minute };
+        let most = r * [0.50, 0.62, 0.76][l.size as usize];
+        let size = size_for(l.font, c"00".as_ptr(), most as i32, most as i32);
+        let f = unsafe { ui_face_font(l.font as i32, size) }.cast::<c_void>();
+        middle(words.as_ptr(), f, if n == 0 { inks.hour } else { inks.minute }, (x, y - r * 0.04));
+        // What the first tells is the day, the second the weather.
+        let under = (r * 0.105).max(12.0) as i32 / 2 * 2;
+        if small < 14 {
+            continue;
+        }
+        if n == 0 && l.shows & DATE != 0 && now.set {
+            let (date, day) = widgets::day_parts(&now);
+            middle(date.as_ptr(), bold(under), inks.hour, (x, y + r * 0.70));
+            middle(day.as_ptr(), bold(under * 8 / 10), inks.quiet, (x, y + r * 0.84));
+        }
+        if let Some(air) = airs::now().filter(|_| n == 1 && l.shows & AIR != 0) {
+            let row = b.row(8);
+            row.picture(Fixed(unsafe { ui_sky(air.sky as i32, true) }.cast()));
+            row.text_at(airs::degrees(air.temp).as_ptr(), bold(under), inks.hour);
+            unsafe { lv_obj_update_layout(row.0) };
+            row.pos(x as i32 - unsafe { lv_obj_get_width(row.0) } / 2, (y + r * 0.70) as i32 - unsafe { lv_obj_get_height(row.0) } / 2);
+        }
+        if let Some(half) = half_day().filter(|_| n == 0) {
+            middle(half.as_ptr(), bold(under * 8 / 10), inks.quiet, (x, y - r * 0.42));
+        }
+    }
+}
+
 /// All that is written, drawn beside the glass and kept with its shade.
 fn draw_over(on: &mut On) {
     unsafe { foil_big_free(on.over.cast()) };
     (on.over, on.stamp) = (core::ptr::null_mut(), stamp(on.look));
     let (l, w, h) = (on.look, on.w, on.h);
+    let Some(dots) = written(l, (w, h), if on.is_choosing { 22 } else { 40 }) else { return };
+    let over = Over { dots, w: w as usize, h: h as usize };
+    on.part = over.bounds();
+    on.over = over.dots.as_mut_ptr();
+}
+/// It is the caller's then to give back.
+fn written(l: Look, (w, h): (i32, i32), m: i32) -> Option<&'static mut [u32]> {
     let b = Obj::root().plate(-4000, 0, w, h, 0, 0).opacity(0);
     let inks = inks(l);
-    let m = if on.is_choosing { 22 } else { 40 };
     let mut room = (m, m, w - 2 * m, h - 2 * m);
+    if let Back::Panel(kind) = BACKS[l.back as usize].0 {
+        room = panels::room(kind, w, h);
+    }
     if let Some(kind) = SIDES[l.side as usize].0 {
         // The picture takes the side the clock does not stand on.
         let at = if w > h {
@@ -391,12 +534,12 @@ fn draw_over(on: &mut On) {
         widgets::fill(b.plate(at.0, at.1, at.2, at.3, theme().card, CARD), kind, at.2, at.3);
         unsafe { ui_art_now(false) };
     }
-    let shape = write(b, l, room, inks);
+    let shape = if BACKS[l.back as usize].0 == Back::Panel(panels::GAUGES) { gauge_words(b, l, (w, h), inks); None } else { write(b, l, room, inks) };
     let dots = unsafe { ui_look(b.0, w, h) };
     unsafe { lv_obj_delete(b.0) };
     crate::home::forget_players();
     if dots.is_null() {
-        return;
+        return None;
     }
     let mut over = Over { dots: unsafe { core::slice::from_raw_parts_mut(dots, (w * h) as usize) }, w: w as usize, h: h as usize };
     over.take();
@@ -416,12 +559,11 @@ fn draw_over(on: &mut On) {
     if has_shade(l) {
         over.shade();
     }
-    on.part = over.bounds();
-    on.over = dots;
+    Some(over.dots)
 }
 /// Under words on a picture lies a shade; on one colour they need none, nor dark ones anywhere.
 fn has_shade(l: Look) -> bool {
-    BACKS[l.back as usize].0 != Back::Plain && inks(l).quiet != 0x3a3a44
+    !matches!(BACKS[l.back as usize].0, Back::Plain | Back::Panel(panels::GAUGES | panels::PILOT)) && inks(l).quiet != 0x3a3a44
 }
 
 /* ---------------------------------------------------------------- what lies behind it */
@@ -481,9 +623,13 @@ struct Rows<'a> {
     w: usize,
     h: usize,
     film: Option<(&'a [u16], usize, usize)>,
+    tank: Option<toys::Swum>,
+    panel: Option<(u8, &'a [u16], panels::Now)>,
+    /// The corner of the glass, or null where LVGL shows the picture.
+    glass: *mut u16,
     over: Option<(Over<'a>, (usize, usize, usize, usize), bool)>,
 }
-const STRIP: usize = 24;
+use crate::tank::{Marks, STRIP};
 extern "C" fn lay_rows(work: *mut c_void) {
     let r = unsafe { &*work.cast::<Rows>() };
     loop {
@@ -497,24 +643,80 @@ extern "C" fn lay_rows(work: *mut c_void) {
         if let Some((from, w, h)) = r.film {
             gif::cover(&mut p, y, (r.w, r.h), from, w, h);
         }
-        if let Some((over, part, is_shaded)) = &r.over {
-            over.lay(&mut p, y, *part, *is_shaded);
+        if let Some(tank) = &r.tank {
+            tank.lay(&mut p, y);
+        }
+        if let Some((kind, under, now)) = &r.panel {
+            panels::draw(*kind, &mut p, y, r.h, under, now);
+        }
+        for (from, end) in r.tank.map_or(Marks::ALL, |t| t.marks).runs(y, r.w) {
+            if let Some((over, (l, t, w, h), is_shaded)) = &r.over {
+                let (a, b) = ((*l).max(from), (l + w).min(end));
+                if a < b {
+                    over.lay(&mut p, y, (a, *t, b - a, *h), *is_shaded);
+                }
+            }
+            if !r.glass.is_null() {
+                unsafe { toys::onto_glass(r.glass, p.px, r.w, y, (from, end)) };
+            }
         }
     }
 }
 
-/// One picture: what lies behind, and what is written over it.
-fn compose(on: &On, dt: f32) {
+/// What never moves of an instrument: drawn once, and kept while it is asked for in the same size.
+#[derive(Clone, Copy)]
+struct Under {
+    px: *mut u16,
+    kind: u8,
+    w: usize,
+    h: usize,
+}
+const NO_UNDER: Under = Under { px: core::ptr::null_mut(), kind: 0, w: 0, h: 0 };
+static UNDER: Kept<Under> = Kept::new(NO_UNDER);
+fn under(kind: u8, w: usize, h: usize) -> Option<&'static [u16]> {
+    let was = UNDER.get();
+    if was.px.is_null() || (was.kind, was.w, was.h) != (kind, w, h) {
+        unsafe { foil_big_free(was.px.cast()) };
+        let px: *mut u16 = unsafe { foil_big_alloc(w * h * 2) }.cast();
+        UNDER.set(Under { px, kind, w, h });
+        if px.is_null() {
+            return None;
+        }
+        panels::bed(kind, &mut Paper { px: unsafe { core::slice::from_raw_parts_mut(px, w * h) }, w, h });
+    }
+    Some(unsafe { core::slice::from_raw_parts(UNDER.get().px, w * h) })
+}
+fn panel_now() -> panels::Now {
+    /// The tick at which the second turned: between two of them its hand goes on.
+    static TURNED: Kept<(u32, u32)> = Kept::new((99, 0));
+    let (now, second, ms) = (moment(), second(), unsafe { lv_tick_get() });
+    if TURNED.get().0 != second {
+        TURNED.set((second, ms));
+    }
+    let mut charging = false;
+    let cell = unsafe { ui_battery_now(&mut charging) };
+    let part = ms.wrapping_sub(TURNED.get().1).min(999) as f32 / 1000.0;
+    panels::Now { s: (ms % 3_600_000) as f32 / 1000.0, hour: now.hour as u32, minute: now.minute as u32, second: second as f32 + part, cell: if cell < 0 { 1.0 } else { cell as f32 / 100.0 }, accent: accent() }
+}
+
+/// One picture: what lies behind, and what is written over it. True when it is on the glass already.
+/// `is_whole` when the sheet does not have the picture before with the same words on it.
+fn compose(on: &On, dt: f32, is_live: bool, is_whole: bool) -> bool {
     if on.px.is_null() {
-        return;
+        return true;
     }
     let (w, h) = (on.w as usize, on.h as usize);
     let (back, _, head, foot) = BACKS[on.look.back as usize];
     let mut p = Paper { px: unsafe { core::slice::from_raw_parts_mut(on.px, w * h) }, w, h };
-    let mut film = None;
+    let (mut film, mut tank, mut panel) = (None, None, None);
     match back {
+        Back::Moving(Kind::Fish, _) => tank = toys::Swum::on(&mut p, dt, is_whole),
         Back::Plain => if head == foot { p.fill(head) } else { p.fade(head, foot) },
         Back::Moving(kind, as_if) => toys::scene(&mut p, kind, as_if, dt),
+        Back::Panel(kind) => match under(kind, w, h) {
+            Some(px) => panel = Some((kind, px, panel_now())),
+            None => p.fade(head, foot),
+        },
         Back::Photo => {
             let from = unsafe { foil_photo(on.w, on.h) };
             if from.is_null() { p.fade(0x2c2620, 0x5b4a3a) } else { p.px.copy_from_slice(unsafe { core::slice::from_raw_parts(from, w * h) }) }
@@ -528,8 +730,14 @@ fn compose(on: &On, dt: f32) {
         }
     }
     let over = (!on.over.is_null()).then(|| (Over { dots: unsafe { core::slice::from_raw_parts_mut(on.over, w * h) }, w, h }, on.part, has_shade(on.look)));
-    let rows = Rows { next: core::sync::atomic::AtomicUsize::new(0), px: on.px, w, h, film, over };
-    unsafe { port_both(Some(lay_rows), (&raw const rows).cast_mut().cast()) };
+    let rows = Rows { next: core::sync::atomic::AtomicUsize::new(0), px: on.px, w, h, film, tank, panel, glass: if is_live { unsafe { port_glass_hold(0, 0) } } else { core::ptr::null_mut() }, over };
+    unsafe {
+        port_both(Some(lay_rows), (&raw const rows).cast_mut().cast());
+        if !rows.glass.is_null() {
+            port_glass_free(0, on.h);
+        }
+    }
+    !rows.glass.is_null()
 }
 
 #[no_mangle]
@@ -550,7 +758,7 @@ extern "C" fn ui_tab_lock(is_choosing: bool, touched: Action) {
         _ => {}
     }
     on.photo = unsafe { foil_photo_seen() };
-    compose(&on, 0.0);
+    compose(&on, 0.0, false, true);
     ON.set(on);
     let front = Obj::root().plate(0, 0, w, h, 0, 0).opacity(0).flag(LV_OBJ_FLAG_CLICKABLE);
     if is_choosing {
@@ -566,8 +774,9 @@ unsafe extern "C" fn touched_by(e: *mut c_void) {
 /// Called all the time while it is on the glass.
 #[no_mangle]
 extern "C" fn ui_tab_lock_tick() {
-    /// Behind a clock nothing has to be quick.
+    /// Behind a clock nothing has to be quick, but for the fish and what has hands: both cores draw them.
     const FRAME_MS: u32 = 66;
+    const FISH_MS: u32 = 33;
     let mut on = ON.get();
     if !on.is_on || unsafe { port_revealing() } {
         return;
@@ -581,9 +790,12 @@ extern "C" fn ui_tab_lock_tick() {
         draw_over(&mut on);
         is_other = true;
     }
+    let is_whole = is_other;
     let gone = ms.wrapping_sub(on.at);
     match BACKS[on.look.back as usize].0 {
         Back::Plain => {}
+        Back::Moving(Kind::Fish, _) => is_other |= gone >= FISH_MS,
+        Back::Panel(_) => is_other |= gone >= FISH_MS,
         Back::Moving(..) => is_other |= gone >= FRAME_MS,
         Back::Gif => is_other |= turn_film(ms),
         Back::Photo => unsafe {
@@ -596,8 +808,7 @@ extern "C" fn ui_tab_lock_tick() {
     }
     if is_other {
         on.at = ms;
-        compose(&on, gone.min(200) as f32 / 1000.0);
-        if !toys::onto_glass(on.px, on.w, on.h) {
+        if !compose(&on, gone.min(200) as f32 / 1000.0, true, is_whole) {
             unsafe { lv_obj_invalidate(on.obj.0) };
         }
     }
@@ -771,12 +982,17 @@ fn draw_panel(w: i32, y: i32, l: Look) {
     }
 
     match tab {
-        Tab::Made => for (i, (name, made)) in MADE.into_iter().enumerate() {
-            let b = tile(panel, i, wide, made == l, key(Key::Made, i));
-            swatch(b, wide, made.back);
-            named(b, name, wide, inks_on(made));
-        },
+        Tab::Made => draw_made(panel, w, l),
         Tab::Back => {
+            // More than fit: they are pushed along, and the last is cut so that it is seen.
+            let rows = 16 / columns();
+            let strip = pushed(panel, w);
+            let wide = wide - wide / 3 / columns();
+            let tile = |_: Obj, i: usize, wide: i32, is_chosen: bool, action: Action| {
+                let i = i as i32;
+                let b = strip.plate(SIDE + i / rows * (wide + GAP), i % rows * (TILE_H + GAP), wide, TILE_H, t.line, 14).press(t.card, action);
+                if is_chosen { b.outline(accent(), 3) } else { b }
+            };
             for (i, (_, name, ..)) in BACKS.into_iter().enumerate() {
                 let b = tile(panel, i, wide, i == l.back as usize, key(Key::Back, i));
                 swatch(b, wide, i as u8);
@@ -829,6 +1045,71 @@ fn draw_panel(w: i32, y: i32, l: Look) {
     }
     draw_share(w, y);
 }
+/// A part of the panel that is pushed along, as high as the tiles are.
+fn pushed(panel: Obj, w: i32) -> Obj {
+    let strip = panel.plate(0, HEAD, w, panel_tall() - HEAD, 0x15151a, 0).flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    unsafe {
+        lv_obj_set_scroll_dir(strip.0, LV_DIR_HOR);
+        lv_obj_set_scrollbar_mode(strip.0, LV_SCROLLBAR_MODE_OFF);
+    }
+    strip
+}
+/// The ready made ones as little glasses in one row, each with its name under it.
+fn draw_made(panel: Obj, w: i32, l: Look) {
+    const NAMED: i32 = 26;
+    let t = theme();
+    let strip = pushed(panel, w);
+    let high = panel_tall() - HEAD - NAMED - 18;
+    let (gw, gh) = screen_size();
+    // As the glass stands, and so that one more is seen to begin at the edge.
+    let own = high * gw / gh;
+    let fit = ((w - SIDE) * 10 / (own + GAP) + 5) / 10;
+    let wide = (w - SIDE) * 10 / (fit * 10 - 4) - GAP;
+    let high = high.min(wide * gh / gw);
+    for (i, (name, made)) in (0..).zip(MADE) {
+        let is_it = made == l;
+        let k = strip.plate(SIDE + i * (wide + GAP), 4, wide, high + NAMED + 6, 0x15151a, 14).press(0x15151a, key(Key::Made, i as usize));
+        let glass = k.plate(0, 0, wide, high, 0x000000, 12).unflag(LV_OBJ_FLAG_CLICKABLE);
+        little(glass, wide, high, made);
+        glass.outline(if is_it { accent() } else { t.line }, if is_it { 3 } else { 2 });
+        let words = k.line(name.as_ptr(), plain(), if is_it { t.ink } else { t.quiet }, 0, high + 6, wide);
+        unsafe { lv_obj_set_style_text_align(words.0, LV_TEXT_ALIGN_CENTER, 0) };
+        if is_it {
+            unsafe {
+                lv_obj_update_layout(strip.0);
+                lv_obj_scroll_to_x(strip.0, (SIDE + i * (wide + GAP) + wide / 2 - w / 2).max(0), false);
+            }
+        }
+    }
+}
+/// A look on a small glass, drawn as it is on the large one but for what would be too small to read.
+fn little(b: Obj, w: i32, h: i32, l: Look) {
+    let Some((o, px)) = sheet(b, w, h) else { return };
+    o.pos(0, 0);
+    let (tw, th) = (w as usize, h as usize);
+    let mut p = Paper { px, w: tw, h: th };
+    let (back, _, head, foot) = BACKS[l.back as usize];
+    match back {
+        Back::Moving(Kind::Fish, _) => crate::tank::Tank::bed(&mut p),
+        Back::Moving(kind, as_if) => toys::scene(&mut p, kind, as_if, 0.0),
+        Back::Panel(kind) => {
+            let under: *mut u16 = unsafe { foil_big_alloc(tw * th * 2) }.cast();
+            if !under.is_null() {
+                let bed = unsafe { core::slice::from_raw_parts_mut(under, tw * th) };
+                panels::bed(kind, &mut Paper { px: bed, w: tw, h: th });
+                panels::draw(kind, &mut p, 0, th, bed, &panels::Now { s: 7.3, ..panel_now() });
+                unsafe { foil_big_free(under.cast()) };
+            }
+        }
+        _ => if head == foot { p.fill(head) } else { p.fade(head, foot) },
+    }
+    if let Some(dots) = written(Look { shows: 0, ..l }, (w, h), 7) {
+        let over = Over { dots, w: tw, h: th };
+        over.lay(&mut p, 0, over.bounds(), has_shade(l));
+        unsafe { foil_big_free(over.dots.as_mut_ptr().cast()) };
+    }
+    p.round(11.0, 0x15151a);
+}
 trait Stem {
     fn rsplit_once_dot(&self) -> &[u8];
 }
@@ -837,9 +1118,6 @@ impl Stem for [u8] {
     fn rsplit_once_dot(&self) -> &[u8] {
         self.iter().rposition(|&b| b == b'.').map_or(self, |at| &self[..at])
     }
-}
-fn inks_on(l: Look) -> u32 {
-    if matches!(l.back, 5 | 6 | 9) { INK } else { WHITE }
 }
 /// The colours something is known by, under its name.
 fn swatch(b: Obj, wide: i32, back: u8) {

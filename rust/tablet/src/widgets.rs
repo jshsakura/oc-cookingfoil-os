@@ -494,6 +494,15 @@ fn clock(b: Obj, w: i32, h: i32) -> Action {
     Do::Face.action(0)
 }
 
+/// The date, and the day of the week.
+pub fn day_parts(now: &ui_moment_t) -> (Text<32>, Text<32>) {
+    const DAYS: [&CStr; 7] = [c"Sunday", c"Monday", c"Tuesday", c"Wednesday", c"Thursday", c"Friday", c"Saturday"];
+    let day = Text::new().add(word(DAYS.get(now.weekday as usize).copied().unwrap_or(c"")).to_bytes());
+    if unsafe { foil_settings.lang } != 0 {
+        return (Text::new().num(now.month as i32, 1).add(b".").num(now.day as i32, 2), day);
+    }
+    (Text::new().num(now.month as i32, 1).add("월 ".as_bytes()).num(now.day as i32, 1).add(&"일 ".as_bytes()[..3]), day)
+}
 /// The day in full where there is room for it.
 pub fn day_words(now: &ui_moment_t) -> Text<48> {
     if unsafe { foil_settings.lang } != 0 {

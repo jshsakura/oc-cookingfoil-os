@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/select.h>
 #include <sys/socket.h>
@@ -127,21 +128,46 @@ static void answer_questions(const char *name, int name_len, const char *instruc
     }
 }
 
+/* The library takes the signature over and frees it. */
+static int sign(LIBSSH2_SESSION *of, unsigned char **out, size_t *size, const unsigned char *text, size_t length, void **unused)
+{
+    (void) of, (void) unused;
+    *out = malloc(64);
+    if (!*out) return -1;
+    foil_shell_key_sign(text, length, *out);
+    *size = 64;
+    return 0;
+}
+
 static foil_shell_error_t link_login(const char *user, const char *password, int cols, int rows, bool (*stop)(void))
 {
     const int64_t until = now_ms() + LOGIN_MS;
-    int result;
-    PATIENT(result, libssh2_userauth_password(session, user, password), until, stop);
-    if (result && result != LIBSSH2_ERROR_EAGAIN && !libssh2_userauth_authenticated(session)) {
+    int result = LIBSSH2_ERROR_AUTHENTICATION_FAILED;
+    /* What the host takes; it may also let anyone in who only asks. */
+    const char *takes;
+    do takes = libssh2_userauth_list(session, user, (unsigned int) strlen(user));
+    while (!takes && libssh2_session_last_errno(session) == LIBSSH2_ERROR_EAGAIN && again(until, stop));
+    if (!takes && libssh2_userauth_authenticated(session)) result = 0;
+    else if (!takes) result = libssh2_session_last_errno(session);
+    const bool keys = takes && strstr(takes, "publickey"), words = takes && strstr(takes, "password"), questions = takes && strstr(takes, "keyboard-interactive");
+    uint8_t blob[FOIL_SHELL_KEY_BLOB];
+    if (keys && foil_shell_key_blob(blob)) {
+        void *none = NULL;
+        PATIENT(result, libssh2_userauth_publickey(session, user, blob, sizeof blob, sign, &none), until, stop);
+    }
+#define REFUSED (result && result != LIBSSH2_ERROR_EAGAIN && !libssh2_userauth_authenticated(session))
+    if (REFUSED && words && password[0]) PATIENT(result, libssh2_userauth_password(session, user, password), until, stop);
+    if (REFUSED && questions && password[0]) {
         typed_password = password;
         PATIENT(result, libssh2_userauth_keyboard_interactive(session, user, answer_questions), until, stop);
         typed_password = NULL;
     }
+#undef REFUSED
     if (result == LIBSSH2_ERROR_EAGAIN) return FOIL_SHELL_TIMEOUT;
     if (result == LIBSSH2_ERROR_SOCKET_SEND || result == LIBSSH2_ERROR_SOCKET_RECV
         || result == LIBSSH2_ERROR_SOCKET_DISCONNECT)
         return FOIL_SHELL_PROTOCOL;
-    if (result) return FOIL_SHELL_AUTH;
+    if (result) return keys && !words && !questions ? FOIL_SHELL_KEYS_ONLY : FOIL_SHELL_AUTH;
 
     do channel = libssh2_channel_open_session(session);
     while (!channel && libssh2_session_last_errno(session) == LIBSSH2_ERROR_EAGAIN && again(until, stop));

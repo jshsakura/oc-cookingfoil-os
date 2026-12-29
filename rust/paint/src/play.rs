@@ -440,8 +440,8 @@ mod tests {
                 let n = crate::tank::Shoal::room(p.w, p.h);
                 let (mut a, mut b) = (vec![0; n], vec![0; n]);
                 let mut shoal = crate::tank::Shoal { px: &mut a, is: &mut b };
-                shoal.draw(p.w, p.h);
-                tank.draw(p, &shoal, s);
+                shoal.draw(p.w, p.h, &mut vec![0; crate::tank::Shoal::rough(p.w, p.h)]);
+                tank.draw(p, 0, &crate::tank::Shown { px: &a, is: &b }, s);
             }
             5 => bars(p, &LOOK, hand, s, true),
             6 => wind(p, &LOOK, hand, s, 12.0),

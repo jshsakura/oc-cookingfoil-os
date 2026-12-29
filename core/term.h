@@ -11,8 +11,14 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifdef FOIL_TABLET
+#define TERM_COLS_MAX 80
+#define TERM_ROWS_MAX 32 /* what a dirty mask holds */
+#else
 #define TERM_COLS_MAX 64
 #define TERM_ROWS_MAX 24
+#endif
+
 /* What a remote should be told this terminal is. */
 #define TERM_NAME "xterm"
 

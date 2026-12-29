@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "ed25519.h"
 #include "port.h"
 #include "shell_link.h"
 
@@ -159,6 +160,66 @@ static void fingerprint_of(const uint8_t hash[32], char out[FINGERPRINT + 1])
         if (i + 2 < 32) *at++ = letters[three & 63];
     }
     *at = 0;
+}
+
+/* ------------------------------------------------------------------ the key of this device */
+
+static struct {
+    bool ready;
+    uint8_t seed[32], public[32];
+} mine;
+
+static bool make_key(void)
+{
+    static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
+    char path[300];
+    pthread_mutex_lock(&one);
+    if (!mine.ready) {
+        snprintf(path, sizeof path, "%s/shell/key", port_home_dir());
+        FILE *file = fopen(path, "rb");
+        bool good = file && fread(mine.seed, 1, sizeof mine.seed, file) == sizeof mine.seed;
+        if (file) fclose(file);
+        if (!good) {
+            char folder[300];
+            known_path(folder, sizeof folder, true);
+            mkdir(folder, 0777);
+            port_random(mine.seed, sizeof mine.seed);
+            file = fopen(path, "wb");
+            good = file && fwrite(mine.seed, 1, sizeof mine.seed, file) == sizeof mine.seed;
+            if (file && fclose(file)) good = false;
+        }
+        if (good) ed25519_public(mine.seed, mine.public);
+        mine.ready = good;
+    }
+    pthread_mutex_unlock(&one);
+    return mine.ready;
+}
+bool foil_shell_key_blob(uint8_t out[FOIL_SHELL_KEY_BLOB])
+{
+    if (!make_key()) return false;
+    memcpy(out, "\0\0\0\013ssh-ed25519\0\0\0\040", 19);
+    memcpy(out + 19, mine.public, 32);
+    return true;
+}
+void foil_shell_key_sign(const uint8_t *text, size_t size, uint8_t out[64]) { ed25519_sign(mine.seed, mine.public, text, size, out); }
+
+const char *foil_shell_key_line(void)
+{
+    static const char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    static char line[112];
+    uint8_t blob[FOIL_SHELL_KEY_BLOB];
+    if (line[0] || !foil_shell_key_blob(blob)) return line;
+    char *at = line + sprintf(line, "ssh-ed25519 ");
+    for (size_t i = 0; i < sizeof blob; i += 3) { /* 51 bytes: nothing is left over */
+        const uint32_t three = (uint32_t) blob[i] << 16 | blob[i + 1] << 8 | blob[i + 2];
+        for (int k = 18; k >= 0; k -= 6) *at++ = letters[three >> k & 63];
+    }
+    strcpy(at, " cookingfoil");
+    char path[300];
+    snprintf(path, sizeof path, "%s/ssh-key.pub", port_data_dir());
+    FILE *file = fopen(path, "wb");
+    if (file) fprintf(file, "%s\n", line), fclose(file);
+    return line;
 }
 
 /* ------------------------------------------------------------------ the session thread */

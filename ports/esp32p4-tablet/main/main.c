@@ -28,6 +28,7 @@
 #include <sys/stat.h>
 
 #include "app.h"
+#include "ui_kit.h"
 #include "board.h"
 #include "hub.h"
 #include "port_net.h"
@@ -231,11 +232,13 @@ static void command(const char *line)
     else if (!strcmp(line, "power")) foil_ui_key(FOIL_KEY_POWER, false);
     else if (!strncmp(line, "time ", 5)) port_clock_set(atoll(line + 5));
     else if (!strcmp(line, "stat")) print_stat();
+    else if (!strcmp(line, "clock")) ui_go(S_CLOCK); /* its whole picture, to time it */
     else if (!strcmp(line, "bench")) bench();
     else if (!strcmp(line, "touch")) board_touch_print();
     else if (!strcmp(line, "reach")) xTaskCreate(reach_task, "reach", 6144, NULL, 2, NULL);
     else if (!strcmp(line, "pads")) pad_tell();
     else if (!strcmp(line, "pads on") || !strcmp(line, "pads off")) port_pad_power(line[6] == 'n');
+    else if (!strncmp(line, "pads pick ", 10)) port_pad_pick(atoi(line + 10));
     else if (!strcmp(line, "pads find")) port_pad_search(true);
     else if (!strcmp(line, "files")) print_files();
     else if (!strcmp(line, "scan")) foil_library_scan();

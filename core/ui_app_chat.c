@@ -4,7 +4,7 @@
  * running in as they come. The
  * conversations are kept on the device (chats.h): first comes the list of them, where nothing
  * can be asked, and a press opens one with its last turns.
- * On the tablet the list stands beside the conversation, or before it when the glass stands, and
+ * On the tablet the list is a panel of its own tone beside the conversation, or a page before it when the glass stands, and
  * both writing and speaking happen in the line under it: what was said stays in sight.
  * A question that was spoken has its answer read out loud, and so has any answer that is pressed.
  */
@@ -196,9 +196,9 @@ static lv_obj_t *plain(lv_obj_t *parent)
 #define TAIL 12 /* how far a tail reaches out of its bubble */
 
 /* Where the conversation is on a tablet, in its pixels: beside the list, or all of a glass that stands. */
-enum { IN = 34, SIDE = 250, BAR = 54, PAGE_TOP = 78, PAGE_FOOT = 26, KEY_GAP = 6 };
+enum { IN = 34, EDGE_X = 20, EDGE_Y = 14, ROUND = 18, SIDE = 286, BAR = 54, PAGE_TOP = 78, PAGE_FOOT = 26, KEY_GAP = 6 };
 static bool has_side(void) { return !ui_tall() && foil_chats_count() > 0; }
-static int thread_x(void) { return !has_side() ? IN : IN + SIDE + 18; }
+static int thread_x(void) { return !has_side() ? IN : EDGE_X + SIDE + 16; }
 static int thread_w(void) { return ui.page_w - IN - thread_x(); }
 static int bubble_most(void)
 {
@@ -363,27 +363,29 @@ static lv_obj_t *column(int x, int y, int w, int h, int gap)
     return l;
 }
 
-/* The conversations one under the other; the open one is lit, and each has its bin. */
+/* The conversations one under the other; the open one is lit, and each has its bin. Beside a conversation (`lights`) they
+ * lie on the panel's own tone, which only the lit one breaks. */
 static void wide_list(int x, int w, int h, bool lights)
 {
     enum { TALL = 58 };
-    lv_obj_t *l = column(x, PAGE_TOP, w, h, 6);
+    lv_obj_t *l = column(x, PAGE_TOP, w, h, lights ? 2 : 6);
     for (int i = 0; i < foil_chats_count(); i++) {
         const int id = foil_chats_id(i);
         const bool open = lights && id == talk.id, sure = ui_app_armed() && talk.dropping == id;
-        lv_obj_t *row = slab(l, 0, 0, w, TALL, open || !lights ? ui.T->card : ui.T->paper, 14);
-        ui_press(row, ui.T->quiet, ACT(A_TOOL, i));
-        lv_obj_align(ui_icon(row, &foil_icon_chat, open ? BUTTER : ui.T->ink), LV_ALIGN_LEFT_MID, 10, 0);
+        const uint32_t ink = open ? INK : ui.T->ink;
+        lv_obj_t *row = slab(l, 0, 0, w, TALL, open ? BUTTER : ui.T->card, 14);
+        ui_press(row, open ? BUTTER_DOWN : ui.T->quiet, ACT(A_TOOL, i));
+        lv_obj_align(ui_icon(row, &foil_icon_chat, ink), LV_ALIGN_LEFT_MID, 10, 0);
         lv_obj_t *t;
-        if (sure) t = ui_text(row, "Delete this?", &foil_text_20, ALERT);
-        else UI_AS_IS(t = ui_text(row, foil_chats_title(i), &foil_text_20, ui.T->ink));
+        if (sure) t = ui_text(row, "Delete this?", &foil_text_20, open ? INK : ALERT);
+        else UI_AS_IS(t = ui_text(row, foil_chats_title(i), &foil_text_20, ink));
         lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_size(t, w - 54 - (open || !lights ? 50 : 10), lv_font_get_line_height(&foil_text_20));
         lv_obj_align(t, LV_ALIGN_LEFT_MID, 54, 0);
         if (!open && lights) continue;
-        lv_obj_t *bin = slab(row, w - 48, 8, 42, 42, sure ? ALERT : ui.T->card, 12);
-        lv_obj_center(ui_icon(bin, &foil_icon_trash, sure ? 0xffffff : ui.T->quiet));
-        ui_press(bin, ui.T->quiet, ACT(A_TOOL, K_ERASE + i));
+        lv_obj_t *bin = slab(row, w - 48, 8, 42, 42, sure ? ALERT : open ? BUTTER : ui.T->card, 12);
+        lv_obj_center(ui_icon(bin, &foil_icon_trash, sure ? 0xffffff : open ? INK : ui.T->quiet));
+        ui_press(bin, open ? BUTTER_DOWN : ui.T->quiet, ACT(A_TOOL, K_ERASE + i));
     }
 }
 
@@ -438,6 +440,31 @@ static int wide_foot(bool ready, bool busy)
     return y;
 }
 
+static void heading(const char *words, int x, int w)
+{
+    lv_obj_t *t = ui_text(ui.root, words, &foil_bold_25, ui.T->ink);
+    const int tall = lv_font_get_line_height(&foil_bold_25);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_size(t, w, tall);
+    lv_obj_set_pos(t, x, (EDGE_Y + PAGE_TOP - tall) / 2);
+}
+
+/* The left part of the page, in the other tone from edge to edge: its name, the key for a new talk, and the talks. */
+static void side_panel(int foot)
+{
+    ui_page_card();
+    const int tall = foot - EDGE_Y;
+    slab(ui.root, EDGE_X, EDGE_Y, SIDE, tall, ui.T->card, ROUND);
+    /* Round only where the page is. */
+    slab(ui.root, EDGE_X + SIDE - ROUND, EDGE_Y, ROUND, tall, ui.T->card, 0);
+    if (talk.typing) slab(ui.root, EDGE_X, foot - ROUND, SIDE, ROUND, ui.T->card, 0);
+    heading("Talk", 42, SIDE - 90);
+    lv_obj_t *k = slab(ui.root, EDGE_X + SIDE - 54, 24, 44, 44, ui.T->paper, 14);
+    lv_obj_center(ui_icon(k, &foil_icon_plus, ui.T->ink));
+    ui_press(k, ui.T->quiet, ACT(A_TOOL, K_NEW));
+    wide_list(EDGE_X + 8, SIDE - 16, foot - PAGE_TOP - (talk.typing ? 4 : 10), true);
+}
+
 /* All but the conversation itself, whose place is returned. */
 static lv_obj_t *wide_page(bool ready, bool busy)
 {
@@ -447,14 +474,16 @@ static lv_obj_t *wide_page(bool ready, bool busy)
     for (int i = 0; i < foil_chats_count(); i++) {
         if (foil_chats_id(i) == talk.id) at = i;
     }
-    if (tall && at >= 0) UI_AS_IS(ui_head(foil_chats_title(at)));
-    else ui_head(tall ? "New talk" : "Talk");
-    if (talk.id || talk.count) slab_key(ui.root, ui.page_w - 74, 24, 44, &foil_icon_plus, false, ACT(A_TOOL, K_NEW));
-    const int foot = wide_foot(ready, busy) - 10;
+    const int until = talk.typing ? ui.page_h - PAGE_FOOT - 4 * 60 - 3 * KEY_GAP - 20 - BAR : ui.page_h - EDGE_Y;
     if (has_side()) {
-        wide_list(IN - 8, SIDE + 8, (talk.typing ? foot : ui.page_h - PAGE_FOOT) - PAGE_TOP, true);
-        slab(ui.root, IN + SIDE + 8, PAGE_TOP, 1, (talk.typing ? foot : ui.page_h - PAGE_FOOT) - PAGE_TOP, ui.T->card, 0);
-    }
+        side_panel(until);
+        const int x = thread_x() + 6, w = ui.page_w - x - 90;
+        if (at >= 0) UI_AS_IS(heading(foil_chats_title(at), x, w));
+        else heading("New talk", x, w);
+    } else if (tall && at >= 0) UI_AS_IS(ui_head(foil_chats_title(at)));
+    else ui_head(tall ? "New talk" : "Talk");
+    if (!has_side() && (talk.id || talk.count)) slab_key(ui.root, ui.page_w - 74, 24, 44, &foil_icon_plus, false, ACT(A_TOOL, K_NEW));
+    const int foot = wide_foot(ready, busy) - 10;
     return column(thread_x(), PAGE_TOP, thread_w(), foot - PAGE_TOP, 12);
 }
 

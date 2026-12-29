@@ -9,6 +9,14 @@ pub struct Paper<'a> {
     pub h: usize,
 }
 
+/// A row the other way round, two dots at a time: that is a word of the memory.
+pub fn turned(to: &mut [u16], from: &[u16]) {
+    for (to, from) in to.chunks_exact_mut(2).zip(from.rchunks_exact(2)) {
+        to[0] = from[1];
+        to[1] = from[0];
+    }
+}
+
 impl Paper<'_> {
     pub fn fill(&mut self, rgb: u32) {
         self.px.fill(plain(rgb));

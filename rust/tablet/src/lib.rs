@@ -68,7 +68,7 @@ mod text;
 mod reveal;
 mod feed;
 #[cfg(not(test))]
-use paint::{gif, mark, paper, play, stage, tank, view, vinyl};
+use paint::{gif, mark, panels, paper, play, stage, tank, view, vinyl};
 #[cfg(not(test))]
 mod toys;
 #[cfg(not(test))]

@@ -15,6 +15,7 @@
 #include "come.h"
 #include "lvgl.h"
 #include "port.h"
+#include "port_net.h"
 #include "port_pad.h"
 
 /* The round device, or with the argument "tablet" the wide one: the page asks for either. */
@@ -41,9 +42,11 @@ static struct {
 const char *port_data_dir(void) { return "/data"; }
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes) { *total = 22u << 20; *free_bytes = 18u << 20; }
 /* A browser has the pads of its machine itself: web_pad(). */
-port_pad_state_t port_pad_state(void) { return PORT_PAD_NONE; }
-void port_pad_power(bool on) { (void) on; }
-void port_pad_search(bool on) { (void) on; }
+/* A browser has no radio of its own to lend: the page is there all the same, and nobody is ever found. */
+static port_pad_state_t pad_state = PORT_PAD_WAITING;
+port_pad_state_t port_pad_state(void) { return pad_state; }
+void port_pad_power(bool on) { pad_state = on ? PORT_PAD_WAITING : PORT_PAD_OFF; }
+void port_pad_search(bool on) { pad_state = on ? PORT_PAD_SEARCHING : PORT_PAD_WAITING; }
 const char *port_pad_found(int i) { (void) i; return NULL; }
 void port_pad_pick(int i) { (void) i; }
 const char *port_pad_name(void) { return ""; }
@@ -260,6 +263,7 @@ void port_sleep(void) { dark = true; }
 void port_wake_at(int64_t us) { wake_at = us; }
 void port_power_off(void) { dark = true; }
 bool port_fell(char *out, size_t size) { (void) out, (void) size; return false; }
+void port_net_awake(bool on) { (void) on; }
 void port_random(void *out, size_t size) { for (size_t i = 0; i < size; i++) ((uint8_t *) out)[i] = (uint8_t) rand(); }
 
 int64_t port_us(void)

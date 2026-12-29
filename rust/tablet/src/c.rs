@@ -1249,6 +1249,7 @@ unsafe extern "C" {
     pub fn ui_page_card();
     pub fn ui_on_card();
     pub fn ui_at_place() -> bool;
+    pub fn ui_newer() -> bool;
     pub static mut ui: ui_t;
     pub static foil_text_20: lv_font_t;
     pub static foil_word_20: lv_font_t;
@@ -1461,6 +1462,14 @@ unsafe extern "C" {
     pub fn ui_dot_shape() -> core::ffi::c_int;
     pub fn ui_play_game(index: core::ffi::c_int, waits: bool);
     pub fn ui_show_game(index: core::ffi::c_int);
+    pub fn ui_tail(
+        parent: *mut lv_obj_t,
+        x: core::ffi::c_int,
+        y: core::ffi::c_int,
+        w: core::ffi::c_int,
+        h: core::ffi::c_int,
+        color: u32,
+    ) -> *mut lv_obj_t;
     pub fn ui_canvas(
         parent: *mut lv_obj_t,
         pixels: *const u16,

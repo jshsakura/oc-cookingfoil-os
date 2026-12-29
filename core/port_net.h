@@ -92,5 +92,8 @@ typedef struct {
 /* False when there was no whole answer: unreachable, broken off or given up. */
 bool port_http(const port_http_request_t *request, port_http_response_t *response);
 
+/* Between the two calls the radio does not nap, for what waits on every answer: a file server, a shell. They add up. */
+void port_net_awake(bool on);
+
 /* Sends the call that wakes a computer to everyone in this network. */
 bool port_wake(const uint8_t mac[6]);

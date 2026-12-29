@@ -842,6 +842,12 @@ pub fn draw_dock(lit: Option<usize>) {
         if lit == Some(i) {
             image.tint(INK, INK);
         }
+        if i as i32 == count - 1 && unsafe { ui_newer() } {
+            // An update waits behind the settings: an arrow up, in a ring of what it lies on.
+            const MARK: i32 = 26;
+            let m = k.plate(LIGHT - MARK + 4, -4, MARK, MARK, if lit == Some(i) { t.pill } else { accent() }, PILL).outline(t.card, 3).unflag(LV_OBJ_FLAG_CLICKABLE);
+            m.icon_small(fixed!(foil_icon_up), if lit == Some(i) { t.pill_text } else { INK }, MARK / 2, 0).center();
+        }
         k.text(row.name, bold(15), if lit == Some(i) { INK } else { t.ink }).align(LV_ALIGN_BOTTOM_MID, 0, -7);
     }
 }

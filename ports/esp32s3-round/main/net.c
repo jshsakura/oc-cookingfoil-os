@@ -64,6 +64,9 @@ static struct {
     uint8_t channel;
 } places[FOIL_SPOTS];
 static bool wifi_ready, wifi_running;
+#ifndef FOIL_TABLET
+static atomic_int awake; /* how many have asked the radio not to nap */
+#endif
 static httpd_handle_t server;
 static atomic_bool dns_run;
 static SemaphoreHandle_t form_lock;
@@ -118,7 +121,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
 #ifndef FOIL_TABLET
-        esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
+        esp_wifi_set_ps(atomic_load(&awake) ? WIFI_PS_NONE : WIFI_PS_MAX_MODEM);
 #endif
         esp_netif_sntp_start();
         tries = 0;
@@ -770,6 +773,16 @@ bool port_wake(const uint8_t mac[6])
     return good;
 }
 
+void port_net_awake(bool on)
+{
+#ifdef FOIL_TABLET
+    (void) on;
+#else
+    const int before = atomic_fetch_add(&awake, on ? 1 : -1);
+    if (wifi_running && before == (on ? 0 : 1)) esp_wifi_set_ps(on ? WIFI_PS_NONE : WIFI_PS_MAX_MODEM);
+#endif
+}
+
 /* Between two requests the radio sleeps through most beacons. While one runs it must not: every answer would wait for
  * the next beacon it wakes for, up to a third of a second, and a download is hundreds of answers. */
 bool port_http(const port_http_request_t *request, port_http_response_t *response)
@@ -779,9 +792,9 @@ bool port_http(const port_http_request_t *request, port_http_response_t *respons
     const bool whole = exchange(request, response, &reached);
     if (!reached && ask_elsewhere(request->url)) return exchange(request, response, &reached);
 #else
-    if (wifi_running) esp_wifi_set_ps(WIFI_PS_NONE);
+    port_net_awake(true);
     const bool whole = exchange(request, response, &reached);
-    if (wifi_running) esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
+    port_net_awake(false);
 #endif
     return whole;
 }

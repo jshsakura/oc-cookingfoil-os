@@ -62,7 +62,7 @@ include(${ROOT}/ports/opus.cmake)
 # The shell is the recorded one (shell.c); the terminal and the session are the real code.
 add_executable(foil main.c ${UI} ${ROOT}/core/play.c ${ROOT}/core/pad.c ${ROOT}/core/glass.c ${ROOT}/core/widget.c ${ROOT}/core/library.c ${ROOT}/core/clean.c ${ROOT}/core/ink.c ${ROOT}/core/assets.c ${ROOT}/core/world.c ${ROOT}/core/weather.c ${ROOT}/core/art.c ${ROOT}/core/shrink.c ${ROOT}/core/card.c ${ROOT}/core/cat_picture.c ${ROOT}/core/banner.c ${LIBWEBP_SRC}
   ${ROOT}/core/music.c ${ROOT}/core/music_play.c ${ROOT}/core/music_files.c ${ROOT}/core/music_opus.c ${OPUS_SRC} ${ROOT}/core/hub_feed.c ${ROOT}/tests/fake_rows.c net.c
-  ${ROOT}/core/term.c ${ROOT}/core/shell.c ${ROOT}/ports/shell_canned.c shell.c
+  ${ROOT}/core/term.c ${ROOT}/core/shell.c ${ROOT}/core/ed25519.c ${ROOT}/ports/shell_canned.c shell.c
   ${ASSETS} ${FOIL_EXTRA})
 target_compile_definitions(foil PRIVATE FOIL_TABLET=1)
 target_link_libraries(foil foil_rust engines lvgl)

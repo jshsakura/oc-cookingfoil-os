@@ -65,28 +65,117 @@ fn cell_of(i: usize, w: f32, h: f32) -> Cell {
     Cell { w: (x + long) as usize + 3, h: (y + (k.high + k.fin.1) * long) as usize + 3, x, y, long }
 }
 /// The fish, each drawn once as it looks to the right: the colours and how much of each dot is there.
+///
+/// Column by column: `px` is the colour times how much is there, in a form that `lay` adds up in one go, and `is` how
+/// much, of 32. The first row of a column has no picture but tells where there is any: from which row, and before which.
 pub struct Shoal<'a> {
-    pub px: &'a mut [u16],
+    pub px: &'a mut [u32],
     pub is: &'a mut [u8],
+}
+/// Which parts of a picture there is something in: a word for each strip of `STRIP` rows, a bit for each `ACROSS` dots.
+#[derive(Clone, Copy)]
+pub struct Marks([u32; 26]);
+/// So many rows are drawn at a time.
+pub const STRIP: usize = 40;
+const ACROSS: usize = 32;
+impl Marks {
+    pub const NONE: Marks = Marks([0; 26]);
+    pub const ALL: Marks = Marks([u32::MAX; 26]);
+    fn put(&mut self, (x0, y0, x1, y1): (f32, f32, f32, f32), (w, h): (f32, f32)) {
+        if x1 < 0.0 || y1 < 0.0 || x0 >= w || y0 >= h {
+            return;
+        }
+        let bit = |x: f32| (x.max(0.0) as usize / ACROSS).min(31);
+        let (a, b) = (bit(x0), bit(x1));
+        let bits = (u32::MAX >> (31 - (b - a))) << a;
+        let last = (y1.min(h) as usize / STRIP).min(self.0.len() - 1);
+        for strip in &mut self.0[y0.max(0.0) as usize / STRIP..=last] {
+            *strip |= bits;
+        }
+    }
+    pub fn with(self, other: Marks) -> Marks {
+        Marks(core::array::from_fn(|i| self.0[i] | other.0[i]))
+    }
+    /// The marked parts of the strip that begins at row `y`: from where to where, of `w` dots.
+    pub fn runs(&self, y: usize, w: usize) -> impl Iterator<Item = (usize, usize)> {
+        let mut left = self.0.get(y / STRIP).copied().unwrap_or(u32::MAX);
+        core::iter::from_fn(move || {
+            let a = left.trailing_zeros() as usize;
+            if left == 0 || a * ACROSS >= w {
+                return None;
+            }
+            let n = (left >> a).trailing_ones() as usize;
+            left = if a + n >= 32 { 0 } else { left >> (a + n) << (a + n) };
+            // The last bit stands for whatever is right of it.
+            Some((a * ACROSS, if a + n >= 32 { w } else { ((a + n) * ACROSS).min(w) }))
+        })
+    }
+}
+/// The same, only to be looked at.
+pub struct Shown<'a> {
+    pub px: &'a [u32],
+    pub is: &'a [u8],
 }
 impl Shoal<'_> {
     /// How many dots they take in a tank of that size.
     pub fn room(w: usize, h: usize) -> usize {
         (0..FISH).map(|i| cell_of(i, w as f32, h as f32)).map(|c| c.w * c.h).sum()
     }
-    pub fn draw(&mut self, w: usize, h: usize) {
-        self.is.fill(0);
+    /// How much `draw` asks for to draw them in.
+    pub fn rough(w: usize, h: usize) -> usize {
+        (0..FISH).map(|i| cell_of(i, w as f32, h as f32)).map(|c| 2 * c.w * c.h).max().unwrap_or(0)
+    }
+    pub fn draw(&mut self, w: usize, h: usize, rough: &mut [u16]) {
         let (w, h) = (w as f32, h as f32);
         let mut at = 0;
         for i in 0..FISH {
             let c = cell_of(i, w, h);
-            let all = at..at + c.w * c.h;
-            at = all.end;
+            let n = c.w * c.h;
+            let (px, is) = rough[..2 * n].split_at_mut(n);
+            px.fill(0);
+            is.fill(0);
             let rank = (0..FISH).filter(|&o| size_of(o, w, h) < size_of(i, w, h)).count();
-            fish(&mut self.px[all.clone()], &mut self.is[all], &c, &KINDS[i % KINDS.len()], 0.18 * (1.0 - rank as f32 / (FISH - 1) as f32));
+            fish(px, is, &c, &KINDS[i % KINDS.len()], 0.18 * (1.0 - rank as f32 / (FISH - 1) as f32));
+            let columns = self.px[at..at + n].chunks_exact_mut(c.h).zip(self.is[at..at + n].chunks_exact_mut(c.h));
+            for (x, (to, much)) in columns.enumerate() {
+                let (mut first, mut end) = (0, 0);
+                for y in 1..c.h {
+                    let is = is[y * c.w + x] as u32;
+                    much[y] = is as u8;
+                    to[y] = ready(px[y * c.w + x], is);
+                    if is > 0 {
+                        first = if end == 0 { y } else { first };
+                        end = y + 1;
+                    }
+                }
+                to[0] = (first | end << 16) as u32;
+                much[0] = 0;
+            }
+            at += n;
         }
     }
 }
+/// Red, green and blue apart in one word, each with room above it.
+const ROOM: u32 = 0x07e0_f81f;
+/// The same with two bits more to each: a colour times 32 and by 8.
+const FINE: u32 = 0x1fe3_f87f;
+fn ready(c: u16, is: u32) -> u32 {
+    ((c as u32 | (c as u32) << 16) & ROOM).wrapping_mul(is) >> 3 & FINE
+}
+/// Between two rows of a fish, `f` of 8 of the second, over what lies there.
+#[inline(always)]
+fn lay(to: &mut u16, (a, b): (u32, u32), (is, too): (u32, u32), f: u32) {
+    let much = is * (8 - f) + too * f;
+    if much == 0 {
+        return;
+    }
+    let color = (a * (8 - f)).wrapping_add(b * f);
+    let under = (*to as u32 | (*to as u32) << 16) & ROOM;
+    // A half of the last step, so that it does not get darker.
+    let m = color.wrapping_add(under.wrapping_mul(32 - (much >> 3))).wrapping_add(HALF) >> 5 & ROOM;
+    *to = (m | m >> 16) as u16;
+}
+const HALF: u32 = 12 | 12 << 11 | 12 << 21;
 impl Tank {
     pub const NEW: Tank = Tank {
         w: 0.0,
@@ -182,39 +271,75 @@ impl Tank {
         water(p, h * FLOOR);
         reef(p, w, h * FLOOR);
     }
-    /// Over a bed that lies there.
-    pub fn draw(&self, p: &mut Paper, shoal: &Shoal, s: f32) {
-        let (w, h) = (self.w, self.h);
-        plants(p, w, h * FLOOR, s);
+    /// Over a bed that lies there. The paper is as wide as the tank and may be a strip of it, from row `top` on.
+    pub fn draw(&self, p: &mut Paper, top: usize, shoal: &Shown, s: f32) {
+        let (w, h, top) = (self.w, self.h, top as f32);
+        plants(p, w, h * FLOOR, top, s);
         for b in &self.bubbles {
             if b.burst >= 0.0 {
-                p.ring((b.x, b.y), b.r + 60.0 * b.burst, 3.0 * (1.0 - b.burst / POP).max(0.2), 1.0, 0xdff2fa);
+                p.ring((b.x, b.y - top), b.r + 60.0 * b.burst, 3.0 * (1.0 - b.burst / POP).max(0.2), 1.0, 0xdff2fa);
                 continue;
             }
-            bubble(p, b.x + 3.0 * sin(s * 150.0 + b.y), b.y, b.r);
+            bubble(p, b.x + 3.0 * sin(s * 150.0 + b.y), b.y - top, b.r);
         }
-        school(p, w, h, s);
+        school(p, w, h, top, s);
         for (x, y) in self.crumbs.iter().flatten() {
-            p.disc(*x, *y, 4.0, 0xffc23d);
+            p.disc(*x, *y - top, 4.0, 0xffc23d);
         }
         // The far ones are small, bluish, and behind the near ones.
         let mut order: [usize; FISH] = core::array::from_fn(|i| i);
         order.sort_unstable_by(|&a, &b| self.fish[a].size.total_cmp(&self.fish[b].size));
         for i in order {
-            let f = &self.fish[i];
-            let hurry = ((f.vx.abs() + f.vy.abs()) / 240.0).min(1.0);
             let at = (0..i).map(|o| cell_of(o, w, h)).map(|c| c.w * c.h).sum::<usize>();
             let c = cell_of(i, w, h);
-            swim(p, &shoal.px[at..at + c.w * c.h], &shoal.is[at..at + c.w * c.h], &c, &Swim {
-                x: f.x,
-                y: f.y + 4.0 * sin(s * 80.0 + i as f32 * 90.0),
-                grown: 1.0 + 0.2 * f.fed,
-                way: if f.way.abs() < 0.25 { 0.25f32.copysign(f.way) } else { f.way },
-                lean: (f.vy / (f.vx.abs() + 60.0)).clamp(-1.0, 1.0) * 0.4,
-                beat: sin(s * (330.0 + 420.0 * hurry) + i as f32 * 130.0),
-            });
+            swim(p, &shoal.px[at..at + c.w * c.h], &shoal.is[at..at + c.w * c.h], &c, &self.how(i, top, s));
         }
-        front(p, w, h, s);
+        front(p, w, h, top, s);
+    }
+    fn how(&self, i: usize, top: f32, s: f32) -> Swim {
+        let f = &self.fish[i];
+        let hurry = ((f.vx.abs() + f.vy.abs()) / 240.0).min(1.0);
+        Swim {
+            x: f.x,
+            y: f.y - top + 4.0 * sin(s * 80.0 + i as f32 * 90.0),
+            grown: 1.0 + 0.2 * f.fed,
+            way: if f.way.abs() < 0.25 { 0.25f32.copysign(f.way) } else { f.way },
+            lean: (f.vy / (f.vx.abs() + 60.0)).clamp(-1.0, 1.0) * 0.4,
+            beat: sin(s * (330.0 + 420.0 * hurry) + i as f32 * 130.0),
+        }
+    }
+    /// The parts that `draw` touches at that moment: all else is the bed.
+    pub fn marks(&self, s: f32) -> Marks {
+        let (w, h) = (self.w, self.h);
+        let mut m = Marks::NONE;
+        let mut put = |x0: f32, y0: f32, x1: f32, y1: f32| m.put((x0, y0, x1, y1), (w, h));
+        let mut leaf = |(x, y): (f32, f32), tall: f32, wide: f32| put(x - 0.14 * tall - wide, y - tall - 1.0, x + 0.19 * tall + wide, y + 1.0);
+        let floor = h * FLOOR;
+        let u = w.min(floor * 1.16) / 540.0;
+        for (x, tall, wide, _) in PLANTS {
+            leaf((x * u, floor - 12.0 * u), tall * u, wide * u);
+        }
+        let u = w.min(h) / 540.0;
+        for (x, tall) in FRONT {
+            leaf((w - x * u, h + 6.0), tall * u, 17.0 * u);
+        }
+        for b in &self.bubbles {
+            let r = b.r + 6.0 + if b.burst >= 0.0 { 60.0 * b.burst } else { 0.0 };
+            put(b.x - r, b.y - r, b.x + r, b.y + r);
+        }
+        for (x, y) in self.crumbs.iter().flatten() {
+            put(x - 6.0, y - 6.0, x + 6.0, y + 6.0);
+        }
+        let l = h.min(w) * 0.016;
+        for i in 0..SCHOOL {
+            let (x, y, _) = little(i, w, h, s);
+            put(x - 1.8 * l - 2.0, y - l - 2.0, x + 1.8 * l + 2.0, y + l + 2.0);
+        }
+        for i in 0..FISH {
+            let (x0, y0, x1, y1) = self.how(i, 0.0, s).bounds(&cell_of(i, w, h));
+            put(x0, y0, x1, y1);
+        }
+        m
     }
 }
 
@@ -308,10 +433,12 @@ fn bubble(p: &mut Paper, x: f32, y: f32, r: f32) {
         }
     }
 }
-fn plants(p: &mut Paper, w: f32, floor: f32, s: f32) {
+const PLANTS: [(f32, f32, f32, u32); 4] = [(30.0, 210.0, 15.0, 0x14705d), (62.0, 280.0, 17.0, 0x1c8a6a), (92.0, 190.0, 14.0, 0x2aa277), (124.0, 240.0, 15.0, 0x188064)];
+const FRONT: [(f32, f32); 3] = [(16.0, 120.0), (40.0, 84.0), (60.0, 58.0)];
+fn plants(p: &mut Paper, w: f32, floor: f32, top: f32, s: f32) {
     let u = w.min(floor * 1.16) / 540.0;
-    for (x, tall, wide, rgb) in [(30.0, 210.0, 15.0, 0x14705d), (62.0, 280.0, 17.0, 0x1c8a6a), (92.0, 190.0, 14.0, 0x2aa277), (124.0, 240.0, 15.0, 0x188064)] {
-        weed(p, (x * u, floor - 12.0 * u), tall * u, wide * u, s, rgb);
+    for (x, tall, wide, rgb) in PLANTS {
+        weed(p, (x * u, floor - 12.0 * u - top), tall * u, wide * u, s, rgb);
     }
 }
 fn reef(p: &mut Paper, w: f32, floor: f32) {
@@ -352,21 +479,30 @@ fn reef(p: &mut Paper, w: f32, floor: f32) {
     p.disc(x, y - 1.0, 4.0 * u, 0xffa27e);
 }
 /// Nearer than the fish: a little weed at the edge.
-fn front(p: &mut Paper, w: f32, h: f32, s: f32) {
+fn front(p: &mut Paper, w: f32, h: f32, top: f32, s: f32) {
     let u = w.min(h) / 540.0;
-    for (x, tall) in [(16.0, 120.0), (40.0, 84.0), (60.0, 58.0)] {
-        weed(p, (w - x * u, h + 6.0), tall * u, 17.0 * u, s, 0x0e5a4a);
+    for (x, tall) in FRONT {
+        weed(p, (w - x * u, h + 6.0 - top), tall * u, 17.0 * u, s, 0x0e5a4a);
     }
 }
-/// Little ones that go round together, as one.
-fn school(p: &mut Paper, w: f32, h: f32, s: f32) {
+const SCHOOL: u32 = 11;
+/// Where one of them is, and which way it looks.
+fn little(i: u32, w: f32, h: f32, s: f32) -> (f32, f32, f32) {
     let turn = s * 7.0;
-    let way = if cos(turn) > 0.0 { 1.0 } else { -1.0 };
-    for i in 0..11u32 {
-        let (dx, dy) = (chance(i + 60) - 0.5, chance(i + 90) - 0.5);
-        let x = w * (0.5 + 0.42 * sin(turn)) + dx * w * 0.26;
-        let y = h * (0.30 + 0.07 * sin(s * 13.0)) + dy * h * 0.17 + 3.0 * sin(s * 100.0 + i as f32 * 70.0);
+    let (dx, dy) = (chance(i + 60) - 0.5, chance(i + 90) - 0.5);
+    let x = w * (0.5 + 0.42 * sin(turn)) + dx * w * 0.26;
+    let y = h * (0.30 + 0.07 * sin(s * 13.0)) + dy * h * 0.17 + 3.0 * sin(s * 100.0 + i as f32 * 70.0);
+    (x, y, if cos(turn) > 0.0 { 1.0 } else { -1.0 })
+}
+/// Little ones that go round together, as one.
+fn school(p: &mut Paper, w: f32, h: f32, top: f32, s: f32) {
+    for i in 0..SCHOOL {
+        let (x, y, way) = little(i, w, h, s);
+        let y = y - top;
         let l = h.min(w) * 0.016;
+        if y < -2.0 * l - 2.0 || y > p.h as f32 + 2.0 * l + 2.0 {
+            continue;
+        }
         p.oval(x, y, l, l * 0.42, 0x2a6f9c, 0.9);
         p.line((x - way * l * 0.7, y - l * 0.1), (x + way * l * 0.6, y - l * 0.1), l * 0.24, 0x7df0ff);
         p.line((x - way * l * 0.9, y), (x - way * l * 1.5, y - l * 0.35), l * 0.3, 0xe85d5d);
@@ -443,46 +579,103 @@ struct Swim {
     /// Where its tail is on its way from side to side, -1 to 1.
     beat: f32,
 }
+impl Swim {
+    /// No dot of it is outside: left, top, right, foot.
+    fn bounds(&self, c: &Cell) -> (f32, f32, f32, f32) {
+        let flat = self.way.abs() * self.grown;
+        let (left, right) = if self.way > 0.0 { (c.x, c.w as f32 - c.x) } else { (c.w as f32 - c.x, c.x) };
+        // How far leaning and beating takes the tail up or down.
+        let off = c.long * (1.6 * self.lean.abs() + 0.16);
+        let (up, down) = ((c.y + off) * self.grown, (c.h as f32 - c.y + off) * self.grown);
+        (self.x - left * flat - 1.0, self.y - up - 2.0, self.x + right * flat + 1.0, self.y + down + 2.0)
+    }
+}
 /// Lays the picture of one where it is, column by column shifted as it leans and beats its tail.
-fn swim(p: &mut Paper, px: &[u16], is: &[u8], c: &Cell, f: &Swim) {
-    const MOST: usize = 480;
+fn swim(p: &mut Paper, px: &[u32], is: &[u8], c: &Cell, f: &Swim) {
     let (l, flat) = (c.long, f.way.abs() * f.grown);
+    let (_, up, _, down) = f.bounds(c);
+    if down < 0.0 || up > p.h as f32 {
+        return;
+    }
     let (left, right) = if f.way > 0.0 { (c.x, c.w as f32 - c.x) } else { (c.w as f32 - c.x, c.x) };
     let (x0, x1) = ((f.x - left * flat).max(0.0) as usize, ((f.x + right * flat).max(0.0) as usize).min(p.w));
-    let n = x1.saturating_sub(x0).min(MOST);
-    // Per column: which one of the picture it shows, and which of its rows is the first of the sheet, in 1/65536.
-    let mut columns = [(0u16, 0i32); MOST];
-    let step = 65536.0 / f.grown;
-    let sweep = 0.80 + 0.20 * f.beat;
-    let (mut top, mut foot) = (f32::MAX, 0.0f32);
-    for (i, column) in columns[..n].iter_mut().enumerate() {
-        let along = (((x0 + i) as f32 + 0.5 - f.x) / flat).copysign(1.0) * if ((x0 + i) as f32 + 0.5 > f.x) == (f.way > 0.0) { 1.0 } else { -1.0 };
+    // How far one goes in the picture for a row of the sheet, in 1/65536.
+    let step = (65536.0 / f.grown) as i32;
+    let (across, back) = (f.way.signum() / flat, 1.0 / f.grown);
+    let sweep = 1.0 / (0.80 + 0.20 * f.beat);
+    let tall = p.h as i32;
+    // A few columns at a time, and of those a few rows: as many as stay near the processor. The rows of the glass are as
+    // far apart as it takes for more of them to push each other out.
+    const COLUMNS: usize = 64;
+    const ROWS: i32 = 16;
+    let mut ways = [Way { x: 0, column: 0, zero: 0, y0: 0, y1: 0 }; COLUMNS];
+    let mut n = 0;
+    for x in x0..x1 {
+        if n == COLUMNS {
+            bands(p, px, is, c, &ways, step, ROWS);
+            n = 0;
+        }
+        let along = (x as f32 + 0.5 - f.x) * across;
         let u = along / l;
         // A tail that beats away from the eye looks shorter.
-        let from = if u < -0.86 { (-0.86 + (u + 0.86) / sweep) * l } else { along };
+        let from = if u < -0.86 { (-0.86 + (u + 0.86) * sweep) * l } else { along };
         let swing = if u < 0.2 { 0.05 * f.beat * (0.2 - u) * (0.2 - u) * l } else { 0.0 };
-        let middle = f.y + (along * f.lean + swing) * f.grown;
         let at = c.x + from;
-        *column = if at < 0.0 || at >= c.w as f32 { (u16::MAX, 0) } else { (at as u16, ((c.y - (middle - 0.5) / f.grown) * 65536.0) as i32) };
-        top = top.min(middle - c.y * f.grown);
-        foot = foot.max(middle + (c.h as f32 - c.y) * f.grown);
+        if at < 0.0 || at >= c.w as f32 {
+            continue;
+        }
+        let column = at as usize * c.h;
+        let (first, end) = ((px[column] & 0xffff) as i32, (px[column] >> 16) as i32);
+        if end == 0 {
+            continue;
+        }
+        // The row of the picture that is seen in row 0 of the sheet, and the rows it takes there.
+        let zero = ((c.y - (f.y - 0.5) * back - along * f.lean - swing) * 65536.0) as i32;
+        let row = |v: i32| ((v << 16) - zero + step - 1).div_euclid(step).clamp(0, tall);
+        let (y0, y1) = (row((first - 1).max(1)), row(end.min(c.h as i32 - 1)));
+        if y0 >= y1 {
+            continue;
+        }
+        ways[n] = Way { x: x as u16, column: column as u32, zero, y0: y0 as i16, y1: y1 as i16 };
+        n += 1;
     }
-    for y in top.max(0.0) as usize..(foot.max(0.0) as usize + 1).min(p.h) {
-        let down = (y as f32 * step) as i32;
-        let row = &mut p.px[y * p.w + x0..y * p.w + x0 + n];
-        for (to, &(x, first)) in row.iter_mut().zip(&columns[..n]) {
-            let at = down.wrapping_add(first);
-            let (v, part) = (at >> 16, (at >> 8 & 255) as u32);
-            if x == u16::MAX || v < 0 || v as usize + 1 >= c.h {
+    bands(p, px, is, c, &ways[..n], step, ROWS);
+}
+/// How one column of the sheet goes through the picture: from row `y0` to `y1`, and where `y` = 0 would be in it.
+#[derive(Clone, Copy)]
+struct Way {
+    x: u16,
+    column: u32,
+    zero: i32,
+    y0: i16,
+    y1: i16,
+}
+fn bands(p: &mut Paper, px: &[u32], is: &[u8], c: &Cell, ways: &[Way], step: i32, rows: i32) {
+    let wide = p.w;
+    let top = ways.iter().map(|w| w.y0 as i32).min().unwrap_or(0);
+    let foot = ways.iter().map(|w| w.y1 as i32).max().unwrap_or(0);
+    for band in (top..foot).step_by(rows as usize) {
+        for way in ways {
+            let (y0, y1) = (band.max(way.y0 as i32), (band + rows).min(way.y1 as i32));
+            if y0 >= y1 {
                 continue;
             }
-            let i = v as usize * c.w + x as usize;
-            let (a, b) = (is[i] as u32, is[i + c.w] as u32);
-            if a | b == 0 {
+            let n = (y1 - y0) as usize;
+            let (px, is) = (&px[way.column as usize..][..c.h], &is[way.column as usize..][..c.h]);
+            let mut at = way.zero + y0 * step;
+            let to = p.px[y0 as usize * wide + way.x as usize..].iter_mut().step_by(wide).take(n);
+            if step == 65536 {
+                let (v, part) = ((at >> 16) as usize, (at >> 13 & 7) as u32);
+                for ((to, c), i) in to.zip(px[v..v + n + 1].windows(2)).zip(is[v..v + n + 1].windows(2)) {
+                    lay(to, (c[0], c[1]), (i[0] as u32, i[1] as u32), part);
+                }
                 continue;
             }
-            let color = if a == b { mix(px[i], px[i + c.w], part >> 3) } else if a > b { px[i] } else { px[i + c.w] };
-            *to = mix(*to, color, (a * (256 - part) + b * part) >> 8);
+            for to in to {
+                let v = (at >> 16) as usize;
+                lay(to, (px[v], px[v + 1]), (is[v] as u32, is[v + 1] as u32), (at >> 13 & 7) as u32);
+                at += step;
+            }
         }
     }
 }
@@ -497,7 +690,7 @@ fn body(u: f32) -> f32 {
     }
 }
 /// Draws one as it looks to the right. `is` is in 32 parts.
-fn fish(px: &mut [u16], is: &mut [u8], c: &Cell, k: &Kind, haze: f32) {
+fn fish(px: &mut [u16], is: &mut [u16], c: &Cell, k: &Kind, haze: f32) {
     let l = c.long;
     let hazed = |rgb: u32| over(split(rgb), 0x2a86ac, haze);
     let (fins, tail) = (hazed(k.fins), hazed(k.tail_color));
@@ -507,7 +700,7 @@ fn fish(px: &mut [u16], is: &mut [u8], c: &Cell, k: &Kind, haze: f32) {
         let all = much + was * (32 - much) / 32;
         if all > 0 && much > 0 {
             px[i] = mix(px[i], fine(color.map(|c| c.min(255.0)), x, y), (much * 32 / all).min(32));
-            is[i] = all as u8;
+            is[i] = all as u16;
         }
     };
     for x in 0..c.w {
@@ -603,9 +796,61 @@ mod tests {
             let n = Shoal::room(w, h);
             let (mut a, mut b) = (vec![0; n], vec![0; n]);
             let mut shoal = Shoal { px: &mut a, is: &mut b };
-            shoal.draw(w, h);
-            t.draw(&mut Paper { px: &mut px[..w * h], w, h }, &shoal, 3.0);
+            shoal.draw(w, h, &mut vec![0; Shoal::rough(w, h)]);
+            let shoal = Shown { px: &a, is: &b };
+            let mut strips = px;
+            t.draw(&mut Paper { px: &mut px[..w * h], w, h }, 0, &shoal, 3.0);
             assert!(px[..w * h].iter().all(|&c| c != 0));
+            // The same in strips, as two cores draw it, but for the rounding of a soft edge.
+            for (i, rows) in strips[..w * h].chunks_mut(w * 40).enumerate() {
+                let n = rows.len() / w;
+                t.draw(&mut Paper { px: rows, w, h: n }, i * 40, &shoal, 3.0);
+            }
+            let far = |a: u16, b: u16| [(11, 31), (5, 63), (0, 31)].iter().any(|&(by, of)| ((a >> by & of) as i32 - (b >> by & of) as i32).abs() > 3);
+            assert!(strips[..w * h].iter().zip(&px[..w * h]).all(|(&a, &b)| !far(a, b)));
         }
+    }
+
+    #[test]
+    fn only_what_is_marked_changes_between_two_pictures() {
+        let (w, h) = (1024, 600);
+        let mut hand = Hand::AWAY;
+        (hand.x, hand.y, hand.is_down) = (500.0, 300.0, true);
+        let mut t = Tank::NEW;
+        let mut bed = vec![0u16; w * h];
+        Tank::bed(&mut Paper { px: &mut bed, w, h });
+        let n = Shoal::room(w, h);
+        let (mut a, mut b) = (vec![0; n], vec![0; n]);
+        Shoal { px: &mut a, is: &mut b }.draw(w, h, &mut vec![0; Shoal::rough(w, h)]);
+        let shoal = Shown { px: &a, is: &b };
+        let (mut kept, mut last, mut most) = (bed.clone(), Marks::ALL, 0);
+        for i in 0..240 {
+            let s = i as f32 * DT;
+            t.step(w as f32, h as f32, if i % 90 > 70 { &hand } else { &Hand::AWAY }, s, DT);
+            if i % 50 == 20 {
+                t.tap(200.0, 100.0);
+                t.bubbles[i % BUBBLES].burst = 0.0;
+            }
+            let now = t.marks(s);
+            let marks = now.with(last);
+            last = now;
+            let mut all = bed.clone();
+            let mut seen = 0;
+            for (k, rows) in kept.chunks_mut(w * STRIP).enumerate() {
+                for (from, to) in marks.runs(k * STRIP, w) {
+                    seen += (to - from) * STRIP;
+                    for (row, bed) in rows.chunks_exact_mut(w).zip(bed[k * STRIP * w..].chunks_exact(w)) {
+                        row[from..to].copy_from_slice(&bed[from..to]);
+                    }
+                }
+                t.draw(&mut Paper { h: rows.len() / w, px: rows, w }, k * STRIP, &shoal, s);
+                let rows = &mut all[k * STRIP * w..(k * STRIP * w + w * STRIP).min(w * h)];
+                t.draw(&mut Paper { h: rows.len() / w, px: rows, w }, k * STRIP, &shoal, s);
+            }
+            most = if i > 0 { most.max(seen) } else { 0 };
+            assert!(kept == all, "picture {i}");
+        }
+        println!("most {}%", most * 100 / (w * h));
+        assert!(most < w * h);
     }
 }

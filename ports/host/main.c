@@ -21,6 +21,7 @@
 #include "come.h"
 #include "pad.h"
 #include "port.h"
+#include "port_net.h"
 #include "port_pad.h"
 
 static int W = 466, H = 466;
@@ -228,6 +229,7 @@ void port_sleep(void) {}
 void port_wake_at(int64_t us) { (void) us; }
 void port_power_off(void) {}
 bool port_fell(char *out, size_t size) { const char *how = getenv("FOIL_FAKE_FALL"); return how && snprintf(out, size, "%s", how); }
+void port_net_awake(bool on) { (void) on; }
 void port_random(void *out, size_t size) { for (size_t i = 0; i < size; i++) ((uint8_t *) out)[i] = (uint8_t) rand(); }
 
 int64_t port_us(void)

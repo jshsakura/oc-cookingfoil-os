@@ -31,6 +31,11 @@ typedef struct {
     foil_shell_key_rule_t key;
 } foil_shell_link_t;
 
+/* The key of this device for a link that logs in with it: the public half as SSH writes it, and its signature. */
+enum { FOIL_SHELL_KEY_BLOB = 51 };
+bool foil_shell_key_blob(uint8_t out[FOIL_SHELL_KEY_BLOB]);
+void foil_shell_key_sign(const uint8_t *text, size_t size, uint8_t out[64]);
+
 /* ---- what a port gives */
 
 /* The link to use for the session that is about to start. */

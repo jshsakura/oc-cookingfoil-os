@@ -751,6 +751,12 @@ static void ring_step(int by)
     ui_again();
 }
 
+bool ui_newer(void)
+{
+    foil_update_t u;
+    foil_update_state(&u);
+    return u.available;
+}
 static bool ver_checking;
 static int ver_progress = -1; /* what the screen that stands shows */
 static void update_tick(void);
@@ -1937,6 +1943,9 @@ void foil_ui_tick(void)
         foil_update_state(&u);
         if (u.checking != ver_checking || u.progress != ver_progress) ui_again();
     }
+    /* The mark on the way to the settings comes as soon as it is known, but not while something is written. */
+    static bool newer;
+    if (ui_wide() && ui.page_x + (now == S_MENU) && now != S_KEYS && newer != ui_newer()) newer = !newer, ui_again();
     update_tick();
     format_tick();
     if (now == S_PLAY || now == S_CLOCK || now == S_NONE || frozen.on || foil_store_getting() < 0) {

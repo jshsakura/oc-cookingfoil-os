@@ -32,7 +32,7 @@ cc -O2 -w -c $inc "$bridge/mbedtls4.c" -o "$out/ssh/mbedtls4.o"
 echo 'void mbedtls_strerror(int code, char *out, unsigned long size) { (void) code; if (size) out[0] = 0; }' |
   cc -O2 -c -x c - -o "$out/ssh/strerror.o"
 
-cc -O2 -g -Wall -Wextra -I"$root/core" -I"$ssh/include" -DFOIL_TESTS="\"$root/tests\"" \
-  "$root/tests/shell_test.c" "$root/core/shell.c" "$root/core/term.c" "$root/ports/shell_canned.c" \
+cc -O2 -g -Wall -Wextra -I"$root/core" -I"$ssh/include" -DFOIL_TABLET=1 -DFOIL_TESTS="\"$root/tests\"" \
+  "$root/tests/shell_test.c" "$root/core/shell.c" "$root/core/ed25519.c" "$root/core/term.c" "$root/ports/shell_canned.c" \
   "$root/ports/shell_libssh2.c" "$root/ports/host/shell.c" "$out"/ssh/*.o "$out"/psa/*.o -lpthread -o "$out/shell_test"
 "$out/shell_test"
