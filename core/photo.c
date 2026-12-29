@@ -1,4 +1,3 @@
-#ifdef FOIL_TABLET
 #include "photo.h"
 
 #include <dirent.h>
@@ -17,10 +16,13 @@
 #include "port.h"
 #include "src/libs/tjpgd/tjpgd.h"
 
-enum { ROOM = 16 * 1024, FILES = 300, NAME = 100, STACK = 6144 };
+enum { ROOM = 16 * 1024 };
+#ifdef FOIL_TABLET
+enum { FILES = 300, NAME = 100, STACK = 6144 };
 #define FILE_MOST (8u << 20)
 #define STAYS_US (25 * 1000000ll)
 #define WANTED_US (3 * 1000000ll)
+#endif
 
 /* ------------------------------------------------------------------ unpacking */
 
@@ -131,6 +133,7 @@ bool foil_photo_unpack(const uint8_t *data, size_t size, int w, int h, uint16_t 
     return good;
 }
 
+#ifdef FOIL_TABLET
 /* ------------------------------------------------------------------ one after another */
 
 static struct {

@@ -35,7 +35,7 @@ static int stamp(void)
 bool ui_net_busy(void)
 {
     const screen_t s = ui_now();
-    if (foil_store_getting() >= 0) return true;
+    if (foil_store_getting() >= 0 || ui_send_busy()) return true;
     /* A list on its way ends with the network, and that goes to sleep with the glass. It fails by itself in the end. */
     if ((s == S_STORE || s == S_SHOP) && foil_store_state() == FOIL_STORE_LOADING) return true;
     if (s == S_SET || s == S_VERSION) {
@@ -51,7 +51,7 @@ bool ui_net_busy(void)
            foil_hub_state() == FOIL_HUB_WAITING || foil_hub_state() == FOIL_HUB_ASKING;
 }
 
-static void qr(const char *data, int y, int size)
+void ui_qr(const char *data, int y, int size)
 {
     lv_obj_t *card = ui_box(ui.root, (BASE - size - 28) / 2, y, size + 28, size + 28, 0xffffff, R_LARGE);
     lv_obj_t *code = lv_qrcode_create(card);
@@ -174,7 +174,7 @@ void ui_wifi_screen(const char *head)
     switch (foil_wifi_state()) {
     case FOIL_WIFI_SETUP:
         title("Wi-Fi setup");
-        qr(foil_wifi_setup_qr(), 86, 164);
+        ui_qr(foil_wifi_setup_qr(), 86, 164);
         /* The phone's own camera: the hub's page has one too, which knows only the code of the next step. */
         char how[120];
         const char *page = foil_wifi_setup_page();
@@ -301,7 +301,7 @@ void ui_hub_screen(void)
     case FOIL_HUB_ASKING: waiting("Hub", "Asking the hub"); break;
     case FOIL_HUB_WAITING:
         title("Pair device");
-        qr(foil_hub_pair_qr(), 90, 168);
+        ui_qr(foil_hub_pair_qr(), 90, 168);
         ui_words(296, 300, "Scan with your phone to allow", ui.T->quiet);
         lv_obj_align(ui_text(ui.root, foil_hub_pair_code(), ui_font(42), ui.T->ink), LV_ALIGN_TOP_MID, 0, ui.y + P(332));
         ui_lead(&foil_icon_stop);

@@ -17,7 +17,8 @@ tool = ["dep:kurbo"]
 # The tablet's screens, in the same library: two of them would each carry Rust's own core.
 tablet = ["dep:tablet", "music"]
 # The music player, which the round board has too.
-music = ["dep:sound"]
+# Moving pictures come with it, as every board that has the one shows the other.
+music = ["dep:sound", "dep:paint"]
 # The consoles of rust/cores, each core-<its folder>: ports/rust.cmake asks for them.
 core-demo = ["dep:demo-core"]
 
@@ -38,4 +39,5 @@ panic = "abort"
 kurbo = { version = "0.13.2", optional = true }
 tablet = { path = "../tablet", optional = true }
 sound = { path = "../sound", optional = true }
+paint = { path = "../paint", optional = true }
 demo-core = { path = "../cores/demo", optional = true }

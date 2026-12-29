@@ -246,7 +246,7 @@ static void cells(void)
     const float wave = every(3.2f, 0) * 130;
     for (int row = 0; row < 11; row++) for (int col = 0; col < 8; col++) {
         const int x = 2 + col * 66, y = 8 + row * 46 + col % 2 * 23;
-        if (y > 128 && y < 338) continue;
+        if (y > 128 && y < 364) continue;
         const float far = sqrtf((float) ((x - MID) * (x - MID) + (y - MID) * (y - MID))), behind = wave - far;
         const int own = noise(row * 8 + col + (int) (a.t * 1.6f) * 97) % 11 == 0 ? (int) (150 * (1 - fmodf(a.t * 1.6f, 1))) : 0;
         const int lit = LV_MAX(34, LV_MAX(own, behind > 0 && behind < 110 ? 230 - (int) (behind * 1.8f) : 0));
@@ -254,10 +254,10 @@ static void cells(void)
         const uint16_t c = blend(0, hot, lit);
         box(x - r / 2, y - h, r / 2 * 2, h * 2, 0, c), corner(x - r / 2, y - h, x - r / 2, y + h, x - r, y, c), corner(x + r / 2, y - h, x + r / 2, y + h, x + r, y, c);
     }
-    box(0, 144, BASE, 4, 0, blend(0, hot, 120)), box(0, 318, BASE, 4, 0, blend(0, hot, 120));
+    box(0, 144, BASE, 4, 0, blend(0, hot, 120)), box(0, 344, BASE, 4, 0, blend(0, hot, 120));
     /* Two lights run along the lines, one each way. */
     const int run = (int) (every(2.6f, 0) * 230) - 60;
-    box(run, 143, 90, 6, 3, hot), box(BASE - run - 90, 317, 90, 6, 3, hot);
+    box(run, 143, 90, 6, 3, hot), box(BASE - run - 90, 343, 90, 6, 3, hot);
     const int full = a.battery < 0 ? 260 : 9 + a.battery * 251 / 100, gleam = (int) (every(2, 0) * 200) - 40;
     box(103, 292, 260, 9, 4, blend(0, hot, 60)), box(103, 292, full, 9, 4, hot);
     foil_canvas_clip(&a.c, 103, 292, full, 9), box(103 + gleam, 292, 36, 9, 4, blend(hot, WHITE, 150)), foil_canvas_clip(&a.c, 0, 0, BASE, BASE);
@@ -516,7 +516,7 @@ static void map(void)
     /* Health is the battery, and the armour is the minute filling up. */
     arc(184, 356, 214, 226, RGB(30, 60, 36)), arc(184, 184 + (float) (a.battery < 0 ? 100 : a.battery) * 1.72f, 214, 226, a.battery >= 0 && a.battery < 20 ? RGB(230, 70, 60) : RGB(90, 210, 100));
     arc(4, 176, 214, 226, RGB(24, 48, 80)), arc(4, 4 + seconds() * 2.9f, 214, 226, RGB(80, 160, 250));
-    box(MID - 118, 288, 236, 112, 38, rim);
+    box(MID - 144, 284, 288, 136, 38, rim);
 }
 
 static void reel(int x, int y, int r, float turn)
@@ -821,7 +821,7 @@ const ui_art_words_t *ui_art_words(int kind)
         [ART_CAPSULE] = {62, 0, 118, INK, INK, 0x55555c}, [ART_PLANE] = {74, -86, 126, 0xffffff, 0xffe27a, 0xffffff},
         [ART_COMPASS] = {40, 92, 134, PALE, 0xffd98a, 0xd8c8a0}, [ART_SCOPE] = {84, 84, 146, PALE, 0xffbe4a, QUIET},
         [ART_MAP] = {62, 100, 144, PALE, 0x7cc4ff, QUIET}, [ART_TAPE] = {74, -72, 174, 0x32323c, 0xd8583c, PALE},
-        [ART_RECORD] = {62, -10, 38, 0x32323c, 0xc86a10, 0x55555c}, [ART_MEDAL] = {40, 134, 170, 0xffffff, 0xffffff, 0xf0f2f6},
+        [ART_RECORD] = {62, -10, 38, 0x32323c, 0xc86a10, 0x55555c}, [ART_MEDAL] = {40, 130, 162, 0xffffff, 0xffffff, 0xf0f2f6},
         [ART_SKY] = {96, 6, -62, 0xffffff, 0xffe27a, 0xffffff}};
     return &ON[kind];
 }

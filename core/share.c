@@ -1,10 +1,10 @@
-#ifdef FOIL_TABLET
 #include "share.h"
 
 #include <stdio.h>
 #include <string.h>
 
-static char address[40];
+static char address[40], last[64];
+const char *foil_share_last(void) { return last; }
 const char *foil_share_address(void) { return address; }
 
 #ifdef __EMSCRIPTEN__
@@ -71,7 +71,12 @@ enum { PORT = 8380 };
 #endif
 
 enum { ROOM = 8192, STACK = 6144 };
-#define FILE_MOST (12 << 20)
+#ifdef FOIL_TABLET
+enum { MOST_MB = 12 };
+#else
+enum { MOST_MB = 5 }; /* it has to fit into memory whole */
+#endif
+#define FILE_MOST ((long) MOST_MB << 20)
 
 static _Atomic bool wanted, running;
 static atomic_int count;
@@ -85,7 +90,7 @@ static const char PAGE[] =
     "input{display:none}p{color:#aaa}li{list-style:none;padding:6px}ul{padding:0}</style>"
     "<h2 id=h></h2><p id=p></p><label><input type=file accept='image/*' multiple id=f><span id=b></span></label><ul id=l></ul>"
     "<script>const ko=navigator.language.startsWith('ko'),$=i=>document.getElementById(i),say=(i,k,e)=>$(i).textContent=ko?k:e;"
-    "say('h','\\uc0ac\\uc9c4\\uacfc GIF \\ubcf4\\ub0b4\\uae30','Send photos and GIFs');say('p','\\ud0dc\\ube14\\ub9bf \\uc2dc\\uacc4 \\ud654\\uba74\\uc758 \\ubc30\\uacbd\\uc73c\\ub85c \\uc4f8 \\uc218 \\uc788\\uc5b4\\uc694','They can stand behind the clock of the tablet');say('b','\\uace0\\ub974\\uae30','Choose');"
+    "say('h','\\uc0ac\\uc9c4\\uacfc GIF \\ubcf4\\ub0b4\\uae30','Send photos and GIFs');say('p','\\uc2dc\\uacc4 \\ud654\\uba74\\uc758 \\ubc30\\uacbd\\uc73c\\ub85c \\uc4f8 \\uc218 \\uc788\\uc5b4\\uc694','They can stand behind the clock');say('b','\\uace0\\ub974\\uae30','Choose');"
     "$('f').onchange=async()=>{for(const f of $('f').files){const li=document.createElement('li');li.textContent=f.name+' ...';$('l').append(li);"
     "try{let d=f,n=f.name.replace(/[^A-Za-z0-9._-]/g,'_').slice(-50);if(f.type!='image/gif'){const im=await createImageBitmap(f),k=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement('canvas');"
     "c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);d=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));n=n.replace(/\\.[^.]*$/,'')+'.jpg'}"
@@ -121,7 +126,11 @@ static void take(int fd, const char *name, long size, char *buf, size_t held)
 {
     char path[330], part[340];
     if (!is_name(name)) return answer(fd, "400 Bad Request", "not a photo or GIF");
-    if (size < 16 || size > FILE_MOST) return answer(fd, "413 Too Large", "larger than 12 MB");
+    if (size < 16 || size > FILE_MOST) {
+        char words[32];
+        snprintf(words, sizeof words, "larger than %d MB", MOST_MB);
+        return answer(fd, "413 Too Large", words);
+    }
     snprintf(path, sizeof path, "%s/photos", port_data_dir());
     mkdir(path, 0775);
     snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", name);
@@ -151,6 +160,7 @@ static void take(int fd, const char *name, long size, char *buf, size_t held)
     }
     remove(path);
     if (rename(part, path) != 0) return answer(fd, "500 Error", "not kept");
+    snprintf(last, sizeof last, "%s", name);
     atomic_fetch_add(&count, 1);
     answer(fd, "200 OK", "ok");
 }
@@ -246,5 +256,4 @@ bool foil_share_open(void)
 void foil_share_close(void) { atomic_store(&wanted, false); }
 bool foil_share_is_open(void) { return atomic_load(&wanted); }
 int foil_share_count(void) { return atomic_load(&count); }
-#endif
 #endif

@@ -65,7 +65,8 @@ function(foil_rust out)
   endif()
   if(with_TABLET OR with_MUSIC)
     list(APPEND run --features music)
-    file(GLOB sound CONFIGURE_DEPENDS ${crate}/../sound/src/*.rs ${crate}/../sound/Cargo.toml)
+    file(GLOB sound CONFIGURE_DEPENDS ${crate}/../sound/src/*.rs ${crate}/../sound/Cargo.toml
+      ${crate}/../paint/src/*.rs ${crate}/../paint/Cargo.toml)
     list(APPEND sources ${sound})
   endif()
   add_custom_command(OUTPUT ${lib} COMMAND ${run} --release --lib --quiet --target ${target} --manifest-path ${crate}/Cargo.toml

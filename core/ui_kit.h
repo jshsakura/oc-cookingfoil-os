@@ -62,7 +62,7 @@ enum { THEME_RADAR = 6, THEME_CAT };
 typedef enum {
     S_NONE, S_HOME, S_MENU, S_STORE, S_DETAIL, S_PLAY, S_PAUSE, S_SAVES, S_SET, S_MESSAGE, S_CLOCK, S_STORAGE,
     S_WIFI, S_HUB, S_TOUCH, S_APPS, S_APP, S_SHOP, S_KEYS, S_ITEM, S_PICKS, S_CLEAN, S_BLUE, S_VERSION, S_PLACE,
-    S_SPOTS, S_SPOT, S_GROUP,
+    S_SPOTS, S_SPOT, S_GROUP, S_SEND,
 } screen_t;
 
 /* What a press asks for, packed with a number into the pointer LVGL hands back. */
@@ -71,6 +71,7 @@ enum {
     A_WIFI_FORGET, A_PAIR, A_HUB_FORGET, A_HUB_ADDRESS, A_GET, A_CANCEL, A_REFRESH, A_TRIM, A_BACK, A_APP, A_TOOL, A_SHOP, A_FIND, A_KEY, A_PAGE, A_SHOW, A_ITEM, A_ERASE, A_SHELF, A_PALETTE, A_LOCK, A_FACE, A_CLOCK, A_MARK,
     A_TICK, A_CLEAN, A_SWEEP, A_BLUE, A_OTA_CHECK, A_OTA_GO, A_PLACE, A_CARD, A_RADIO, A_DASH, A_UP, A_TURN,
     A_SPOT, A_SPOT_USE, A_SPOT_DROP, A_EFFECTS, A_NOTICE, A_CHARGE, A_CORES, A_SONG, A_ARRANGE,
+    A_OWN, /* the picture of the own lock screen: 0 the next one, 1 the page that takes them from a phone, 2 it goes */
 };
 #define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
 
@@ -417,6 +418,14 @@ void ui_storage_now(uint64_t *all, uint64_t *left);
 void ui_face_screen(bool resting, bool choosing, void *action);
 void ui_face_tick(void);
 void ui_face_nudge(void);
+/* Pictures for it from a phone (ui_send.c). */
+void ui_qr(const char *data, int y, int size); /* on a white card in the middle of the round glass */
+void ui_send_open(void);
+void ui_send_screen(void);
+void ui_send_tick(void);
+bool ui_send_busy(void);
+void ui_send_next(void);
+void ui_send_drop(void); /* the first time it only asks */
 const char *ui_face_name(int which);
 /* The name of a paused game, or NULL. */
 const char *ui_waiting_game(void);
