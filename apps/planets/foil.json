@@ -1,38 +1,51 @@
 {
- "api": 1,
- "id": "planets",
- "version": "1.0.0",
- "name": {
-  "ko": "태양계 친구들",
-  "en": "Planet Friends"
- },
- "sources": [
-  "main.c"
- ],
- "flags": [
-  "-lm"
- ],
- "letters": {
-  "small": {
-   "size": 26
+  "api": 2,
+  "id": "planets",
+  "version": "1.1.0",
+  "name": {
+    "ko": "태양계 친구들",
+    "en": "Planet Friends"
   },
-  "big": {
-   "size": 44
+  "sources": [
+    "main.c"
+  ],
+  "flags": [
+    "-lm"
+  ],
+  "letters": {
+    "small": {
+      "size": 26
+    },
+    "big": {
+      "size": 44
+    },
+    "huge": {
+      "size": 76
+    },
+    "small+": {
+      "size": 34
+    },
+    "big+": {
+      "size": 57
+    },
+    "huge+": {
+      "size": 98
+    }
   },
-  "huge": {
-   "size": 76
-  }
- },
- "pieces": {
-  "hello": "voice/hello.wav",
-  "p0": "voice/p0.wav",
-  "p1": "voice/p1.wav",
-  "p2": "voice/p2.wav",
-  "p3": "voice/p3.wav",
-  "p4": "voice/p4.wav",
-  "p5": "voice/p5.wav",
-  "p6": "voice/p6.wav",
-  "p7": "voice/p7.wav",
-  "p8": "voice/p8.wav"
- }
+  "pieces": {
+    "hello": "voice/hello.wav",
+    "p0": "voice/p0.wav",
+    "p1": "voice/p1.wav",
+    "p2": "voice/p2.wav",
+    "p3": "voice/p3.wav",
+    "p4": "voice/p4.wav",
+    "p5": "voice/p5.wav",
+    "p6": "voice/p6.wav",
+    "p7": "voice/p7.wav",
+    "p8": "voice/p8.wav"
+  },
+  "shapes": [
+    "round",
+    "rect"
+  ]
 }

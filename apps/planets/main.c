@@ -7,6 +7,8 @@ static const struct { const char *name, *voice, *fact; int r, size, ink; float s
     {"목성", "p5", "가장 큰 행성", 143, 19, RGB(224, 176, 130), .4f, 210}, {"토성", "p6", "고리가 멋진 행성", 174, 15, RGB(236, 210, 150), .3f, 330},
     {"천왕성", "p7", "누워서 도는 행성", 200, 11, RGB(150, 224, 230), .2f, 120}, {"해왕성", "p8", "가장 먼 행성", 221, 11, RGB(70, 100, 230), .15f, 20},
 };
+/* A year of each, and how wide it is beside the earth. */
+static const char *const YEAR[] = {"", "88일", "225일", "365일", "687일", "12년", "29년", "84년", "165년"}, *const WIDTH[] = {"109배", "0.4배", "0.9배", "1배", "0.5배", "11배", "9배", "4배", "4배"};
 static float angle[9];
 static int who = -1, since;
 static void init(void) { for (int i = 0; i < 9; i++) angle[i] = P[i].start; say("hello", 0, 0); }
@@ -14,6 +16,11 @@ static void tick(void)
 {
     talk();
     if (who < 0) for (int i = 1; i < 9; i++) angle[i] = fmodf(angle[i] + P[i].speed, 360);
+    if (card_hit == 0) {
+        const int i = clamp((cy - 10) / 88, 0, 2) * 3 + clamp((cx - 10) / 88, 0, 2);
+        who = i, since = ms;
+        foil_tone(300 + who * 70, 160, 40, TONE_SOFT), say(P[who].voice, 0, 0);
+    }
     if (!tapped) return;
     if (who >= 0) { if (ms - since > 500) who = -1, foil_tone(400, 80, 30, TONE_SOFT); return; }
     int best = 40 * 40;
@@ -68,4 +75,24 @@ static void paint(void)
     for (int i = 1; i < 9; i++) ring(MID, MID, P[i].r, 1, RGB(50, 54, 92));
     disc(MID, MID, 33 + ms / 200 % 2 * 2, RGB(255, 150, 30), 90);
     for (int i = 0; i < 9; i++) ball(i, px(angle[i], (float) P[i].r), py(angle[i], (float) P[i].r), P[i].size);
+}
+/* All nine to choose from, and some numbers of the one that came near. */
+static int look(int i) { (void) i; return who; }
+static void card(int i)
+{
+    const int pale = RGB(230, 234, 255), quiet = RGB(140, 146, 196);
+    sheet(RGB(20, 22, 52));
+    if (!i) {
+        for (int k = 0; k < 9; k++) {
+            const int x = 54 + k % 3 * 88, y = 40 + k / 3 * 88;
+            if (k == who) foil_box(x - 42, y - 34, 84, 86, 18, RGB(56, 60, 116), 255);
+            ball(k, x, y, k == 0 ? 25 : 10 + P[k].size * 3 / 5);
+            middle(small, P[k].name, x, y + 21, k == who ? RGB(255, 255, 255) : quiet);
+        }
+        return;
+    }
+    if (who < 0) { middle(small, "별을 눌러 보세요", CARD / 2, 126, quiet); return; }
+    middle(small, "지구와 견준 너비", CARD / 2, 30, quiet), middle(big, WIDTH[who], CARD / 2, 64, RGB(255, 220, 130));
+    if (who) middle(small, "해를 한 바퀴", CARD / 2, 156, quiet), middle(big, YEAR[who], CARD / 2, 190, pale);
+    else middle(small, "모두가 이 둘레를", CARD / 2, 162, pale), middle(small, "돌고 있어요", CARD / 2, 200, pale);
 }

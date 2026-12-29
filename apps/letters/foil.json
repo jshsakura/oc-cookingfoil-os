@@ -1,59 +1,72 @@
 {
- "api": 1,
- "id": "letters",
- "version": "1.0.0",
- "name": {
-  "ko": "글자 찾기",
-  "en": "Find the Letter"
- },
- "sources": [
-  "main.c"
- ],
- "flags": [
-  "-lm"
- ],
- "letters": {
-  "small": {
-   "size": 26
+  "api": 2,
+  "id": "letters",
+  "version": "1.1.0",
+  "name": {
+    "ko": "글자 찾기",
+    "en": "Find the Letter"
   },
-  "big": {
-   "size": 44
+  "sources": [
+    "main.c"
+  ],
+  "flags": [
+    "-lm"
+  ],
+  "letters": {
+    "small": {
+      "size": 26
+    },
+    "big": {
+      "size": 44
+    },
+    "huge": {
+      "size": 76
+    },
+    "small+": {
+      "size": 34
+    },
+    "big+": {
+      "size": 57
+    },
+    "huge+": {
+      "size": 98
+    }
   },
-  "huge": {
-   "size": 76
-  }
- },
- "pieces": {
-  "again": "voice/again.wav",
-  "find": "voice/find.wav",
-  "good": "voice/good.wav",
-  "s0": "voice/s0.wav",
-  "s1": "voice/s1.wav",
-  "s10": "voice/s10.wav",
-  "s11": "voice/s11.wav",
-  "s12": "voice/s12.wav",
-  "s13": "voice/s13.wav",
-  "s2": "voice/s2.wav",
-  "s3": "voice/s3.wav",
-  "s4": "voice/s4.wav",
-  "s5": "voice/s5.wav",
-  "s6": "voice/s6.wav",
-  "s7": "voice/s7.wav",
-  "s8": "voice/s8.wav",
-  "s9": "voice/s9.wav",
-  "w0": "voice/w0.wav",
-  "w1": "voice/w1.wav",
-  "w10": "voice/w10.wav",
-  "w11": "voice/w11.wav",
-  "w12": "voice/w12.wav",
-  "w13": "voice/w13.wav",
-  "w2": "voice/w2.wav",
-  "w3": "voice/w3.wav",
-  "w4": "voice/w4.wav",
-  "w5": "voice/w5.wav",
-  "w6": "voice/w6.wav",
-  "w7": "voice/w7.wav",
-  "w8": "voice/w8.wav",
-  "w9": "voice/w9.wav"
- }
+  "pieces": {
+    "again": "voice/again.wav",
+    "find": "voice/find.wav",
+    "good": "voice/good.wav",
+    "s0": "voice/s0.wav",
+    "s1": "voice/s1.wav",
+    "s10": "voice/s10.wav",
+    "s11": "voice/s11.wav",
+    "s12": "voice/s12.wav",
+    "s13": "voice/s13.wav",
+    "s2": "voice/s2.wav",
+    "s3": "voice/s3.wav",
+    "s4": "voice/s4.wav",
+    "s5": "voice/s5.wav",
+    "s6": "voice/s6.wav",
+    "s7": "voice/s7.wav",
+    "s8": "voice/s8.wav",
+    "s9": "voice/s9.wav",
+    "w0": "voice/w0.wav",
+    "w1": "voice/w1.wav",
+    "w10": "voice/w10.wav",
+    "w11": "voice/w11.wav",
+    "w12": "voice/w12.wav",
+    "w13": "voice/w13.wav",
+    "w2": "voice/w2.wav",
+    "w3": "voice/w3.wav",
+    "w4": "voice/w4.wav",
+    "w5": "voice/w5.wav",
+    "w6": "voice/w6.wav",
+    "w7": "voice/w7.wav",
+    "w8": "voice/w8.wav",
+    "w9": "voice/w9.wav"
+  },
+  "shapes": [
+    "round",
+    "rect"
+  ]
 }

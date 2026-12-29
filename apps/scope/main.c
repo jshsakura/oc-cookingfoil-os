@@ -5,8 +5,8 @@ static struct { float x, y, vx, vy; int gone; } prey[4];
 static float ax, ay;
 static int score, ends, fired = -9999, hit = -9999, on = -1;
 static const short CATCH[] = {784, 1175}, OVER[] = {784, 659, 523};
-static void fresh(int i) { prey[i].x = (float) (rnd(900) - 450), prey[i].y = (float) (rnd(700) - 350), prey[i].vx = (float) (rnd(9) - 4) * .5f, prey[i].vy = (float) (rnd(7) - 3) * .4f, prey[i].gone = 0; }
-static void init(void) { foil_kept(&kept, sizeof kept); for (int i = 0; i < 4; i++) fresh(i); }
+static void renew(int i) { prey[i].x = (float) (rnd(900) - 450), prey[i].y = (float) (rnd(700) - 350), prey[i].vx = (float) (rnd(9) - 4) * .5f, prey[i].vy = (float) (rnd(7) - 3) * .4f, prey[i].gone = 0; }
+static void init(void) { foil_kept(&kept, sizeof kept); room = RGB(34, 20, 24); for (int i = 0; i < 4; i++) renew(i); }
 static void tick(void)
 {
     if (!ends) { if (tapped) ends = ms + 60000, score = 0, foil_tone(880, 90, 40, TONE_SOFT); return; }
@@ -26,7 +26,7 @@ static void tick(void)
     if (ay > 380) ay = 380;
     if (lifted && (fx - from_x) * (fx - from_x) + (fy - from_y) * (fy - from_y) < 200 && ms - fired > 350) {
         fired = ms;
-        if (on >= 0) hit = ms, score++, fresh(on), PLAY(CATCH, 80);
+        if (on >= 0) hit = ms, score++, renew(on), PLAY(CATCH, 80);
         else foil_tone(220, 90, 40, TONE_NOISE);
     }
 }
@@ -76,4 +76,28 @@ static void paint(void)
         snprintf(s, sizeof s, "이번 %d  최고 %d", score, kept.best);
         middle(small, s, MID, 246, RGB(255, 190, 60));
     }
+}
+/* All of the sky with what is seen of it, and the round. */
+static int look(int i) { return i ? ends ? (ends - ms) / 1000 * 1000 + score : -1 - score : ends ? ms / 60 : 0; }
+static void card(int i)
+{
+    const int red = RGB(255, 60, 50), dim = RGB(110, 24, 24), pale = RGB(255, 236, 230), amber = RGB(255, 190, 60);
+    char s[24];
+    sheet(RGB(18, 10, 14));
+    if (!i) {
+        for (int k = 1; k < 6; k++) foil_box(k * CARD / 6, 16, 1, 252, 0, RGB(54, 26, 32), 255), foil_box(16, k * CARD / 6, 252, 1, 0, RGB(54, 26, 32), 255);
+        for (int k = 0; ends && k < 4; k++) disc(142 + (int) (prey[k].x * .26f), 142 + (int) (prey[k].y * .26f), 6, k == on ? RGB(90, 255, 140) : amber, 255);
+        foil_clip(4, 4, CARD - 8, CARD - 8);
+        ring(142 + (int) (ax * .26f), 142 + (int) (ay * .26f), 52, 3, red);
+        foil_clip(0, 0, CARD, CARD);
+        foil_frame(0, 0, CARD, CARD, 28, 4, dim);
+        return;
+    }
+    foil_text(small, "잡은 수", 24, 28, 1, amber), foil_text(small, "최고", 24, 94, 1, amber), foil_text(small, "남은 시간", 24, 160, 1, amber);
+    snprintf(s, sizeof s, "%d", score), foil_text(big, s, 260 - foil_letters_width(big, s, 1), 16, 1, pale);
+    snprintf(s, sizeof s, "%d", kept.best), foil_text(big, s, 260 - foil_letters_width(big, s, 1), 82, 1, pale);
+    const int rest = ends ? clamp((ends - ms) / 1000, 0, 60) : 0;
+    snprintf(s, sizeof s, "%d", rest), foil_text(big, s, 260 - foil_letters_width(big, s, 1), 148, 1, pale);
+    foil_box(24, 222, 236, 14, 7, dim, 255);
+    if (rest) foil_box(24, 222, 14 + 222 * rest / 60, 14, 7, red, 255);
 }

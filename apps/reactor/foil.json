@@ -1,23 +1,33 @@
 {
- "api": 1,
- "id": "reactor",
- "version": "1.0.0",
- "name": {
-  "ko": "빛의 원자로",
-  "en": "Light Reactor"
- },
- "sources": [
-  "main.c"
- ],
- "flags": [
-  "-lm"
- ],
- "letters": {
-  "small": {
-   "size": 26
+  "api": 2,
+  "id": "reactor",
+  "version": "1.1.0",
+  "name": {
+    "ko": "빛의 원자로",
+    "en": "Light Reactor"
   },
-  "big": {
-   "size": 44
-  }
- }
+  "sources": [
+    "main.c"
+  ],
+  "flags": [
+    "-lm"
+  ],
+  "letters": {
+    "small": {
+      "size": 26
+    },
+    "big": {
+      "size": 44
+    },
+    "small+": {
+      "size": 34
+    },
+    "big+": {
+      "size": 57
+    }
+  },
+  "shapes": [
+    "round",
+    "rect"
+  ]
 }

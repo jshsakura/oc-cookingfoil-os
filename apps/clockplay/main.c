@@ -16,6 +16,7 @@ static void init(void) { foil_kept(&kept, sizeof kept); say("hello", 0, 0); }
 static void tick(void)
 {
     talk();
+    if (card_hit == 0 && won < 0) say(H[hours], half ? "half" : "oclock", 0);
     if (won > 0) { if (ms - won > 1500 && !talking()) won = -9999, ask(); return; }
     if (tapped && near(MID, MID, 44)) {
         if (asking) asking = 0, say("free", 0, 0); else ask();
@@ -63,4 +64,27 @@ static void paint(void)
         middle(want_half ? small : big, s, x, want_half ? 255 : 246, RGB(255, 255, 255));
     }
     if (won > 0) stars(ms - won);
+}
+static int look(int i) { return i ? kept.right : hours * 2 + half; }
+static void card(int i)
+{
+    const int ink = RGB(60, 60, 90), hot = RGB(255, 110, 90), cool = RGB(80, 150, 240);
+    char s[24];
+    sheet(RGB(255, 255, 255));
+    if (!i) {
+        /* The hour in the colour of its hand, and the minutes in theirs. */
+        snprintf(s, sizeof s, "%d", hours ? hours : 12);
+        foil_box(26, 40, 104, 104, 24, hot, 255), foil_box(154, 40, 104, 104, 24, cool, 255);
+        middle(big, s, 78, 66, RGB(255, 255, 255)), middle(big, half ? "30" : "00", 206, 66, RGB(255, 255, 255));
+        disc(CARD / 2, 76, 6, ink, 255), disc(CARD / 2, 108, 6, ink, 255);
+        snprintf(s, sizeof s, half ? "%d시 반" : "%d시", hours ? hours : 12);
+        middle(big, s, CARD / 2, 184, ink);
+        return;
+    }
+    middle(small, "맞힌 문제", CARD / 2, 26, ink);
+    number(big, kept.right, CARD / 2, 62, hot);
+    for (int k = 0; k < 10; k++) {
+        const int x = CARD / 2 + (k % 5 - 2) * 48, y = 156 + k / 5 * 54, c = k < (kept.right % 10 ? kept.right % 10 : kept.right ? 10 : 0) ? RGB(255, 200, 60) : RGB(232, 230, 222);
+        foil_triangle(x, y - 18, x - 16, y + 9, x + 16, y + 9, c), foil_triangle(x, y + 18, x - 16, y - 9, x + 16, y - 9, c);
+    }
 }

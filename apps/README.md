@@ -1,6 +1,10 @@
-# Small apps for a round glass
+# Small apps for a round glass, and for one with corners
 
 Each folder is a `.foil` app: `foil.json`, `main.c` and its cover. `kit.h` holds what they share (the finger, the clock, arcs, speech).
+
+Each draws on a stage of 466 by 466. On the tablet the stage is as large as the short side of the glass, and two cards
+beside it (or under it, when the tablet stands) show more of the same app: `card()` and `look()` in each `main.c`.
+Build and look at all three: 466x466, 1024x600 and 600x1024.
 
     uv run --with pillow tools/foil/build.py apps/orbs orbs.foil
 

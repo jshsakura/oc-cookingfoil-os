@@ -1,16 +1,17 @@
 /* A toy capsule with the time on its clasp. Tap it, it shakes and opens on one of 64 small creatures of its own making. */
 #include "../kit.h"
 static struct { int magic, met; unsigned char count[64]; } kept;
-static int state, since, who = -1, turns; /* 0 closed, 1 shaking, 2 open */
+static int state, since, who = -1, turns, picked = -1; /* 0 closed, 1 shaking, 2 open */
 static const short OPEN[] = {523, 784, 1047}, FIRST[] = {523, 659, 784, 1047, 1319};
-static void init(void) { foil_kept(&kept, sizeof kept); }
+static void init(void) { foil_kept(&kept, sizeof kept); room = RGB(255, 226, 170); }
 static void tick(void)
 {
+    if (card_hit == 0 && in_box(14, 14, 256, 256) && kept.count[(cy - 14) / 32 * 8 + (cx - 14) / 32]) picked = (cy - 14) / 32 * 8 + (cx - 14) / 32, foil_tone(880, 60, 35, TONE_SOFT);
     if (state == 0 && tapped) state = 1, since = ms;
     else if (state == 1) {
         if (ms - since < 1500) { if ((ms - since) % 500 < 34) foil_tone(196, 70, 50, TONE_SOFT); }
         else {
-            state = 2, since = ms, who = rnd(64);
+            state = 2, since = ms, who = picked = rnd(64);
             if (!kept.count[who]) kept.met++, PLAY(FIRST, 90); else PLAY(OPEN, 90);
             if (kept.count[who] < 255) kept.count[who]++;
             foil_keep(&kept, sizeof kept);
@@ -18,11 +19,11 @@ static void tick(void)
     } else if (state == 2 && tapped && ms - since > 700) state = 0, turns++;
 }
 /* Twelve by twelve, the same on both sides; its number decides everything. */
-static void creature(int n, int cx, int cy, int size)
+static void creature(int n, int cx, int cy, int size, int still)
 {
     static const int BODY[] = {RGB(255, 120, 90), RGB(100, 180, 255), RGB(130, 220, 120), RGB(255, 200, 70), RGB(200, 140, 255), RGB(255, 150, 200), RGB(110, 220, 210), RGB(170, 170, 190)};
     unsigned s = (unsigned) n * 2654435761u + 12345u;
-    const int body = BODY[n % 8], dark = blend(body, 0, 80), x0 = cx - size * 6, y0 = cy - size * 6 + (ms / 300 % 2) * 3;
+    const int body = BODY[n % 8], dark = blend(body, 0, 80), x0 = cx - size * 6, y0 = cy - size * 6 + (still ? 0 : (ms / 300 % 2) * 3);
     static const unsigned char WIDE[4][12] = {{2, 3, 4, 5, 5, 5, 4, 5, 5, 5, 4, 2}, {0, 2, 4, 4, 4, 3, 4, 5, 6, 6, 5, 3}, {3, 5, 6, 6, 6, 5, 3, 3, 4, 4, 3, 2}, {1, 2, 3, 4, 5, 6, 6, 6, 6, 5, 4, 4}};
     const unsigned char *wide = WIDE[n / 8 % 4];
     for (int r = 0; r < 12; r++) for (int c = 0; c < 6; c++) {
@@ -48,7 +49,7 @@ static void paint(void)
         const int t = clamp(ms - since, 0, 500), gap = t * 236 / 500;
         fill(RGB(255, 246, 214));
         for (int i = 0; i < 12; i++) arc((float) (i * 30 + ms / 40), (float) (i * 30 + ms / 40) + 14, 0, 236, RGB(255, 228, 150));
-        creature(who, MID, 210, 16);
+        creature(who, MID, 210, 16, 0);
         char s[24];
         foil_box(133, 330, 200, 84, 26, RGB(60, 50, 40), 235);
         snprintf(s, sizeof s, "No.%02d", who + 1);
@@ -77,4 +78,26 @@ static void paint(void)
     char s[16];
     snprintf(s, sizeof s, "%d / 64", kept.met);
     if (!state) middle(small, s, MID, 384, RGB(120, 120, 130));
+}
+/* All of them, and the one that was met last or is pressed. */
+static int look(int i) { return i ? (picked + 1) * 1000 + (picked < 0 ? 0 : kept.count[picked]) * 2 + ms / 300 % 2 : kept.met * 100 + picked; }
+static void card(int i)
+{
+    const int brown = RGB(96, 70, 44);
+    sheet(RGB(255, 250, 236));
+    if (!i) {
+        for (int n = 0; n < 64; n++) {
+            const int x = 30 + n % 8 * 32, y = 30 + n / 8 * 32;
+            if (n == picked) foil_box(x - 16, y - 16, 32, 32, 8, RGB(255, 214, 120), 255);
+            if (kept.count[n]) creature(n, x, y, 2, 1); else disc(x, y, 4, RGB(232, 218, 188), 255);
+        }
+        return;
+    }
+    if (picked < 0) { middle(small, "캡슐을 눌러요", CARD / 2, 126, brown); return; }
+    char s[32];
+    creature(picked, CARD / 2, 112, 12, 0);
+    snprintf(s, sizeof s, "No.%02d", picked + 1);
+    middle(big, s, CARD / 2, 188, brown);
+    snprintf(s, sizeof s, "%d번 만났어요", kept.count[picked]);
+    middle(small, s, CARD / 2, 240, RGB(170, 130, 80));
 }

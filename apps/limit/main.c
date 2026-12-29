@@ -2,6 +2,7 @@
 #include "../kit.h"
 static struct { int magic, total; } kept;
 static int left, going, last, whole = 1, rang, blink;
+static const int MINUTES[] = {1, 3, 5, 10, 15, 30};
 static const short END[] = {880, 0, 880, 0, 880, 0, 1175, 1175};
 
 static void init(void)
@@ -20,6 +21,12 @@ static void tick(void)
         if (left <= 0) left = 0, going = 0, rang = ms;
     }
     if (rang && !tune.count) play(END, LEN(END), 110, TONE_SQUARE);
+    if (card_hit == 0) for (int i = 0; i < 6; i++) if (in_box(14 + i % 2 * 132, 14 + i / 2 * 88, 124, 80)) {
+        rang = going = 0, left = kept.total = MINUTES[i] * 60000;
+        foil_keep(&kept, sizeof kept);
+        foil_tone(740, 40, 40, TONE_SQUARE);
+    }
+    if (card_hit == 1 && in_box(24, 190, 236, 74)) rang = going = 0, left = kept.total, foil_tone(520, 60, 40, TONE_SQUARE);
     if (!tapped) return;
     foil_tone(740, 40, 40, TONE_SQUARE);
     if (rang) { rang = 0, left = kept.total; return; }
@@ -39,7 +46,7 @@ static void paint(void)
 {
     const int hot = left < 60000 || rang, tone = hot ? RGB(255, 50, 40) : RGB(255, 140, 20), dim = blend(0, tone, 60);
     static int was_hot = -1;
-    if (whole || was_hot != hot) {
+    if (whole || fresh || was_hot != hot) {
         whole = 0, was_hot = hot, blink = 0;
         foil_clip(0, 0, SIDE, SIDE);
         fill(0);
@@ -68,4 +75,27 @@ static void paint(void)
     }
     foil_box(93, 292, 280, 8, 4, dim, 255);
     foil_box(93, 292, (int) (280LL * left / kept.total), 8, 4, tone, 255);
+}
+static int look(int i) { return i ? (rang ? 1 : 0) + going * 2 + (hour * 60 + minute) * 4 + left / 1000 * 8000 : kept.total; }
+static void card(int i)
+{
+    const int hot = left < 60000 || rang, tone = hot ? RGB(255, 50, 40) : RGB(255, 140, 20), black = RGB(16, 12, 10);
+    char s[16];
+    sheet(RGB(34, 24, 16));
+    if (!i) {
+        for (int k = 0; k < 6; k++) {
+            const int x = 14 + k % 2 * 132, y = 14 + k / 2 * 88, on = kept.total == MINUTES[k] * 60000;
+            foil_box(x, y, 124, 80, 16, on ? RGB(255, 140, 20) : RGB(62, 42, 24), 255);
+            snprintf(s, sizeof s, "%d분", MINUTES[k]);
+            middle(big, s, x + 62, y + 13, on ? black : RGB(255, 176, 90));
+        }
+        return;
+    }
+    /* When it will be over, by the clock on the wall. */
+    const int then = (hour * 60 + minute + (second + left / 1000) / 60) % 1440;
+    middle(small, "끝나는 시각", CARD / 2, 34, RGB(200, 150, 100));
+    snprintf(s, sizeof s, "%d:%02d", then / 60, then % 60);
+    middle(huge, s, CARD / 2, 66, tone);
+    foil_box(24, 190, 236, 74, 18, RGB(62, 42, 24), 255);
+    middle(small, "처음부터 다시", CARD / 2, 211, RGB(255, 176, 90));
 }

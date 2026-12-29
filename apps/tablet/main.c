@@ -61,3 +61,34 @@ static void paint(void)
     foil_box(183, 352, 100, 36, 18, back, 220);
     clock_at(small, MID, 354, glow);
 }
+/* The day, and which way the pins lie from the middle. */
+static int look(int i)
+{
+    int sum = kept.count;
+    for (int k = 0; k < kept.count; k++) sum = sum * 31 + kept.x[k] * 7 + kept.y[k];
+    return i ? sum : hour * 60 + minute;
+}
+static void card(int i)
+{
+    static const char *const WEEK[] = {"일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"}, *const WAY[] = {"북", "북동", "동", "남동", "남", "남서", "서", "북서"};
+    const int back = RGB(14, 20, 30), rock = RGB(34, 42, 54), glow = RGB(80, 210, 255), pale = RGB(220, 240, 250);
+    char s[24];
+    sheet(rock);
+    foil_frame(0, 0, CARD, CARD, 28, 3, blend(rock, glow, 80));
+    if (!i) {
+        int month, day, week;
+        today(&month, &day, &week);
+        clock_at(big, CARD / 2, 40, glow);
+        snprintf(s, sizeof s, "%d월 %d일", month, day), middle(big, s, CARD / 2, 118, pale);
+        middle(small, WEEK[week], CARD / 2, 190, blend(rock, glow, 190));
+        return;
+    }
+    if (!kept.count) { middle(small, "지도를 누르면", CARD / 2, 104, pale), middle(small, "표시가 생겨요", CARD / 2, 144, pale); return; }
+    for (int k = 0; k < kept.count; k++) {
+        const int y = 14 + k * 43, c = k % 3 == 0 ? RGB(255, 90, 80) : k % 3 == 1 ? RGB(255, 210, 70) : RGB(130, 255, 150);
+        const int lx = kept.x[k] - MID, ly = kept.y[k] - MID;
+        disc(38, y + 21, 11, c, 255), disc(38, y + 21, 4, back, 255);
+        foil_text(small, WAY[(int) ((bearing(kept.x[k], kept.y[k]) + 22.5f) / 45) % 8], 64, y + 4, 1, pale);
+        snprintf(s, sizeof s, "%dm", (int) sqrtf((float) (lx * lx + ly * ly)) * 2), foil_text(small, s, 256 - foil_letters_width(small, s, 1), y + 4, 1, blend(rock, glow, 200));
+    }
+}
