@@ -50,10 +50,12 @@ struct Alone<T>(core::cell::UnsafeCell<T>);
 unsafe impl<T> Sync for Alone<T> {}
 
 pub fn forget() {
+    crate::arts::forget();
     TOYS.set([None; MOST]);
 }
 /// This one is about to be taken off the glass.
 pub fn drop(kind: Kind) {
+    crate::arts::drop(kind);
     TOYS.set(TOYS.get().map(|t| t.filter(|t| t.kind != kind)));
 }
 

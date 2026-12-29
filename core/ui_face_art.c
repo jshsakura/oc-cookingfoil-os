@@ -17,6 +17,8 @@
 #define RGB(r, g, b) (uint16_t) (((r) &0xf8) << 8 | ((g) &0xfc) << 3 | (b) >> 3)
 #define WHITE RGB(255, 255, 255)
 #define TICK 60
+#define PALE 0xf2f1ee
+#define QUIET 0xa9a8a3
 
 static struct {
     foil_canvas_t c;
@@ -746,14 +748,19 @@ static void sky(void)
 
 static void (*const DRAW[ART_COUNT])(void) = {orbs, core, cells, sonar, glow, stone, capsule, plane, compass, scope, map, tape, record, medal, sky};
 
-static void draw(void)
+static void paint(void)
 {
-    if (!a.c.px) return;
     a.now = ui_time();
     bool charging;
     a.battery = ui_battery_now(&charging);
     foil_canvas_clip(&a.c, 0, 0, BASE, BASE);
     DRAW[a.kind]();
+}
+
+static void draw(void)
+{
+    if (!a.c.px) return;
+    paint();
     lv_obj_invalidate(a.image);
 }
 
@@ -804,3 +811,27 @@ lv_obj_t *ui_art_begin(lv_obj_t *on, int kind, bool still)
 }
 
 void ui_art_minute(void) { draw(); }
+
+const ui_art_words_t *ui_art_words(int kind)
+{
+    static const ui_art_words_t ON[ART_COUNT] = {
+        [ART_ORBS] = {40, 96, 134, 0xffffff, 0xffe27a, 0xf0f8e8}, [ART_CORE] = {74, -8, 46, 0x08406e, 0x0a5c9c, 0x08406e},
+        [ART_CELLS] = {112, 2, -70, 0xffa028, 0xffa028, 0xffa028}, [ART_SONAR] = {74, -8, 48, PALE, 0x6cf4d8, 0x9fd8d8},
+        [ART_GLOW] = {96, -8, 60, 0x7dffa0, 0x7dffa0, 0x5fd880}, [ART_STONE] = {96, -10, 62, 0xe8fbff, 0x74dcff, 0xb4e4f0},
+        [ART_CAPSULE] = {62, 0, 118, INK, INK, 0x55555c}, [ART_PLANE] = {74, -86, 126, 0xffffff, 0xffe27a, 0xffffff},
+        [ART_COMPASS] = {40, 92, 134, PALE, 0xffd98a, 0xd8c8a0}, [ART_SCOPE] = {84, 84, 146, PALE, 0xffbe4a, QUIET},
+        [ART_MAP] = {62, 100, 144, PALE, 0x7cc4ff, QUIET}, [ART_TAPE] = {74, -72, 174, 0x32323c, 0xd8583c, PALE},
+        [ART_RECORD] = {62, -10, 38, 0x32323c, 0xc86a10, 0x55555c}, [ART_MEDAL] = {40, 134, 170, 0xffffff, 0xffffff, 0xf0f2f6},
+        [ART_SKY] = {96, 6, -62, 0xffffff, 0xffe27a, 0xffffff}};
+    return &ON[kind];
+}
+
+void ui_art_paint(int kind, uint16_t *dots, float seconds)
+{
+    if (a.image) return;
+    a.c = (foil_canvas_t) {.px = dots, .w = BASE, .h = BASE};
+    a.kind = kind;
+    a.t = seconds;
+    paint();
+    a.c.px = NULL;
+}

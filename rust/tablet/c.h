@@ -13,6 +13,7 @@
 #include "photo.h"
 #include "port_pad.h"
 #include "share.h"
+#include "ui_face_art.h"
 #include "ui_kit.h"
 #include "weather.h"
 #include "widget.h"

@@ -720,7 +720,7 @@ fn fill_widget(on: Obj, kind: Kind, (x, y, w, h): (i32, i32, i32, i32)) -> (Obj,
     }
     let action = widgets::fill(b, kind, w, h);
     // A clock that does not know the time is there to be told.
-    let is_clock = matches!(kind, Kind::Clock | Kind::Flip | Kind::Ring | Kind::Binary | Kind::Dial);
+    let is_clock = matches!(kind, Kind::Clock | Kind::Flip | Kind::Ring | Kind::Binary | Kind::Dial) || kind.art().is_some();
     let action = if is_clock && !moment().set { act(A_CLOCK, 0) } else { action };
     let down = theme().line;
     if !is_editing() {
@@ -1103,6 +1103,7 @@ fn play() {
     banner::tick();
     if !unsafe { port_revealing() } {
         toys::tick();
+        crate::arts::tick();
         if DASH.get().has(Kind::Photo) {
             crate::own::photo_wanted();
         }

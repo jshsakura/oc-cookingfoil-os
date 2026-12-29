@@ -23,10 +23,11 @@ pub enum Kind {
     Bars, Moni, Status, Scene, Planets, Photo, Desk,
     Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12,
     Foil1, Foil2, Foil3, Foil4, Foil5, Foil6, Foil7, Foil8,
+    Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window,
 }
 use Kind::*;
 
-pub const KINDS: [Kind; 93] = [
+pub const KINDS: [Kind; 108] = [
     Resume, Games, Clock, Weather, Storage, Hub, Download, Chat, Store, Saves, Apps,
     Note, Todo, Timer, Days, Music, News, Fresh, Best, World, Today, Gauges,
     Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Dice, Paint, Calc,
@@ -36,15 +37,20 @@ pub const KINDS: [Kind; 93] = [
     Bars, Moni, Status, Scene, Planets, Photo, Desk,
     Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12,
     Foil1, Foil2, Foil3, Foil4, Foil5, Foil6, Foil7, Foil8,
+    Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window,
 ];
 
 /// What is offered, in this order: few, each worth a look every day, and no two that tell the same. The others are
 /// toys, or only open an app; one that lies on a home already stays there.
-pub const OFFERED: [Kind; 39] = [
-    Moni, Scene, Photo, Desk, Planets, Clock, Weather, Days, Todo, Music, Resume, Games, Fresh, Poster, News, Note,
+pub const OFFERED: [Kind; 54] = [
+    Moni, Scene, Photo, Desk, Planets, Clock,
+    Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window,
+    Weather, Days, Todo, Music, Resume, Games, Fresh, Poster, News, Note,
     World, Flip, Week, Timer, Graph, Rain, Sound, Bright, Storage, Download, Status,
     Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12,
 ];
+/// The clocks out of core/ui_face_art.h, in its order.
+pub const ARTS: [Kind; 15] = [Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window];
 /// The places for widgets that come as files (core/widget.h).
 pub const FOILS: [Kind; 8] = [Foil1, Foil2, Foil3, Foil4, Foil5, Foil6, Foil7, Foil8];
 
@@ -52,6 +58,11 @@ impl Kind {
     /// Which of the files it stands for.
     pub fn foil(self) -> Option<i32> {
         (0..).zip(FOILS).find(|&(_, k)| k == self).map(|(n, _)| n)
+    }
+
+    /// Which of the drawn clocks it is.
+    pub fn art(self) -> Option<i32> {
+        (0..).zip(ARTS).find(|&(_, k)| k == self).map(|(n, _)| n)
     }
 
     /// Which of the owner's own values it shows (core/own.h).
@@ -67,6 +78,7 @@ impl Kind {
             Status => (4, 1),
             Foil1 | Foil2 | Foil3 | Foil4 | Foil5 | Foil6 | Foil7 | Foil8
             | Own1 | Own2 | Own3 | Own4 | Own5 | Own6 | Own7 | Own8 | Own9 | Own10 | Own11 | Own12 | Scene | Planets | Photo
+            | Orbs | Core | Cells | Sonar | Glow | Stone | Capsule | Plane | Compass | Scope | Map | Tape | Vinyl | Medal | Window
             | Clock | Music | News | Weather | Storage | Hub | Download | Graph | Gauges | Week | Hours | Fortune | Quick | Bars => (2, 2),
             _ => (1, 2),
         }
@@ -80,7 +92,8 @@ impl Kind {
             Status => (4, 1),
             Foil1 | Foil2 | Foil3 | Foil4 | Foil5 | Foil6 | Foil7 | Foil8
             | Resume | Fresh | Music | Weather | Note | Days | Today | Dial | Moon | Library | Wall | World | Ring | Date
-            | Humid | Wind | Cover | Poster | Recent | Life | Eyes | Breath | Flip | Timer => (2, 3),
+            | Humid | Wind | Cover | Poster | Recent | Life | Eyes | Breath | Flip | Timer
+            | Orbs | Core | Cells | Sonar | Glow | Stone | Capsule | Plane | Compass | Scope | Map | Tape | Vinyl | Medal | Window => (2, 3),
             Sound | Bright => (1, 3),
             Own1 | Own2 | Own3 | Own4 | Own5 | Own6 | Own7 | Own8 | Own9 | Own10 | Own11 | Own12 | Bars | Storage | Hub | Download | Feels | Rain | Wear | Weekend | Battery | Binary => (2, 2),
             _ => (1, 2),
@@ -188,6 +201,21 @@ impl Kind {
             Foil6 => "foil6",
             Foil7 => "foil7",
             Foil8 => "foil8",
+            Orbs => "orbs",
+            Core => "core",
+            Cells => "cells",
+            Sonar => "sonar",
+            Glow => "glow",
+            Stone => "stone",
+            Capsule => "capsule",
+            Plane => "plane",
+            Compass => "compass",
+            Scope => "scope",
+            Map => "map",
+            Tape => "tape",
+            Vinyl => "vinyl",
+            Medal => "medal",
+            Window => "window",
         }
     }
 }

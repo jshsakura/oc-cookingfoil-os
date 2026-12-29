@@ -13,7 +13,7 @@ use crate::lv::*;
 use crate::music;
 use crate::paper::Paper;
 use crate::text::Text;
-use crate::{airs, banner, bits, cards, faces, gadgets, games, toys};
+use crate::{airs, arts, banner, bits, cards, faces, gadgets, games, toys};
 
 /// A widget at least this high has room for more, and one less wide than NARROW only for one thing.
 const TALL: i32 = 130;
@@ -44,6 +44,9 @@ pub fn face(kind: Kind) -> (Fixed, &'static CStr) {
     if let Some(n) = kind.foil() {
         let name = unsafe { CStr::from_ptr(foil_widget_name(n)) }; // it stays until the games are read again
         return (fixed!(foil_icon_apps), if name.is_empty() { MISSING } else { name });
+    }
+    if let Some(n) = kind.art() {
+        return (fixed!(foil_icon_watch), unsafe { CStr::from_ptr(ui_face_name(UI_FACE_ART as i32 + n)) }); // one of a fixed list
     }
     match kind {
         Kind::Resume => (fixed!(foil_icon_pad), c"Continue playing"),
@@ -227,6 +230,9 @@ pub fn stamp(kind: Kind, now: &ui_moment_t) -> u32 {
     if let Some(n) = kind.own() {
         return own::stamp(n);
     }
+    if kind.art().is_some() {
+        return status::minute(now) as u32 | (now.day as u32) << 16 | (unsafe { foil_weather_seen() } as u32) << 24;
+    }
     unsafe {
         match kind {
             Kind::Photo => own::photo_stamp(),
@@ -293,6 +299,9 @@ pub fn fill(b: Obj, kind: Kind, w: i32, h: i32) -> Action {
     }
     if let Some(n) = kind.own() {
         return own::value(b, w, h, kind, n);
+    }
+    if kind.art().is_some() {
+        return arts::put(b, kind, w, h);
     }
     match kind {
         Kind::Photo => own::photo(b, w, h),

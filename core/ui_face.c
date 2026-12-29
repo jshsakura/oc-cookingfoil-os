@@ -22,7 +22,7 @@
 #define KEY_DOWN 0x4a4a54
 
 /* Kept by number in the settings. */
-enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR, F_ART };
+enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR, F_ART = UI_FACE_ART };
 static const char *const NAMES[FOIL_LOCKS] = {"Digits", "hiphop", "Hands", "Weather clock", "Tall digits", "Orbit", "Hourly sky", "Air",
     "Orb radar", "Light core", "Energy cells", "Sonar", "Old radar", "Ancient stone", "Toy capsule", "Cockpit", "Compass", "Tracking scope", "Mini map", "Cassette", "Turntable", "Silver medal", "Live sky"};
 static const char *const DAYS[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
@@ -377,20 +377,11 @@ static void face_air(void)
     day_row(-34, &foil_text_20, BUTTER, INK, QUIET);
 }
 
-/* The drawn ones: where the time and the date go on each, and in what colour. */
 static void face_art(int kind)
 {
-    static const struct { int16_t size, y, day; uint32_t ink, second, quiet; } ON[ART_COUNT] = {
-        [ART_ORBS] = {40, 96, 134, 0xffffff, 0xffe27a, 0xf0f8e8}, [ART_CORE] = {74, -8, 46, 0x08406e, 0x0a5c9c, 0x08406e},
-        [ART_CELLS] = {112, 2, -70, 0xffa028, 0xffa028, 0xffa028}, [ART_SONAR] = {74, -8, 48, PALE, 0x6cf4d8, 0x9fd8d8},
-        [ART_GLOW] = {96, -8, 60, 0x7dffa0, 0x7dffa0, 0x5fd880}, [ART_STONE] = {96, -10, 62, 0xe8fbff, 0x74dcff, 0xb4e4f0},
-        [ART_CAPSULE] = {62, 0, 118, INK, INK, 0x55555c}, [ART_PLANE] = {74, -86, 126, 0xffffff, 0xffe27a, 0xffffff},
-        [ART_COMPASS] = {40, 92, 134, PALE, 0xffd98a, 0xd8c8a0}, [ART_SCOPE] = {84, 84, 146, PALE, 0xffbe4a, QUIET},
-        [ART_MAP] = {62, 100, 144, PALE, 0x7cc4ff, QUIET}, [ART_TAPE] = {74, -72, 174, 0x32323c, 0xd8583c, PALE},
-        [ART_RECORD] = {62, -10, 38, 0x32323c, 0xc86a10, 0x55555c}, [ART_MEDAL] = {40, 134, 170, 0xffffff, 0xffffff, 0xf0f2f6},
-        [ART_SKY] = {96, 6, -62, 0xffffff, 0xffe27a, 0xffffff}};
+    const ui_art_words_t *on = ui_art_words(kind);
     if (!ui_art_begin(f.all, kind, f.resting)) return face_digits();
-    at(time_row(ON[kind].size, ON[kind].ink, ON[kind].second), 0, ON[kind].y);
+    at(time_row(on->size, on->ink, on->second), 0, on->y);
     if (kind == ART_SKY) {
         foil_weather_t w;
         char words[64];
@@ -401,11 +392,11 @@ static void face_art(int kind)
     const bool narrow = kind == ART_CORE || kind == ART_SONAR || kind == ART_RECORD;
     if (narrow) {
         /* Inside a disc there is no room for both side by side. */
-        if (foil_settings.ampm) f.half = lv_obj_get_child(at(ui_chip(f.all, "AM", ON[kind].second, kind == ART_SONAR ? INK : PALE), 0, -64), 0);
-        if (foil_settings.date) f.date = at(ui_text(f.all, "", &foil_text_20, ON[kind].quiet), 0, ON[kind].day);
+        if (foil_settings.ampm) f.half = lv_obj_get_child(at(ui_chip(f.all, "AM", on->second, kind == ART_SONAR ? INK : PALE), 0, -64), 0);
+        if (foil_settings.date) f.date = at(ui_text(f.all, "", &foil_text_20, on->quiet), 0, on->day);
         foil_weather_t w;
-        if (foil_settings.sky && foil_weather(&w)) at(sky_mark(f.all, &w, ON[kind].quiet), 0, foil_settings.date ? ON[kind].day + 29 : ON[kind].day);
-    } else day_row(ON[kind].day, &foil_text_20, ON[kind].second, kind == ART_CAPSULE || kind == ART_TAPE ? PALE : INK, ON[kind].quiet);
+        if (foil_settings.sky && foil_weather(&w)) at(sky_mark(f.all, &w, on->quiet), 0, foil_settings.date ? on->day + 29 : on->day);
+    } else day_row(on->day, &foil_text_20, on->second, kind == ART_CAPSULE || kind == ART_TAPE ? PALE : INK, on->quiet);
 }
 
 /* -------------------------------------------------------------------------- what moves on the plainer ones */

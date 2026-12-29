@@ -18,6 +18,10 @@ pub fn fit(words: *const c_char, w: i32, h: i32) -> i32 {
     let at_50 = unsafe { ui_text_width(words, bold(50)) };
     SIZES.into_iter().find(|&s| s * 5 / 4 <= h && at_50 * s / 50 <= w).unwrap_or(18)
 }
+/// The largest of them that is no more than this, or the smallest.
+pub fn near(size: i32) -> i32 {
+    SIZES.into_iter().find(|&s| s <= size).unwrap_or(18)
+}
 /// Words as large as fit in (w, h), their middle at (x, y) from the middle of `b`.
 pub fn big(b: Obj, words: *const c_char, ink: u32, (x, y): (i32, i32), (w, h): (i32, i32)) -> Obj {
     b.text_at(words, bold(fit(words, w, h)), ink).align(LV_ALIGN_CENTER, x, y)

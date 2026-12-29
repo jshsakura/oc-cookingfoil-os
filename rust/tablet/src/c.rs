@@ -698,7 +698,7 @@ pub const S_VERSION: screen_t = 23;
 pub const S_PLACE: screen_t = 24;
 pub const S_SPOTS: screen_t = 25;
 pub const S_SPOT: screen_t = 26;
-pub const S_GLASS: screen_t = 27;
+pub const S_GROUP: screen_t = 27;
 pub type screen_t = core::ffi::c_uint;
 pub const A_GO: _bindgen_ty_19 = 0;
 pub const A_PICK: _bindgen_ty_19 = 1;
@@ -872,6 +872,35 @@ pub struct ui_clock_t {
 }
 pub const UI_ARRANGED: _bindgen_ty_25 = 99;
 pub type _bindgen_ty_25 = core::ffi::c_uint;
+pub const ART_ORBS: _bindgen_ty_26 = 0;
+pub const ART_CORE: _bindgen_ty_26 = 1;
+pub const ART_CELLS: _bindgen_ty_26 = 2;
+pub const ART_SONAR: _bindgen_ty_26 = 3;
+pub const ART_GLOW: _bindgen_ty_26 = 4;
+pub const ART_STONE: _bindgen_ty_26 = 5;
+pub const ART_CAPSULE: _bindgen_ty_26 = 6;
+pub const ART_PLANE: _bindgen_ty_26 = 7;
+pub const ART_COMPASS: _bindgen_ty_26 = 8;
+pub const ART_SCOPE: _bindgen_ty_26 = 9;
+pub const ART_MAP: _bindgen_ty_26 = 10;
+pub const ART_TAPE: _bindgen_ty_26 = 11;
+pub const ART_RECORD: _bindgen_ty_26 = 12;
+pub const ART_MEDAL: _bindgen_ty_26 = 13;
+pub const ART_SKY: _bindgen_ty_26 = 14;
+pub const ART_COUNT: _bindgen_ty_26 = 15;
+pub type _bindgen_ty_26 = core::ffi::c_uint;
+pub const UI_FACE_ART: _bindgen_ty_27 = 8;
+pub type _bindgen_ty_27 = core::ffi::c_uint;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct ui_art_words_t {
+    pub size: i16,
+    pub y: i16,
+    pub day: i16,
+    pub ink: u32,
+    pub second: u32,
+    pub quiet: u32,
+}
 pub const SKY_CLEAR: foil_sky_t = 0;
 pub const SKY_NIGHT: foil_sky_t = 1;
 pub const SKY_PARTLY: foil_sky_t = 2;
@@ -881,11 +910,11 @@ pub const SKY_RAIN: foil_sky_t = 5;
 pub const SKY_SNOW: foil_sky_t = 6;
 pub const SKY_STORM: foil_sky_t = 7;
 pub type foil_sky_t = core::ffi::c_uint;
-pub const FOIL_HOURS: _bindgen_ty_26 = 4;
-pub const FOIL_CITIES: _bindgen_ty_26 = 12;
-pub const FOIL_DAY_HOURS: _bindgen_ty_26 = 24;
-pub const FOIL_DAYS: _bindgen_ty_26 = 7;
-pub type _bindgen_ty_26 = core::ffi::c_uint;
+pub const FOIL_HOURS: _bindgen_ty_28 = 4;
+pub const FOIL_CITIES: _bindgen_ty_28 = 12;
+pub const FOIL_DAY_HOURS: _bindgen_ty_28 = 24;
+pub const FOIL_DAYS: _bindgen_ty_28 = 7;
+pub type _bindgen_ty_28 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct foil_weather_hour_t {
@@ -1301,6 +1330,7 @@ unsafe extern "C" {
     pub static foil_icon_link: lv_image_dsc_t;
     pub static foil_icon_box: lv_image_dsc_t;
     pub static foil_icon_aim: lv_image_dsc_t;
+    pub static foil_icon_spin: lv_image_dsc_t;
     pub static foil_icon_info: lv_image_dsc_t;
     pub static foil_icon_blue: lv_image_dsc_t;
     pub static foil_icon_play: lv_image_dsc_t;
@@ -1424,6 +1454,7 @@ unsafe extern "C" {
     pub fn ui_frozen() -> bool;
     pub fn ui_item_pick(index: core::ffi::c_int);
     pub fn ui_storage_now(all: *mut u64, left: *mut u64);
+    pub fn ui_face_name(which: core::ffi::c_int) -> *const core::ffi::c_char;
     pub fn ui_sky(sky: core::ffi::c_int, small: bool) -> *const lv_image_dsc_t;
     pub fn ui_sky_words(sky: core::ffi::c_int) -> *const core::ffi::c_char;
     pub fn ui_keys_begin(
@@ -1571,6 +1602,8 @@ unsafe extern "C" {
     pub fn ui_own_show(index: core::ffi::c_int);
     pub fn ui_app_show(app: *const ui_app_t);
     pub fn ui_lit() -> core::ffi::c_int;
+    pub fn ui_art_words(kind: core::ffi::c_int) -> *const ui_art_words_t;
+    pub fn ui_art_paint(kind: core::ffi::c_int, dots: *mut u16, seconds: f32);
     pub static foil_cities: [foil_city_t; 12usize];
     pub fn foil_weather(out: *mut foil_weather_t) -> bool;
     pub fn foil_weather_seen() -> core::ffi::c_int;

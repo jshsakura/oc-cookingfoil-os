@@ -12,6 +12,8 @@ mod c;
 #[cfg(not(test))]
 mod airs;
 #[cfg(not(test))]
+mod arts;
+#[cfg(not(test))]
 mod banner;
 #[cfg(not(test))]
 mod bits;
