@@ -209,6 +209,16 @@ static void disk(void)
     snprintf(path, sizeof path, "%s/art/incoming.tmp", data);
     CHECK(stat(path, &st) != 0);
 
+    /* Its end was lost: it must not pass for a picture that is here. */
+    CHECK(foil_art_store("cut.gb", LOSSLESS, sizeof LOSSLESS));
+    snprintf(path, sizeof path, "%s/art/cut.gb.565", data);
+    CHECK(!truncate(path, sizeof LOSSLESS / 2) && foil_art_has("cut.gb"));
+    CHECK(!foil_art("cut.gb") && !foil_art_has("cut.gb"));
+    CHECK(foil_art_store("cut.gb", LOSSLESS, sizeof LOSSLESS) && !truncate(path, sizeof LOSSLESS / 2));
+    foil_ahead_t cut;
+    while ((cut = foil_art_ahead("cut.gb")) == FOIL_AHEAD_WAIT) usleep(1000);
+    CHECK(cut == FOIL_AHEAD_FAILED && !foil_art_has("cut.gb"));
+
     const lv_image_dsc_t *first = foil_art("first.gb");
     CHECK(first && first->header.w == FOIL_ART_SIDE && first->header.h == FOIL_ART_SIDE);
     CHECK(first && first->header.cf == LV_COLOR_FORMAT_RGB565 && first->header.stride == FOIL_ART_SIDE * 2);

@@ -267,6 +267,14 @@ bool foil_art_store(const char *key, const uint8_t *webp, size_t size)
     return done;
 }
 
+/* Shelf held. A picture that lost its end is no picture: it is taken away, so the hub is asked for it again. */
+static void drop_cut(const char *path, const uint8_t *bytes, size_t size)
+{
+    if (size == FOIL_ART_BYTES || size < 12 || memcmp(bytes, "RIFF", 4)) return;
+    const uint32_t whole = 8 + (bytes[4] | bytes[5] << 8 | bytes[6] << 16 | (uint32_t) bytes[7] << 24);
+    if (size < whole) remove(path);
+}
+
 /* Shelf held. What is on disk under `path`, as a poster's pixels. */
 static bool load(const char *path, uint16_t *pixels)
 {
@@ -279,6 +287,7 @@ static bool load(const char *path, uint16_t *pixels)
     bool done = file && fread(bytes, 1, size, file) == size;
     if (file) fclose(file);
     if (!plain_dots) {
+        if (done) drop_cut(path, bytes, size);
         done = done && unpack(bytes, size, pixels);
         free(bytes);
     }
@@ -382,7 +391,7 @@ static void *work_ahead(void *none)
     size_t size = 0;
     pthread_mutex_lock(&shelf);
     FILE *file = bytes ? fopen(ahead.path, "rb") : NULL;
-    if (file) size = fread(bytes, 1, FOIL_ART_FILE_MAX, file), fclose(file);
+    if (file) size = fread(bytes, 1, FOIL_ART_FILE_MAX, file), fclose(file), drop_cut(ahead.path, bytes, size);
     pthread_mutex_unlock(&shelf);
     bool done = size > 0;
     if (size == FOIL_ART_BYTES) memcpy(ahead.pixels, bytes, size);
