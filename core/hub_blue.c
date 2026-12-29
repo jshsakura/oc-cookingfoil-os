@@ -2,6 +2,7 @@
  * When Bluetooth is on, and what for. A phone that is paired tells the time by itself, so the
  * device looks for it once after it starts, before Wi-Fi is joined, and now and then while there
  * is no Wi-Fi to ask instead. The radio is on only for that, because a game needs its memory.
+ * On the round console Wi-Fi goes off meanwhile and comes back after; the tablet keeps both.
  */
 #include <stdatomic.h>
 #include <time.h>
@@ -38,6 +39,7 @@ void foil_blue_ask(void) { atomic_store(&wish, ASK); }
 void foil_blue_stop(void) { atomic_store(&wish, STOP); }
 void foil_blue_forget(void) { atomic_store(&wish, FORGET); }
 const char *foil_blue_name(void) { return port_blue_name(); }
+bool foil_blue_alone(void) { return !port_blue_shares(); }
 bool foil_blue_known(void) { return atomic_load(&known); }
 int64_t foil_blue_told(void) { return atomic_load(&told); }
 
@@ -119,7 +121,8 @@ bool blue_wants_radio(int64_t now)
 
 void step_blue(int64_t now)
 {
-    if (!job || port_wifi_state() != PORT_WIFI_OFF) return;
+    /* Where both fit the network only finishes joining first: the radio chip is woken for one at a time. */
+    if (!job || (port_blue_shares() ? !port_blue_on() && port_wifi_state() == PORT_WIFI_JOINING : port_wifi_state() != PORT_WIFI_OFF)) return;
     if (!port_blue_on()) {
         if (!port_blue_begin(job == PAIR)) {
             next_at = now + SOON_US;

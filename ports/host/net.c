@@ -12,6 +12,7 @@
 
 /* The PC keeps its own time. */
 bool port_blue_has(void) { return false; }
+bool port_blue_shares(void) { return false; }
 const char *port_blue_name(void) { return "CookingFoil-PC"; }
 bool port_blue_paired(void) { return false; }
 void port_blue_forget(void) {}

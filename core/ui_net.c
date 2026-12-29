@@ -346,7 +346,7 @@ const char *ui_blue_word(void)
     switch (foil_blue_state()) {
     case FOIL_BLUE_NONE: return "None";
     case FOIL_BLUE_PAIRING: case FOIL_BLUE_ASKING: return "Connecting";
-    default: return foil_blue_known() ? "Connected" : "Not connected";
+    default: return foil_blue_known() ? "Paired" : "Not connected";
     }
 }
 
@@ -389,7 +389,7 @@ void ui_blue_screen(void)
         title("Bluetooth");
         ringed(&foil_icon_blue, 148, ui.T->ink);
         ui_spinner(BASE / 2 - 46, 134, 92);
-        ui_words(244, 300, "Asking the phone the time", ui.T->quiet);
+        ui_words(244, 300, foil_blue_alone() ? "Asking the phone the time.\nWi-Fi is off until then" : "Asking the phone the time", ui.T->quiet);
         break;
     case FOIL_BLUE_IDLE:
         done("Bluetooth", foil_blue_told() ? "The clock is set" : "Paired with a phone", "Set again at every start");
@@ -410,7 +410,7 @@ void ui_blue_screen(void)
         ui_words(244, 300, "This device has no Bluetooth", ui.T->quiet);
         break;
     default:
-        blue_offer("Pair your phone", "It tells the device the time,\nno Wi-Fi needed", "Pair", BLUE_PAIR);
+        blue_offer("Pair your phone", foil_blue_alone() ? "It tells the device the time.\nWi-Fi is off while pairing" : "It tells the device the time,\nno Wi-Fi needed", "Pair", BLUE_PAIR);
         break;
     }
 }

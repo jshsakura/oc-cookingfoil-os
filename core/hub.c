@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "hub_art.h"
+#include "port_blue.h"
 #include "card.h"
 #include "hub_chat.h"
 #include "hub_speak.h"
@@ -536,7 +537,7 @@ static void step_wifi(int64_t now, bool blue)
     const bool lost = time(NULL) < CLOCK_SET;
     if (now - looked_at > 1000000 || !looked_at) plugged = port_external_power(), looked_at = now;
     lock();
-    const bool rest = net.rest_wanted || blue, resting = net.resting;
+    const bool rest = net.rest_wanted || (blue && !port_blue_shares()), resting = net.resting;
     net.resting = rest;
     if (resting && !rest) {
         /* What was off for a game or for the night comes back only for someone who needs it. */

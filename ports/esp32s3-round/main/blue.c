@@ -46,6 +46,14 @@ static port_blue_time_t answer;
 
 bool port_blue_has(void) { return true; }
 bool port_blue_on(void) { return on; }
+bool port_blue_shares(void)
+{
+#if CONFIG_IDF_TARGET_ESP32P4
+    return true; /* both are the radio chip's, and it has the memory for them */
+#else
+    return false;
+#endif
+}
 
 const char *port_blue_name(void)
 {
