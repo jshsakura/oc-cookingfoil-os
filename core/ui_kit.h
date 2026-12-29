@@ -62,7 +62,7 @@ enum { THEME_RADAR = 6, THEME_CAT };
 typedef enum {
     S_NONE, S_HOME, S_MENU, S_STORE, S_DETAIL, S_PLAY, S_PAUSE, S_SAVES, S_SET, S_MESSAGE, S_CLOCK, S_STORAGE,
     S_WIFI, S_HUB, S_TOUCH, S_APPS, S_APP, S_SHOP, S_KEYS, S_ITEM, S_PICKS, S_CLEAN, S_BLUE, S_VERSION, S_PLACE,
-    S_SPOTS, S_SPOT,
+    S_SPOTS, S_SPOT, S_GLASS,
 } screen_t;
 
 /* What a press asks for, packed with a number into the pointer LVGL hands back. */

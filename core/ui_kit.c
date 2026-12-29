@@ -742,7 +742,8 @@ void ui_battery_told(lv_obj_t *row, int percent, bool charging, uint32_t color)
     char words[8];
     snprintf(words, sizeof words, "%d%%", percent);
     ui_battery(row, percent, charging, color);
-    if (!ui_wide()) ui_text(row, words, &foil_text_20, color);
+    if (ui_wide() || foil_settings.charge == FOIL_CHARGE_HIDDEN || (foil_settings.charge == FOIL_CHARGE_AUTO && percent > 20)) return;
+    ui_text(row, words, &foil_text_20, color);
 }
 
 static void turn(void *arc, int32_t angle) { lv_arc_set_rotation(arc, angle); }

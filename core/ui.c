@@ -38,7 +38,7 @@ static const theme_t THEMES[FOIL_THEMES] = {
 static const uint32_t ACCENTS[FOIL_THEMES] = {GOLD, GOLD, 0x88c0d0, 0xcba6f7, 0xa7c080, 0xff94b4, 0x4ee07a, 0xf2a35a};
 static const char *const THEME_NAMES[FOIL_THEMES] = {"Default", "Dark", "Navy", "Purple", "Green", "Pink", "Radar", "Cat"};
 static const char *const SCREEN_NAMES[] = {"none", "home", "menu", "store", "detail", "play", "pause", "saves",
-                                           "set", "message", "clock", "storage", "wifi", "hub", "touch", "apps", "app", "shop", "keys", "item", "picks", "clean", "blue", "version", "place", "spots", "spot"};
+                                           "set", "message", "clock", "storage", "wifi", "hub", "touch", "apps", "app", "shop", "keys", "item", "picks", "clean", "blue", "version", "place", "spots", "spot", "glass"};
 
 static screen_t now, wanted;
 #define ARRIVE_MS 160
@@ -808,7 +808,7 @@ static void settings_ring(void)
         {&foil_icon_blue, "Bluetooth", ui_blue_word(), "Open", "Sets the clock\nwithout Wi-Fi", 0, 0, ACT(A_GO, S_BLUE), NULL, NULL, 0, false},
         {&foil_icon_link, "Hub", foil_hub_state() == FOIL_HUB_READY ? "Connected" : "Not connected", "Open", "Your server that\ngames come from", 0, 0, ACT(A_GO, S_HUB), NULL, NULL, 0, false},
         {&foil_icon_box, "Storage", room, "Details", more, 0, 0, ACT(A_GO, S_STORAGE), NULL, NULL, full, false},
-        {&foil_icon_aim, "Rotate screen", WAYS[foil_settings.turn & 3], NULL, "The middle starts\ntouch calibration", foil_settings.turn, 4, ACT(A_GO, S_TOUCH), ACT(A_TURN, 3), ACT(A_TURN, 1), 0, false},
+        {&foil_icon_aim, "Screen", WAYS[foil_settings.turn & 3], NULL, "+ and - turn it\nMiddle for more", foil_settings.turn, 4, ACT(A_GO, S_GLASS), ACT(A_TURN, 3), ACT(A_TURN, 1), 0, false},
         {&foil_icon_info, "Version", upd.available ? upd.version : FOIL_VERSION, ver_btn, ver_about, 0, 0, ver_act, NULL, NULL, LV_MAX(upd.progress, 0), upd.checking && upd.progress < 0},
     };
     for (int i = 0; i < RING_ITEMS; i++) {
@@ -816,6 +816,16 @@ static void settings_ring(void)
         ui_ring_disc(i, on, items[i].image, on && items[i].action ? items[i].action : ACT(A_RING, i));
     }
     ui_ring_lens(&items[ring_at], wifi == FOIL_WIFI_UP && items[ring_at].action == ACT(A_GO, S_WIFI));
+}
+
+/* What else there is about the glass: the ring has no place left for it. */
+static void glass_screen(void)
+{
+    lv_obj_t *l = ui_list("Screen");
+    ui_lead(&foil_icon_bolt);
+    ui_row(l, "Battery number", (const char *const[]) {"20% or less", "Always", "Hidden"}[foil_settings.charge], ACT(A_CHARGE, 0));
+    ui_lead(&foil_icon_aim);
+    ui_row(l, "Touch calibration", "", ACT(A_GO, S_TOUCH));
 }
 
 static void settings(void)
@@ -1162,11 +1172,12 @@ static void build(screen_t s)
     case S_BLUE: ui_blue_screen(); break;
 #endif
     case S_VERSION: version_screen(); break;
+    case S_GLASS: glass_screen(); break;
     case S_TOUCH: ui_touch_screen(); break;
     default: message_screen(); break;
     }
     switch (s) {
-    case S_HOME: case S_STORE: case S_SAVES: case S_SET: case S_STORAGE: case S_PLACE: case S_PICKS: case S_CLEAN: case S_WIFI: case S_SPOTS: case S_SPOT: case S_HUB: case S_BLUE: case S_VERSION: case S_MESSAGE: case S_APPS: {
+    case S_HOME: case S_STORE: case S_SAVES: case S_SET: case S_STORAGE: case S_PLACE: case S_PICKS: case S_CLEAN: case S_WIFI: case S_SPOTS: case S_SPOT: case S_HUB: case S_BLUE: case S_VERSION: case S_GLASS: case S_MESSAGE: case S_APPS: {
         if (!(s == S_MESSAGE && (installing || passing_until))) back_tab(s);
         break;
     }
@@ -1712,7 +1723,7 @@ static screen_t behind(screen_t s)
     switch (s) {
     case S_HOME: return S_MENU;
     case S_STORE: case S_SAVES: case S_SET: return S_MENU;
-    case S_STORAGE: case S_WIFI: case S_HUB: case S_BLUE: case S_VERSION: case S_TOUCH: return S_SET;
+    case S_STORAGE: case S_WIFI: case S_HUB: case S_BLUE: case S_VERSION: case S_GLASS: case S_TOUCH: return S_SET;
     case S_PICKS: case S_CLEAN: return S_STORAGE;
     case S_SPOTS: return S_WIFI;
     case S_SPOT: return S_SPOTS;
