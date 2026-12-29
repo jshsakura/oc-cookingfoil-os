@@ -71,6 +71,9 @@ add_executable(own_test ${ROOT}/tests/own_test.c ${ROOT}/core/own.c ${ROOT}/core
 target_compile_definitions(own_test PRIVATE FOIL_TABLET=1)
 target_compile_options(own_test PRIVATE -Wall -Wextra)
 target_link_libraries(own_test engines)
+add_executable(ha_test ${ROOT}/tests/ha_test.c ${ROOT}/core/ha.c)
+target_compile_options(ha_test PRIVATE -Wall -Wextra)
+target_link_libraries(ha_test engines m)
 add_executable(core_test ${ROOT}/tests/core_test.c)
 target_link_libraries(core_test engines)
 target_compile_options(core_test PRIVATE -Wall -Wextra)
@@ -146,7 +149,7 @@ target_link_libraries(shell_test shell)
 
 file(GLOB ASSETS ${ROOT}/ui/assets/*.c)
 file(GLOB UI ${ROOT}/core/ui*.c)
-list(APPEND UI ${ROOT}/core/fingers.c ${ROOT}/core/own.c ${ROOT}/core/photo.c ${ROOT}/core/gif.c ${ROOT}/core/backdrop.c ${ROOT}/core/share.c ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c)
+list(APPEND UI ${ROOT}/core/fingers.c ${ROOT}/core/own.c ${ROOT}/core/ha.c ${ROOT}/core/photo.c ${ROOT}/core/gif.c ${ROOT}/core/backdrop.c ${ROOT}/core/share.c ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c)
 # FOIL_EXTRA adds sources from outside the tree, such as a stand-in for the network.
 set(NET ${ROOT}/core/hub.c ${ROOT}/core/behind.c ${ROOT}/core/widget_net.c ${ROOT}/core/hub_store.c ${ROOT}/core/hub_art.c ${ROOT}/core/hub_chat.c ${ROOT}/core/hub_voice.c ${ROOT}/core/hub_speak.c ${ROOT}/core/hub_about.c ${ROOT}/core/hub_weather.c ${ROOT}/core/hub_blue.c ${ROOT}/core/weather.c ${ROOT}/core/net_console.c net.c)
 find_package(CURL REQUIRED)
