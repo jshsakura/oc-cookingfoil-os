@@ -101,13 +101,22 @@ def pictures(folder, spec):
     for i in range(count):
         x, y = i % across * w, i // across * h
         strip.paste(im.crop((x, y, x + w, y + h)), (0, i * h))
-    q = strip.quantize(spec.get("colors", 63), method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
-    raw = q.getpalette("RGBA")
-    inks = [tuple(raw[i:i + 4]) for i in range(0, len(raw), 4)]
+    own = strip.getcolors(255)
+    if own:
+        # Few enough as they are: every colour stays what it was made.
+        inks = sorted(k for _, k in own)
+        at = {k: i for i, k in enumerate(inks)}
+        seen = strip.tobytes()
+        q = bytes(at[tuple(seen[i:i + 4])] for i in range(0, len(seen), 4))
+    else:
+        im = strip.quantize(spec.get("colors", 63), method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+        raw = im.getpalette("RGBA")
+        inks = [tuple(raw[i:i + 4]) for i in range(0, len(raw), 4)]
+        q = im.tobytes()
     clear = {i for i, k in enumerate(inks) if k[3] < 8}
     solid = [i for i in range(len(inks)) if i not in clear]
     swap = bytes(solid.index(i) + 1 if i in solid else 0 for i in range(len(inks))) + bytes(256 - len(inks))
-    px = q.tobytes().translate(swap)
+    px = q.translate(swap)
     head = struct.pack("<HBB", 0, 0, 0) + b"".join(struct.pack("<HBB", inks[i][0] >> 3 << 11 | inks[i][1] >> 2 << 5 | inks[i][2] >> 3, inks[i][3], 0) for i in solid)
     at, table, body = 20 + len(head) + 12 * count, b"", b""
     for f in range(count):
