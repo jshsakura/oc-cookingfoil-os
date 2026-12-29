@@ -200,6 +200,8 @@ class Hub(BaseHTTPRequestHandler):
                 pass
             return
         if url.path == "/api/homebrew":
+            if "sleeps" in state["words"]():
+                time.sleep(4)
             # "newer": the file is another version already, and the list says so from the second look on.
             state["looks"] = state.get("looks", 0) + 1 if "newer" in state["words"]() else 0
             return self.listed({"homebrew": ([NEWER] if state["looks"] > 1 else []) + APPS})

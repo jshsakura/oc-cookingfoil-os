@@ -148,7 +148,7 @@ list(APPEND UI ${ROOT}/core/fingers.c ${ROOT}/core/own.c ${ROOT}/core/photo.c ${
 set(NET ${ROOT}/core/hub.c ${ROOT}/core/behind.c ${ROOT}/core/widget_net.c ${ROOT}/core/hub_store.c ${ROOT}/core/hub_art.c ${ROOT}/core/hub_chat.c ${ROOT}/core/hub_voice.c ${ROOT}/core/hub_speak.c ${ROOT}/core/hub_about.c ${ROOT}/core/hub_weather.c ${ROOT}/core/hub_blue.c ${ROOT}/core/weather.c ${ROOT}/core/net_console.c net.c)
 find_package(CURL REQUIRED)
 add_executable(hub_test ${ROOT}/tests/hub_test.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/hangul.c ${ROOT}/core/library.c ${NET})
-target_compile_definitions(hub_test PRIVATE UPDATE_PAUSE_MS=200 FOIL_NET_IDLE_MS=400 FOIL_PAIR_POLL_MS=100 FOIL_TESTS="${ROOT}/tests")
+target_compile_definitions(hub_test PRIVATE UPDATE_PAUSE_MS=200 UPDATE_LATE_MS=1500 FOIL_NET_IDLE_MS=400 FOIL_PAIR_POLL_MS=100 FOIL_TESTS="${ROOT}/tests")
 target_compile_options(hub_test PRIVATE -Wall -Wextra)
 target_link_libraries(hub_test engines art CURL::libcurl pthread)
 # The test plays the radio of a real board, which the PC port does not have.
