@@ -95,6 +95,10 @@ static bool hash_bytes(const char *hex, uint8_t out[32])
 
 static foil_update_t upd = {.progress = -1};
 static bool upd_wanted, upd_get;
+static int64_t upd_asked_at;
+#ifndef UPDATE_LATE_MS
+#define UPDATE_LATE_MS 20000 /* nobody watches a check for longer than this */
+#endif
 
 /* `fetching`: asked again right before or between downloads, which go on. */
 static void scan_firmware(const char *json, bool fetching)
@@ -118,6 +122,7 @@ static void scan_firmware(const char *json, bool fetching)
     }
     lock();
     if (fetching || (upd.progress < 0 && !upd.staged)) upd = found;
+    else upd.checking = false; /* what is here already stays, and the question is answered all the same */
     unlock();
 }
 
@@ -1008,6 +1013,7 @@ void foil_update_check(void)
     foil_net_use();
     lock();
     upd.checking = true;
+    upd_asked_at = port_us();
     upd.failed = upd.ready = false; /* what an earlier check found says nothing about this one */
     upd.error = upd.why = NULL;
     upd_wanted = true;
@@ -1020,6 +1026,12 @@ void foil_update_state(foil_update_t *out)
 {
     const foil_wifi_state_t wifi = foil_wifi_state();
     lock();
+    /* However it hangs, the network or the hub, the wait ends here. An answer that still comes is shown then. */
+    if (upd.checking && port_us() - upd_asked_at > UPDATE_LATE_MS * 1000LL) {
+        upd.checking = upd_wanted = false;
+        upd.failed = true;
+        upd.why = wifi == FOIL_WIFI_UP ? "It took too long.\nTry again" : "Please check the Wi-Fi\nconnection";
+    }
     *out = upd;
     unlock();
     /* Without a network nobody can say that this is the newest. */

@@ -310,6 +310,27 @@ static void update_breaks(const char *how)
     remove(path);
 }
 
+/* A hub that keeps one waiting: the check ends by itself, can be asked for again, and never spins on. */
+static void update_late(void)
+{
+    char path[300];
+    foil_update_settle();
+    snprintf(path, sizeof path, "%s/sleeps", data);
+    FILE *f = fopen(path, "w");
+    if (f) fclose(f);
+    const int64_t began = port_us();
+    foil_update_check();
+    WAIT(!update_now().checking);
+    const int64_t took = port_us() - began;
+    check(update_now().failed && update_now().why && took > 1000000 && took < 3000000, "a check that hangs gives up");
+    remove(path);
+    WAIT(update_now().ready);
+    check(!update_now().checking && !update_now().failed, "an answer that comes late is taken");
+    foil_update_check();
+    WAIT(!update_now().checking);
+    check(update_now().ready, "and the next check goes well");
+}
+
 /* The hub gets another version between the look and the download: the wrong one is never kept,
  * and the right one is there in the end without anyone asking twice. */
 static void update_changes(void)
@@ -472,6 +493,9 @@ static void update(void)
     check(foil_update_start() && !foil_update_start(), "asked for once");
     WAIT(update_now().progress < 0);
     check(update_now().staged && !update_now().error && !went, "then it waits to be started");
+    foil_update_check();
+    for (int waited = 0; waited < 100 && update_now().checking; waited++) usleep(10000);
+    check(!update_now().checking && !update_now().failed && update_now().staged, "asked again meanwhile, the check ends and nothing is lost");
     check(file_size("update/new.bin") == 508 && file_size("update/old.bin") == 5000 && file_size("config/update.conf") > 200, "with both files and what to do");
     check(foil_update_go() && went, "and starts the updater");
 
@@ -485,6 +509,7 @@ static void update(void)
     words = foil_update_settle();
     check(words && strstr(words, "one is back"), "and one that went back");
     check(!foil_update_settle() && said_good == 5, "and then nothing more");
+    update_late();
     update_changes();
     update_breaks("cuts");
     update_breaks("whole");
