@@ -890,7 +890,7 @@
 "Delete this?" "삭제할까요?"
 "Silver medal" "은시계 메달"
 "Charging paused" "충전 멈춤"
-"Heat or weak power" "발열이나 전력 부족입니다"
+"Code %s" "코드 %s"
 "Gauges" "계기판"
 "Honeycomb" "벌집"
 "For pads with Bluetooth LE, such as those of Xbox Series.\nPlayStation and Switch pads speak another Bluetooth" "Xbox Series 패드처럼 블루투스 LE를 쓰는 패드를 연결합니다.\nPlayStation과 Switch 패드는 방식이 달라 연결되지 않습니다"

@@ -130,7 +130,11 @@ static void charge_tick(void)
     if (is == PORT_CHARGE_NONE) told = false;
     if (is != PORT_CHARGE_PAUSED || told) return;
     told = true;
-    ui_notice(&foil_icon_bolt, "Charging paused", ui_word("Heat or weak power"), NULL, CHIME_PLUG, false);
+    char code[24];
+    const unsigned c = (unsigned) port_charge_code();
+    snprintf(code, sizeof code, ui_word("Code %s"), "");
+    snprintf(code + strlen(code), sizeof code - strlen(code), "%04X-%04X", c >> 16, c & 0xffff);
+    ui_notice(&foil_icon_bolt, "Charging paused", code, NULL, CHIME_PLUG, false);
 }
 
 /* How bright the glass is now. Left on automatic it follows the hour: full by day, softer in the evening, low at night. */

@@ -215,7 +215,7 @@ static bool node_path(uint32_t handle, char *out, size_t cap)
 }
 
 /* Settings hold the Wi-Fi password and are no business of whatever the cable leads to. */
-static bool hidden(uint32_t parent, const char *name) { return parent == 0 && !strcasecmp(name, "config"); }
+static bool hidden(uint32_t parent, const char *name) { return parent == 0 && (!strcasecmp(name, "config") || !strcasecmp(name, "shell")); }
 
 /* The folders the system made for itself at the top. */
 static bool fixed(const node_t *n)

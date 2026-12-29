@@ -219,6 +219,7 @@ void port_mic_close(void)
 static int charge; /* a port_charge_t, set by `charge N` */
 int port_battery(bool *charging) { *charging = charge != PORT_CHARGE_NONE; return 82; }
 port_charge_t port_charge(void) { return (port_charge_t) charge; }
+uint32_t port_charge_code(void) { return 0x28150802; }
 bool port_external_power(void) { return true; }
 void port_clock_set(int64_t seconds) { (void) seconds; }
 static int64_t clock_came;
