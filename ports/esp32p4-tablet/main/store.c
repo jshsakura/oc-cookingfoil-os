@@ -39,6 +39,7 @@ static sdmmc_card_t *card;
 static sd_pwr_ctrl_handle_t power;
 static bool on_card;
 static port_card_t found = PORT_CARD_NONE; /* what the last look into it found */
+static sdmmc_host_t wires; /* how the start asked the card */
 static wl_handle_t wear = WL_INVALID_HANDLE;
 
 /* The radio's chip hangs on the other slot of the same controller, and whichever of the two
@@ -48,6 +49,8 @@ static esp_err_t controller_on(void)
     const esp_err_t err = sdmmc_host_init();
     return err == ESP_ERR_INVALID_STATE || err == ESP_ERR_NOT_FOUND ? ESP_OK : err;
 }
+/* Nothing is taken from it again: the radio's interrupt looks at both slots. So a card is taken in at the start alone,
+ * and what comes to one later ends in a new start. */
 static esp_err_t slot_off(int slot)
 {
     (void) slot;
@@ -84,6 +87,7 @@ static bool mount_card(bool empties)
 #if !CONFIG_FOIL_SD_CARD
     host.do_transaction = only_read;
 #endif
+    wires = host;
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
     slot.clk = 43, slot.cmd = 44, slot.d0 = 39, slot.d1 = 40, slot.d2 = 41, slot.d3 = 42;
     slot.width = 4;
@@ -168,12 +172,15 @@ static bool is_usable(void)
 {
     static const char TRY[] = CARD_HOME "/config/try";
     char path[64], back[4] = "";
-    mkdir(CARD_HOME, 0775);
+    int why = mkdir(CARD_HOME, 0775) && errno != EEXIST ? errno : 0;
     for (size_t i = 0; i < KINDS; i++) {
         snprintf(path, sizeof path, CARD_HOME "/%s", KEPT[i]);
-        mkdir(path, 0775);
+        if (mkdir(path, 0775) && errno != EEXIST && !why) why = errno;
         struct stat st;
-        if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+        if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) {
+            printf("CARD keeps no folder: %d\n", why); /* 0 or 2: it said yes and forgot, so it is worn out */
+            return false;
+        }
     }
     FILE *f = fopen(TRY, "wb");
     bool good = f && fwrite("foil", 1, 4, f) == 4;
@@ -233,12 +240,23 @@ static void spare(void)
     free(now), free(then);
 }
 
+/* A card that cannot be read is made new at the start that follows. Asked for once, it is done once. */
+static bool wants_empty(void)
+{
+    nvs_handle_t h;
+    uint8_t asked = 0;
+    if (nvs_flash_init() != ESP_OK || nvs_open("card", NVS_READWRITE, &h) != ESP_OK) return false;
+    if (nvs_get_u8(h, "empty", &asked) == ESP_OK) nvs_erase_key(h, "empty"), nvs_commit(h);
+    nvs_close(h);
+    return asked == 1;
+}
+
 void store_start(void)
 {
     const esp_vfs_fat_mount_config_t mount = {.format_if_mount_failed = true, .max_files = 6, .allocation_unit_size = 4096};
     ESP_ERROR_CHECK(esp_vfs_fat_spiflash_mount_rw_wl(FLASH, "storage", &mount, &wear));
 #if CONFIG_FOIL_SD_CARD
-    on_card = store_card_mount();
+    on_card = mount_card(wants_empty());
 #endif
     folders(FLASH);
     spare();
@@ -253,17 +271,26 @@ void store_start(void)
 #if CONFIG_FOIL_SD_CARD
 port_card_t port_home_card(void) { return found; }
 
-/* Everything read so far came from the device, so a card that is found is taken in by starting anew. */
+/* Everything read so far came from the device, so a card that answers is taken in by starting anew. */
 void port_home_card_look(void)
 {
-    if (on_card || card) return;
-    if (mount_card(false)) esp_restart();
+    if (on_card || card || !power) return;
+    static sdmmc_card_t it;
+    if (sdmmc_card_init(&wires, &it) == ESP_OK) esp_restart();
+    found = PORT_CARD_NONE;
 }
 
 void port_home_card_format(void)
 {
     esp_vfs_fat_mount_config_t with = {.max_files = 8, .allocation_unit_size = UNIT};
-    if (card ? esp_vfs_fat_sdcard_format_cfg(CARD, card, &with) == ESP_OK : mount_card(true)) esp_restart();
+    nvs_handle_t h;
+    if (card) {
+        if (esp_vfs_fat_sdcard_format_cfg(CARD, card, &with) == ESP_OK) esp_restart();
+    } else if (nvs_open("card", NVS_READWRITE, &h) == ESP_OK) {
+        const bool kept = nvs_set_u8(h, "empty", 1) == ESP_OK && nvs_commit(h) == ESP_OK;
+        nvs_close(h);
+        if (kept) esp_restart();
+    }
     ESP_LOGE(TAG, "the card was not formatted");
 }
 #endif
