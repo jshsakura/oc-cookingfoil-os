@@ -98,7 +98,7 @@ const GRIP: i32 = 34;
 
 /// What an A_DASH press asks for; what it is about is added in steps of STEP.
 #[derive(Clone, Copy)]
-pub enum Do { Done, Tray, Reset, Open, Drop, Poke, Add, Page, StorePage, StoreSystem, StoreOrder, StoreSearch, Music, Row, Story, Tick, Front, Still, Arrange, Grid, Leaf, Bring, Sleep, Face, Ask, Stage, Nod, Speak, GameSystem }
+pub enum Do { Done, Tray, Reset, Open, Drop, Poke, Add, Page, StorePage, StoreSystem, StoreOrder, StoreSearch, Music, Row, Story, Tick, Front, Still, Arrange, Grid, Leaf, Bring, Sleep, Face, Ask, Stage, Nod, Speak, GameSystem, Shelf }
 const STEP: i32 = 32;
 impl Do {
     pub const fn action(self, about: i32) -> Action {
@@ -942,6 +942,10 @@ extern "C" fn ui_tab_act(n: i32) {
     let mut full = false;
     match n % STEP {
         x if x == Do::Done as i32 => set_mode(Mode::Still),
+        x if x == Do::Shelf as i32 => {
+            tray::pick(about as usize);
+            return turn();
+        }
         x if x == Do::Tray as i32 => {
             MODE.set(if MODE.get() == Mode::Tray { Mode::Editing } else { Mode::Tray });
             return turn();

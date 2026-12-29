@@ -287,17 +287,9 @@ static const char *why(void)
 }
 
 #ifdef FOIL_TABLET
-static lv_obj_t *slab(lv_obj_t *on, int x, int y, int w, int h, uint32_t color, int radius)
-{
-    lv_obj_t *o = ui_box(on, 0, 0, 1, 1, color, 0);
-    lv_obj_set_style_radius(o, radius, 0);
-    lv_obj_set_pos(o, x, y);
-    lv_obj_set_size(o, w, h);
-    return o;
-}
 static void wide_field(int x, int y, int w, const lv_image_dsc_t *image, const char *name, const char *value, int key)
 {
-    lv_obj_t *row = slab(ui.root, x, y, w, 58, ui.T->card, 14), *words;
+    lv_obj_t *row = ui_slab(ui.root, x, y, w, 58, ui.T->card, 14), *words;
     ui_press(row, ui.T->line, ACT(A_TOOL, key));
     lv_obj_align(ui_icon(row, image, ui.T->quiet), LV_ALIGN_LEFT_MID, 14, 0);
     UI_AS_IS(words = ui_text(row, value[0] ? value : ui_word(name), &foil_text_20, value[0] ? ui.T->ink : ui.T->quiet));
@@ -314,7 +306,7 @@ static void wide_form(bool failed, const char *stars)
     wide_field(W_X, W_Y + 66, w, &foil_icon_info, "User", t.user, K_USER);
     wide_field(W_X, W_Y + 132, w, &foil_icon_link, "Password", stars, K_PASS);
     const bool ready = t.host[0] && t.user[0];
-    lv_obj_t *go = slab(ui.root, W_X, W_Y + 206, w, 58, ready ? BUTTER : ui.T->card, 14);
+    lv_obj_t *go = ui_slab(ui.root, W_X, W_Y + 206, w, 58, ready ? BUTTER : ui.T->card, 14);
     lv_obj_center(ui_text(go, "Connect", &foil_bold_25, ready ? INK : ui.T->quiet));
     if (ready) ui_press(go, BUTTER_DOWN, ACT(A_TOOL, K_GO));
     lv_obj_t *said = ui_text(ui.root, failed ? why() : "The password may stay empty\nwhere the key is known", &foil_text_20, failed ? ALERT : ui.T->quiet);
@@ -323,11 +315,11 @@ static void wide_form(bool failed, const char *stars)
     lv_obj_set_pos(said, W_X, W_Y + 280);
 
     const int x = tall ? W_X : W_X + w + 16, y = tall ? W_Y + 370 : W_Y, h = ui.page_h - W_FOOT - y;
-    lv_obj_t *card = slab(ui.root, x, y, w, h, ui.T->card, 14);
+    lv_obj_t *card = ui_slab(ui.root, x, y, w, h, ui.T->card, 14);
     lv_obj_t *name = ui_text(card, "The key of this device", &foil_bold_25, ui.T->ink);
     lv_obj_align(name, LV_ALIGN_TOP_MID, 0, 18);
     enum { CODE = 190 };
-    lv_obj_t *white = slab(card, 0, 0, CODE + 20, CODE + 20, 0xffffff, 12);
+    lv_obj_t *white = ui_slab(card, 0, 0, CODE + 20, CODE + 20, 0xffffff, 12);
     lv_obj_align(white, LV_ALIGN_TOP_MID, 0, 62);
     lv_obj_center(ui_code(white, foil_shell_key_line(), CODE));
     lv_obj_t *how = ui_text(card, "Read it with a phone and add the line to\n~/.ssh/authorized_keys on the server.\nIt is also ssh-key.pub on the file server", &foil_text_20, ui.T->quiet);
@@ -342,7 +334,7 @@ static void wide_session(bool open)
     snprintf(head, sizeof head, "%s@%s", t.user, t.host);
     UI_AS_IS(ui_head(head));
     if (open) {
-        lv_obj_t *off = slab(ui.root, ui.page_w - 74, 24, 44, 44, ui.T->card, 14);
+        lv_obj_t *off = ui_slab(ui.root, ui.page_w - 74, 24, 44, 44, ui.T->card, 14);
         lv_obj_center(ui_icon(off, &foil_icon_stop, ui.T->ink));
         ui_press(off, ui.T->quiet, ACT(A_TOOL, K_CLOSE));
     }
@@ -350,13 +342,13 @@ static void wide_session(bool open)
     const bool types = open && t.typing;
     const int keys = foot - 4 * W_TALL - 3 * W_NARROW, line = types ? keys - W_GAP - W_KEY : foot - W_KEY;
     const int seen = line - W_GAP - W_Y;
-    lv_obj_t *frame = slab(ui.root, W_X, W_Y, w, seen < all || types ? seen : all, PANEL, 12);
-    t.grid = slab(frame, 0, 0, w, all, PANEL, 12);
+    lv_obj_t *frame = ui_slab(ui.root, W_X, W_Y, w, seen < all || types ? seen : all, PANEL, 12);
+    t.grid = ui_slab(frame, 0, 0, w, all, PANEL, 12);
     lv_obj_add_event_cb(t.grid, grid_draw, LV_EVENT_DRAW_MAIN_END, NULL);
     t.room = seen < all ? seen : 0;
     keep_cursor();
     if (!open) {
-        lv_obj_t *go = slab(ui.root, W_X, line, w, W_KEY, BUTTER, 14);
+        lv_obj_t *go = ui_slab(ui.root, W_X, line, w, W_KEY, BUTTER, 14);
         lv_obj_center(ui_text(go, "Connect again", &foil_text_20, INK));
         ui_press(go, BUTTER_DOWN, ACT(A_TOOL, K_GO));
         return;
@@ -368,15 +360,15 @@ static void wide_session(bool open)
     } KEYS[] = {{"Esc", NULL, K_ESC, 0}, {"Tab", NULL, K_TAB, 0}, {"^C", NULL, K_STOP, 0}, {NULL, &foil_icon_up, K_LEFT, 2700}, {NULL, &foil_icon_up, K_UP, 0}, {NULL, &foil_icon_up, K_DOWN, 1800}, {NULL, &foil_icon_up, K_RIGHT, 900}, {"Enter", NULL, K_ENTER, 0}};
     enum { MANY = sizeof KEYS / sizeof *KEYS };
     if (types) {
-        lv_obj_t *fold = slab(ui.root, W_X, line, W_KEY, W_KEY, ui.T->card, 14);
+        lv_obj_t *fold = ui_slab(ui.root, W_X, line, W_KEY, W_KEY, ui.T->card, 14);
         lv_obj_t *down = ui_icon(fold, &foil_icon_up, ui.T->ink);
         lv_image_set_rotation(down, 1800);
         lv_obj_center(down);
         ui_press(fold, ui.T->quiet, ACT(A_TOOL, K_FOLD));
-        lv_obj_t *field = slab(ui.root, W_X + W_KEY + W_GAP, line, w - 2 * (W_KEY + W_GAP), W_KEY, ui.T->card, 14);
+        lv_obj_t *field = ui_slab(ui.root, W_X + W_KEY + W_GAP, line, w - 2 * (W_KEY + W_GAP), W_KEY, ui.T->card, 14);
         lv_obj_set_style_border_width(field, 2, 0);
         lv_obj_set_style_border_color(field, C(BUTTER), 0);
-        lv_obj_t *send_key = slab(ui.root, W_X + w - W_KEY, line, W_KEY, W_KEY, BUTTER, 14);
+        lv_obj_t *send_key = ui_slab(ui.root, W_X + w - W_KEY, line, W_KEY, W_KEY, BUTTER, 14);
         lv_obj_center(ui_icon(send_key, &foil_icon_up, INK));
         ui_press(send_key, BUTTER_DOWN, ui_keys_done());
         ui_keys_dock(field, "Command", keys, W_TALL, W_NARROW);
@@ -386,14 +378,14 @@ static void wide_session(bool open)
     const int kw = ui_tall() ? 52 : 62, count = ui_tall() ? MANY - 1 : MANY;
     int x = W_X;
     for (int i = 0; i < count; i++) {
-        lv_obj_t *k = slab(ui.root, x, line, KEYS[i].key == K_ENTER ? kw + 14 : kw, W_KEY, ui.T->card, 14), *face;
+        lv_obj_t *k = ui_slab(ui.root, x, line, KEYS[i].key == K_ENTER ? kw + 14 : kw, W_KEY, ui.T->card, 14), *face;
         ui_press(k, ui.T->quiet, ACT(A_TOOL, KEYS[i].key));
         if (KEYS[i].image) face = ui_icon(k, KEYS[i].image, ui.T->ink), lv_image_set_rotation(face, KEYS[i].turned);
         else UI_AS_IS(face = ui_text(k, KEYS[i].mark, &foil_text_20, ui.T->ink));
         lv_obj_center(face);
         x += (KEYS[i].key == K_ENTER ? kw + 14 : kw) + 6;
     }
-    lv_obj_t *type = slab(ui.root, x, line, W_X + w - x, W_KEY, BUTTER, 14);
+    lv_obj_t *type = ui_slab(ui.root, x, line, W_X + w - x, W_KEY, BUTTER, 14);
     lv_obj_t *row = ui_group(type, 8);
     ui_icon(row, &foil_icon_keys, INK);
     ui_text(row, "Command", &foil_text_20, INK);

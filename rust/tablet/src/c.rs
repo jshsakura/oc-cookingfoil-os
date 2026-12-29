@@ -1153,6 +1153,7 @@ unsafe extern "C" {
     pub fn foil_gif_want(name: *const core::ffi::c_char);
     pub fn foil_gif(size: *mut usize) -> *const u8;
     pub fn foil_gif_failed() -> bool;
+    pub fn foil_gif_drop(i: core::ffi::c_int) -> bool;
     pub fn foil_about_open(
         file: *const core::ffi::c_char,
         id: *const core::ffi::c_char,

@@ -40,14 +40,16 @@ pub const KINDS: [Kind; 108] = [
     Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window,
 ];
 
-/// What is offered, in this order: few, each worth a look every day, and no two that tell the same. The others are
-/// toys, or only open an app; one that lies on a home already stays there.
-pub const OFFERED: [Kind; 54] = [
-    Moni, Scene, Photo, Desk, Planets, Clock,
-    Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window,
-    Weather, Days, Todo, Music, Resume, Games, Fresh, Poster, News, Note,
-    World, Flip, Week, Timer, Graph, Rain, Sound, Bright, Storage, Download, Status,
-    Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12,
+/// What is offered, shelf by shelf (tray.rs names them). What only opens an app is on none; one that lies on a
+/// home already stays there.
+pub const SHELVES: [&[Kind]; 6] = [
+    &[Moni, Scene, Photo, Desk, Planets, Todo, Note, Music, Weather, News, Status, Quick],
+    &[Clock, Flip, Dial, Ring, Date, Week, Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window,
+      Days, World, Timer, Year, Hours, Weekend, Binary],
+    &[Graph, Rain, Feels, Humid, Wind, Wear, Moon, Fortune, Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12],
+    &[Resume, Games, Fresh, Recent, Poster, Wall, Library, Today, Best, Cover, Bars],
+    &[Sound, Bright, Gauges, Battery, Storage, Download],
+    &[Fish, Stars, Breath, Life, Coin, Dice, Counter],
 ];
 /// The clocks out of core/ui_face_art.h, in its order.
 pub const ARTS: [Kind; 15] = [Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window];
@@ -565,10 +567,11 @@ mod tests {
 
     #[test]
     fn what_is_offered_is_there_once() {
-        for (i, k) in OFFERED.iter().enumerate() {
-            assert!(KINDS.contains(k) && !OFFERED[..i].contains(k), "{k:?}");
+        let all: Vec<Kind> = SHELVES.iter().flat_map(|s| s.iter().copied()).collect();
+        for (i, k) in all.iter().enumerate() {
+            assert!(KINDS.contains(k) && !all[..i].contains(k), "{k:?}");
         }
-        assert!(Dash::first().items().iter().all(|it| OFFERED.contains(&it.kind)), "the first home has nothing one cannot put back");
+        assert!(Dash::first().items().iter().all(|it| all.contains(&it.kind)), "the first home has nothing one cannot put back");
     }
 
     fn check_sound(d: &Dash) {

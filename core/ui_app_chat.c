@@ -333,18 +333,9 @@ static void list_screen(void)
 
 /* ------------------------------------------------------------------ on a tablet */
 
-static lv_obj_t *slab(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color, int radius)
-{
-    lv_obj_t *o = ui_box(parent, 0, 0, 1, 1, color, 0);
-    lv_obj_set_style_radius(o, radius, 0);
-    lv_obj_set_pos(o, x, y);
-    lv_obj_set_size(o, w, h);
-    return o;
-}
-
 static lv_obj_t *slab_key(lv_obj_t *parent, int x, int y, int side, const lv_image_dsc_t *icon, bool lit, void *action)
 {
-    lv_obj_t *k = slab(parent, x, y, side, side, lit ? BUTTER : ui.T->card, 14);
+    lv_obj_t *k = ui_slab(parent, x, y, side, side, lit ? BUTTER : ui.T->card, 14);
     lv_obj_center(ui_icon(k, icon, lit ? INK : action ? ui.T->ink : ui.T->quiet));
     if (action) ui_press(k, lit ? BUTTER_DOWN : ui.T->quiet, action);
     return k;
@@ -373,7 +364,7 @@ static void wide_list(int x, int w, int h, bool lights)
         const int id = foil_chats_id(i);
         const bool open = lights && id == talk.id, sure = ui_app_armed() && talk.dropping == id;
         const uint32_t ink = open ? INK : ui.T->ink;
-        lv_obj_t *row = slab(l, 0, 0, w, TALL, open ? BUTTER : ui.T->card, 14);
+        lv_obj_t *row = ui_slab(l, 0, 0, w, TALL, open ? BUTTER : ui.T->card, 14);
         ui_press(row, open ? BUTTER_DOWN : ui.T->quiet, ACT(A_TOOL, i));
         lv_obj_align(ui_icon(row, &foil_icon_chat, ink), LV_ALIGN_LEFT_MID, 10, 0);
         lv_obj_t *t;
@@ -383,7 +374,7 @@ static void wide_list(int x, int w, int h, bool lights)
         lv_obj_set_size(t, w - 54 - (open || !lights ? 50 : 10), lv_font_get_line_height(&foil_text_20));
         lv_obj_align(t, LV_ALIGN_LEFT_MID, 54, 0);
         if (!open && lights) continue;
-        lv_obj_t *bin = slab(row, w - 48, 8, 42, 42, sure ? ALERT : open ? BUTTER : ui.T->card, 12);
+        lv_obj_t *bin = ui_slab(row, w - 48, 8, 42, 42, sure ? ALERT : open ? BUTTER : ui.T->card, 12);
         lv_obj_center(ui_icon(bin, &foil_icon_trash, sure ? 0xffffff : open ? INK : ui.T->quiet));
         ui_press(bin, open ? BUTTER_DOWN : ui.T->quiet, ACT(A_TOOL, K_ERASE + i));
     }
@@ -399,9 +390,9 @@ static int wide_foot(bool ready, bool busy)
                                            [FOIL_VOICE_WRITING] = "Writing it down"};
         const bool hears = talk.heard == FOIL_VOICE_LISTENING;
         const int y = bottom - BAR;
-        lv_obj_t *bar = slab(ui.root, x, y, w - 2 * (BAR + 8), BAR, ui.T->card, 16);
+        lv_obj_t *bar = ui_slab(ui.root, x, y, w - 2 * (BAR + 8), BAR, ui.T->card, 16);
         for (int i = 0; hears && i < 5; i++) {
-            talk.bars[i] = slab(bar, 0, 0, 7, 8, BUTTER, 4);
+            talk.bars[i] = ui_slab(bar, 0, 0, 7, 8, BUTTER, 4);
             lv_obj_align(talk.bars[i], LV_ALIGN_LEFT_MID, 20 + i * 13, 0);
         }
         if (!hears) {
@@ -418,7 +409,7 @@ static int wide_foot(bool ready, bool busy)
         const int y = bottom - keys - 10 - BAR;
         lv_obj_t *fold = slab_key(ui.root, IN, y, BAR, &foil_icon_up, false, ACT(A_TOOL, K_FOLD));
         lv_image_set_rotation(lv_obj_get_child(fold, 0), 1800);
-        lv_obj_t *bar = slab(ui.root, IN + BAR + 8, y, ui.page_w - 2 * IN - 2 * (BAR + 8), BAR, ui.T->card, 16);
+        lv_obj_t *bar = ui_slab(ui.root, IN + BAR + 8, y, ui.page_w - 2 * IN - 2 * (BAR + 8), BAR, ui.T->card, 16);
         lv_obj_set_style_border_width(bar, 2, 0);
         lv_obj_set_style_border_color(bar, C(BUTTER), 0);
         slab_key(ui.root, ui.page_w - IN - BAR, y, BAR, &foil_icon_up, true, ui_keys_done());
@@ -427,13 +418,13 @@ static int wide_foot(bool ready, bool busy)
     }
     const int y = bottom - BAR;
     if (!ready) { /* the line is there all the same, and leads to where the hub is set up */
-        lv_obj_t *bar = slab(ui.root, x, y, w, BAR, ui.T->card, 16);
+        lv_obj_t *bar = ui_slab(ui.root, x, y, w, BAR, ui.T->card, 16);
         lv_obj_align(ui_text(bar, "Talk needs the hub", &foil_text_20, ui.T->ink), LV_ALIGN_LEFT_MID, 20, 0);
         lv_obj_align(ui_icon(bar, &foil_icon_next, BUTTER), LV_ALIGN_RIGHT_MID, -10, 0);
         ui_press(bar, ui.T->quiet, ACT(A_GO, S_HUB));
         return y;
     }
-    lv_obj_t *bar = slab(ui.root, x, y, w - BAR - 8, BAR, ui.T->card, 16);
+    lv_obj_t *bar = ui_slab(ui.root, x, y, w - BAR - 8, BAR, ui.T->card, 16);
     lv_obj_align(ui_text(bar, "Ask anything", &foil_text_20, ui.T->quiet), LV_ALIGN_LEFT_MID, 20, 0);
     if (!busy) ui_press(bar, ui.T->quiet, ACT(A_TOOL, K_TYPE));
     slab_key(ui.root, x + w - BAR, y, BAR, &foil_icon_mic, !busy, busy ? NULL : ACT(A_TOOL, K_SPEAK));
@@ -454,12 +445,12 @@ static void side_panel(int foot)
 {
     ui_page_card();
     const int tall = foot - EDGE_Y;
-    slab(ui.root, EDGE_X, EDGE_Y, SIDE, tall, ui.T->card, ROUND);
+    ui_slab(ui.root, EDGE_X, EDGE_Y, SIDE, tall, ui.T->card, ROUND);
     /* Round only where the page is. */
-    slab(ui.root, EDGE_X + SIDE - ROUND, EDGE_Y, ROUND, tall, ui.T->card, 0);
-    if (talk.typing) slab(ui.root, EDGE_X, foot - ROUND, SIDE, ROUND, ui.T->card, 0);
+    ui_slab(ui.root, EDGE_X + SIDE - ROUND, EDGE_Y, ROUND, tall, ui.T->card, 0);
+    if (talk.typing) ui_slab(ui.root, EDGE_X, foot - ROUND, SIDE, ROUND, ui.T->card, 0);
     heading("Talk", 42, SIDE - 90);
-    lv_obj_t *k = slab(ui.root, EDGE_X + SIDE - 54, 24, 44, 44, ui.T->paper, 14);
+    lv_obj_t *k = ui_slab(ui.root, EDGE_X + SIDE - 54, 24, 44, 44, ui.T->paper, 14);
     lv_obj_center(ui_icon(k, &foil_icon_plus, ui.T->ink));
     ui_press(k, ui.T->quiet, ACT(A_TOOL, K_NEW));
     wide_list(EDGE_X + 8, SIDE - 16, foot - PAGE_TOP - (talk.typing ? 4 : 10), true);

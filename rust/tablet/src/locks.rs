@@ -590,7 +590,11 @@ fn turn_film(now: u32) -> bool {
         (foil_gif(&mut size), size)
     };
     if data.is_null() {
-        return false;
+        // Deleted, or another is on its way, which may come to lie where this one lay.
+        let was_there = f.gif.take().is_some();
+        unsafe { foil_big_free(f.sheet.cast()) };
+        FILM.set(Film { data: core::ptr::null(), sheet: core::ptr::null_mut(), ..f });
+        return was_there;
     }
     let all = unsafe { core::slice::from_raw_parts(data, size) };
     if f.data != data || f.gif.is_none() {
@@ -826,7 +830,7 @@ static TAB: Kept<Tab> = Kept::new(Tab::Made);
 /// What a key of the panel stands for; what of it is added.
 const EACH: i32 = 64;
 #[derive(Clone, Copy)]
-enum Key { Tab, Made, Back, Face, Font, Ink, Place, Size, Shows, Side, Half, Gif, Share }
+enum Key { Tab, Made, Back, Face, Font, Ink, Place, Size, Shows, Side, Half, Gif, Share, Drop }
 fn key(k: Key, n: usize) -> Action {
     act(A_FACE, k as i32 * EACH + n as i32)
 }
@@ -842,6 +846,17 @@ extern "C" fn ui_tab_lock_key(n: i32) {
     let (k, v) = (n / EACH, (n % EACH) as u8);
     let mut l = chosen();
     let is = |to: Key| k == to as i32;
+    if is(Key::Drop) {
+        if IS_ARMED.replace(!IS_ARMED.get()) {
+            let at = gif_at();
+            if at.is_some_and(|i| unsafe { foil_gif_drop(i) }) {
+                pick_gif(at.unwrap_or(0).min(unsafe { foil_gif_count(false) } - 1));
+                choose(l);
+            }
+        }
+        return again();
+    }
+    IS_ARMED.set(false);
     if is(Key::Tab) {
         TAB.set(TABS.get(v as usize).map_or(Tab::Made, |t| t.0));
         unsafe { foil_share_close() };
@@ -887,6 +902,13 @@ extern "C" fn ui_tab_lock_key(n: i32) {
     }
     choose(l);
     again();
+}
+/// The next press on the key deletes the GIF that is shown.
+static IS_ARMED: Kept<bool> = Kept::new(false);
+/// Which of them is behind the clock.
+fn gif_at() -> Option<i32> {
+    let now = unsafe { CStr::from_ptr((&raw const foil_settings.gif).cast()) };
+    (0..unsafe { foil_gif_count(false) }).find(|&i| unsafe { CStr::from_ptr(foil_gif_name(i)) } == now)
 }
 fn pick_gif(i: i32) {
     unsafe {
@@ -1033,10 +1055,15 @@ fn draw_panel(w: i32, y: i32, l: Look) {
         Tab::Gifs => {
             let b = tile(panel, 0, wide, false, key(Key::Share, 0));
             with_icon(b.ground(accent()), fixed!(foil_icon_phone), c"From a phone", INK);
-            let chosen = unsafe { CStr::from_ptr((&raw const foil_settings.gif).cast()) };
-            for i in 0..unsafe { foil_gif_count(false) }.min(15) {
+            let chosen = gif_at();
+            if chosen.is_some() {
+                let (name, color) = if IS_ARMED.get() { (c"Yes, delete", ALERT) } else { (c"Delete", t.ink) };
+                with_icon(tile(panel, 1, wide, false, key(Key::Drop, 0)), fixed!(foil_icon_trash), name, color);
+            }
+            let first = 1 + chosen.is_some() as usize;
+            for i in 0..unsafe { foil_gif_count(false) }.min(16 - first as i32) {
                 let name = unsafe { CStr::from_ptr(foil_gif_name(i)) };
-                let b = tile(panel, 1 + i as usize, wide, name == chosen, key(Key::Gif, i as usize));
+                let b = tile(panel, first + i as usize, wide, Some(i) == chosen, key(Key::Gif, i as usize));
                 let shown = Text::<64>::new().add(name.to_bytes().rsplit_once_dot());
                 let f = b.own_line(shown.as_ptr(), plain(), t.ink, 0, 0, wide - 12).align(LV_ALIGN_CENTER, 0, 0);
                 unsafe { lv_obj_set_style_text_align(f.0, LV_TEXT_ALIGN_CENTER, 0) };
@@ -1050,6 +1077,7 @@ fn pushed(panel: Obj, w: i32) -> Obj {
     let strip = panel.plate(0, HEAD, w, panel_tall() - HEAD, 0x15151a, 0).flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     unsafe {
         lv_obj_set_scroll_dir(strip.0, LV_DIR_HOR);
+        lv_obj_set_style_pad_right(strip.0, SIDE, 0); // the last one stops short of the edge too
         lv_obj_set_scrollbar_mode(strip.0, LV_SCROLLBAR_MODE_OFF);
     }
     strip

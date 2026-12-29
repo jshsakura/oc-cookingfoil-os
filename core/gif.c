@@ -96,4 +96,13 @@ const uint8_t *foil_gif(size_t *size)
     return gif.data;
 }
 bool foil_gif_failed(void) { return gif.failed; }
+bool foil_gif_drop(int i)
+{
+    char path[330];
+    if (i < 0 || i >= gif.count || atomic_load(&busy)) return false;
+    snprintf(path, sizeof path, "%s/photos/%s", port_data_dir(), gif.name[i]);
+    if (remove(path) != 0) return false;
+    foil_gif_count(true);
+    return true;
+}
 #endif

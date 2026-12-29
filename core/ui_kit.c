@@ -840,6 +840,15 @@ static theme_t on_card;
 static const theme_t *page_theme;
 const theme_t *ui_page_theme(void) { return ui.T == &on_card ? page_theme : ui.T; }
 
+lv_obj_t *ui_slab(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color, int radius)
+{
+    lv_obj_t *o = ui_box(parent, 0, 0, 1, 1, color, 0);
+    lv_obj_set_style_radius(o, radius, 0);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);
+    return o;
+}
+
 void ui_page_card(void)
 {
     if (!ui_wide() || ui.T == &on_card) return;
@@ -1015,9 +1024,11 @@ static lv_obj_t *wide_card(lv_obj_t *list, const char *title, void *action, bool
     lv_obj_t *t = ui_text(front, title, &foil_bold_25, ui.T->ink);
     const int line = lv_font_get_line_height(&foil_bold_25);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
-    /* Without a picture there is room for a second line. */
-    lv_obj_set_size(t, inner, pictured ? line : 2 * line);
-    if (pictured && valued) lv_obj_align(t, LV_ALIGN_BOTTOM_LEFT, 0, 4 - lv_font_get_line_height(&foil_text_20));
+    /* A long one takes a second line, and what it is now goes up beside the picture. */
+    const bool is_long = pictured && ui_text_width(title, &foil_bold_25) > inner;
+    lv_obj_set_size(t, inner, pictured && !is_long ? line : 2 * line);
+    if (is_long) lv_obj_align(t, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    else if (pictured && valued) lv_obj_align(t, LV_ALIGN_BOTTOM_LEFT, 0, 4 - lv_font_get_line_height(&foil_text_20));
     else if (pictured) lv_obj_align(t, LV_ALIGN_BOTTOM_LEFT, 0, 2);
     return r;
 }
@@ -1069,8 +1080,12 @@ lv_obj_t *ui_row(lv_obj_t *list, const char *title, const char *value, void *act
         if (!has) return r;
         lv_obj_t *v = ui_text(r, value, &foil_text_20, ui.T->quiet);
         lv_label_set_long_mode(v, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_size(v, card_width() - 2 * CARD_PAD, lv_font_get_line_height(&foil_text_20));
-        lv_obj_align(v, LV_ALIGN_BOTTOM_LEFT, 0, 4);
+        const int inner = card_width() - 2 * CARD_PAD, tall = lv_font_get_line_height(&foil_text_20);
+        lv_obj_t *front = lv_obj_get_child(r, 0);
+        const bool beside = lv_obj_get_child_count(front) > 1 && ui_text_width(title, &foil_bold_25) > inner;
+        lv_obj_set_size(v, beside ? inner - CARD_SIGN - 12 - 48 : inner, tall);
+        if (beside) lv_obj_align(v, LV_ALIGN_TOP_LEFT, CARD_SIGN + 12, (CARD_SIGN - tall) / 2);
+        else lv_obj_align(v, LV_ALIGN_BOTTOM_LEFT, 0, 4);
         return r;
     }
     if (has) {

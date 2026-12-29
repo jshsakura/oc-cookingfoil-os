@@ -25,6 +25,44 @@ static void days_key(int key)
     else days_turn(key == D_AFTER ? 1 : -1);
 }
 
+#ifdef FOIL_TABLET
+/* On the tablet every day is a tile, and the month fills the page. */
+static void wide_days(int first, int days, int today, const char *const week[7])
+{
+    enum { X = 34, Y = 78, FOOT = 34, GAP = 8, HEAD = 36, KEYS = 56 };
+    const int weeks = (first + days + 6) / 7, room = ui.page_h - Y - FOOT - KEYS - GAP;
+    const int w = (ui.page_w - 2 * X - 6 * GAP) / 7, h = LV_MIN((room - HEAD) / weeks - GAP, 140);
+    for (int i = 0; i < 7; i++) {
+        lv_obj_t *t = ui_text(ui.root, week[i], &foil_text_20, i ? ui.T->quiet : ALERT);
+        lv_obj_set_width(t, w);
+        lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_pos(t, X + i * (w + GAP), Y + 2);
+    }
+    for (int d = 1; d <= days; d++) {
+        const int place = first + d - 1;
+        const bool now = d == today;
+        lv_obj_t *cell = ui_slab(ui.root, X + place % 7 * (w + GAP), Y + HEAD + place / 7 * (h + GAP), w, h, now ? BUTTER : ui.T->card, 14);
+        char words[12];
+        snprintf(words, sizeof words, "%d", d);
+        lv_obj_center(ui_text(cell, words, &foil_bold_25, now ? INK : place % 7 ? ui.T->ink : ALERT));
+    }
+    /* Back, to this month, and on. */
+    const int all = 7 * w + 6 * GAP, one = (all - 2 * GAP) / 3, y = ui.page_h - FOOT - KEYS;
+    for (int i = 0; i < 3; i++) {
+        const bool here = i == 1 && !off;
+        lv_obj_t *k = ui_slab(ui.root, X + i * (one + GAP), y, one, KEYS, ui.T->card, 16);
+        if (i == 1) {
+            lv_obj_center(ui_text(k, "Today", &foil_text_20, here ? ui.T->quiet : ui.T->ink));
+        } else {
+            lv_obj_t *arrow = ui_icon(k, &foil_icon_next, ui.T->ink);
+            if (!i) lv_image_set_rotation(arrow, 1800);
+            lv_obj_center(arrow);
+        }
+        if (!here) ui_press(k, ui.T->quiet, ACT(A_TOOL, i == 1 ? D_TODAY : i ? D_AFTER : D_BEFORE));
+    }
+}
+#endif
+
 static void days_screen(void)
 {
     static const char *const WEEK[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
@@ -35,10 +73,15 @@ static void days_screen(void)
     if (foil_settings.lang == 0) snprintf(words, sizeof words, "%d년 %d월", year, month + 1);
     else snprintf(words, sizeof words, "%s %d", MONTHS[month], year);
     ui_head(words);
+#ifdef FOIL_TABLET
+    if (ui_wide()) {
+        wide_days(foil_weekday(year, month, 1), foil_month_days(year, month), off ? 0 : now.tm_mday, WEEK);
+        return ui_app_modes();
+    }
+#endif
     /* The month's own arrows, on either side of its name. */
     for (int i = 0; i < 2; i++) {
-        lv_obj_t *b = ui_box(ui.root, i ? 316 : 110, 13, 40, 40, ui_wide() ? ui.T->card : ui_frame_tone(), KEY_ROUND);
-        if (ui_wide()) lv_obj_set_pos(b, i ? ui.page_w - (ui_tall() ? 70 : 100) : ui_tall() ? 28 : 48, ui.page_h / 2 - 30); /* at the sides of the card */
+        lv_obj_t *b = ui_box(ui.root, i ? 316 : 110, 13, 40, 40, ui_frame_tone(), KEY_ROUND);
         lv_obj_t *arrow = ui_icon(b, &foil_icon_next, ui_frame_mark());
         if (!i) lv_image_set_rotation(arrow, 1800);
         lv_obj_center(arrow);
