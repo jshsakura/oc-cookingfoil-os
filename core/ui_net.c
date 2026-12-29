@@ -605,9 +605,10 @@ static void shelf_game(int slot, int x)
         if (foil_art_waiting(item->file)) ui_spinner(x + SHELF_SIDE / 2 - 20, 252 + SHELF_SIDE / 2 - 20, 40);
     }
     if (!item || item->have) {
-        lv_obj_t *here = ui_box(poster, SHELF_SIDE - 36, SHELF_SIDE - 36, 30, 30, ui.T->card, R_PILL);
+        const bool newer = item && item->newer;
+        lv_obj_t *here = ui_box(poster, SHELF_SIDE - 36, SHELF_SIDE - 36, 30, 30, newer ? BUTTER : ui.T->card, R_PILL);
         lv_obj_add_flag(here, LV_OBJ_FLAG_EVENT_BUBBLE);
-        lv_obj_center(ui_icon(here, &foil_icon_check, ui.T->good));
+        lv_obj_center(ui_icon(here, newer ? &foil_icon_again : &foil_icon_check, newer ? INK : ui.T->good));
     }
     lv_obj_t *name;
     UI_AS_IS(name = ui_text(ui.root, g.name, &foil_text_20, ui.T->ink));
@@ -718,7 +719,7 @@ static void card(int slot, int i, int getting)
     const int x = BASE / 2 + (slot % 2 ? CELL_GAP / 2 : -CELL_GAP / 2 - CELL_W), y = CELL_TOP + slot / 2 * (CELL_H + CELL_GAP);
     /* No card round it: the page is the screen cut in four through its middle. */
     lv_obj_t *r = ui_box(ui.root, x, y, CELL_W, CELL_H, ui.T->paper, R_CARD);
-    const bool mine = i == getting, shown = item->kind == FOIL_KIND_FIRMWARE, free_now = getting < 0 && !item->have && !shown;
+    const bool mine = i == getting, shown = item->kind == FOIL_KIND_FIRMWARE, free_now = getting < 0 && (!item->have || item->newer) && !shown;
     /* A press opens the game's own page; getting it is asked for there. */
     ui_press(r, ui.T->line, ACT(A_ITEM, i));
     lv_obj_t *poster = ui_tile(r, &g, (CELL_W - POSTER) / 2, 8, POSTER, 46);
@@ -730,7 +731,7 @@ static void card(int slot, int i, int getting)
     }
     lv_obj_t *mark = ui_box(r, (CELL_W + POSTER) / 2 - 22, 8 + POSTER - 36, 38, 38, mine || free_now ? BUTTER : ui.T->card, R_PILL);
     lv_obj_add_flag(mark, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_center(ui_icon(mark, mine ? &foil_icon_stop : shown ? &foil_icon_info : item->have ? &foil_icon_check : &foil_icon_down,
+    lv_obj_center(ui_icon(mark, mine ? &foil_icon_stop : shown ? &foil_icon_info : item->newer ? &foil_icon_again : item->have ? &foil_icon_check : &foil_icon_down,
                           mine || free_now ? INK : shown ? ui.T->ink : item->have ? ui.T->good : ui.T->quiet));
     /* One line under the poster; a name too long for it travels. */
     lv_obj_t *name;
@@ -825,6 +826,44 @@ void ui_shop_screen(void)
     ui_rim_tab(false, found ? &foil_icon_stop : &foil_icon_search, ACT(A_FIND, found));
 }
 
+static struct { bool on; int arrivals; } up; /* bringing the apps that are here up to date */
+
+void ui_upgrade_stop(void) { up.on = false; }
+
+void ui_upgrade(int game)
+{
+    char file[112] = "";
+    if (foil_store_getting() >= 0) return ui_fail("Wait for the download\nto finish first");
+    if (game != UI_ALL_APPS) {
+        if (game < 0 || game >= foil_game_count) return;
+        snprintf(file, sizeof file, "%s", foil_games[game].file);
+    }
+    /* The whole list, in which each has its place. */
+    foil_store_open("w4", "");
+    const int at = foil_store_state() != FOIL_STORE_READY ? -1 : file[0] ? foil_store_find(file) : foil_store_next_newer(0);
+    up.arrivals = foil_store_arrivals();
+    if (at < 0 || !ui_item_get(at)) return ui_fail(foil_hub_error()[0] ? foil_hub_error() : "Cannot get it right now");
+    up.on = game == UI_ALL_APPS;
+    ui_item_pick(at);
+    if (ui_now() == S_ITEM) ui_again();
+    else ui_go(S_ITEM);
+}
+
+/* The next one, once the last is in. */
+static void upgrade_tick(void)
+{
+    if (!up.on || foil_store_getting() >= 0) return;
+    const int next = foil_store_arrivals() == up.arrivals || foil_store_state() != FOIL_STORE_READY ? -1 : foil_store_next_newer(0);
+    up.arrivals = foil_store_arrivals();
+    if (next < 0 || !ui_item_get(next)) {
+        up.on = false;
+        return;
+    }
+    if (ui_now() != S_ITEM) return;
+    ui_item_pick(next);
+    ui_again();
+}
+
 void ui_net_tick(void)
 {
     static int arrivals;
@@ -837,9 +876,11 @@ void ui_net_tick(void)
         foil_store_arrived(file);
         if (foil_song_path(file, NULL, 0)) ui_notice(&foil_icon_music, "Song added", ui_word("It is in Music, among the apps"), ACT(A_SONG, 2), CHIME_DONE, false);
         for (int i = 0; i < foil_game_count; i++) {
-            if (!strcmp(foil_games[i].file, file)) ui_notice(&foil_icon_games, "Game added", foil_games[i].name, ACT(A_DETAIL, i), CHIME_DONE, false);
+            /* Of many that come one after another only the last is told of. */
+            if (!strcmp(foil_games[i].file, file) && !(up.on && foil_store_next_newer(0) >= 0)) ui_notice(&foil_icon_games, up.on ? "All apps are up to date" : "Game added", foil_games[i].name, ACT(A_DETAIL, i), CHIME_DONE, false);
         }
     }
+    upgrade_tick();
     /* Games were packed, or a picture was found in one. */
     static int packed;
     if (foil_shrink_done() != packed && ui_now() != S_PLAY) {

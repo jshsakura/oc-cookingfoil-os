@@ -39,6 +39,7 @@ typedef struct {
     char file[112];  /* the name it gets inside <data>/games, or <data>/music for a song; also what its poster is filed under */
     uint32_t size;
     bool have;       /* already on this device */
+    bool newer;      /* an app that is, but the hub has it otherwise by now: getting it again takes the place of the old one */
     uint16_t year;   /* 0 when the hub does not know */
     uint8_t players, rating; /* rating out of 100; 0 for neither known */
     uint8_t kind;    /* foil_kind_t */
@@ -132,6 +133,11 @@ const char *foil_store_query(void);
 foil_store_state_t foil_store_state(void);
 int foil_store_count(void);
 const foil_store_item_t *foil_store_item(int index);
+/* The place of a file in the list, or -1; and the first one from `from` on that is newer than the one here, or -1. */
+int foil_store_find(const char *file);
+int foil_store_next_newer(int from);
+/* By the list of apps that was kept, whatever the store shows now: for the page of an app in the library. */
+bool foil_store_app_newer(const char *file);
 /* Starts fetching a game into the library. False when there is no room or one is running. */
 bool foil_store_get(int index);
 /* The item being fetched, or -1; and how far it is, 0 to 100. */

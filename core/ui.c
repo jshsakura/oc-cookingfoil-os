@@ -331,6 +331,13 @@ static void back(void)
 
 void ui_back(void) { back(); }
 
+bool ui_item_get(int index)
+{
+    const foil_store_item_t *item = foil_store_item(index);
+    if (item && item->have && foil_play_state() == FOIL_PLAY_PAUSED && picked < foil_game_count && !strcasecmp(foil_games[picked].file, item->file)) foil_play_drop();
+    return foil_store_get(index);
+}
+
 bool ui_game_drop(int index, bool saves)
 {
     char file[sizeof foil_games[0].file];
@@ -1513,7 +1520,8 @@ void ui_do(void *action)
     case A_PAGE: ui_shop_page(n); break;
     case A_ITEM: ui_item_pick(n); go(S_ITEM, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
     case A_KEY: ui_keys_key(n); break;
-    case A_CANCEL: foil_store_cancel(); ui_again(); break;
+    case A_CANCEL: ui_upgrade_stop(); foil_store_cancel(); ui_again(); break;
+    case A_UPGRADE: ui_upgrade(n); break;
     case A_RADIO:
         foil_settings.wifi = n;
         foil_settings_save();
@@ -1536,15 +1544,15 @@ void ui_do(void *action)
             break;
         }
         back();
-        if (!foil_store_get(place_for)) ui_fail(foil_hub_error()[0] ? foil_hub_error() : "Cannot get it right now");
+        if (!ui_item_get(place_for)) ui_fail(foil_hub_error()[0] ? foil_hub_error() : "Cannot get it right now");
         break;
     case A_GET:
-        if (!foil_settings.place && port_card() == PORT_CARD_IN) {
+        if (!foil_settings.place && port_card() == PORT_CARD_IN && !(foil_store_item(n) && foil_store_item(n)->newer)) {
             place_for = n;
             go(S_PLACE, LV_SCREEN_LOAD_ANIM_FADE_IN);
             break;
         }
-        if (!foil_store_get(n)) ui_fail(foil_hub_error()[0] ? foil_hub_error() : "Cannot get it right now");
+        if (!ui_item_get(n)) ui_fail(foil_hub_error()[0] ? foil_hub_error() : "Cannot get it right now");
         else ui_again();
         break;
     case A_RING:

@@ -109,6 +109,16 @@ static void below(lv_obj_t *list, bool waiting)
     lv_obj_set_style_text_line_space(text, P(6), 0);
 }
 
+/* An app the hub has newer by now, over what can be done with the one that is here. The saves stay. */
+static void newer(lv_obj_t *list, void *action)
+{
+    ui_lead(&foil_icon_again);
+    ui_button_in(ui_band(list, 60 + CAP_LIFT), 0, 0, 342, 60, "Update", action);
+    const int first = foil_store_next_newer(0);
+    if (action != ACT(A_GET, item_at) || first < 0 || foil_store_next_newer(first + 1) < 0) return;
+    ui_quiet_button(ui_band(list, 60), 0, 342, NULL, "Update all apps", ui.T->ink, ACT(A_UPGRADE, UI_ALL_APPS));
+}
+
 /* What can be done with a game that is here. Deleting asks first, and says what happens to the saves. */
 static void owned(lv_obj_t *list, int index, bool armed, bool saved)
 {
@@ -147,6 +157,7 @@ void ui_detail_screen(int index, int armed)
     lv_obj_t *l;
     UI_AS_IS(l = ui_list(g->name));
     top(l, g, saved);
+    if (armed != index && foil_store_app_newer(g->file)) newer(l, ACT(A_UPGRADE, index));
     owned(l, index, armed == index, saved);
     below(l, waiting);
 }
@@ -230,7 +241,8 @@ void ui_item_screen(int armed)
         lv_obj_set_style_text_align(how, LV_TEXT_ALIGN_CENTER, 0);
     } else if (item->kind == FOIL_KIND_SONG && item->have) {
         owned_song(l, armed == item_at);
-    } else if (mine >= 0) {
+    } else if (mine >= 0 && getting != item_at) {
+        if (item->newer && armed != mine) newer(l, ACT(A_GET, item_at));
         owned(l, mine, armed == mine, saved);
     } else {
         lv_obj_t *in = ui_band(l, 60 + CAP_LIFT);

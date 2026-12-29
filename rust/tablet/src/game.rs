@@ -137,11 +137,15 @@ fn keys() -> Obj {
 }
 
 /// Deleting asks first, and says what happens to the saves.
-fn draw_own_keys(index: i32, is_armed: bool, is_saved: bool) {
+/// `update` when the hub has it newer; the saves stay.
+fn draw_own_keys(index: i32, is_armed: bool, is_saved: bool, update: Option<Action>) {
     let row = keys();
     if !is_armed {
+        if let Some(update) = update {
+            parts::pill(row, Some(fixed!(foil_icon_again)), c"Update", Look::Main, update);
+        }
         let start = if is_saved { c"Continue" } else { c"Play" };
-        parts::pill(row, Some(fixed!(foil_icon_play)), start, Look::Main, act(A_PLAY, index));
+        parts::pill(row, Some(fixed!(foil_icon_play)), start, if update.is_some() { Look::Plain } else { Look::Main }, act(A_PLAY, index));
         parts::round(row, fixed!(foil_icon_trash), Some(act(A_DELETE, index)));
         return;
     }
@@ -215,7 +219,8 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
         draw_name(own.at);
         draw_left(own.at, about);
         draw_glance(own.at, about, own.has_save());
-        draw_own_keys(index, armed == index, own.has_save());
+        let update = unsafe { foil_store_app_newer(own.at.file.as_ptr()) }.then(|| act(A_UPGRADE, index));
+        draw_own_keys(index, armed == index, own.has_save(), update);
         draw_words(about, is_waiting);
         return SHOWN.set(shown);
     }
@@ -251,7 +256,14 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
     } else if it.kind as u32 == FOIL_KIND_FIRMWARE {
         keys().text(c"This is firmware, put on\nthe device from a computer", plain(), theme().ink);
     } else if let Some(own) = own {
-        draw_own_keys(own.index, armed == own.index, is_saved);
+        let update = it.newer.then(|| act(A_GET, item));
+        let rest = unsafe { it.newer && foil_store_next_newer(foil_store_next_newer(0) + 1) >= 0 };
+        draw_own_keys(own.index, armed == own.index, is_saved, update);
+        if rest && armed != own.index {
+            // Beside the size and the kind, where the row has room to spare on both glasses.
+            let all = Obj::root().row(0).align(LV_ALIGN_TOP_RIGHT, -EDGE - 22, beside().1 + GLANCE_DOWN - 8);
+            parts::pill(all, None, c"Update all apps", Look::Plain, act(A_UPGRADE, UI_ALL_APPS));
+        }
         if WATCHED.get() == item && armed != own.index {
             Obj::root().text(c"Download complete", plain(), theme().good).align(LV_ALIGN_TOP_RIGHT, -EDGE - 22, beside().1 + if is_tall() { GLANCE_DOWN + 2 } else { KEYS_DOWN + 10 });
         }

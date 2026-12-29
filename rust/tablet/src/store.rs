@@ -230,6 +230,8 @@ fn note(card: &Card, item: &foil_store_item_t) {
         if card.item == foil_store_getting() {
             let percent = Text::<16>::new().num(foil_store_progress(), 1).add(b"%");
             card.note.ink(t.ink).words(percent.as_ptr());
+        } else if item.newer {
+            card.note.ink(accent()).words(word(c"Update").as_ptr());
         } else if item.have {
             card.note.ink(t.good).words(word(c"On device").as_ptr());
         } else {
