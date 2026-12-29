@@ -893,3 +893,4 @@
 "Dusk" "노을"
 "New talk" "새 대화"
 "Delete this?" "삭제할까요?"
+"Silver medal" "은시계 메달"

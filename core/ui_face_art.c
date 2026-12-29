@@ -8,7 +8,9 @@
 
 #include "canvas.h"
 #include "engine.h"
+#include "../ui/assets/medal.h"
 #include "ui_face_art.h"
+#include "webp/decode.h"
 
 #define MID (BASE / 2)
 #define RGB(r, g, b) (uint16_t) (((r) &0xf8) << 8 | ((g) &0xfc) << 3 | (b) >> 3)
@@ -21,6 +23,7 @@ static struct {
     lv_obj_t *image;
     lv_timer_t *alive;
     int kind, battery;
+    uint16_t *lid; /* the medal as it was baked: light is laid over a copy of it */
     uint32_t last;
     float t; /* seconds it has been up */
     struct tm now;
@@ -506,7 +509,57 @@ static void record(void)
     disc(424, 60, 26, RGB(60, 62, 72)), bar(424, 60, tx + 22, ty - 40, 9, steel), bar(tx + 22, ty - 40, tx, ty, 9, steel), bar(tx + 5, ty - 9, tx - 6, ty + 12, 16, RGB(230, 90, 70)), disc(424, 60, 11, steel);
 }
 
-static void (*const DRAW[ART_COUNT])(void) = {orbs, core, cells, sonar, glow, stone, capsule, plane, compass, scope, map, tape, record};
+/* The lid of a silver watch. The picture lies still, and light passes over it: a gleam across the metal, one round
+ * the rim, and now and then blue sparks that run along the edge and leave the beast glowing for a moment. */
+static bool lid_ready(void)
+{
+    if (a.lid) return true;
+    a.lid = foil_big_alloc(BASE * BASE * 2);
+    uint8_t *rgb = a.lid ? foil_big_alloc(BASE * BASE * 3) : NULL;
+    const bool good = rgb && WebPDecodeRGBInto(foil_medal, foil_medal_size, rgb, BASE * BASE * 3, BASE * 3) != NULL;
+    for (int i = 0; good && i < BASE * BASE; i++) a.lid[i] = (uint16_t) ((rgb[i * 3] * 31 + 127) / 255 << 11 | (rgb[i * 3 + 1] * 63 + 127) / 255 << 5 | (rgb[i * 3 + 2] * 31 + 127) / 255);
+    foil_big_free(rgb);
+    if (!good) foil_big_free(a.lid), a.lid = NULL;
+    return good;
+}
+static void medal(void)
+{
+    if (!lid_ready()) return fill(RGB(120, 126, 136));
+    memcpy(a.c.px, a.lid, BASE * BASE * 2);
+    if (a.t <= 0) return;
+    const uint16_t blue = RGB(90, 200, 255);
+    const float turn = every(9, 0), power = turn > 6 && turn < 8.4f ? sine((turn - 6) / 2.4f * 180) : 0;
+    /* The gleam: a slanting band, and a narrow one behind it. */
+    const float at = turn * 260 - 160;
+    for (int y = 0; at < 960 && y < BASE; y++) {
+        const int from = (int) at - y * 6 / 10;
+        for (int k = 0; k < 2; k++) for (int x = LV_MAX(0, from + k * 74), end = LV_MIN(BASE, from + k * 74 + (k ? 14 : 56)); x < end; x++) {
+            const int in = LV_MIN(x - from - k * 74, end - x), part = LV_MIN(120, in * (k ? 14 : 5));
+            uint16_t *px = a.c.px + y * BASE + x;
+            *px = blend(*px, WHITE, part);
+        }
+    }
+    if (power > 0) for (int i = 0; i < BASE * BASE; i++) {
+        /* Only what is bright takes the light, so the lines stay dark. */
+        const int light = a.c.px[i] >> 6 & 31;
+        a.c.px[i] = blend(a.c.px[i], blue, (int) (power * (float) light * 3.6f));
+    }
+    const float run = fmodf(a.t * 60, 360);
+    for (int i = 0; i < 12; i++) arc(run + (float) (i * 2), run + 50 - (float) (i * 2), 214, 227, blend(RGB(178, 184, 192), WHITE, 16 + i * 20));
+    if (power > .1f) for (int i = 0; i < 7; i++) {
+        /* A spark jumps from place to place in a few crooked steps. */
+        const int seed = (int) (a.t * 14) * 7 + i;
+        float deg = (float) (noise(seed) % 360), far = 212;
+        for (int k = 0; k < 5; k++) {
+            const float next = deg + (float) (6 + noise(seed * 5 + k) % 9), out = (float) (198 + noise(seed * 9 + k) % 30);
+            const float x0 = MID + sine(deg) * far, y0 = MID - cosine(deg) * far, x1 = MID + sine(next) * out, y1 = MID - cosine(next) * out;
+            bar(x0, y0, x1, y1, 5, blue), bar(x0, y0, x1, y1, 2, WHITE);
+            deg = next, far = out;
+        }
+    }
+}
+
+static void (*const DRAW[ART_COUNT])(void) = {orbs, core, cells, sonar, glow, stone, capsule, plane, compass, scope, map, tape, record, medal};
 
 static void draw(void)
 {
@@ -532,6 +585,7 @@ static void drop(void)
 {
     if (a.alive) lv_timer_delete(a.alive);
     foil_big_free(a.c.px);
+    foil_big_free(a.lid);
     memset(&a, 0, sizeof a);
 }
 
