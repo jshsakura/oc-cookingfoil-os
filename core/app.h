@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.2.35" /* every release moves the last number by one; the others move only when the owner says so */
+#define FOIL_VERSION "0.2.36" /* every release moves the last number by one; the others move only when the owner says so */
 /* What a person is shown: a build of one's own also says when it was made, or two of them look the same. */
 #ifdef FOIL_BUILD
 #define FOIL_VERSION_WORDS FOIL_VERSION " (" FOIL_BUILD ")"
@@ -55,7 +55,8 @@ typedef struct {
     int touch[4];    /* a finger is at x * [0] / 1000 + [1] and y * [2] / 1000 + [3] of what the chip says */
     int wifi;        /* FOIL_WIFI_SAVES, _STAYS or _NEVER: see foil_net_use() */
     int turn;        /* how the tablet is held, in quarter turns to the right: 1 and 3 stand on a short side */
-    int charge;      /* the battery's mark on the tablet, FOIL_CHARGE_*: only a guess tells there whether one is in */
+    int charge;      /* FOIL_CHARGE_*: the battery's mark on the tablet, where only a guess tells whether one is in; its number on the
+                        round one, which on AUTO comes at 20 percent */
     bool blue;       /* the tablet listens for its game pad */
     int place;       /* where games go: 0 not asked yet, 1 inside the device, 2 the memory card */
     uint8_t menu[FOIL_MENU], apps[FOIL_APPS]; /* round: which one is at each place */
