@@ -825,7 +825,7 @@ static void group_screen(void)
         row_step(l, "Volume", percent, ACT(A_VOLUME, -1), ACT(A_VOLUME, 1), NULL);
         ui_lead(&foil_icon_music);
         ui_row(l, "Sound effects", foil_settings.effects ? (const char *const[FOIL_TONES]) {"Bell", "Wood", "Water drop", "Game console", "Music box"}[foil_settings.tone] : "Off",
-               ACT(A_EFFECTS, 1));
+               ACT(A_EFFECTS, !foil_settings.effects ? 2 : foil_settings.tone + 1 < FOIL_TONES ? foil_settings.tone + 3 : 1)); /* the next, and none after the last */
     } else {
         const foil_wifi_state_t wifi = foil_wifi_state();
         ui_lead(&foil_icon_net);
@@ -839,6 +839,21 @@ static void group_screen(void)
     }
 }
 
+#ifdef FOIL_TABLET
+/* What there is to say about updating, and the key under it: none while it is asked or coming in. */
+static const char *version_about(const foil_update_t *u)
+{
+    return u->progress >= 0 ? "It restarts by itself when it is done"
+         : u->error         ? u->error
+         : u->available     ? "A new version is out"
+         : u->checking      ? "Asking the hub for a new version"
+         : u->ready         ? "Already up to date"
+                            : foil_hub_state() == FOIL_HUB_READY ? "See if there is a new version" : "Check the connection to the hub";
+}
+static const char *version_key(const foil_update_t *u) { return u->progress >= 0 || u->checking ? NULL : u->available ? "Update" : "Check for updates"; }
+static void *version_act(const foil_update_t *u) { return ACT(u->available ? A_OTA_GO : A_OTA_CHECK, 0); }
+#endif
+
 static void settings(void)
 {
     if (!ui_wide()) {
@@ -848,7 +863,6 @@ static void settings(void)
     char words[64], left[24];
     uint64_t all = 0, free_bytes = 0;
 #ifdef FOIL_TABLET
-    char after[32];
     foil_update_t upd;
     foil_update_state(&upd);
     ver_checking = upd.checking;
@@ -856,18 +870,16 @@ static void settings(void)
     ui_storage_now(&all, &free_bytes);
     ui_size_words(free_bytes, left, sizeof left);
     snprintf(words, sizeof words, ui_word("%s free"), left);
-    snprintf(after, sizeof after, ui_word("After %d min"), foil_settings.dark);
     const foil_wifi_state_t net = foil_wifi_state();
     const ui_set_t s = {
         .theme = foil_settings.theme,
-        .language = foil_settings.lang ? "English" : "한국어",
         .turned = foil_settings.turn,
-        .dark = foil_settings.dark ? after : "Never",
         .wifi = net == FOIL_WIFI_UP ? foil_wifi_name() : net == FOIL_WIFI_JOINING ? "Connecting" : net == FOIL_WIFI_ASLEEP ? "Asleep" : "Off",
         .blue = ui_pad_word(),
         .hub = foil_hub_state() == FOIL_HUB_READY ? "Connected" : "Not connected",
-        .charge = (const char *const[]) {"Auto", "Always", "Hidden"}[foil_settings.charge], .room = words, .version = FOIL_VERSION, .newer = upd.available ? upd.version : "",
-        .light = lit(), .volume = foil_settings.volume, .light_by_itself = !foil_settings.brightness, .sounds = foil_settings.effects ? (const char *const[FOIL_TONES]) {"Bell", "Wood", "Water drop", "Game console", "Music box"}[foil_settings.tone] : "Off",
+        .room = words, .full = all ? (int) ((all - free_bytes) * 100 / all) : 0,
+        .version = FOIL_VERSION, .newer = upd.available ? upd.version : "", .about = version_about(&upd), .key = version_key(&upd), .action = version_act(&upd), .progress = upd.progress,
+        .light = lit(), .volume = foil_settings.volume, .light_by_itself = !foil_settings.brightness,
     };
     ui_set_t with = s;
     for (int i = 0; i < FOIL_THEMES; i++) with.paper[i] = THEMES[i].card, with.mark[i] = ACCENTS[i];
@@ -927,15 +939,7 @@ static void version_screen(void)
     ver_progress = u.progress;
 #ifdef FOIL_TABLET
     if (ui_wide()) {
-        const bool busy = u.progress >= 0 || u.checking;
-        const char *about = u.progress >= 0 ? "It restarts by itself when it is done"
-                          : u.error         ? u.error
-                          : u.available     ? "A new version is out"
-                          : u.checking      ? "Asking the hub for a new version"
-                          : u.ready         ? "Already up to date"
-                                            : foil_hub_state() == FOIL_HUB_READY ? "See if there is a new version" : "Check the connection to the hub";
-        return ui_tab_version(FOIL_VERSION_WORDS, u.available ? u.version : "", about,
-                              busy ? NULL : u.available ? "Update" : "Check for updates", ACT(u.available ? A_OTA_GO : A_OTA_CHECK, 0), u.progress);
+        return ui_tab_version(FOIL_VERSION_WORDS, u.available ? u.version : "", version_about(&u), version_key(&u), version_act(&u), u.progress);
     }
 #endif
     lv_obj_t *l = ui_list("Device");
@@ -1543,8 +1547,8 @@ void ui_do(void *action)
         hold(n - 1);
 #endif
         break;
-    case A_CHARGE: foil_settings.charge = (foil_settings.charge + 1) % FOIL_CHARGE_MODES; goto changed;
-    case A_LANG: foil_settings.lang = !foil_settings.lang; goto changed;
+    case A_CHARGE: foil_settings.charge = n ? n - 1 : (foil_settings.charge + 1) % FOIL_CHARGE_MODES; goto changed;
+    case A_LANG: foil_settings.lang = n ? n - 1 : !foil_settings.lang; goto changed;
     case A_REST:
 #ifdef FOIL_TABLET
         if (n == 3) {
@@ -1553,10 +1557,7 @@ void ui_do(void *action)
             break;
         }
         if (n) {
-            static const int AFTER[2][4] = {{1, 5, 30, 0}, {0, 10, 30, 60}};
-            int *which = n == 1 ? &foil_settings.dark : &foil_settings.off, i = 0;
-            while (i < 3 && AFTER[n - 1][i] != *which) i++;
-            *which = AFTER[n - 1][(i + 1) % 4];
+            *(n < 200 ? &foil_settings.dark : &foil_settings.off) = n % 100; /* 100 and so many minutes for the clock, 200 for the dark */
             goto changed;
         }
 #endif
@@ -1612,10 +1613,9 @@ void ui_do(void *action)
         goto changed;
     case A_NOTICE: ui_app_show(n == 0 ? &ui_app_note : n == 1 ? &ui_app_todo : &ui_app_alarm); break;
     case A_EFFECTS:
-        if (n) { /* one after the other, and none at the end */
-            const int next = foil_settings.effects ? foil_settings.tone + 1 : 0;
-            foil_settings.effects = next < FOIL_TONES;
-            foil_settings.tone = next % FOIL_TONES;
+        if (n) { /* 1 is none, and one more for each of them */
+            foil_settings.effects = n > 1;
+            if (n > 1) foil_settings.tone = n - 2;
             foil_chime(CHIME_ADD);
             goto changed;
         }

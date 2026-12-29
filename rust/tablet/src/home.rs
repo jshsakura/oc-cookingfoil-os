@@ -1027,6 +1027,9 @@ extern "C" fn ui_tab_back() -> bool {
 /// Called all the time. Only the widgets whose own facts changed are drawn again.
 #[no_mangle]
 extern "C" fn ui_tab_tick(now: screen_t) {
+    if now != S_SET {
+        crate::set::left();
+    }
     unsafe {
         ui_push_tick();
         if !port_revealing() {

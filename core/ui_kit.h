@@ -571,8 +571,11 @@ typedef struct {
 void ui_tab_disk(const ui_disk_t *disk);
 /* The settings, all of them on one page. Words are ours in English, or a name as it is. */
 typedef struct {
-    const char *language, *dark, *wifi, *blue, *hub, *room, *version, *newer, *charge, *sounds;
-    int light, volume; /* percent */
+    const char *wifi, *blue, *hub, *room, *version, *newer;
+    const char *about, *key; /* what there is to say about updating, and to press: NULL while it is under way */
+    void *action; /* of that key */
+    int progress; /* of an update that is coming in, or -1 */
+    int light, volume, full; /* percent; full: of the storage */
     int theme, turned; /* turned: quarters to the right */
     uint32_t paper[FOIL_THEMES], mark[FOIL_THEMES]; /* what each looks like */
     bool light_by_itself;

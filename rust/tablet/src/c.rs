@@ -698,6 +698,7 @@ pub const S_VERSION: screen_t = 23;
 pub const S_PLACE: screen_t = 24;
 pub const S_SPOTS: screen_t = 25;
 pub const S_SPOT: screen_t = 26;
+pub const S_GLASS: screen_t = 27;
 pub type screen_t = core::ffi::c_uint;
 pub const A_GO: _bindgen_ty_19 = 0;
 pub const A_PICK: _bindgen_ty_19 = 1;
@@ -824,18 +825,19 @@ pub struct ui_disk_t {
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ui_set_t {
-    pub language: *const core::ffi::c_char,
-    pub dark: *const core::ffi::c_char,
     pub wifi: *const core::ffi::c_char,
     pub blue: *const core::ffi::c_char,
     pub hub: *const core::ffi::c_char,
     pub room: *const core::ffi::c_char,
     pub version: *const core::ffi::c_char,
     pub newer: *const core::ffi::c_char,
-    pub charge: *const core::ffi::c_char,
-    pub sounds: *const core::ffi::c_char,
+    pub about: *const core::ffi::c_char,
+    pub key: *const core::ffi::c_char,
+    pub action: *mut core::ffi::c_void,
+    pub progress: core::ffi::c_int,
     pub light: core::ffi::c_int,
     pub volume: core::ffi::c_int,
+    pub full: core::ffi::c_int,
     pub theme: core::ffi::c_int,
     pub turned: core::ffi::c_int,
     pub paper: [u32; 8usize],
@@ -946,6 +948,7 @@ unsafe extern "C" {
     pub fn lv_display_enable_invalidation(disp: *mut lv_display_t, en: bool);
     pub fn lv_obj_delete(obj: *mut lv_obj_t);
     pub fn lv_obj_move_to_index(obj: *mut lv_obj_t, index: i32);
+    pub fn lv_obj_get_parent(obj: *const lv_obj_t) -> *mut lv_obj_t;
     pub fn lv_obj_get_child(obj: *const lv_obj_t, idx: i32) -> *mut lv_obj_t;
     pub fn lv_obj_get_child_count(obj: *const lv_obj_t) -> u32;
     pub fn lv_obj_get_index(obj: *const lv_obj_t) -> i32;

@@ -17,7 +17,7 @@ names="$names|lv_(tick_get|event_get_target|event_get_code|event_get_user_data|i
 names="$names|lv_obj_(update_layout|get_width|get_height|get_coords|invalidate|set_width|set_scroll_dir|set_scrollbar_mode|get_scroll_y|get_scroll_bottom|scroll_to_y|scroll_to_x|scroll_by|set_scroll_snap_x|set_scroll_snap_y|set_style_(text_line_space|pad_bottom))"
 names="$names|lv_display_get_(horizontal|vertical)_resolution"
 names="$names|lv_obj_(align|center|set_pos|set_size|set_x|set_height|add_flag|has_flag|remove_flag|add_event_cb|set_ext_click_area|move_to_index|get_index"
-names="$names|delete|get_child|get_child_count|get_x_aligned|get_y_aligned|get_style_prop"
+names="$names|delete|get_child|get_child_count|get_parent|get_x_aligned|get_y_aligned|get_style_prop"
 names="$names|set_style_(text_align|bg_color|bg_opa|pad_left|pad_right|radius|text_color|image_recolor|border_color|border_width|border_post))"
 ${BINDGEN:-bindgen} rust/tablet/c.h -o "$out" --use-core --no-layout-tests --no-doc-comments --no-prepend-enum-name \
   --default-enum-style consts --merge-extern-blocks --no-recursive-allowlist --disable-header-comment --ctypes-prefix core::ffi --rust-target 1.82 \

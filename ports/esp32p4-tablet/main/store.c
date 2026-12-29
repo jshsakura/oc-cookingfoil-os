@@ -178,7 +178,7 @@ static bool is_usable(void)
         if (mkdir(path, 0775) && errno != EEXIST && !why) why = errno;
         struct stat st;
         if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) {
-            printf("CARD keeps no folder: %d\n", why); /* 0 or 2: it said yes and forgot, so it is worn out */
+            printf("CARD keeps no folder: %d\n", why); /* 0 or 2: it said yes and forgot */
             return false;
         }
     }
