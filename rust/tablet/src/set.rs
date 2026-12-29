@@ -352,6 +352,9 @@ unsafe fn device(col: &mut Column, s: &ui_set_t) {
         return;
     }
     let keys = head.row(0);
+    if ui_news_any() {
+        parts::round(keys, fixed!(foil_icon_info), Some(act(A_NEWS, 0)));
+    }
     if s.key.is_null() {
         parts::busy_pill(keys, c"Checking");
     } else {

@@ -72,6 +72,7 @@ enum {
     A_TICK, A_CLEAN, A_SWEEP, A_BLUE, A_OTA_CHECK, A_OTA_GO, A_PLACE, A_CARD, A_RADIO, A_DASH, A_UP, A_TURN,
     A_SPOT, A_SPOT_USE, A_SPOT_DROP, A_EFFECTS, A_NOTICE, A_CHARGE, A_CORES, A_SONG, A_ARRANGE,
     A_OWN, /* the picture of the own lock screen: 0 the next one, 1 the page that takes them from a phone, 2 it goes */
+    A_NEWS, A_STAY,
 };
 #define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
 
@@ -710,6 +711,13 @@ void ui_app_ring(const ui_app_t *app);
 lv_obj_t *ui_wheel(lv_obj_t *card, int x, int count, int at, lv_event_cb_t turned);
 /* A card from the top (ui_notice.c). `action` is what a press on it does, `sound` a foil_chime_t. One that `stays`
  * waits for somebody to see it, and stops a game; the others go by themselves and wait for a game to end. */
+/* ui_news.c: the small window that says what each version brought. Shut says whether it was open. The key is the
+ * round one with the i that opens it, NULL while the hub has said nothing. */
+void ui_news_open(void);
+bool ui_news_shut(void);
+bool ui_news_any(void);
+lv_obj_t *ui_news_key(lv_obj_t *on);
+
 void ui_notice(const lv_image_dsc_t *image, const char *title, const char *words, void *action, int sound, bool stays);
 void ui_notice_tick(void);
 /* A reminder of a note ('n') or a thing to do ('t'), told by its first line. */

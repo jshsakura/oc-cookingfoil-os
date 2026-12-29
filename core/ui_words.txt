@@ -903,3 +903,8 @@
 "%d arrived" "%d개 받았습니다"
 "Scan with a phone\non the same Wi-Fi" "같은 Wi-Fi에 있는\n휴대폰으로 찍으세요"
 "Delete the one shown now" "지금 그림 지우기"
+"What's new" "바뀐 점"
+"See what's new" "바뀐 점 보기"
+"Installed now" "지금 버전"
+"Lock screen time" "잠금 화면 시간"
+"%d s" "%d초"

@@ -17,7 +17,7 @@
 #include "widget_conf.h"
 
 /* A new device speaks English; Korean is one press away in the settings. */
-foil_settings_t foil_settings = {.theme = 1, .brightness = 0, .volume = 70, .effects = true, .rest_clock = true, .dark = 5, .date = true, .sky = true, .lang = 1,
+foil_settings_t foil_settings = {.theme = 1, .brightness = 0, .volume = 70, .effects = true, .rest_clock = true, .dark = 5, .stay = 20, .date = true, .sky = true, .lang = 1,
                                 .touch = {1000, 0, 1000, 0}, .menu = {0, 1, 2, 3, 4}, .apps = {0, 1, 2, 3, 4, 5, 6, 7, 8}};
 /* The list is read a few times a second at most, so on the device it lives in the far
  * memory and leaves the near memory, which is short, to the radio and the picture. */
@@ -98,6 +98,7 @@ void foil_settings_load(void)
         else if (!strcmp(line, "city")) foil_settings.city = clamp(atoi(eq), 0, FOIL_CITIES - 1);
         else if (!strcmp(line, "lang")) foil_settings.lang = clamp(atoi(eq), 0, 1);
         else if (!strcmp(line, "radio")) foil_settings.wifi = clamp(atoi(eq), 0, FOIL_WIFI_MODES - 1);
+        else if (!strcmp(line, "stay")) foil_settings.stay = clamp(atoi(eq), 5, 300);
         else if (!strcmp(line, "tone")) foil_settings.tone = clamp(atoi(eq), 0, FOIL_TONES - 1);
         else if (!strcmp(line, "charge")) foil_settings.charge = clamp(atoi(eq), 0, FOIL_CHARGE_MODES - 1);
         else if (!strcmp(line, "blue")) foil_settings.blue = atoi(eq) != 0;
@@ -120,9 +121,9 @@ void foil_settings_save(void)
     char path[200], text[760], look[FOIL_LOOK * 4 + 1] = "", menu[FOIL_MENU + 1], apps[FOIL_APPS + 1];
     conf_path(path, sizeof path);
     for (int i = 0; i < FOIL_LOOK; i++) snprintf(look + strlen(look), sizeof look - strlen(look), i ? ".%d" : "%d", foil_settings.look[i]);
-    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\neffects=%d\nclock=%d\ndark=%d\noff=%d\nlock=%d\nface=%d\nlook=%s\ngif=%s\nampm=%d\nahead=%ld\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\nradio=%d\ntall=%d\nplace=%d\ncharge=%d\ntone=%d\nblue=%d\nmenu=%s\napps=%s\ntouch=%d,%d,%d,%d\nlast=%s\n",
+    const int n = snprintf(text, sizeof text, "theme=%d\npad=%d\nbig=%d\nbrightness=%d\nvolume=%d\neffects=%d\nclock=%d\ndark=%d\noff=%d\nlock=%d\nface=%d\nlook=%s\ngif=%s\nampm=%d\nahead=%ld\ndate=%d\nsky=%d\nlang=%d\npalette=%d\ncity=%d\nradio=%d\ntall=%d\nplace=%d\ncharge=%d\ntone=%d\nstay=%d\nblue=%d\nmenu=%s\napps=%s\ntouch=%d,%d,%d,%d\nlast=%s\n",
                            foil_settings.theme, foil_settings.pad, foil_settings.big, foil_settings.brightness,
-                           foil_settings.volume, foil_settings.effects, foil_settings.rest_clock, foil_settings.dark, foil_settings.off, foil_settings.lock > 7 ? foil_settings.lock + 2 : foil_settings.lock, foil_settings.face, look, foil_settings.gif, foil_settings.ampm, foil_settings.ahead, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.turn, foil_settings.place, foil_settings.charge, foil_settings.tone, foil_settings.blue,
+                           foil_settings.volume, foil_settings.effects, foil_settings.rest_clock, foil_settings.dark, foil_settings.off, foil_settings.lock > 7 ? foil_settings.lock + 2 : foil_settings.lock, foil_settings.face, look, foil_settings.gif, foil_settings.ampm, foil_settings.ahead, foil_settings.date, foil_settings.sky, foil_settings.lang, foil_settings.palette, foil_settings.city, foil_settings.wifi, foil_settings.turn, foil_settings.place, foil_settings.charge, foil_settings.tone, foil_settings.stay, foil_settings.blue,
                            order_letters(foil_settings.menu, FOIL_MENU, menu), order_letters(foil_settings.apps, FOIL_APPS, apps), foil_settings.touch[0], foil_settings.touch[1],
                            foil_settings.touch[2], foil_settings.touch[3], foil_settings.last);
     foil_write_file(path, text, (size_t) n);

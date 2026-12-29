@@ -611,6 +611,7 @@ pub struct foil_settings_t {
     pub tone: core::ffi::c_int,
     pub rest_clock: bool,
     pub dark: core::ffi::c_int,
+    pub stay: core::ffi::c_int,
     pub off: core::ffi::c_int,
     pub lock: core::ffi::c_int,
     pub face: core::ffi::c_int,
@@ -761,6 +762,8 @@ pub const A_CORES: _bindgen_ty_19 = 56;
 pub const A_SONG: _bindgen_ty_19 = 57;
 pub const A_ARRANGE: _bindgen_ty_19 = 58;
 pub const A_OWN: _bindgen_ty_19 = 59;
+pub const A_NEWS: _bindgen_ty_19 = 60;
+pub const A_STAY: _bindgen_ty_19 = 61;
 pub type _bindgen_ty_19 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -1606,6 +1609,7 @@ unsafe extern "C" {
     pub fn ui_app_show(app: *const ui_app_t);
     pub fn ui_lit() -> core::ffi::c_int;
     pub fn ui_art_words(kind: core::ffi::c_int) -> *const ui_art_words_t;
+    pub fn ui_news_any() -> bool;
     pub fn ui_art_paint(kind: core::ffi::c_int, dots: *mut u16, seconds: f32);
     pub static foil_cities: [foil_city_t; 12usize];
     pub fn foil_weather(out: *mut foil_weather_t) -> bool;

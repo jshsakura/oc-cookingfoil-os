@@ -209,7 +209,7 @@ const char *foil_speak_why(void) { return ""; }
 
 /* The hub here has nothing newer. */
 void foil_update_check(void) {}
-void foil_update_state(foil_update_t *out) { *out = (foil_update_t) {.ready = !getenv("FOIL_FAKE_CHECKING"), .checking = getenv("FOIL_FAKE_CHECKING") != NULL, .progress = -1, .staged = getenv("FOIL_FAKE_STAGED") != NULL}; }
+void foil_update_state(foil_update_t *out) { *out = (foil_update_t) {.ready = !getenv("FOIL_FAKE_CHECKING"), .checking = getenv("FOIL_FAKE_CHECKING") != NULL, .progress = -1, .staged = getenv("FOIL_FAKE_STAGED") != NULL, .available = getenv("FOIL_FAKE_NEWER") != NULL}; if (out->available) snprintf(out->version, sizeof out->version, "%s", getenv("FOIL_FAKE_NEWER")); }
 bool foil_update_start(void) { return false; }
 bool foil_update_go(void) { return false; }
 const char *foil_update_settle(void) { return getenv("FOIL_FAKE_UPDATED") ? "The update is in" : NULL; }

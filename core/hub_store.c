@@ -10,6 +10,7 @@
 #include "hub_about.h"
 #include "behind.h"
 #include "card.h"
+#include "changes.h"
 #include "hub_internal.h"
 #include "sha256.h"
 
@@ -117,6 +118,7 @@ static void scan_firmware(const char *json, bool fetching)
         foil_json_string(foil_json_member(g, "version"), found.version, sizeof found.version);
         foil_json_string(foil_json_member(g, "hash"), found.sha, sizeof found.sha);
         found.size = (uint32_t) foil_json_number(foil_json_member(g, "size"));
+        foil_changes_take(foil_json_member(g, "changes"));
         found.available = found.id[0] && found.version[0] && strcmp(found.version, FOIL_VERSION) != 0;
         break;
     }
