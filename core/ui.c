@@ -1610,7 +1610,7 @@ bool foil_asleep_tick(void)
     static bool refused;
     foil_update_t u;
     foil_update_state(&u);
-    if (u.progress >= 0) return true;
+    if (u.progress >= 0 || foil_store_getting() >= 0) return true; /* what is on its way comes whole */
     /* A game that stands still is not thrown out for it: that one waits until it is left. */
     if (!u.staged || refused || foil_play_state() != FOIL_PLAY_IDLE) return false;
 #ifdef FOIL_TABLET

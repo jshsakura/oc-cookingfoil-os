@@ -11,6 +11,7 @@
 #include "chime.h"
 #include "hub_art.h"
 #include "hub_blue.h"
+#include "hub_chat.h"
 #include "net_console.h"
 #include "rom.h"
 #include "ui_kit.h"
@@ -37,6 +38,13 @@ bool ui_net_busy(void)
     if (foil_store_getting() >= 0) return true;
     /* A list on its way ends with the network, and that goes to sleep with the glass. It fails by itself in the end. */
     if ((s == S_STORE || s == S_SHOP) && foil_store_state() == FOIL_STORE_LOADING) return true;
+    if (s == S_SET || s == S_VERSION) {
+        /* Whoever asked for the newest version is watching for the answer, and then for how far it has come. */
+        foil_update_t u;
+        foil_update_state(&u);
+        return u.checking || u.progress >= 0;
+    }
+    if (s == S_APP && foil_chat_state() == FOIL_CHAT_ASKING) return true;
     if (s == S_BLUE) return foil_blue_state() == FOIL_BLUE_PAIRING || foil_blue_state() == FOIL_BLUE_ASKING;
     if (s != S_STORE && s != S_WIFI && s != S_HUB) return false;
     return foil_wifi_state() == FOIL_WIFI_SETUP || foil_wifi_state() == FOIL_WIFI_JOINING ||

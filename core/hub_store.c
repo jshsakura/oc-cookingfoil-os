@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "hub_about.h"
+#include "behind.h"
 #include "card.h"
 #include "hub_internal.h"
 #include "sha256.h"
@@ -552,20 +553,28 @@ static void load_list(bool behind)
 typedef struct {
     call_t call;
     FILE *file;
+    foil_behind_t *behind;
     uint32_t size, received;
     int64_t disk; /* time spent writing */
     foil_sha256_t sum;
     bool disk_full;
 } fetch_t;
 
+/* Behind the caller's back where there is room for that. Both count their own time. */
+static bool put_down(foil_behind_t *behind, FILE *file, const uint8_t *data, size_t size, int64_t *disk)
+{
+    if (behind) return foil_behind_put(behind, data, size);
+    const int64_t began = port_us();
+    const bool good = fwrite(data, 1, size, file) == size;
+    *disk += port_us() - began;
+    return good;
+}
+
 static bool store_piece(void *ctx, const uint8_t *data, size_t size)
 {
     fetch_t *f = ctx;
     if (size > f->size - f->received) return false;
-    const int64_t began = port_us();
-    const bool wrote = fwrite(data, 1, size, f->file) == size;
-    f->disk += port_us() - began;
-    if (!wrote) {
+    if (!put_down(f->behind, f->file, data, size, &f->disk)) {
         f->disk_full = true;
         return false;
     }
@@ -625,8 +634,10 @@ static void fetch(void)
     bool done = false, other = false;
     if (f.file) {
         const int64_t began = port_us();
+        f.behind = foil_behind_begin(f.file);
         status = hub_call(&f.call, "GET", path, NULL, store_piece, stop_fetch, &f);
-        const bool closed = fclose(f.file) == 0;
+        const bool written = !f.behind || foil_behind_end(f.behind, &f.disk);
+        const bool closed = fclose(f.file) == 0 && written;
         note_speed(e.item.file, f.received, port_us() - began, f.disk);
         done = closed && status == 200 && f.received == f.size;
         if (!closed) f.disk_full = true;
@@ -1034,6 +1045,7 @@ static void hex(const uint8_t sum[32], char out[65])
 typedef struct {
     answer_t a; /* first, so stop_stale() can read the epoch */
     FILE *file;
+    foil_behind_t *behind;
     int share; /* how much of the whole wait this is, in percent */
     int64_t disk;
     uint32_t size, received;
@@ -1044,9 +1056,7 @@ typedef struct {
 static bool image_piece(void *ctx, const uint8_t *data, size_t size)
 {
     image_t *i = ctx;
-    const int64_t began = port_us();
-    if (size > i->size - i->received || fwrite(data, 1, size, i->file) != size) return false;
-    i->disk += port_us() - began;
+    if (size > i->size - i->received || !put_down(i->behind, i->file, data, size, &i->disk)) return false;
     foil_sha256_add(&i->sum, data, size);
     i->received += (uint32_t) size;
     lock();
@@ -1113,8 +1123,11 @@ static const char *fetch_update(image_t *i, bool *again)
     }
     snprintf(call, sizeof call, "/api/homebrew/%s/download", u.id);
     int said = 0;
+    i->behind = foil_behind_begin(i->file);
     hub_get_from(&c, call, from, &said, image_piece, stop_stale, i);
-    const bool closed = fclose(i->file) == 0, whole = i->received == i->size;
+    const bool written = !i->behind || foil_behind_end(i->behind, &i->disk);
+    i->behind = NULL;
+    const bool closed = fclose(i->file) == 0 && written, whole = i->received == i->size;
     note_speed("update", i->received - from, port_us() - began, i->disk);
     lock();
     *again = c.epoch == net.epoch;
