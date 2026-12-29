@@ -1,8 +1,9 @@
 /*
- * The lock screens. Each is drawn once and then touched once a minute; only the one
- * with a cat does anything in between, and that is a blink or a yawn. Left to rest, the picture drifts a few
+ * The lock screens. Each is drawn once and then touched once a minute; in between a cat
+ * blinks or yawns, lights run round the rim, and it rains, snows or glints as it does outside. Left to rest, the picture drifts a few
  * dots so the glass wears evenly.
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -23,7 +24,7 @@
 /* Kept by number in the settings. */
 enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR, F_ART };
 static const char *const NAMES[FOIL_LOCKS] = {"Digits", "hiphop", "Hands", "Weather clock", "Tall digits", "Orbit", "Hourly sky", "Air",
-    "Orb radar", "Light core", "Energy cells", "Sonar", "Old radar", "Ancient stone", "Toy capsule", "Cockpit", "Compass", "Tracking scope", "Mini map", "Cassette", "Turntable", "Silver medal"};
+    "Orb radar", "Light core", "Energy cells", "Sonar", "Old radar", "Ancient stone", "Toy capsule", "Cockpit", "Compass", "Tracking scope", "Mini map", "Cassette", "Turntable", "Silver medal", "Live sky"};
 static const char *const DAYS[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
 /* What changes with the minute. Whatever a face does not have stays NULL. */
@@ -31,6 +32,11 @@ static struct {
     lv_obj_t *all, *hour, *minute, *date, *half, *side[2], *hands[2], *ring;
     int kind, shown, sky;
     bool resting;
+    /* What moves by itself on the plainer ones: lights that run round the rim, and what falls from the sky. */
+    lv_timer_t *alive;
+    lv_obj_t *bead[4], *bit[14];
+    int far, beads, bits, fall;
+    uint32_t began;
 } f;
 
 const char *ui_face_name(int which) { return which >= 0 && which < FOIL_LOCKS ? NAMES[which] : "No clock"; }
@@ -80,13 +86,28 @@ static lv_obj_t *time_row(int size, uint32_t ink, uint32_t second)
     return row;
 }
 
+/* The sky as it is, small, and how warm. */
+static lv_obj_t *sky_mark(lv_obj_t *row, const foil_weather_t *w, uint32_t ink)
+{
+    char words[12];
+    lv_obj_t *mark = ui_group(row, 4);
+    ui_picture(mark, ui_sky(w->sky, true));
+    snprintf(words, sizeof words, "%d°", w->temp);
+    ui_text(mark, words, &foil_text_20, ink);
+    return mark;
+}
+
 /* Which half of the day it is on a small label, and the date: either, both or none, as the settings say. */
 static void day_row(int y, const lv_font_t *font, uint32_t ground, uint32_t on_it, uint32_t ink)
 {
-    if (!foil_settings.ampm && !foil_settings.date) return;
+    foil_weather_t w;
+    /* Where the weather has no line of its own it stands behind the date. */
+    const bool sky = (f.kind == F_ORBIT || (f.kind >= F_ART && f.kind != F_ART + ART_SKY)) && foil_settings.sky && foil_weather(&w);
+    if (!foil_settings.ampm && !foil_settings.date && !sky) return;
     lv_obj_t *row = at(ui_group(f.all, 8), 0, y);
     if (foil_settings.ampm) f.half = lv_obj_get_child(ui_chip(row, "AM", ground, on_it), 0);
     if (foil_settings.date) f.date = ui_text(row, "", font, ink);
+    if (sky) sky_mark(row, &w, ink);
 }
 
 /* ------------------------------------------------------------------ hiphop: Moni, on the whole glass */
@@ -366,15 +387,100 @@ static void face_art(int kind)
         [ART_CAPSULE] = {62, 0, 118, INK, INK, 0x55555c}, [ART_PLANE] = {74, -86, 126, 0xffffff, 0xffe27a, 0xffffff},
         [ART_COMPASS] = {40, 92, 134, PALE, 0xffd98a, 0xd8c8a0}, [ART_SCOPE] = {84, 84, 146, PALE, 0xffbe4a, QUIET},
         [ART_MAP] = {62, 100, 144, PALE, 0x7cc4ff, QUIET}, [ART_TAPE] = {74, -72, 174, 0x32323c, 0xd8583c, PALE},
-        [ART_RECORD] = {62, -10, 38, 0x32323c, 0xc86a10, 0x55555c}, [ART_MEDAL] = {40, 134, 170, 0xffffff, 0xffffff, 0xf0f2f6}};
+        [ART_RECORD] = {62, -10, 38, 0x32323c, 0xc86a10, 0x55555c}, [ART_MEDAL] = {40, 134, 170, 0xffffff, 0xffffff, 0xf0f2f6},
+        [ART_SKY] = {96, 6, -62, 0xffffff, 0xffe27a, 0xffffff}};
     if (!ui_art_begin(f.all, kind, f.resting)) return face_digits();
     at(time_row(ON[kind].size, ON[kind].ink, ON[kind].second), 0, ON[kind].y);
+    if (kind == ART_SKY) {
+        foil_weather_t w;
+        char words[64];
+        if (foil_weather(&w)) snprintf(words, sizeof words, "%d°  %s  %d° / %d°", w.temp, ui_word(ui_sky_words(w.sky)), w.low, w.high);
+        else snprintf(words, sizeof words, "%s", ui_word("No weather yet"));
+        at(ui_text(f.all, words, &foil_bold_25, PALE), 0, 70);
+    }
     const bool narrow = kind == ART_CORE || kind == ART_SONAR || kind == ART_RECORD;
     if (narrow) {
         /* Inside a disc there is no room for both side by side. */
         if (foil_settings.ampm) f.half = lv_obj_get_child(at(ui_chip(f.all, "AM", ON[kind].second, kind == ART_SONAR ? INK : PALE), 0, -64), 0);
         if (foil_settings.date) f.date = at(ui_text(f.all, "", &foil_text_20, ON[kind].quiet), 0, ON[kind].day);
+        foil_weather_t w;
+        if (foil_settings.sky && foil_weather(&w)) at(sky_mark(f.all, &w, ON[kind].quiet), 0, foil_settings.date ? ON[kind].day + 29 : ON[kind].day);
     } else day_row(ON[kind].day, &foil_text_20, ON[kind].second, kind == ART_CAPSULE || kind == ART_TAPE ? PALE : INK, ON[kind].quiet);
+}
+
+/* -------------------------------------------------------------------------- what moves on the plainer ones */
+
+static void place(lv_obj_t *o, float deg, int far)
+{
+    lv_obj_align(o, LV_ALIGN_CENTER, (int) lroundf(sinf(deg * .0174533f) * (float) P(far)), (int) lroundf(-cosf(deg * .0174533f) * (float) P(far)));
+}
+
+static void lives(lv_timer_t *timer)
+{
+    (void) timer;
+    const float t = (float) lv_tick_elaps(f.began) / 1000.f;
+    if (f.beads) {
+        /* The large one is the second hand. The others run round the other way and draw together and apart. */
+        static int second = -1;
+        static uint32_t turned;
+        const int now = ui_time().tm_sec;
+        if (now != second) second = now, turned = lv_tick_get();
+        place(f.bead[0], (float) now * 6 + 6 * (float) LV_MIN(lv_tick_elaps(turned), 1000) / 1000.f, f.far);
+        for (int i = 1; i < f.beads; i++) place(f.bead[i], 360 - fmodf(t * 72, 360) + (float) i * (16 + 12 * sinf(t * 1.7f)), f.far);
+    }
+    for (int i = 0; i < f.bits; i++) {
+        const int seed = i * 7919 % 1000;
+        if (f.fall == SKY_CLEAR || f.fall == SKY_NIGHT || f.fall == SKY_PARTLY) {
+            /* Glints that come and go where they are. */
+            const float lit = sinf(t * (1.2f + (float) (i % 5) * .35f) + (float) i * 2.1f);
+            lv_obj_set_style_bg_opa(f.bit[i], (lv_opa_t) (lit > 0 ? lit * 230 : 0), 0);
+            continue;
+        }
+        const bool rain = f.fall == SKY_RAIN || f.fall == SKY_STORM, snow = f.fall == SKY_SNOW;
+        const float k = fmodf(t * (rain ? 1.1f + (float) (i % 4) * .16f : snow ? .17f + (float) (i % 4) * .04f : .06f + (float) (i % 3) * .02f) + (float) seed / 1000, 1);
+        if (rain || snow) lv_obj_set_pos(f.bit[i], P(20 + i * 31 + (snow ? (int) (sinf(t * 1.6f + (float) i) * 12) : (int) (k * 30))), P((int) (k * 500) - 24));
+        else lv_obj_set_pos(f.bit[i], P((int) (k * 640) - 120), P(30 + i * 397 % 400)); /* cloud and fog go by */
+    }
+}
+static void life_gone(lv_event_t *e)
+{
+    /* The next screen may already hold lights of its own. */
+    if (lv_event_get_target(e) != f.all || !f.alive) return;
+    lv_timer_delete(f.alive);
+    f.alive = NULL;
+}
+
+/* Behind everything else, so nothing that is to be read is covered. */
+static void live(void)
+{
+    if (f.resting || ui_frozen() || f.kind < 0 || f.kind >= F_ART || f.kind == F_HIPHOP) return;
+    foil_weather_t w;
+    if (foil_weather(&w) && (f.kind == F_WEATHER || f.kind == F_HOURS || f.kind == F_AIR || foil_settings.sky)) {
+        const bool rain = w.sky == SKY_RAIN || w.sky == SKY_STORM, snow = w.sky == SKY_SNOW, grey = w.sky == SKY_CLOUDY || w.sky == SKY_FOG;
+        f.fall = w.sky;
+        f.bits = grey ? 6 : 14;
+        for (int i = 0; i < f.bits; i++) {
+            const int size = snow ? 5 + i % 3 * 2 : 3 + i % 3;
+            f.bit[i] = ui_box(f.all, rain || snow || grey ? -200 : 40 + i * 173 % 390, rain || snow || grey ? -200 : 40 + i * 251 % 390, rain ? 3 : grey ? 90 + i * 12 : size, rain ? 18 : grey ? 12 : size,
+                              rain ? 0x5aa8e0 : snow ? 0xdfe8f4 : grey ? 0x24262e : w.sky == SKY_NIGHT ? 0xcdd8ff : 0xffd978, R_PILL);
+            if (!rain && !snow && !grey) lv_obj_set_style_bg_opa(f.bit[i], LV_OPA_TRANSP, 0);
+            lv_obj_move_to_index(f.bit[i], i);
+        }
+    }
+    if (f.kind != F_AIR && f.kind != F_HOURS) {
+        f.beads = 4;
+        f.far = f.kind == F_ORBIT ? 220 : f.kind == F_HANDS ? 182 : 224;
+        for (int i = 0; i < f.beads; i++) f.bead[i] = ui_box(f.all, 0, 0, i ? 12 - i * 2 : 16, i ? 12 - i * 2 : 16, i ? 0x8a8a90 : f.kind == F_ORBIT ? PALE : BUTTER, R_PILL);
+    }
+    static uint32_t began, seen;
+    static int same = -1;
+    if (same != f.kind || lv_tick_elaps(seen) > 1500) began = lv_tick_get();
+    same = f.kind;
+    seen = lv_tick_get();
+    f.began = began;
+    lv_obj_add_event_cb(f.all, life_gone, LV_EVENT_DELETE, NULL);
+    f.alive = lv_timer_create(lives, 40, NULL);
+    lives(f.alive);
 }
 
 /* -------------------------------------------------------------------------------- the minute */
@@ -454,8 +560,8 @@ void ui_face_nudge(void)
     lv_anim_start(&a);
 }
 
-/* The faces the weather is an extra on. The rest are made of it, or leave no room. */
-static bool sky_is_extra(int kind) { return kind == F_DIGITS || kind == F_HIPHOP || kind == F_HANDS || kind == F_TOWER; }
+/* The faces the weather is an extra on. The rest are made of it. */
+static bool sky_is_extra(int kind) { return kind != F_WEATHER && kind != F_HOURS && kind != F_AIR && kind != F_ART + ART_SKY; }
 
 /* What a lock screen may carry, each a press away and seen at once on the clock behind. Butter is on, dark is off. */
 static void marks(int kind)
@@ -464,31 +570,45 @@ static void marks(int kind)
     for (int i = 0; i < (sky_is_extra(kind) ? 3 : 2); i++) {
         const bool on = i == 2 ? foil_settings.sky : i ? foil_settings.date : foil_settings.ampm;
         const uint32_t ink = on ? INK : QUIET;
-        lv_obj_t *key = ui_box(row, 0, 0, 52, 46, on ? BUTTER : KEY, R_PILL);
+        lv_obj_t *key = ui_box(row, 0, 0, 72, 50, on ? BUTTER : KEY, R_PILL);
         ui_press(key, on ? BUTTER_DOWN : KEY_DOWN, ACT(A_MARK, i));
         lv_obj_center(i ? ui_icon(key, i == 2 ? &foil_icon_sky : &foil_icon_cal, ink) : ui_text(key, "AM", &foil_text_20, ink));
     }
-    lv_obj_align(row, LV_ALIGN_CENTER, 0, P(150));
+    lv_obj_align(row, LV_ALIGN_CENTER, 0, P(143));
 }
 
-/* While choosing: one before and one after on either side, what the clock carries between them, and its name to take it. */
+/* A press beside the keys turns to the one on that side as well, so none is ever lost. */
+static void on_side(lv_event_t *e)
+{
+    lv_point_t p;
+    lv_area_t all;
+    lv_indev_get_point(lv_indev_active(), &p);
+    lv_obj_get_coords(lv_event_get_target(e), &all);
+    ui_do(ACT(A_FACE, p.x < (all.x1 + all.x2) / 2 ? -1 : 1));
+}
+
+/* While choosing: a large key on either side of the glass for the one before and the one after, and below what the
+ * clock carries, and the key that takes it. */
 static void chooser(int kind)
 {
     /* The keys lie on a ground of their own, and the clock moves up so that its date stays in sight. */
-    static const uint8_t UP[FOIL_LOCKS] = {[F_DIGITS] = 22, [F_HANDS] = 24, [F_WEATHER] = 50, [F_TOWER] = 52, [F_ORBIT] = 62, [F_HOURS] = 59, [F_AIR] = 44,
+    static const uint8_t UP[FOIL_LOCKS] = {[F_DIGITS] = 36, [F_HANDS] = 24, [F_WEATHER] = 50, [F_TOWER] = 52, [F_ORBIT] = 62, [F_HOURS] = 59, [F_AIR] = 44,
         [F_ART + ART_ORBS] = 40, [F_ART + ART_CAPSULE] = 28, [F_ART + ART_PLANE] = 36, [F_ART + ART_TAPE] = 84, [F_ART + ART_MEDAL] = 74, [F_ART + ART_SCOPE] = 70, [F_ART + ART_MAP] = 60, [F_ART + ART_COMPASS] = 60};
     if (kind >= 0) lv_obj_set_y(f.all, -P(UP[kind]));
-    ui_box(ui.root, 0, 352, BASE, BASE - 352, TRACK, 0);
+    ui_box(ui.root, 0, 344, BASE, BASE - 344, TRACK, 0);
     for (int side = 0; side < 2; side++) {
-        lv_obj_t *turn = ui_box(ui.root, 0, 0, 46, 46, KEY, R_PILL);
-        ui_press(turn, KEY_DOWN, ACT(A_FACE, side ? 1 : -1));
-        lv_obj_set_ext_click_area(turn, P(8));
-        lv_obj_center(ui_icon(turn, side ? &foil_icon_next : &foil_icon_back, PALE));
-        lv_obj_align(turn, LV_ALIGN_CENTER, P(side ? 118 : -118), P(150));
+        lv_obj_t *turn = ui_box(ui.root, 0, 0, 148, 148, BUTTER, R_PILL);
+        ui_press(turn, BUTTER_DOWN, ACT(A_FACE, side ? 1 : -1));
+        lv_obj_set_ext_click_area(turn, P(26));
+        lv_obj_align(turn, LV_ALIGN_CENTER, P(side ? 233 : -233), P(-42));
+        lv_obj_t *arrow = ui_icon(turn, &foil_icon_back, INK);
+        lv_image_set_scale(arrow, 448);
+        if (side) lv_image_set_rotation(arrow, 1800);
+        lv_obj_align(arrow, LV_ALIGN_CENTER, P(side ? -36 : 36), 0);
     }
     if (kind >= 0) marks(kind);
     lv_obj_t *apply = ui_box(ui.root, 0, 0, 148, 38, BUTTER, R_PILL);
-    ui_press(apply, BUTTER_DOWN, ACT(A_GO, S_SET));
+    ui_press(apply, BUTTER_DOWN, ACT(A_GO, ui_wide() ? S_SET : S_GROUP));
     lv_obj_t *row = ui_group(apply, 6);
     ui_icon(row, &foil_icon_check, INK);
     ui_text(row, "Apply", &foil_text_20, INK);
@@ -501,6 +621,7 @@ void ui_face_screen(bool resting, bool choosing, void *action)
 #ifdef FOIL_TABLET
     if (ui_wide()) return ui_tab_lock(choosing, action);
 #endif
+    if (f.alive) lv_timer_delete(f.alive);
     memset(&f, 0, sizeof f);
     f.kind = choosing && !foil_settings.rest_clock ? -1 : foil_settings.lock;
     f.shown = -1;
@@ -523,7 +644,9 @@ void ui_face_screen(bool resting, bool choosing, void *action)
         break;
     }
     lv_obj_add_flag(ui.root, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(ui.root, ui_on_action, LV_EVENT_CLICKED, action);
+    if (choosing) lv_obj_add_event_cb(ui.root, on_side, LV_EVENT_CLICKED, NULL);
+    else lv_obj_add_event_cb(ui.root, ui_on_action, LV_EVENT_CLICKED, action);
+    live();
     if (choosing) chooser(f.kind);
     else handle();
     ui_face_tick();

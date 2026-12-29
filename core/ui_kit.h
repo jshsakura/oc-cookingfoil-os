@@ -62,7 +62,7 @@ enum { THEME_RADAR = 6, THEME_CAT };
 typedef enum {
     S_NONE, S_HOME, S_MENU, S_STORE, S_DETAIL, S_PLAY, S_PAUSE, S_SAVES, S_SET, S_MESSAGE, S_CLOCK, S_STORAGE,
     S_WIFI, S_HUB, S_TOUCH, S_APPS, S_APP, S_SHOP, S_KEYS, S_ITEM, S_PICKS, S_CLEAN, S_BLUE, S_VERSION, S_PLACE,
-    S_SPOTS, S_SPOT, S_GLASS,
+    S_SPOTS, S_SPOT, S_GROUP,
 } screen_t;
 
 /* What a press asks for, packed with a number into the pointer LVGL hands back. */
@@ -140,6 +140,7 @@ LV_IMAGE_DECLARE(foil_icon_sound);
 LV_IMAGE_DECLARE(foil_icon_link);
 LV_IMAGE_DECLARE(foil_icon_box);
 LV_IMAGE_DECLARE(foil_icon_aim);
+LV_IMAGE_DECLARE(foil_icon_spin);
 LV_IMAGE_DECLARE(foil_icon_info);
 LV_IMAGE_DECLARE(foil_icon_blue);
 LV_IMAGE_DECLARE(foil_icon_play);
@@ -241,6 +242,7 @@ LV_IMAGE_DECLARE(foil_spot_link);
 LV_IMAGE_DECLARE(foil_spot_blue);
 LV_IMAGE_DECLARE(foil_spot_box);
 LV_IMAGE_DECLARE(foil_spot_aim);
+LV_IMAGE_DECLARE(foil_spot_spin);
 LV_IMAGE_DECLARE(foil_spot_info);
 LV_IMAGE_DECLARE(foil_ear_left);
 LV_IMAGE_DECLARE(foil_ear_right);

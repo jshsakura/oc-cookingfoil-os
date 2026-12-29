@@ -28,6 +28,7 @@ P = {
  'link': '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
  'box': '<path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/>',
  'aim': '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/>',
+ 'spin': '<rect x="8" y="6" width="8" height="12" rx="2" transform="rotate(-45 12 12)"/><path d="M15 2.6a9.800 9.800 0 0 1 6.400 6.400M21.900 4.900l-.5 4.100-4-.9M9 21.400a9.800 9.800 0 0 1-6.400-6.400M2.100 19.100l.5-4.100 4 .9"/>',
  'blue': '<path d="M6.500 7.500l11 9-5.500 4.500V3l5.500 4.500-11 9"/>',
  'info': '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
  'move': '<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
@@ -86,7 +87,7 @@ P.update({
 P['mic'] = P['talk']
 SIZES = {'warm': [22], 'rain': [22], 'drop': [22], 'wind': [22], 'note': [30], 'wave': [30], 'todo': [30], 'cal': [30], 'alarm': [30], 'world': [30], 'dice': [30], 'plus': [28], 'cut': [30], 'moon': [28], 'open': [28], 'sky': [30], 'star': [24], 'search': [36], 'chat': [40], 'timer': [30], 'tomato': [30], 'count': [30], 'light': [30], 'term': [30], 'home': [40], 'apps': [40], 'calc': [30], 'watch': [30], 'games': [40], 'media': [40], 'music': [30], 'large': [18], 'move': [24], 'size': [18], 'grid': [40], 'save': [40], 'slide': [40], 'power': [40], 'signal': [40], 'talk': [40], 'keys': [28], 'mic': [28], 'back': [36],
          'next': [28], 'down': [28], 'check': [28], 'wifi': [22], 'bolt': [18], 'up': [28], 'low': [28],
-         'store': [28], 'shop': [40], 'net': [30], 'paint': [30], 'sun': [30], 'clock': [30], 'pad': [30], 'sound': [30], 'link': [30], 'box': [30], 'aim': [30], 'blue': [30], 'info': [30], 'play': [28], 'trash': [28], 'leave': [28], 'phone': [28], 'again': [28], 'stop': [28], 'tap': [28], 'bars': [24], 'ring': [28], 'pick': [24], 'view': [24], 'begin': [24], 'globe': [30], 'weave': [24]}
+         'store': [28], 'shop': [40], 'net': [30], 'paint': [30], 'sun': [30], 'clock': [30], 'pad': [30], 'sound': [30], 'link': [30], 'box': [30], 'aim': [30], 'spin': [30], 'blue': [30], 'info': [30], 'play': [28], 'trash': [28], 'leave': [28], 'phone': [28], 'again': [28], 'stop': [28], 'tap': [28], 'bars': [24], 'ring': [28], 'pick': [24], 'view': [24], 'begin': [24], 'globe': [30], 'weave': [24]}
 
 # The butter half of a two-tone icon: laid over the ink one, part for part, a hair wider so no ink shows at its edge.
 SPOTS = {
@@ -102,6 +103,7 @@ SPOTS = {
  'link': '<path stroke-width="2.4" d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
  'box': '<path stroke-width="2.4" d="M3 7l9 4 9-4M12 11v10"/>',
  'aim': '<circle cx="12" cy="12" r="2.4" fill="#000"/>',
+ 'spin': '<path stroke-width="2.4" d="M15 2.6a9.800 9.800 0 0 1 6.400 6.400M21.900 4.900l-.5 4.100-4-.9M9 21.400a9.800 9.800 0 0 1-6.400-6.400M2.100 19.100l.5-4.100 4 .9"/>',
  'blue': '<path stroke-width="2.4" d="M12 12V3l5.500 4.500L12 12l5.500 4.500L12 21z"/>',
  'info': '<path stroke-width="2.6" d="M12 11v6M12 7.5h.01"/>',
  'note': '<path stroke-width="2.4" d="M8.500 11h7M8.500 15h5"/>',

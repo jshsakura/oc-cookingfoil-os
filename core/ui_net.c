@@ -713,7 +713,7 @@ void ui_net_tick(void)
         if (ui_now() == S_HOME) ui_again();
     }
     const screen_t s = ui_now();
-    if (s != S_STORE && s != S_SHOP && s != S_ITEM && s != S_WIFI && s != S_SPOTS && s != S_SPOT && s != S_HUB && s != S_BLUE) {
+    if (s != S_STORE && s != S_SHOP && s != S_ITEM && s != S_WIFI && s != S_SPOTS && s != S_SPOT && s != S_HUB && s != S_BLUE && s != S_GROUP) {
         stamp_shown = stamp();
         return;
     }

@@ -112,7 +112,7 @@ void ui_touch_screen(void)
                      LV_ALIGN_TOP_MID, 0, ui.y + P(150));
         ui_words(206, 320, fit.done ? "Presses now land where you press" : "Press the middle of each circle and try again", ui.T->quiet);
         ui_lead(fit.done ? &foil_icon_check : &foil_icon_again);
-        if (fit.done) ui_button(138, 300, 190, 60, "OK", ACT(A_GO, ui_wide() ? S_MENU : S_SET));
+        if (fit.done) ui_button(138, 300, 190, 60, "OK", ACT(A_GO, ui_wide() ? S_MENU : S_VERSION));
         else ui_button(128, 300, 210, 60, "Do it again", ACT(A_GO, S_TOUCH));
         /* While the glass answers in the wrong place the button cannot be hit, so any press will do. */
         if (fit.failed && ui_wide()) anywhere(ACT(A_GO, S_TOUCH));

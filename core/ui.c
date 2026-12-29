@@ -38,7 +38,7 @@ static const theme_t THEMES[FOIL_THEMES] = {
 static const uint32_t ACCENTS[FOIL_THEMES] = {GOLD, GOLD, 0x88c0d0, 0xcba6f7, 0xa7c080, 0xff94b4, 0x4ee07a, 0xf2a35a};
 static const char *const THEME_NAMES[FOIL_THEMES] = {"Default", "Dark", "Navy", "Purple", "Green", "Pink", "Radar", "Cat"};
 static const char *const SCREEN_NAMES[] = {"none", "home", "menu", "store", "detail", "play", "pause", "saves",
-                                           "set", "message", "clock", "storage", "wifi", "hub", "touch", "apps", "app", "shop", "keys", "item", "picks", "clean", "blue", "version", "place", "spots", "spot", "glass"};
+                                           "set", "message", "clock", "storage", "wifi", "hub", "touch", "apps", "app", "shop", "keys", "item", "picks", "clean", "blue", "version", "place", "spots", "spot", "group"};
 
 static screen_t now, wanted;
 #define ARRIVE_MS 160
@@ -185,6 +185,12 @@ static void unlocked(void)
     if (now == S_CLOCK && !choosing && lock_back != S_NONE) foil_chime(CHIME_UNLOCK);
 }
 
+static void chosen(void)
+{
+    if (choosing) foil_settings_save();
+    choosing = false;
+}
+
 /* One lock screen on or back. After the last comes none at all: the glass just goes out. */
 static void next_face(int by)
 {
@@ -197,7 +203,8 @@ static void next_face(int by)
     const int at = ((foil_settings.rest_clock ? foil_settings.lock : FOIL_LOCKS) + by + FOIL_LOCKS + 1) % (FOIL_LOCKS + 1);
     foil_settings.rest_clock = at < FOIL_LOCKS;
     if (at < FOIL_LOCKS) foil_settings.lock = at;
-    foil_settings_save();
+    /* Kept once it is chosen: writing at every step would hold up the finger. */
+    if (!choosing) foil_settings_save();
     ui_again();
 }
 
@@ -405,7 +412,6 @@ static void on_swipe(lv_event_t *e)
 #define DIAL_GAME 38       /* degrees per game */
 #define DIAL_ROLL 5        /* list pixels per degree */
 
-static void ring_step(int by);
 static int clamp(int v, int low, int high) { return v < low ? low : v > high ? high : v; }
 
 static struct {
@@ -450,12 +456,6 @@ static void dial_tick(void)
         if (fabsf(dial.turned) >= 30) {
             next_face(dial.turned > 0 ? 1 : -1);
             dial.turned = 0;
-        }
-    } else if (now == S_SET && !ui_wide()) {
-        if (fabsf(dial.turned) >= 30) {
-            const int by = dial.turned > 0 ? 1 : -1;
-            dial.turned = 0;
-            ring_step(by);
         }
     } else if (now == S_STORE && foil_hub_state() == FOIL_HUB_READY) {
         if (fabsf(dial.turned) >= 30) {
@@ -740,20 +740,11 @@ static void saves(void)
 static int volume_level(void) { return foil_settings.volume >= 100 ? 3 : foil_settings.volume >= 70 ? 2 : foil_settings.volume ? 1 : 0; }
 
 /*
- * Settings on the round glass are a clock face, not a list. Eleven settings sit on the
- * hours, nine o'clock is the way back, and the middle is a lens on the one that is picked:
- * press the lens to change it. Turning the rim walks round the hours.
+ * Settings on the round glass: five discs, and the way back stands where the sixth would be. Each leads to a page
+ * that is seen whole, so nothing has to be looked for along a rim.
  */
-#define RING_ITEMS RING_PLACES
-
-
-static int ring_at;
-
-static void ring_step(int by)
-{
-    ring_at = (ring_at + by + RING_ITEMS) % RING_ITEMS;
-    ui_again();
-}
+enum { G_GLASS, G_SOUND, G_NET };
+static int group;
 
 bool ui_newer(void)
 {
@@ -768,64 +759,84 @@ static void format_tick(void);
 
 static void settings_ring(void)
 {
-    static char left[24], room[64], more[96];
-    uint64_t all = 0, free_bytes = 0;
-    ui_storage_now(&all, &free_bytes);
-    ui_size_words(free_bytes, left, sizeof left);
-    snprintf(room, sizeof room, ui_word("%s free"), left);
-    char taken[24];
-    ui_size_words(all, left, sizeof left);
-    ui_size_words(all - free_bytes, taken, sizeof taken);
-    snprintf(more, sizeof more, ui_word("Of %s, %s used"), left, taken);
-    char on_card[40];
-    ui_card_words(on_card, sizeof on_card);
-    if (on_card[0]) snprintf(more, sizeof more, "%s\n%s", ui_word("SD card"), on_card);
-    const int full = all ? LV_CLAMP(1, (int) ((all - free_bytes) * 100 / all), 100) : 0;
-    const foil_wifi_state_t wifi = foil_wifi_state();
-    const bool level = foil_settings.brightness != 0;
+    static const struct {
+        const lv_image_dsc_t *image;
+        const char *name;
+        int16_t x, y;
+    } DISCS[] = {{&foil_icon_sun, "Screen", 88, 29}, {&foil_icon_sound, "Sound", 252, 29}, {&foil_icon_net, "Network", 334, 170},
+                 {&foil_icon_box, "Storage", 252, 311}, {&foil_icon_info, "Device", 88, 311}};
+    void *const to[] = {ACT(A_RING, G_GLASS), ACT(A_RING, G_SOUND), ACT(A_RING, G_NET), ACT(A_GO, S_STORAGE), ACT(A_GO, S_VERSION)};
     foil_update_t upd;
     foil_update_state(&upd);
     ver_checking = upd.checking;
     ver_progress = upd.progress;
-    const char *ver_btn = upd.progress >= 0 ? "Getting" : upd.available ? "Update" : upd.checking ? "Checking" : "OK";
-    const char *ver_about = upd.progress >= 0 ? "It restarts by itself\nwhen it is done"
-                          : upd.error     ? upd.error
-                          : upd.available ? "A new version is ready\nto install"
-                          : upd.checking  ? "Checking the hub for\na new version"
-                          : upd.ready     ? "Already up to date"
-                          : upd.failed    ? upd.why
-                                          : "Check for and install\nupdates";
-    void *ver_act = upd.progress >= 0 ? NULL : upd.available ? ACT(A_OTA_GO, 0) : upd.checking ? NULL : ACT(A_OTA_CHECK, 0);
-    static const char *const WAYS[4] = {"0°", "90°", "180°", "270°"};
-    const ui_ring_item_t items[RING_ITEMS] = {
-        {&foil_icon_paint, "Theme", THEME_NAMES[foil_settings.theme], "Change", "Colours and mood\nof every screen", 0, 0, ACT(A_THEME, 0), NULL, NULL, 0, false},
-        {&foil_icon_sun, "Brightness", level ? "" : "Auto", NULL, "Press the middle\nfor automatic", lit() / 10, 10, ACT(A_BRIGHT, 2), ACT(A_BRIGHT, -1), ACT(A_BRIGHT, 1), 0, false},
-        {&foil_icon_globe, "Language", foil_settings.lang ? "English" : "한국어", "Change", "The words in menus\nand messages", 0, 0, ACT(A_LANG, 0), NULL, NULL, 0, false},
-        {&foil_icon_clock, "Lock screen", ui_face_name(foil_settings.rest_clock ? foil_settings.lock : -1), "Change", "The clock shown\nwhen it wakes", 0, 0, ACT(A_REST, 0), NULL, NULL, 0, false},
-        {&foil_icon_sound, "Sound", "", NULL, foil_settings.effects ? "Effects on\nPress to turn off" : "Effects off\nPress to turn on", foil_settings.volume / 10, 10, ACT(A_EFFECTS, 0), ACT(A_VOLUME, -1), ACT(A_VOLUME, 1), 0, false},
-        {&foil_icon_net, "Wi-Fi", wifi == FOIL_WIFI_UP ? foil_wifi_name() : wifi == FOIL_WIFI_JOINING ? "Connecting" : wifi == FOIL_WIFI_ASLEEP ? "Asleep" : "Off", "Open", "The network it\ngoes online with", 0, 0,
-         ACT(A_GO, S_WIFI), NULL, NULL, 0, false},
-        {&foil_icon_blue, "Bluetooth", ui_blue_word(), "Open", "Sets the clock\nwithout Wi-Fi", 0, 0, ACT(A_GO, S_BLUE), NULL, NULL, 0, false},
-        {&foil_icon_link, "Hub", foil_hub_state() == FOIL_HUB_READY ? "Connected" : "Not connected", "Open", "Your server that\ngames come from", 0, 0, ACT(A_GO, S_HUB), NULL, NULL, 0, false},
-        {&foil_icon_box, "Storage", room, "Details", more, 0, 0, ACT(A_GO, S_STORAGE), NULL, NULL, full, false},
-        {&foil_icon_aim, "Screen", WAYS[foil_settings.turn & 3], NULL, "+ and - turn it\nMiddle for more", foil_settings.turn, 4, ACT(A_GO, S_GLASS), ACT(A_TURN, 3), ACT(A_TURN, 1), 0, false},
-        {&foil_icon_info, "Version", upd.available ? upd.version : FOIL_VERSION, ver_btn, ver_about, 0, 0, ver_act, NULL, NULL, LV_MAX(upd.progress, 0), upd.checking && upd.progress < 0},
-    };
-    for (int i = 0; i < RING_ITEMS; i++) {
-        const bool on = i == ring_at;
-        ui_ring_disc(i, on, items[i].image, on && items[i].action ? items[i].action : ACT(A_RING, i));
+    for (int i = 0; i < 5; i++) {
+        lv_obj_t *b = ui_box(ui.root, DISCS[i].x, DISCS[i].y, 126, 126, ui.T->card, R_PILL);
+        ui_press(b, BUTTER, to[i]);
+        lv_obj_align(ui_icon_duo(b, DISCS[i].image), LV_ALIGN_CENTER, 0, -P(16));
+        lv_obj_align(ui_text(b, DISCS[i].name, &foil_text_20, ui.T->ink), LV_ALIGN_CENTER, 0, P(22));
     }
-    ui_ring_lens(&items[ring_at], wifi == FOIL_WIFI_UP && items[ring_at].action == ACT(A_GO, S_WIFI));
+    lv_obj_t *mid = ui_box(ui.root, 158, 158, 150, 150, ui.T->paper, R_PILL);
+    ui_press(mid, ui.T->line, ACT(A_GO, S_VERSION));
+    lv_obj_align(ui_text(mid, "Settings", &foil_bold_25, ui.T->ink), LV_ALIGN_CENTER, 0, -P(14));
+    const bool newer = upd.available || upd.progress >= 0;
+    char far[16];
+    if (upd.progress >= 0) snprintf(far, sizeof far, "%d%%", upd.progress);
+    lv_obj_align(ui_text(mid, upd.progress >= 0 ? far : upd.available ? "New version" : FOIL_VERSION, &foil_text_20, newer ? BUTTER : ui.T->quiet), LV_ALIGN_CENTER, 0, P(18));
 }
 
-/* What else there is about the glass: the ring has no place left for it. */
-static void glass_screen(void)
+/* A level in a row: less, how much it is now, more. A press on the rest of it does `action`. */
+static void row_step(lv_obj_t *l, const char *title, const char *value, void *less, void *more, void *action)
 {
-    lv_obj_t *l = ui_list("Screen");
-    ui_lead(&foil_icon_bolt);
-    ui_row(l, "Battery number", (const char *const[]) {"20% or less", "Always", "Hidden"}[foil_settings.charge], ACT(A_CHARGE, 0));
-    ui_lead(&foil_icon_aim);
-    ui_row(l, "Touch calibration", "", ACT(A_GO, S_TOUCH));
+    lv_obj_t *r = ui_row(l, title, "", action), *g = ui_group(r, 2);
+    for (int side = 0; side < 2; side++) {
+        if (side) {
+            lv_obj_t *v = ui_text(g, value, &foil_text_20, ui.T->ink);
+            lv_obj_set_width(v, P(50));
+            lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_CENTER, 0);
+        }
+        lv_obj_t *key = ui_box(g, 0, 0, 42, 42, ui.T->paper, R_PILL);
+        ui_press(key, ui.T->line, side ? more : less);
+        lv_obj_set_ext_click_area(key, P(6));
+        lv_obj_center(ui_box(key, 0, 0, 18, 4, ui.T->ink, 2));
+        if (side) lv_obj_center(ui_box(key, 0, 0, 4, 18, ui.T->ink, 2));
+    }
+}
+
+static void group_screen(void)
+{
+    static const char *const NAMES[] = {"Screen", "Sound", "Network"};
+    lv_obj_t *l = ui_list(NAMES[group]);
+    char percent[8];
+    if (group == G_GLASS) {
+        static const char *const WAYS[4] = {"0°", "90°", "180°", "270°"};
+        ui_lead(&foil_icon_paint);
+        ui_row(l, "Theme", THEME_NAMES[foil_settings.theme], ACT(A_THEME, 0));
+        snprintf(percent, sizeof percent, "%d%%", foil_settings.brightness);
+        ui_lead(&foil_icon_sun);
+        row_step(l, "Brightness", foil_settings.brightness ? percent : "Auto", ACT(A_BRIGHT, -1), ACT(A_BRIGHT, 1), ACT(A_BRIGHT, 2));
+        ui_lead(&foil_icon_clock);
+        ui_row(l, "Lock screen", ui_face_name(foil_settings.rest_clock ? foil_settings.lock : -1), ACT(A_REST, 0));
+        ui_lead(&foil_icon_spin);
+        ui_row(l, "Rotate screen", WAYS[foil_settings.turn & 3], ACT(A_TURN, 1));
+    } else if (group == G_SOUND) {
+        snprintf(percent, sizeof percent, "%d%%", foil_settings.volume);
+        ui_lead(&foil_icon_sound);
+        row_step(l, "Volume", percent, ACT(A_VOLUME, -1), ACT(A_VOLUME, 1), NULL);
+        ui_lead(&foil_icon_music);
+        ui_row(l, "Sound effects", foil_settings.effects ? (const char *const[FOIL_TONES]) {"Bell", "Wood", "Water drop", "Game console", "Music box"}[foil_settings.tone] : "Off",
+               ACT(A_EFFECTS, 1));
+    } else {
+        const foil_wifi_state_t wifi = foil_wifi_state();
+        ui_lead(&foil_icon_net);
+        ui_as_is(wifi == FOIL_WIFI_UP);
+        ui_row(l, "Wi-Fi", wifi == FOIL_WIFI_UP ? foil_wifi_name() : wifi == FOIL_WIFI_JOINING ? "Connecting" : wifi == FOIL_WIFI_ASLEEP ? "Asleep" : "Off", ACT(A_GO, S_WIFI));
+        ui_as_is(-(wifi == FOIL_WIFI_UP));
+        ui_lead(&foil_icon_blue);
+        ui_row(l, "Bluetooth", ui_blue_word(), ACT(A_GO, S_BLUE));
+        ui_lead(&foil_icon_link);
+        ui_row(l, "Hub", foil_hub_state() == FOIL_HUB_READY ? "Connected" : "Not connected", ACT(A_GO, S_HUB));
+    }
 }
 
 static void settings(void)
@@ -927,9 +938,7 @@ static void version_screen(void)
                               busy ? NULL : u.available ? "Update" : "Check for updates", ACT(u.available ? A_OTA_GO : A_OTA_CHECK, 0), u.progress);
     }
 #endif
-    lv_obj_t *l = ui_list("Version");
-    ui_lead(&foil_icon_info);
-    ui_row(l, "Current version", FOIL_VERSION_WORDS, NULL);
+    lv_obj_t *l = ui_list("Device");
     if (u.progress >= 0) {
         char sub[16];
         snprintf(sub, sizeof sub, "%d%%", u.progress);
@@ -941,10 +950,18 @@ static void version_screen(void)
         ui_lead(&foil_icon_down);
         ui_row(l, "Update", sub, ACT(A_OTA_GO, 0));
     } else {
-        const char *st = u.checking ? "Checking" : u.ready ? "Up to date" : u.failed ? "Check failed" : foil_hub_state() == FOIL_HUB_READY ? "" : "Hub offline";
+        const char *st = u.checking ? "Checking" : u.ready ? "Up to date" : u.failed ? "Check failed" : FOIL_VERSION;
         ui_lead(&foil_icon_again);
-        ui_row(l, "Check for updates", st, u.checking ? NULL : ACT(A_OTA_CHECK, 0));
+        ui_row(l, "Updates", st, u.checking ? NULL : ACT(A_OTA_CHECK, 0));
     }
+    const char *why = u.progress >= 0 || u.checking ? NULL : u.error ? u.error : u.failed ? u.why : NULL;
+    if (why) lv_obj_set_style_text_align(ui_text(l, why, &foil_text_20, ui.T->quiet), LV_TEXT_ALIGN_CENTER, 0);
+    ui_lead(&foil_icon_globe);
+    ui_row(l, "Language", foil_settings.lang ? "English" : "한국어", ACT(A_LANG, 0));
+    ui_lead(&foil_icon_bolt);
+    ui_row(l, "Battery number", (const char *const[]) {"20% or less", "Always", "Hidden"}[foil_settings.charge], ACT(A_CHARGE, 0));
+    ui_lead(&foil_icon_aim);
+    ui_row(l, "Touch calibration", "", ACT(A_GO, S_TOUCH));
 }
 
 static uint32_t passing_until; /* a message that goes by itself: when, or 0 */
@@ -1116,7 +1133,7 @@ static void build(screen_t s)
     static const theme_t WIDE_DARK = {0x121216, 0x222228, 0xececf0, 0xa0a0aa, 0x383840, 0xececf0, 0x121216, 0x5ccc94};
     static const theme_t WIDE_LIGHT = {0xf2f1ee, 0xffffff, 0x16161a, 0x55555e, 0xe2e0da, 0x16161a, 0xffffff, 0x14633f};
     if (ui_wide() && foil_settings.theme < 2) ui.T = foil_settings.theme ? &WIDE_DARK : &WIDE_LIGHT;
-    if (s != S_CLOCK && s != S_NONE) choosing = false;
+    if (s != S_CLOCK && s != S_NONE) chosen();
     if (now == S_CLOCK && s != S_CLOCK && resting) {
         resting = false;
         port_brightness(lit());
@@ -1157,7 +1174,8 @@ static void build(screen_t s)
         break;
     case S_SAVES: saves(); break;
     case S_SET: settings(); break;
-    case S_CLOCK: ui_face_screen(resting, choosing, choosing ? ACT(A_GO, S_SET) : ACT(A_LOCK, 0)); break;
+    case S_GROUP: group_screen(); break;
+    case S_CLOCK: ui_face_screen(resting, choosing, choosing ? ACT(A_GO, ui_wide() ? S_SET : S_GROUP) : ACT(A_LOCK, 0)); break;
     case S_STORAGE: ui_storage_screen(); break;
     case S_PLACE: ui_place_screen(); break;
     case S_PICKS: ui_picks_screen(); break;
@@ -1172,12 +1190,11 @@ static void build(screen_t s)
     case S_BLUE: ui_blue_screen(); break;
 #endif
     case S_VERSION: version_screen(); break;
-    case S_GLASS: glass_screen(); break;
     case S_TOUCH: ui_touch_screen(); break;
     default: message_screen(); break;
     }
     switch (s) {
-    case S_HOME: case S_STORE: case S_SAVES: case S_SET: case S_STORAGE: case S_PLACE: case S_PICKS: case S_CLEAN: case S_WIFI: case S_SPOTS: case S_SPOT: case S_HUB: case S_BLUE: case S_VERSION: case S_GLASS: case S_MESSAGE: case S_APPS: {
+    case S_HOME: case S_STORE: case S_SAVES: case S_SET: case S_GROUP: case S_STORAGE: case S_PLACE: case S_PICKS: case S_CLEAN: case S_WIFI: case S_SPOTS: case S_SPOT: case S_HUB: case S_BLUE: case S_VERSION: case S_MESSAGE: case S_APPS: {
         if (!(s == S_MESSAGE && (installing || passing_until))) back_tab(s);
         break;
     }
@@ -1506,8 +1523,8 @@ void ui_do(void *action)
         else ui_again();
         break;
     case A_RING:
-        ring_at = n;
-        ui_again();
+        group = n;
+        go(S_GROUP, LV_SCREEN_LOAD_ANIM_FADE_IN);
         break;
     case A_THEME: foil_settings.theme = n ? (n - 1) % FOIL_THEMES : (foil_settings.theme + 1) % FOIL_THEMES; goto changed;
     case A_PAD:
@@ -1545,7 +1562,7 @@ void ui_do(void *action)
 #endif
         /* Chosen by looking: the lock screens themselves, one after another. */
         choosing = true;
-        lock_back = S_SET;
+        lock_back = ui_wide() ? S_SET : S_GROUP;
         arrive = LV_SCREEN_LOAD_ANIM_FADE_IN;
         wanted = S_CLOCK;
         break;
@@ -1583,6 +1600,7 @@ void ui_do(void *action)
         /* The lens: a step down, a step up, or (2) hand it back to the hour of day. The row
            on the tablet still walks through the levels. */
         if (n == 2) foil_settings.brightness = foil_settings.brightness ? 0 : lit();
+        else if (n < 0 && !ui_wide() && foil_settings.brightness == 10) foil_settings.brightness = 0; /* automatic is the step under the last */
         else if (n) foil_settings.brightness = clamp(lit() / 10 * 10 + n * 10, 10, 100);
         else foil_settings.brightness = foil_settings.brightness >= 100 ? 0 : foil_settings.brightness + 25;
         port_brightness(lit());
@@ -1655,7 +1673,7 @@ static void nap(void)
     /* Waking comes up on the lock screen, and a touch there goes on to where one was. */
     if (has_lock()) {
         if (back != S_CLOCK) lock_back = back;
-        choosing = false;
+        chosen();
         back = S_CLOCK;
     } else if (back == S_CLOCK && resting) {
         back = S_MENU;
@@ -1723,7 +1741,7 @@ static screen_t behind(screen_t s)
     switch (s) {
     case S_HOME: return S_MENU;
     case S_STORE: case S_SAVES: case S_SET: return S_MENU;
-    case S_STORAGE: case S_WIFI: case S_HUB: case S_BLUE: case S_VERSION: case S_GLASS: case S_TOUCH: return S_SET;
+    case S_STORAGE: case S_WIFI: case S_HUB: case S_BLUE: case S_VERSION: case S_TOUCH: case S_GROUP: return S_SET;
     case S_PICKS: case S_CLEAN: return S_STORAGE;
     case S_SPOTS: return S_WIFI;
     case S_SPOT: return S_SPOTS;

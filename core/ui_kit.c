@@ -229,7 +229,7 @@ lv_obj_t *ui_icon_duo(lv_obj_t *parent, const lv_image_dsc_t *image)
     static const lv_image_dsc_t *const SPOTS[][2] = {
         DUO(music), DUO(home), DUO(chat), DUO(grid), DUO(games), DUO(media), DUO(slide), DUO(apps), DUO(timer), DUO(tomato), DUO(count), DUO(watch), DUO(light), DUO(term), DUO(calc),
         DUO(note), DUO(wave), DUO(todo), DUO(cal), DUO(alarm), DUO(world), DUO(dice),
-        DUO(paint), DUO(sun), DUO(globe), DUO(clock), DUO(pad), DUO(sound), DUO(net), DUO(link), DUO(blue), DUO(box), DUO(aim), DUO(info),
+        DUO(paint), DUO(sun), DUO(globe), DUO(clock), DUO(pad), DUO(sound), DUO(net), DUO(link), DUO(blue), DUO(box), DUO(aim), DUO(spin), DUO(info),
         DUO(sky), DUO(cat_chat), DUO(cat_grid), DUO(cat_games), DUO(cat_slide), DUO(cat_apps),
         DUO(radar_chat), DUO(radar_grid), DUO(radar_games), DUO(radar_slide), DUO(radar_apps),
     };
@@ -691,9 +691,15 @@ bool ui_tile_art(lv_obj_t *tile, const char *key)
 
 static port_charge_t battery_shown; /* what the last one drawn said of the charger */
 static int battery_number;
+static lv_obj_t *battery_up; /* the one on the screen now; a screen without one has nothing to go stale */
+static void battery_gone(lv_event_t *e)
+{
+    if (lv_event_get_target(e) == battery_up) battery_up = NULL;
+}
 bool ui_battery_stale(void)
 {
     bool charging = false;
+    if (!battery_up) return false;
     return ui_charge() != battery_shown || ui_battery_now(&charging) != battery_number;
 }
 
@@ -708,7 +714,10 @@ lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t colo
     lv_obj_set_style_border_color(body, C(color), 0);
     const int room = P(34) - 8, wide = percent <= 0 ? 0 : room * (percent > 100 ? 100 : percent) / 100;
     battery_number = percent;
-    const port_charge_t is = battery_shown = charging ? ui_charge() : PORT_CHARGE_NONE;
+    battery_shown = ui_charge();
+    battery_up = g;
+    lv_obj_add_event_cb(g, battery_gone, LV_EVENT_DELETE, NULL);
+    const port_charge_t is = charging ? battery_shown : PORT_CHARGE_NONE;
     const bool paused = is == PORT_CHARGE_PAUSED;
     lv_obj_t *fill = ui_box(body, 0, 0, 1, 1, charging && !paused ? COMING : percent <= 15 ? ALERT : percent <= 30 ? LOW : color, 3);
     lv_obj_set_pos(fill, 2, 2);
