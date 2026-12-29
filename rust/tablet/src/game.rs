@@ -96,10 +96,12 @@ fn draw_left(g: &foil_game_t, about: &foil_about_t) {
     } else {
         (EDGE + PAD + 4, COVER_Y + COVER + 14, FACT_TALL, COVER - 8)
     };
+    // As far in as the longest of the names, whatever the language.
+    let named = facts.iter().filter(|f| f.2).map(|f| unsafe { ui_text_width(word(f.0).as_ptr(), plain()) }).max().unwrap_or(0).max(64) + 12;
     for (i, (name, value, _)) in (0..).zip(facts.iter().filter(|f| f.2)) {
         let y = top + i * step;
         root.text(name, plain(), t.quiet).pos(x, y);
-        root.own_line(*value, plain(), t.ink, x + 76, y, room - 76); // the hub's words, or ours already said
+        root.own_line(*value, plain(), t.ink, x + named, y, room - named); // the hub's words, or ours already said
     }
 }
 
