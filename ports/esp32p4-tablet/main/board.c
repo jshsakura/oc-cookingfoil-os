@@ -14,6 +14,7 @@
 
 #include "app.h"
 #include "cell.h"
+#include "engine.h"
 
 #include <assert.h>
 #include <stdatomic.h>
@@ -342,13 +343,18 @@ void port_game_present(const uint16_t *fb)
     /* While its screen still opens the game runs unseen, and is drawn whole after that. */
     if (window.zoom && reveal_is_still()) {
         const int w = window.src_w;
+        const foil_rows_t *told = window.stale || window.src_h > FOIL_ROWS_MAX ? NULL : foil_engine_rows;
         int from = 0, to = 0; /* rows written and not yet handed over */
         for (int r = 0; r < window.src_h; r++) {
             const uint16_t *new = fb + (size_t) r * w;
             uint16_t *old = shown + (size_t) r * w;
             int left = 0, right = w;
             if (!window.stale) {
-                if (memcmp(old, new, (size_t) w * 2) == 0) continue;
+                if (told) {
+                    left = told->from[r], right = told->to[r];
+                    if (left >= right) continue;
+                }
+                if (memcmp(old + left, new + left, (size_t) (right - left) * 2) == 0) continue;
                 while (old[left] == new[left]) left++;
                 while (old[right - 1] == new[right - 1]) right--;
             }

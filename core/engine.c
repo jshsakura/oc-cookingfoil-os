@@ -24,6 +24,7 @@ static const foil_engine_t *const engines[] = {
 #endif
 #endif
 };
+const foil_rows_t *foil_engine_rows;
 static char error_text[160];
 
 const char *foil_engine_error(void) { return error_text; }

@@ -72,7 +72,7 @@ typedef struct {
     uint32_t kept_size;
     bool kept_dirty;
     uint32_t ticks;
-    bool drew;
+    bool drew, marked; /* something is new; the rows of this clip are told already */
     bool moved;        /* its place is another size than when it last heard */
     bool is_card;      /* a card on the home: no sounds, nothing written to the disk */
     bool done;         /* it said so */
@@ -147,29 +147,49 @@ static bool open_pack(app_t *a, const char *path)
 
 /* --------------------------------------------------------- what a program may call */
 
-static void n_clip(wasm_exec_env_t e, int x, int y, int w, int h) { app_t *a = of(e); foil_canvas_clip(&a->canvas, x, y, w, h); }
+/* The rows of the picture on the glass that were drawn on, as far as the clip goes. The round board sends its picture
+ * in another way and has no internal memory to give for them. */
+#if defined FOIL_TABLET || !defined ESP_PLATFORM
+#define TELLS_ROWS 1
+static foil_rows_t rows;
+#endif
+static void drawing(app_t *a)
+{
+    a->drew = true;
+#ifdef TELLS_ROWS
+    if (a->marked || a->is_card) return;
+    a->marked = true;
+    const foil_canvas_t *c = &a->canvas;
+    if (c->x0 >= c->x1) return;
+    for (int y = c->y0; y < c->y1 && y < FOIL_ROWS_MAX; y++) {
+        if (c->x0 < rows.from[y]) rows.from[y] = (uint16_t) c->x0;
+        if (c->x1 > rows.to[y]) rows.to[y] = (uint16_t) c->x1;
+    }
+#endif
+}
+static void n_clip(wasm_exec_env_t e, int x, int y, int w, int h) { app_t *a = of(e); a->marked = false; foil_canvas_clip(&a->canvas, x, y, w, h); }
 static void n_box(wasm_exec_env_t e, int x, int y, int w, int h, int r, int color, int alpha)
 {
     app_t *a = of(e);
-    a->drew = true;
+    drawing(a);
     foil_canvas_box(&a->canvas, x, y, w, h, r, (uint16_t) color, alpha);
 }
 static void n_frame(wasm_exec_env_t e, int x, int y, int w, int h, int r, int t, int color)
 {
     app_t *a = of(e);
-    a->drew = true;
+    drawing(a);
     foil_canvas_frame(&a->canvas, x, y, w, h, r, t, (uint16_t) color);
 }
 static void n_triangle(wasm_exec_env_t e, int x0, int y0, int x1, int y1, int x2, int y2, int color)
 {
     app_t *a = of(e);
-    a->drew = true;
+    drawing(a);
     foil_canvas_triangle(&a->canvas, x0, y0, x1, y1, x2, y2, (uint16_t) color);
 }
 static void n_line(wasm_exec_env_t e, int x0, int y0, int x1, int y1, int t, int color)
 {
     app_t *a = of(e);
-    a->drew = true;
+    drawing(a);
     foil_canvas_line(&a->canvas, x0, y0, x1, y1, t, (uint16_t) color);
 }
 
@@ -206,7 +226,7 @@ static int n_picture_size(wasm_exec_env_t e, int h)
 static void n_picture(wasm_exec_env_t e, int h, int frame, int x, int y, int scale, int flip, int tint)
 {
     app_t *a = of(e);
-    a->drew = true;
+    drawing(a);
     foil_canvas_picture(&a->canvas, picture(a, h), frame, x, y, scale, flip != 0, tint);
 }
 
@@ -227,7 +247,7 @@ static int n_letters_width(wasm_exec_env_t e, int h, const char *text, int scale
 static void n_text(wasm_exec_env_t e, int h, const char *text, int x, int y, int scale, int color)
 {
     app_t *a = of(e);
-    a->drew = true;
+    drawing(a);
     foil_canvas_text(&a->canvas, font(a, h), text, x, y, scale, (uint16_t) color);
 }
 
@@ -560,7 +580,7 @@ static bool begin(app_t *a, const char *path)
 
 /* ------------------------------------------------------------------------ the glass */
 
-static void app_close(void) { shut(&front); }
+static void app_close(void) { shut(&front), foil_engine_rows = NULL; }
 
 static bool fail(void)
 {
@@ -603,12 +623,19 @@ static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
     if (a->moved && !run(a, a->f_resized)) return fail(), -1;
     a->moved = false;
     if (!run(a, a->f_update)) return fail(), -1;
-    a->drew = false;
+    a->drew = a->marked = false;
+    foil_engine_rows = NULL;
     if (fb) {
+#ifdef TELLS_ROWS
+        memset(rows.from, 0xff, sizeof rows.from), memset(rows.to, 0, sizeof rows.to);
+#endif
         a->canvas = (foil_canvas_t){fb, a->slot.width, a->slot.height, 0, 0, a->slot.width, a->slot.height};
         const bool good = run(a, a->f_draw);
         a->canvas.px = NULL;
         if (!good) return fail(), -1;
+#ifdef TELLS_ROWS
+        foil_engine_rows = a->slot.height <= FOIL_ROWS_MAX ? &rows : NULL;
+#endif
     }
     if (a->kept_dirty && a->ticks % KEEP_EVERY == 0) app_store(false);
     /* 32000 / 30 is not whole. */

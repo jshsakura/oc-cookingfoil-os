@@ -107,6 +107,13 @@ void *foil_wasm_malloc(unsigned size);
 void *foil_wasm_realloc(void *p, unsigned size);
 void foil_wasm_free(void *p);
 
+/* Where the picture that frame() just drew may differ from the one before: for each row the first place and the
+ * one after the last, nothing when that is not more. NULL: anywhere. Whoever sends the picture out need not look
+ * at the rest. Of the game's thread alone. */
+#define FOIL_ROWS_MAX 1024
+typedef struct { uint16_t from[FOIL_ROWS_MAX], to[FOIL_ROWS_MAX]; } foil_rows_t;
+extern const foil_rows_t *foil_engine_rows;
+
 extern const foil_engine_t foil_engine_gb;
 extern const foil_engine_t foil_engine_w4;
 extern const foil_engine_t foil_engine_nes;

@@ -269,7 +269,7 @@ static void finish_command(int new_state)
 static void *run(void *unused)
 {
     (void) unused;
-    int skipped = 0, frames = 0, drawn = 0, still = STILL_MAX;
+    int skipped = 0, frames = 0, drawn = 0, still = STILL_MAX, parts = 0;
     int64_t due = 0, second = 0, work = 0, engine_work = 0;
 
     for (;;) {
@@ -360,11 +360,15 @@ static void *run(void *unused)
         if (draw) {
             /* Looking through a picture for what changed costs time and battery, so one the engine
              * left alone is only sent now and then: the interface may have drawn over it. */
-            if (!engine->changed || engine->changed() || still >= STILL_MAX) {
+            const bool new = !engine->changed || engine->changed();
+            if (new || still >= STILL_MAX) {
+                /* What is stamped on it here the engine does not know of, so once a second all of it is looked through. */
+                if (!new || !engine->fit || still >= STILL_MAX || ++parts >= 30) foil_engine_rows = NULL, parts = 0;
                 if (layout.glass) foil_glass_stamp(picture, engine->width, engine->height, pressed, turned);
                 if (layout.bare) foil_glass_battery(picture, engine->width, engine->height, engine->fit != NULL);
                 if (engine->fit) foil_glass_key(picture, engine->width);
                 port_game_present(picture);
+                foil_engine_rows = NULL;
                 if (engine->fit) foil_glass_key_lift(picture, engine->width);
                 if (layout.bare) foil_glass_battery_lift(picture, engine->width);
                 if (layout.glass) foil_glass_lift(picture, engine->width);
