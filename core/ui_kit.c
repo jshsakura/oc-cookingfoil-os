@@ -689,11 +689,10 @@ bool ui_tile_art(lv_obj_t *tile, const char *key)
     return true;
 }
 
-static bool battery_shown; /* the last one drawn said it was charging */
+static port_charge_t battery_shown; /* what the last one drawn said of the charger */
 bool ui_battery_stale(void)
 {
-    bool charging = false;
-    return ui_battery_now(&charging) >= 0 && charging != battery_shown;
+    return ui_charge() != battery_shown;
 }
 
 static void breathe(void *fill, int32_t opa) { lv_obj_set_style_bg_opa(fill, (lv_opa_t) opa, 0); }
@@ -706,14 +705,21 @@ lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t colo
     lv_obj_set_style_border_width(body, 2, 0);
     lv_obj_set_style_border_color(body, C(color), 0);
     const int room = P(34) - 8, wide = percent <= 0 ? 0 : room * (percent > 100 ? 100 : percent) / 100;
-    battery_shown = charging;
-    lv_obj_t *fill = ui_box(body, 0, 0, 1, 1, charging ? COMING : percent <= 15 ? ALERT : percent <= 30 ? LOW : color, 3);
+    const port_charge_t is = battery_shown = charging ? ui_charge() : PORT_CHARGE_NONE;
+    const bool paused = is == PORT_CHARGE_PAUSED;
+    lv_obj_t *fill = ui_box(body, 0, 0, 1, 1, charging && !paused ? COMING : percent <= 15 ? ALERT : percent <= 30 ? LOW : color, 3);
     lv_obj_set_pos(fill, 2, 2);
     lv_obj_set_size(fill, wide < 4 ? 4 : wide, P(18) - 8);
     ui_box(g, 0, 0, 3, 8, color, 2);
     /* The bolt stands beside the battery, where it can be read at any level, and the level breathes. */
-    if (charging) ui_icon(g, &foil_icon_bolt, COMING);
-    if (charging && percent < 100 && !ui_frozen() && ui_now() != S_PLAY) {
+    if (charging && !paused) ui_icon(g, &foil_icon_bolt, COMING);
+    if (paused) {
+        /* Two bars where the bolt would be: the cable is in and nothing comes. */
+        lv_obj_t *bars = ui_box(g, 0, 0, 14, 14, 0, 0);
+        lv_obj_set_style_bg_opa(bars, LV_OPA_TRANSP, 0);
+        for (int i = 0; i < 2; i++) ui_box(bars, 2 + i * 6, 1, 4, 12, LOW, 2);
+    }
+    if (is == PORT_CHARGE_GOING && percent < 100 && !ui_frozen() && ui_now() != S_PLAY) {
         lv_anim_t a;
         lv_anim_init(&a);
         lv_anim_set_var(&a, fill);

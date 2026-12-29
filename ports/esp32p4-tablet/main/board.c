@@ -971,6 +971,11 @@ int port_battery(bool *charging)
     if (charging) *charging = there && foil_cell_charging(&cell);
     return there ? foil_cell_percent(cell.mv) : -1;
 }
+port_charge_t port_charge(void)
+{
+    bool charging = false;
+    return port_battery(&charging) >= 0 && charging ? PORT_CHARGE_GOING : PORT_CHARGE_NONE;
+}
 bool port_external_power(void) { return true; }
 
 static int64_t wake_at;

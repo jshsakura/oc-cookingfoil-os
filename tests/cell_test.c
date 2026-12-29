@@ -33,6 +33,20 @@ int main(void)
         CHECK(now >= was && now >= 0 && now <= 100, "more volts, never less charge");
         was = now;
     }
+    CHECK(foil_axp_charge(0x08, 0x35) == PORT_CHARGE_NONE, "no cable");
+    CHECK(foil_axp_charge(0x28, 0x32) == PORT_CHARGE_GOING, "steady current into the battery");
+    CHECK(foil_axp_charge(0x28, 0x14) == PORT_CHARGE_FULL, "done");
+    CHECK(foil_axp_charge(0x28, 0x15) == PORT_CHARGE_PAUSED, "the charger stands still");
+    CHECK(foil_axp_charge(0x28, 0x52) == PORT_CHARGE_PAUSED, "drained with the cable in");
+    foil_charge_t g = {0};
+    foil_charge_saw(&g, PORT_CHARGE_PAUSED);
+    CHECK(g.is == PORT_CHARGE_GOING, "just plugged in it gets a moment");
+    for (int i = 0; i < 3; i++) foil_charge_saw(&g, PORT_CHARGE_PAUSED);
+    CHECK(g.is == PORT_CHARGE_PAUSED, "then it is told");
+    for (int i = 0; i < 9; i++) foil_charge_saw(&g, i % 3 ? PORT_CHARGE_GOING : PORT_CHARGE_PAUSED);
+    CHECK(g.is == PORT_CHARGE_PAUSED, "wavering changes nothing");
+    foil_charge_saw(&g, PORT_CHARGE_NONE);
+    CHECK(g.is == PORT_CHARGE_NONE, "pulled out it shows at once");
     printf("cell: %d wrong\n", failures);
     return failures != 0;
 }

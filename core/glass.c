@@ -41,7 +41,7 @@ static struct {
 #define BATTERY_H 18
 #define BATTERY_TOP 20
 static _Atomic int charge_percent = -1;
-static _Atomic bool charge_coming;
+static _Atomic bool charge_coming, charge_paused;
 static uint16_t *battery_under;
 static bool battery_on, battery_dark;
 static int battery_x, battery_y;
@@ -198,10 +198,11 @@ void foil_glass_lift(uint16_t *fb, int w)
     }
 }
 
-void foil_glass_charge(int percent, bool charging)
+void foil_glass_charge(int percent, bool charging, bool paused)
 {
     charge_percent = percent;
     charge_coming = charging;
+    charge_paused = paused;
 }
 
 /* How far a point lies outside a box with round corners; negative inside. */
@@ -225,7 +226,7 @@ void foil_glass_battery(uint16_t *fb, int w, int h, bool corner)
     /* With the key in the corner it stands beside that: under it, or after it on a glass that stands. */
     const int x0 = !corner ? (w - (charge_coming ? BATTERY_W : 39)) / 2 : w > h ? FOIL_KEY_AT + 4 : FOIL_KEY_ROOM + 4;
     const int y0 = !corner ? BATTERY_TOP : w > h ? FOIL_KEY_AT + FOIL_KEY_SIDE + 10 : FOIL_KEY_AT + 17;
-    const bool coming = charge_coming;
+    const bool coming = charge_coming, paused = charge_paused;
     battery_on = false;
     if (percent < 0 || w < 200 || h < 200) return;
     if (!battery_under && !(battery_under = foil_big_alloc(BATTERY_W * BATTERY_H * 2))) return;
@@ -239,7 +240,7 @@ void foil_glass_battery(uint16_t *fb, int w, int h, bool corner)
     if (light > 125) battery_dark = true;
     else if (light < 95) battery_dark = false;
     const uint32_t ink = battery_dark ? 0x4a4650 : 0xf2f0ec;
-    const uint32_t fill = coming ? 0x43c46f : percent <= 15 ? 0xd9534f : percent <= 30 ? 0xff7a1a : ink;
+    const uint32_t fill = coming && !paused ? 0x43c46f : percent <= 15 ? 0xd9534f : percent <= 30 ? 0xff7a1a : ink;
     const int wide = 26 * (percent > 100 ? 100 : percent) / 100, full = wide < 4 ? 4 : wide;
     for (int y = 0; y < BATTERY_H; y++) {
         uint16_t *row = fb + (y0 + y) * w + x0;
@@ -250,7 +251,10 @@ void foil_glass_battery(uint16_t *fb, int w, int h, bool corner)
             const int line = covered(.5f - fminf(rim, nub)), level_in = covered(.5f - in);
             if (level_in) row[x] = mix(row[x], fill, level_in * 220 / 255);
             if (line) row[x] = mix(row[x], ink, line * 200 / 255);
-            if (coming) {
+            if (coming && paused) {
+                const int bar = covered(.5f - off_box(fabsf(fx - 46) - 3, fy, 2, 6, 2));
+                if (bar) row[x] = mix(row[x], 0xff7a1a, bar);
+            } else if (coming) {
                 const float bx = fx - 46, by = fy;
                 const float a = off_line(bx, by, 2, -5, -3, 1), b = off_line(bx, by, -3, 1, 3, -1), c = off_line(bx, by, 3, -1, -2, 5);
                 const int bolt = covered(1.4f - fminf(a, fminf(b, c)));

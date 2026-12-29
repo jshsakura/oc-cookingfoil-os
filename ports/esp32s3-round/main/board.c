@@ -41,6 +41,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "cell.h"
 #include "come.h"
 #include "engine.h"
 #include "port.h"
@@ -140,23 +141,23 @@ static void power_start(void)
     clock_load();
 }
 
+static foil_charge_t charge;
 int port_battery(bool *charging)
 {
     static int64_t read_at;
     static int percent = -1;
-    static bool on_charge;
     const int64_t now = esp_timer_get_time();
     if (!read_at || now - read_at > 2000000) {
         const uint8_t status1 = axp_read(AXP_STATUS1);
         percent = (status1 & 0x08) ? axp_read(AXP_PERCENT) : -1;
         if (percent > 100) percent = 100;
-        /* The cable is what counts. Near full, or too warm, the chip rests and calls that "not charging" with the cable in. */
-        on_charge = (status1 & 0x20) != 0;
+        foil_charge_saw(&charge, foil_axp_charge(status1, axp_read(AXP_STATUS2)));
         read_at = now;
     }
-    if (charging) *charging = on_charge;
+    if (charging) *charging = charge.is != PORT_CHARGE_NONE;
     return percent;
 }
+port_charge_t port_charge(void) { return charge.is; }
 
 /* What the power chip says, as it says it: status 1 in the high byte, status 2 in the low one. */
 int board_power_raw(void) { return axp_read(AXP_STATUS1) << 8 | axp_read(AXP_STATUS2); }

@@ -215,7 +215,9 @@ void port_mic_close(void)
     if (mic) fclose(mic);
     mic = NULL;
 }
-int port_battery(bool *charging) { *charging = false; return 82; }
+static int charge; /* a port_charge_t, set by `charge N` */
+int port_battery(bool *charging) { *charging = charge != PORT_CHARGE_NONE; return 82; }
+port_charge_t port_charge(void) { return (port_charge_t) charge; }
 bool port_external_power(void) { return true; }
 void port_clock_set(int64_t seconds) { (void) seconds; }
 static int64_t clock_came;
@@ -396,6 +398,7 @@ static int follow_commands(void)
         else if (sscanf(line, "busy %d %d", &x, &y) == 2) tap_busy(x, y);
         else if (sscanf(line, "down %d %d", &x, &y) == 2) touch(x, y, true);
         else if (sscanf(line, "freeze %d %d %d %d", &x, &y, &battery, &charging) == 4) foil_ui_freeze(x, y, battery, charging != 0);
+        else if (sscanf(line, "charge %d", &x) == 1) charge = x;
         else if (sscanf(line, "go %d", &x) == 1) ui_go((screen_t) x);
         else if (sscanf(line, "wait %d", &x) == 1) run(x);
         else if (!strcmp(line, "pad")) printf("pad %03x\n", (unsigned) foil_play_pressed()); /* the FOIL_PAD_* the game was last given */
