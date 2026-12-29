@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>업데이트 노트 · CookingFoil OS</title>
+<meta name="description" content="CookingFoil OS의 버전마다 바뀐 점입니다.">
+<meta name="theme-color" content="#16161a">
+<link rel="icon" type="image/png" href="favicon.png?v=3">
+<style>
+  :root { color-scheme: dark; --ground: #16161a; --card: #202026; --line: #3a3a42; --ink: #f2f1ee; --soft: #a9a8a3; --round: #ffc23d; --tablet: #7cc4ff; }
+  * { box-sizing: border-box; min-width: 0; }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink); word-break: keep-all; overflow-wrap: anywhere;
+    font: 16px/1.6 Pretendard, system-ui, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  }
+  svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .page { max-width: 860px; margin: 0 auto; padding: calc(10px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 80px max(16px, env(safe-area-inset-left)); }
+  .back { display: inline-flex; align-items: center; gap: 6px; height: 44px; color: var(--soft); text-decoration: none; font-size: 15px; }
+  .back svg { width: 18px; height: 18px; }
+  .back:hover { color: var(--ink); }
+  header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 24px; padding: 18px 0 26px; }
+  h1 { margin: 0; font-size: clamp(32px, 7vw, 48px); line-height: 1.12; letter-spacing: -0.02em; }
+  header p { margin: 10px 0 0; color: var(--soft); }
+  header > svg { width: clamp(120px, 26vw, 230px); height: auto; stroke-width: 3; }
+
+  /* Which device: the choice stays in sight while the line goes by. */
+  .pick { position: sticky; top: 0; z-index: 3; display: flex; gap: 8px; margin: 0 -16px; padding: 10px 16px; background: var(--ground); }
+  .pick button {
+    display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px;
+    background: var(--card); color: var(--soft); font: inherit; font-size: 15px; cursor: pointer;
+  }
+  .pick svg { width: 19px; height: 19px; }
+  .pick button[aria-pressed="true"] { background: var(--ink); color: #16161a; font-weight: 600; }
+  :focus-visible { outline: 2px solid var(--round); outline-offset: 2px; }
+
+  h2 { margin: 30px 0 14px; padding-left: 64px; font-size: 15px; font-weight: 600; color: var(--soft); }
+  ol { position: relative; margin: 0; padding: 0; list-style: none; }
+  ol::before { content: ''; position: absolute; top: 24px; bottom: 24px; left: 23px; width: 2px; background: var(--line); }
+  li.v { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 16px; padding-bottom: 16px; }
+  li.v[hidden] { display: none; }
+  .dot { position: relative; display: grid; place-items: center; align-content: center; width: 48px; height: 48px; border-radius: 50%; background: var(--card); box-shadow: 0 0 0 6px var(--ground), inset 0 0 0 2px currentColor; }
+  .dot svg { width: 22px; height: 22px; }
+  .round { color: var(--round); }
+  .tablet { color: var(--tablet); }
+  /* Both: one ring in the two colours, and both signs in it. */
+  .dot.both { background: linear-gradient(var(--card), var(--card)) padding-box, linear-gradient(90deg, var(--round) 50%, var(--tablet) 50%) border-box; border: 2px solid transparent; box-shadow: 0 0 0 6px var(--ground); grid-auto-flow: column; gap: 3px; }
+  .dot.both svg { width: 16px; height: 16px; }
+  article { padding: 13px 20px 16px; border-radius: 18px; background: var(--card); }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  .top b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .who { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; }
+  .who svg { width: 16px; height: 16px; }
+  .who.both { color: var(--soft); }
+  .who.both svg:first-child { color: var(--round); }
+  .who.both svg:nth-child(2) { color: var(--tablet); }
+  .new { margin-left: auto; padding: 1px 11px; border-radius: 12px; background: var(--round); color: #16161a; font-size: 13px; font-weight: 700; }
+  h3 { margin: 3px 0 6px; font-size: 20px; line-height: 1.35; }
+  article ul { margin: 0; padding: 0; list-style: none; color: #cfcec9; }
+  article ul li { position: relative; padding: 2px 0 2px 26px; }
+  article ul li::before { content: ''; position: absolute; left: 7px; top: 13px; width: 5px; height: 5px; border-radius: 50%; background: #6d6c70; }
+  article ul li.one::before { display: none; }
+  article ul li > svg { position: absolute; left: 1px; top: 7px; width: 16px; height: 16px; }
+  .text { color: #cfcec9; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  li.v.first article { background: #2a2a31; box-shadow: inset 0 0 0 1px #4a4a54; padding-block: 18px 20px; }
+  li.v.first h3 { font-size: 25px; }
+  @media (max-width: 560px) {
+    header { gap: 12px; }
+    header > svg { width: 104px; }
+    li.v { grid-template-columns: 40px minmax(0, 1fr); gap: 10px; }
+    .dot { width: 40px; height: 40px; }
+    .dot svg { width: 19px; height: 19px; }
+    .dot.both svg { width: 13px; height: 13px; }
+    ol::before { left: 19px; }
+    h2 { padding-left: 50px; }
+    article { padding: 11px 15px 14px; border-radius: 16px; }
+    .pick button { padding: 0 14px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <a class="back" href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>체험하기</a>
+  <header>
+    <div><h1>업데이트 노트</h1><p id="now">버전마다 바뀐 점입니다.</p></div>
+    <!-- The two devices, the round one in front. -->
+    <svg viewBox="0 0 230 130" aria-hidden="true">
+      <g color="#7cc4ff"><rect x="62" y="8" width="160" height="104" rx="13" fill="#202026"/><rect x="74" y="20" width="16" height="80" rx="7" fill="#33333b" stroke="none"/><rect x="99" y="20" width="60" height="46" rx="8" fill="#7cc4ff" stroke="none"/><rect x="167" y="20" width="43" height="46" rx="8" fill="#3c4a5a" stroke="none"/><rect x="99" y="74" width="111" height="26" rx="8" fill="#33333b" stroke="none"/></g>
+      <circle cx="56" cy="78" r="50" fill="#16161a" stroke="none"/>
+      <g color="#ffc23d"><circle cx="56" cy="78" r="43" fill="#202026"/><circle cx="56" cy="51" r="9" fill="#ffc23d" stroke="none"/><circle cx="31" cy="70" r="9" fill="#4a4336" stroke="none"/><circle cx="81" cy="70" r="9" fill="#4a4336" stroke="none"/><circle cx="41" cy="98" r="9" fill="#4a4336" stroke="none"/><circle cx="71" cy="98" r="9" fill="#4a4336" stroke="none"/></g>
+    </svg>
+  </header>
+  <div class="pick" role="group" aria-label="기기 고르기"></div>
+  <main id="line"></main>
+</div>
+<script>
+const SIGN = {
+  round: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/></svg>',
+  tablet: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/></svg>',
+};
+SIGN.both = SIGN.round + SIGN.tablet;
+const NAME = { all: '전체', round: '원형', tablet: '태블릿', both: '원형, 태블릿' };
+const safe = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const day = (d) => { const [, m, n] = d.split('-').map(Number); return `${m}월 ${n}일`; };
+const line = document.getElementById('line'), pick = document.querySelector('.pick');
+
+const thing = (t) => typeof t === 'string' ? `<li>${safe(t)}</li>` : `<li class="one ${t.on}" data-on="${t.on}">${SIGN[t.on]}<span class="text"><span class="sr">${NAME[t.on]}: </span>${safe(t.text)}</span></li>`;
+const version = (v) => `<li class="v" data-on="${v.on}" id="v${safe(v.version)}"><div class="dot ${v.on}">${SIGN[v.on]}</div><article>
+  <div class="top"><b>${safe(v.version)}</b><span class="who ${v.on}">${SIGN[v.on]}${NAME[v.on]}</span></div>
+  <h3>${safe(v.title)}</h3><ul>${v.ko.map(thing).join('')}</ul></article></li>`;
+
+/* One device alone also leaves out what a shared version did for the other. The newest of what is shown stands out. */
+function choose(on) {
+  for (const b of pick.children) b.setAttribute('aria-pressed', b.dataset.on === on);
+  const fits = (e) => on === 'all' || e.dataset.on === 'both' || e.dataset.on === on;
+  for (const e of line.querySelectorAll('[data-on]')) e.hidden = !fits(e);
+  for (const s of line.querySelectorAll('section')) s.hidden = !s.querySelector('li.v:not([hidden])');
+  line.querySelectorAll('.first').forEach((e) => { e.classList.remove('first'); e.querySelector('.new').remove(); });
+  const first = line.querySelector('li.v:not([hidden])');
+  first.classList.add('first');
+  first.querySelector('.top').insertAdjacentHTML('beforeend', '<span class="new">최신</span>');
+}
+
+pick.innerHTML = ['all', 'round', 'tablet'].map((on) => `<button type="button" data-on="${on}">${on === 'all' ? '' : SIGN[on]}${NAME[on]}</button>`).join('');
+pick.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) choose(b.dataset.on); });
+fetch('notes.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((all) => {
+  const days = Map.groupBy ? Map.groupBy(all, (v) => v.date) : all.reduce((m, v) => m.set(v.date, [...(m.get(v.date) || []), v]), new Map());
+  line.innerHTML = [...days].map(([d, list]) => `<section><h2>${day(d)}</h2><ol>${list.map(version).join('')}</ol></section>`).join('');
+  document.getElementById('now').textContent = `버전마다 바뀐 점입니다. 지금 최신 버전은 ${all[0].version}입니다.`;
+  choose('all');
+  if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView({ block: 'center' });
+}).catch(() => { line.innerHTML = '<p>업데이트 노트를 불러오지 못했습니다. 새로고침해 주세요.</p>'; });
+</script>
+</body>
+</html>

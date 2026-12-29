@@ -22,6 +22,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Check the notes of this version
+        run: python3 tools/notes.py
+
       - name: Fetch external C dependencies
         run: ./tools/fetch.sh
 
