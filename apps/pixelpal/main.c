@@ -85,3 +85,29 @@ static void paint(void)
         else disc(cx, cy, 15, ink, 255), disc(cx + 7, cy - 5, 12, tints[i], 255);
     }
 }
+/* How it is, and how far it has come. */
+static int look(int i) { return i ? kept.xp * 4 + kept.stage : kept.food * 1000000 + kept.joy * 1000 + kept.rest; }
+static void card(int i)
+{
+    static const char *const FEELS[] = {"밥", "기분", "잠"}, *const NAMES[] = {"알", "아기", "어린이", "용사"};
+    static const int TINT[] = {RGB(255, 120, 90), RGB(255, 200, 70), RGB(120, 170, 255)};
+    const int pale = RGB(230, 236, 240), quiet = RGB(140, 150, 164), track = RGB(66, 74, 86);
+    char s[24];
+    sheet(RGB(44, 52, 62));
+    if (!i) {
+        const int now[] = {kept.food, kept.joy, kept.rest};
+        for (int k = 0; k < 3; k++) {
+            const int y = 26 + k * 82;
+            foil_text(small, FEELS[k], 24, y, 1, pale);
+            snprintf(s, sizeof s, "%d", now[k]), foil_text(small, s, 260 - foil_letters_width(small, s, 1), y, 1, TINT[k]);
+            foil_box(24, y + 38, 236, 20, 10, track, 255), foil_box(24, y + 38, 20 + 216 * clamp(now[k], 0, 100) / 100, 20, 10, TINT[k], 255);
+        }
+        return;
+    }
+    const int from = kept.stage ? STAGE[kept.stage - 1].need : 0, last = kept.stage == 3, to = last ? 160 : STAGE[kept.stage].need;
+    middle(big, NAMES[kept.stage], CARD / 2, 26, RGB(255, 214, 120));
+    middle(small, last ? "빛나는 문장 모으기" : "다음 모습까지", CARD / 2, 92, quiet);
+    foil_box(24, 134, 236, 24, 12, track, 255), foil_box(24, 134, 24 + 212 * clamp(kept.xp - (last ? 0 : from), 0, to - (last ? 0 : from)) / (to - (last ? 0 : from)), 24, 12, RGB(150, 230, 130), 255);
+    snprintf(s, sizeof s, "경험 %d", kept.xp), middle(small, s, CARD / 2, 172, pale);
+    snprintf(s, sizeof s, "문장 %d / 8", clamp(kept.xp / 20, 0, 8)), middle(small, s, CARD / 2, 218, pale);
+}

@@ -2,7 +2,7 @@
 #include "../kit.h"
 static float roll, pitch, heading = 40, height = 1200;
 static int page, warned;
-static void init(void) {}
+static void init(void) { room = RGB(34, 37, 43); }
 static void tick(void)
 {
     if (down && !tapped) roll += (float) dx * .25f, pitch -= (float) dy * .12f;
@@ -13,6 +13,7 @@ static void tick(void)
     if (height < 0) height = 0;
     if (height > 9990) height = 9990;
     if (height < 200 && ms - warned > 700) warned = ms, foil_tone(988, 160, 40, TONE_SQUARE);
+    if (card_hit == 0) page = !page, foil_tone(520, 40, 40, TONE_SOFT);
     if (lifted && (fx - from_x) * (fx - from_x) + (fy - from_y) * (fy - from_y) < 100) page = !page, foil_tone(520, 40, 40, TONE_SOFT);
 }
 static void horizon(void)
@@ -63,4 +64,32 @@ static void paint(void)
     ring(MID, MID, 196, 3, brass);
     for (int i = 0; i < 8; i++) disc(px((float) (i * 45) + 22.5f, 215), py((float) (i * 45) + 22.5f, 215), 5, RGB(80, 84, 92), 255);
     clock_at(small, MID, 6, brass);
+}
+/* The other instrument, and the numbers. */
+static int look(int i) { return i ? (int) height / 10 * 100000 + (int) heading * 100 + (int) roll / 3 : page * 1000000 + (int) (heading * 2) * 1000 + (int) (roll + 60) * 4 + (int) (pitch + 25) * 7; }
+static void card(int i)
+{
+    const int dark = RGB(20, 22, 26), brass = RGB(196, 150, 70), pale = RGB(250, 240, 214);
+    char s[24];
+    if (!i) {
+        to_little();
+        if (page) {
+            horizon();
+            foil_box(120, MID - 5, 66, 10, 4, RGB(255, 204, 40), 255), foil_box(280, MID - 5, 66, 10, 4, RGB(255, 204, 40), 255), disc(MID, MID, 9, RGB(255, 204, 40), 255);
+        } else rose();
+        ring(MID, MID, 334, 116, margin);
+        ring(MID, MID, 220, 14, dark), ring(MID, MID, 208, 4, brass);
+        return;
+    }
+    sheet(dark);
+    const int speed = clamp(240 - (int) (pitch * 4), 100, 400);
+    const struct { const char *name; int now, most; } ROW[] = {{"고도", (int) height / 10 * 10, 9990}, {"속도", speed, 400}, {"방향", (int) heading, 360}};
+    for (int k = 0; k < 3; k++) {
+        const int y = 20 + k * 86;
+        foil_text(small, ROW[k].name, 24, y + 6, 1, brass);
+        snprintf(s, sizeof s, "%d", ROW[k].now);
+        foil_text(big, s, 260 - foil_letters_width(big, s, 1), y - 8, 1, pale);
+        foil_box(24, y + 50, 236, 10, 5, RGB(50, 54, 62), 255);
+        foil_box(24, y + 50, 10 + 226 * ROW[k].now / ROW[k].most, 10, 5, k ? brass : RGB(120, 220, 140), 255);
+    }
 }

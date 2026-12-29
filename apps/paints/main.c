@@ -12,6 +12,7 @@ static void init(void) { foil_kept(&kept, sizeof kept); say("hello", 0, 0); }
 static void tick(void)
 {
     talk();
+    if (card_hit == 1 && won < 0) for (int i = 1; i < 8; i++) if ((kept.met >> i & 1) && in_box(16, 14 + (i - 1) * 37, 252, 37)) say(V[i], 0, 0);
     if (won > 0) { if (ms - won > 1700 && !talking()) won = -9999, in = 0, ask(); return; }
     if (!tapped) return;
     if (near(MID, MID, 98)) {
@@ -53,4 +54,32 @@ static void paint(void)
         disc(x, y, met ? 11 : 9, met ? MIX[ORDER[i]] : RGB(214, 204, 222), 255);
     }
     if (won > 0) stars(ms - won);
+}
+/* What makes what, as far as it was found, and the names of the colours. */
+static int look(int i) { (void) i; return kept.met; }
+static void card(int i)
+{
+    static const int PAIR[] = {3, 6, 5, 7};
+    const int ink = RGB(70, 60, 80), none = RGB(226, 218, 232);
+    sheet(RGB(255, 255, 255));
+    if (i) {
+        for (int k = 1; k < 8; k++) {
+            const int y = 14 + (k - 1) * 37, met = kept.met >> k & 1;
+            disc(42, y + 18, 15, met ? MIX[k] : none, 255);
+            foil_text(small, met ? NAME[k] : "?", 74, y + 1, 1, met ? ink : none);
+        }
+        return;
+    }
+    for (int k = 0; k < 4; k++) {
+        const int y = 38 + k * 69, met = kept.met >> PAIR[k] & 1;
+        int x = PAIR[k] == 7 ? 32 : 46;
+        const int step = PAIR[k] == 7 ? 56 : 72;
+        for (int p = 0, first = 1; p < 3; p++) if (PAIR[k] >> p & 1) {
+            if (!first) foil_box(x - step / 2 - 8, y - 2, 16, 4, 2, ink, 255), foil_box(x - step / 2 - 2, y - 8, 4, 16, 2, ink, 255);
+            disc(x, y, 19, POT[p], 255), x += step, first = 0;
+        }
+        foil_box(x - step / 2 - 8, y - 6, 16, 4, 2, ink, 255), foil_box(x - step / 2 - 8, y + 2, 16, 4, 2, ink, 255);
+        disc(244, y, 24, met ? MIX[PAIR[k]] : none, 255);
+        if (!met) middle(small, "?", 244, y - 17, RGB(255, 255, 255));
+    }
 }

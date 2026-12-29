@@ -1,23 +1,33 @@
 {
- "api": 1,
- "id": "pixelpal",
- "version": "1.0.0",
- "name": {
-  "ko": "도트 친구",
-  "en": "Pixel Pal"
- },
- "sources": [
-  "main.c"
- ],
- "flags": [
-  "-lm"
- ],
- "letters": {
-  "small": {
-   "size": 26
+  "api": 2,
+  "id": "pixelpal",
+  "version": "1.1.0",
+  "name": {
+    "ko": "도트 친구",
+    "en": "Pixel Pal"
   },
-  "big": {
-   "size": 44
-  }
- }
+  "sources": [
+    "main.c"
+  ],
+  "flags": [
+    "-lm"
+  ],
+  "letters": {
+    "small": {
+      "size": 26
+    },
+    "big": {
+      "size": 44
+    },
+    "small+": {
+      "size": 34
+    },
+    "big+": {
+      "size": 57
+    }
+  },
+  "shapes": [
+    "round",
+    "rect"
+  ]
 }

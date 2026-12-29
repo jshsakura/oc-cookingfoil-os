@@ -1,23 +1,33 @@
 {
- "api": 1,
- "id": "sonar",
- "version": "1.0.0",
- "name": {
-  "ko": "잠수함 소나",
-  "en": "Submarine Sonar"
- },
- "sources": [
-  "main.c"
- ],
- "flags": [
-  "-lm"
- ],
- "letters": {
-  "small": {
-   "size": 26
+  "api": 2,
+  "id": "sonar",
+  "version": "1.1.0",
+  "name": {
+    "ko": "잠수함 소나",
+    "en": "Submarine Sonar"
   },
-  "big": {
-   "size": 44
-  }
- }
+  "sources": [
+    "main.c"
+  ],
+  "flags": [
+    "-lm"
+  ],
+  "letters": {
+    "small": {
+      "size": 26
+    },
+    "big": {
+      "size": 44
+    },
+    "small+": {
+      "size": 34
+    },
+    "big+": {
+      "size": 57
+    }
+  },
+  "shapes": [
+    "round",
+    "rect"
+  ]
 }

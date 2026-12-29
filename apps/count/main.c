@@ -52,7 +52,7 @@ static void paint(void)
     static const int KEY[] = {RGB(255, 130, 110), RGB(255, 184, 60), RGB(100, 180, 240)};
     char s[8];
     fill(RGB(236, 248, 226));
-    foil_box(0, 300, SIDE, 166, 0, RGB(196, 226, 170), 255);
+    if (!wide) foil_box(0, 300, SIDE, 166, 0, RGB(196, 226, 170), 255);
     for (int i = 0; i < n; i++) {
         const int up = won > 0 ? (int) (fabsf(sinf((float) (ms - won) / 150 + (float) i)) * 16) : 0;
         if (counted[i]) disc(sx[i], sy[i] - up, 36, RGB(255, 255, 255), 255);
@@ -65,4 +65,27 @@ static void paint(void)
         number(huge, pick[i], x, y - 45, RGB(255, 255, 255));
     }
     if (won > 0) stars(ms - won);
+}
+/* The frame of ten that fills while they are counted, and how many were right. */
+static int look(int i) { return i ? kept.right : sum * 100 + what * 10 + (won > 0); }
+static void card(int i)
+{
+    const int ink = RGB(70, 80, 110);
+    sheet(RGB(255, 255, 255));
+    if (!i) {
+        const int full = won > 0 ? n : sum;
+        for (int k = 0; k < 10; k++) {
+            const int x = 34 + k % 5 * 54, y = 50 + k / 5 * 62;
+            foil_box(x - 25, y - 28, 50, 56, 12, k < full ? RGB(255, 214, 90) : RGB(238, 240, 232), 255);
+            if (k < full) disc(x, y, 14, RGB(236, 76, 70), 255);
+        }
+        if (full) number(huge, full, CARD / 2, 176, ink); else middle(small, "눌러서 세어 봐요", CARD / 2, 206, ink);
+        return;
+    }
+    middle(small, "맞힌 문제", CARD / 2, 26, ink);
+    number(big, kept.right, CARD / 2, 62, RGB(255, 130, 110));
+    for (int k = 0; k < 10; k++) {
+        const int x = CARD / 2 + (k % 5 - 2) * 48, y = 156 + k / 5 * 54, c = k < (kept.right % 10 ? kept.right % 10 : kept.right ? 10 : 0) ? RGB(255, 200, 60) : RGB(230, 236, 224);
+        foil_triangle(x, y - 18, x - 16, y + 9, x + 16, y + 9, c), foil_triangle(x, y + 18, x - 16, y - 9, x + 16, y - 9, c);
+    }
 }

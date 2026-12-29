@@ -15,6 +15,8 @@ static void tick(void)
         else if (my * my > mx * mx) side = !side;
         else track = (track + (mx < 0 ? 1 : 4)) % 5, beat = 0, next_at = ms + 300, foil_tone(330, 60, 30, TONE_NOISE);
     }
+    if (card_hit == 0) for (int i = 0; i < 5; i++) if (in_box(14, 12 + i * 53, 256, 48)) track = i, beat = 0, going = 1, next_at = ms + 200, foil_tone(330, 60, 30, TONE_NOISE);
+    if (card_hit == 1) { if (cy < 180) side = !side; else going = !going, next_at = ms; foil_tone(160, 50, 50, TONE_NOISE); }
     if (!going) return;
     turn += side ? 6.6f : 4;
     if (ms < next_at) return;
@@ -70,4 +72,31 @@ static void paint(void)
         foil_box(MID - 58 + i * 13, (side ? 400 : 420) - h, 8, h, 3, side ? ink : RGB(255, 255, 255), 255);
     } else foil_triangle(MID - 12, (side ? 366 : 384), MID - 12, (side ? 396 : 414), MID + 16, (side ? 381 : 399), RGB(255, 255, 255));
     clock_at(small, MID, side ? 34 : 46, RGB(255, 255, 255));
+}
+/* The tunes, and the other of the two with the key that stops it. */
+static int look(int i) { return i ? side * 20 + track * 2 + going : track; }
+static void card(int i)
+{
+    const int white = RGB(255, 255, 255), back = RGB(30, 30, 36);
+    char s[16];
+    sheet(back);
+    if (!i) {
+        for (int k = 0; k < 5; k++) {
+            const int y = 12 + k * 53, on = k == track;
+            foil_box(14, y, 256, 48, 14, on ? INK[k] : RGB(48, 48, 58), 255);
+            disc(42, y + 24, 11, on ? white : INK[k], 255);
+            snprintf(s, sizeof s, "MIX %d", k + 1), foil_text(small, s, 70, y + 7, 1, on ? RGB(40, 40, 48) : white);
+        }
+        return;
+    }
+    if (side) {
+        foil_box(52, 36, 180, 122, 16, INK[track], 255), foil_box(70, 54, 144, 24, 6, RGB(246, 240, 224), 255), foil_box(74, 90, 136, 48, 24, back, 255);
+        for (int k = 0; k < 2; k++) disc(102 + k * 80, 114, 17, RGB(236, 232, 220), 255), disc(102 + k * 80, 114, 7, back, 255);
+    } else {
+        disc(142, 98, 70, RGB(12, 12, 14), 255);
+        for (int r = 34; r < 68; r += 8) ring(142, 98, r, 1, RGB(50, 50, 58));
+        disc(142, 98, 26, INK[track], 255), disc(142, 98, 4, back, 255);
+    }
+    foil_box(62, 192, 160, 68, 34, white, 255);
+    if (going) foil_box(124, 210, 12, 32, 3, back, 255), foil_box(148, 210, 12, 32, 3, back, 255); else foil_triangle(130, 208, 130, 244, 160, 226, back);
 }

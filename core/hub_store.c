@@ -23,6 +23,7 @@
 #else
 #define SHELF 9
 #endif
+#define APP_SHELF 36 /* apps and songs all come in one answer, so their shelves hold more: nobody is to think some are gone */
 #define SPARE_BYTES (256 * 1024)
 #define APP_MAX (256 * 1024) /* what the hub takes a cartridge up to */
 #define SONG_MAX (64 * 1024 * 1024)
@@ -410,7 +411,7 @@ static int ask_apps(const call_t *c, const char *system, char etag[ETAG_MAX], st
         foil_write_file(path, a.text, a.length);
         for (int order = FOIL_BY_AGE; order >= FOIL_BY_NAME; order--) {
             qsort(entries, (size_t) *count, sizeof *entries, ORDER[order]);
-            keep_list(system, (foil_order_t) order, entries, !is_shelf((foil_order_t) order) || *count < SHELF ? *count : SHELF, *count, lang, etag);
+            keep_list(system, (foil_order_t) order, entries, !is_shelf((foil_order_t) order) || *count < APP_SHELF ? *count : APP_SHELF, *count, lang, etag);
         }
     }
     free(a.text);
@@ -471,7 +472,7 @@ static void load_list(bool behind)
         if (order != FOIL_BY_NAME) qsort(entries, (size_t) count, sizeof *entries, order == FOIL_BY_AGE ? by_day : by_likes);
         count = only(entries, count, words);
         total = count;
-        if (is_shelf(order) && count > SHELF) count = SHELF;
+        if (is_shelf(order) && count > APP_SHELF) count = APP_SHELF;
     }
     for (int page = 1; !apps && status == 200 && count < STORE_MAX; page++) {
         char path[360];

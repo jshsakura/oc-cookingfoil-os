@@ -1,44 +1,54 @@
 {
- "api": 1,
- "id": "clockplay",
- "version": "1.0.0",
- "name": {
-  "ko": "시계 놀이",
-  "en": "Clock Play"
- },
- "sources": [
-  "main.c"
- ],
- "flags": [
-  "-lm"
- ],
- "letters": {
-  "small": {
-   "size": 26
+  "api": 2,
+  "id": "clockplay",
+  "version": "1.1.0",
+  "name": {
+    "ko": "시계 놀이",
+    "en": "Clock Play"
   },
-  "big": {
-   "size": 44
-  }
- },
- "pieces": {
-  "again": "voice/again.wav",
-  "free": "voice/free.wav",
-  "good": "voice/good.wav",
-  "h1": "voice/h1.wav",
-  "h10": "voice/h10.wav",
-  "h11": "voice/h11.wav",
-  "h12": "voice/h12.wav",
-  "h2": "voice/h2.wav",
-  "h3": "voice/h3.wav",
-  "h4": "voice/h4.wav",
-  "h5": "voice/h5.wav",
-  "h6": "voice/h6.wav",
-  "h7": "voice/h7.wav",
-  "h8": "voice/h8.wav",
-  "h9": "voice/h9.wav",
-  "half": "voice/half.wav",
-  "hello": "voice/hello.wav",
-  "make": "voice/make.wav",
-  "oclock": "voice/oclock.wav"
- }
+  "sources": [
+    "main.c"
+  ],
+  "flags": [
+    "-lm"
+  ],
+  "letters": {
+    "small": {
+      "size": 26
+    },
+    "big": {
+      "size": 44
+    },
+    "small+": {
+      "size": 34
+    },
+    "big+": {
+      "size": 57
+    }
+  },
+  "pieces": {
+    "again": "voice/again.wav",
+    "free": "voice/free.wav",
+    "good": "voice/good.wav",
+    "h1": "voice/h1.wav",
+    "h10": "voice/h10.wav",
+    "h11": "voice/h11.wav",
+    "h12": "voice/h12.wav",
+    "h2": "voice/h2.wav",
+    "h3": "voice/h3.wav",
+    "h4": "voice/h4.wav",
+    "h5": "voice/h5.wav",
+    "h6": "voice/h6.wav",
+    "h7": "voice/h7.wav",
+    "h8": "voice/h8.wav",
+    "h9": "voice/h9.wav",
+    "half": "voice/half.wav",
+    "hello": "voice/hello.wav",
+    "make": "voice/make.wav",
+    "oclock": "voice/oclock.wav"
+  },
+  "shapes": [
+    "round",
+    "rect"
+  ]
 }

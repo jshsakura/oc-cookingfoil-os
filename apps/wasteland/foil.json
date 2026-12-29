@@ -1,23 +1,33 @@
 {
- "api": 1,
- "id": "wasteland",
- "version": "1.0.0",
- "name": {
-  "ko": "황무지 레이더",
-  "en": "Wasteland Radar"
- },
- "sources": [
-  "main.c"
- ],
- "flags": [
-  "-lm"
- ],
- "letters": {
-  "small": {
-   "size": 26
+  "api": 2,
+  "id": "wasteland",
+  "version": "1.1.0",
+  "name": {
+    "ko": "황무지 레이더",
+    "en": "Wasteland Radar"
   },
-  "big": {
-   "size": 44
-  }
- }
+  "sources": [
+    "main.c"
+  ],
+  "flags": [
+    "-lm"
+  ],
+  "letters": {
+    "small": {
+      "size": 26
+    },
+    "big": {
+      "size": 44
+    },
+    "small+": {
+      "size": 34
+    },
+    "big+": {
+      "size": 57
+    }
+  },
+  "shapes": [
+    "round",
+    "rect"
+  ]
 }

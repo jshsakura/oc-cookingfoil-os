@@ -1,4 +1,9 @@
-/* What the small apps in this folder share: the finger, the clock, arcs and thick lines out of triangles. An app has init(), tick() and paint(). */
+/* What the small apps in this folder share: the finger, the clock, arcs and thick lines out of triangles.
+ *
+ * An app has init(), tick() and paint(), and draws on a stage of 466 by 466 whose corners a round glass does not
+ * show. On a glass with corners the stage is as large as the short side, and beside or under it stand two cards of
+ * CARD by CARD: card(i) draws one, look(i) is any number that changes when the card is to be drawn again, and a
+ * press on it comes as card_hit, cx and cy instead of tapped. Nothing of an app may be only on a card. */
 #pragma once
 #include "foil.h"
 #include <math.h>
@@ -8,9 +13,16 @@
 #define MID (SIDE / 2)
 #define LEN(a) ((int) (sizeof(a) / sizeof *(a)))
 
-static void init(void), tick(void), paint(void);
+#define CARD 284
+
+static void init(void), tick(void), paint(void), card(int i);
+static int look(int i);
 
 static int small, big, huge;
+static int fresh = 1;                           /* nothing of what was drawn is there any more */
+static int wide;                                /* the glass has corners, and the cards are there */
+static int room = -1;                           /* the colour round a round stage; without one it goes on as fill() left it */
+static int card_hit = -1, cx, cy;
 static int ms;                                  /* of play */
 static int fx, fy, dx, dy, from_x, from_y;      /* the finger, how far it went since the last tick, where it came down */
 static int down, tapped, lifted;                /* on the glass; came down just now; left just now */
@@ -31,19 +43,77 @@ static inline int blend(int a, int b, int part)
     return r << 11 | g << 5 | ((a & 31) * (256 - part) + (b & 31) * part) >> 8;
 }
 
-static inline void fill(int color) { foil_box(0, 0, SIDE, SIDE, 0, color, 255); }
-static inline void disc(int x, int y, int r, int color, int alpha) { foil_box(x - r, y - r, r * 2, r * 2, r, color, alpha); }
-static inline void ring(int x, int y, int r, int thick, int color) { foil_frame(x - r, y - r, r * 2, r * 2, r, thick, color); }
+/* ---- where a drawing goes: the stage or a card, each with its own size */
+static foil_slot_t glass;
+static float zoomed = 1;
+static int left_at, top_at, stage, margin = -1, wiped;
+
+static inline int at_x(int x) { return left_at + (int) lroundf((float) x * zoomed); }
+static inline int at_y(int y) { return top_at + (int) lroundf((float) y * zoomed); }
+static inline int large(int n) { const int v = (int) lroundf((float) n * zoomed); return n > 0 && v < 1 ? 1 : v; }
+static void to_stage(void)
+{
+    const int lies = glass.width > glass.height;
+    zoomed = wide ? (float) stage / SIDE : 1, left_at = wide && lies ? glass.safe_left : 0, top_at = wide && !lies ? glass.safe_top : 0;
+}
+static void to_card(int i)
+{
+    const int lies = glass.width > glass.height, from = stage + (lies ? glass.safe_left : glass.safe_top), space = (lies ? glass.width : glass.height) - from;
+    const int size = space - 20 < stage / 2 - 16 ? space - 20 : stage / 2 - 16, along = from + (space - size) / 2, across = stage / 4 + i * (stage / 2) - size / 2;
+    zoomed = (float) size / CARD, left_at = lies ? along : across, top_at = lies ? across : along;
+}
+/* The whole stage, small, on the card that is being drawn. */
+static inline void to_little(void) { zoomed *= (float) CARD / SIDE; }
+
+static inline void k_clip(int x, int y, int w, int h) { foil_clip(at_x(x), at_y(y), at_x(x + w) - at_x(x), at_y(y + h) - at_y(y)); }
+static inline void k_box(int x, int y, int w, int h, int r, int color, int alpha) { foil_box(at_x(x), at_y(y), at_x(x + w) - at_x(x), at_y(y + h) - at_y(y), large(r), color, alpha); }
+static inline void k_frame(int x, int y, int w, int h, int r, int thick, int color) { foil_frame(at_x(x), at_y(y), at_x(x + w) - at_x(x), at_y(y + h) - at_y(y), large(r), large(thick), color); }
+static inline void k_triangle(int x0, int y0, int x1, int y1, int x2, int y2, int color) { foil_triangle(at_x(x0), at_y(y0), at_x(x1), at_y(y1), at_x(x2), at_y(y2), color); }
+static inline void k_line(int x0, int y0, int x1, int y1, int thick, int color) { foil_line(at_x(x0), at_y(y0), at_x(x1), at_y(y1), large(thick), color); }
+/* "small+" and the others are the same letters for the larger stage. */
+static int plus_small, plus_big, plus_huge;
+static inline int fit(int font) { return zoomed < 1.1f ? font : font == small ? plus_small : font == big ? plus_big : plus_huge; }
+static inline void k_text(int font, const char *s, int x, int y, int scale, int color) { foil_text(fit(font), s, at_x(x), at_y(y), scale, color); }
+static inline void middle(int font, const char *s, int x, int y, int color) { foil_text(fit(font), s, at_x(x) - foil_letters_width(fit(font), s, 1) / 2, at_y(y), 1, color); }
+static inline void disc(int x, int y, int r, int color, int alpha) { const int n = large(r); foil_box(at_x(x) - n, at_y(y) - n, n * 2, n * 2, n, color, alpha); }
+static inline void ring(int x, int y, int r, int thick, int color) { const int n = large(r); foil_frame(at_x(x) - n, at_y(y) - n, n * 2, n * 2, n, large(thick), color); }
+
+/* The whole stage, and what is round it when that has another colour by now. */
+static void fill(int color)
+{
+    const int round_it = room >= 0 ? room : color;
+    if (wide && (fresh || margin != round_it)) {
+        margin = round_it, wiped = 1;
+        foil_clip(0, 0, glass.width, glass.height);
+        foil_box(0, 0, glass.width, glass.height, 0, margin, 255);
+        k_clip(0, 0, SIDE, SIDE);
+    }
+    k_box(0, 0, SIDE, SIDE, 0, color, 255);
+}
+/* With parts of a dot, so that what is thin and leans stays even. */
+static inline void fine(float x0, float y0, float x1, float y1, float x2, float y2, int color)
+{
+    foil_triangle(left_at + (int) lroundf(x0 * zoomed), top_at + (int) lroundf(y0 * zoomed), left_at + (int) lroundf(x1 * zoomed), top_at + (int) lroundf(y1 * zoomed),
+                  left_at + (int) lroundf(x2 * zoomed), top_at + (int) lroundf(y2 * zoomed), color);
+}
+#define foil_clip k_clip
+#define foil_box k_box
+#define foil_frame k_frame
+#define foil_triangle k_triangle
+#define foil_line k_line
+#define foil_text k_text
+
+/* The ground of a card. */
+static inline void sheet(int color) { foil_box(0, 0, CARD, CARD, 28, color, 255); }
+static inline int in_box(int x, int y, int w, int h) { return cx >= x && cx < x + w && cy >= y && cy < y + h; }
 
 static void bar(float x0, float y0, float x1, float y1, float thick, int color)
 {
     const float lx = x1 - x0, ly = y1 - y0, l = sqrtf(lx * lx + ly * ly);
     if (l < .5f) return;
     const float nx = -ly / l * thick / 2, ny = lx / l * thick / 2;
-    const int ax = (int) lroundf(x0 + nx), ay = (int) lroundf(y0 + ny), bx = (int) lroundf(x1 + nx), by = (int) lroundf(y1 + ny);
-    const int cx = (int) lroundf(x1 - nx), cy = (int) lroundf(y1 - ny), ex = (int) lroundf(x0 - nx), ey = (int) lroundf(y0 - ny);
-    foil_triangle(ax, ay, bx, by, cx, cy, color);
-    foil_triangle(ax, ay, cx, cy, ex, ey, color);
+    fine(x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, color);
+    fine(x0 + nx, y0 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny, color);
 }
 static inline void spoke(float deg, float r0, float r1, float thick, int color)
 {
@@ -57,13 +127,13 @@ static void arc(float from, float to, float r0, float r1, int color)
     /* The pieces lie over one another a little, or their soft edges would show as seams. */
     const int n = (int) ((to - from) / (r1 > 150 ? 5 : 8)) + 1;
     for (int i = 0; i < n; i++) {
-        const float s = from + (to - from) * (float) i / (float) n, e = from + (to - from) * (float) (i + 1) / (float) n + (i + 1 < n ? .7f : 0);
-        const int x0 = px(s, r0), y0 = py(s, r0), x1 = px(s, r1), y1 = py(s, r1), x2 = px(e, r1), y2 = py(e, r1), x3 = px(e, r0), y3 = py(e, r0);
-        foil_triangle(x0, y0, x1, y1, x2, y2, color);
-        if (r0 > 0) foil_triangle(x0, y0, x2, y2, x3, y3, color), foil_triangle(x0, y0, x1, y1, x3, y3, color);
+        const float s = from + (to - from) * (float) i / (float) n, e = from + (to - from) * (float) (i + 1) / (float) n + (i + 1 < n ? 1.6f : 0);
+        const float s0 = sinf(rad(s)), c0 = cosf(rad(s)), s1 = sinf(rad(e)), c1 = cosf(rad(e));
+        const float x0 = MID + s0 * r0, y0 = MID - c0 * r0, x1 = MID + s0 * r1, y1 = MID - c0 * r1, x2 = MID + s1 * r1, y2 = MID - c1 * r1, x3 = MID + s1 * r0, y3 = MID - c1 * r0;
+        fine(x0, y0, x1, y1, x2, y2, color);
+        if (r0 > 0) fine(x0, y0, x2, y2, x3, y3, color), fine(x0, y0, x1, y1, x3, y3, color);
     }
 }
-static inline void middle(int font, const char *s, int x, int y, int color) { foil_text(font, s, x - foil_letters_width(font, s, 1) / 2, y, 1, color); }
 static void number(int font, int n, int x, int y, int color)
 {
     char s[12];
@@ -75,6 +145,13 @@ static void clock_at(int font, int x, int y, int color)
     char s[8];
     snprintf(s, sizeof s, "%d:%02d", hour, minute);
     middle(font, s, x, y, color);
+}
+/* The month, the day and the day of the week (0 is Sunday) of now. */
+static inline void today(int *month, int *day, int *week)
+{
+    const int days = (int) (foil_now() / 86400), z = days + 719468, era = z / 146097, e = z - era * 146097;
+    const int y = (e - e / 1460 + e / 36524 - e / 146096) / 365, n = e - (365 * y + y / 4 - y / 100), m = (5 * n + 2) / 153;
+    *day = n - (153 * m + 2) / 5 + 1, *month = m < 10 ? m + 3 : m - 9, *week = (days + 4) % 7;
 }
 /* A picture of letters: '.' is nothing, others are found in `inks` ("a" is colors[0]...). Runs of one colour are one box. */
 static void pixels(const char *const *rows, int count, int x, int y, int size, const int *colors, int flip)
@@ -93,30 +170,75 @@ static struct { const short *notes; int count, step, next, shape; } tune;
 static void play(const short *notes, int count, int step, int shape) { tune.notes = notes, tune.count = count, tune.step = step, tune.next = ms, tune.shape = shape; }
 #define PLAY(notes, step) play(notes, LEN(notes), step, TONE_SOFT)
 
+static void measure(void)
+{
+    foil_slot_info(&glass, sizeof glass);
+    wide = glass.shape == FOIL_SHAPE_RECT, stage = glass.width < glass.height ? glass.width : glass.height, fresh = 1;
+    to_stage();
+}
 FOIL_OUT(start)
 {
+    measure();
     small = foil_letters_open("small"), big = foil_letters_open("big"), huge = foil_letters_open("huge");
+    if (wide) plus_small = foil_letters_open("small+"), plus_big = foil_letters_open("big+"), plus_huge = foil_letters_open("huge+");
     init();
 }
+FOIL_OUT(resized) { measure(); }
 FOIL_OUT(update)
 {
+    static int away;
     const int at = foil_touch(), now = (int) (foil_now() % 86400);
     hour = now / 3600, minute = now / 60 % 60, second = now % 60;
     ms = foil_ms();
-    tapped = lifted = dx = dy = 0;
+    tapped = lifted = dx = dy = 0, card_hit = -1;
     if (at >= 0) {
         const int x = at & 0xffff, y = at >> 16;
-        if (down) dx = x - fx, dy = y - fy;
-        else tapped = 1, from_x = x, from_y = y;
-        fx = x, fy = y, down = 1;
-    } else if (down) down = 0, lifted = 1;
+        for (int i = 0; wide && i < 2 && !down && !away; i++) {
+            to_card(i);
+            cx = (int) ((float) (x - left_at) / zoomed), cy = (int) ((float) (y - top_at) / zoomed);
+            if (in_box(0, 0, CARD, CARD)) card_hit = i, away = 1;
+        }
+        to_stage();
+        /* A finger that came down on a card is the card's until it leaves. */
+        if (!away) {
+            const int sx = (int) lroundf((float) (x - left_at) / zoomed), sy = (int) lroundf((float) (y - top_at) / zoomed);
+            if (down) dx = sx - fx, dy = sy - fy;
+            else tapped = 1, from_x = sx, from_y = sy;
+            fx = sx, fy = sy, down = 1;
+        }
+    } else {
+        away = 0;
+        if (down) down = 0, lifted = 1;
+    }
     if (tune.count && ms >= tune.next) {
         if (*tune.notes) foil_tone(*tune.notes, tune.step + 40, 45, tune.shape);
         tune.notes++, tune.count--, tune.next += tune.step;
     }
     tick();
 }
-FOIL_OUT(draw) { paint(); }
+FOIL_OUT(draw)
+{
+    static int seen[2], drawn[2];
+    if (!wide) { paint(); fresh = 0; return; }
+    wiped = 0;
+    to_stage();
+    foil_clip(0, 0, SIDE, SIDE);
+    paint();
+    /* What a round glass would not show is covered. */
+    if (room >= 0) ring(MID, MID, 334, 101, room);
+    for (int i = 0; i < 2; i++) {
+        const int now = look(i);
+        /* A card that moves is drawn ten times a second, so that the stage keeps its pace. */
+        if (!wiped && !fresh && (now == seen[i] || (card_hit < 0 && ms - drawn[i] < 90))) continue;
+        seen[i] = now, drawn[i] = ms;
+        to_card(i);
+        foil_clip(0, 0, CARD, CARD);
+        foil_box(0, 0, CARD, CARD, 0, margin, 255);
+        card(i);
+    }
+    to_stage();
+    fresh = 0;
+}
 
 /* ---- for the ones that talk: recordings wait their turn */
 static struct { const char *list[6]; int count, at, busy; } speech;
