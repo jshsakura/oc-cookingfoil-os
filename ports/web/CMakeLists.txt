@@ -55,7 +55,7 @@ target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
 
 file(GLOB ASSETS ${ROOT}/ui/assets/*.c)
 file(GLOB UI ${ROOT}/core/ui*.c)
-list(APPEND UI ${ROOT}/core/fingers.c ${ROOT}/core/own.c ${ROOT}/core/photo.c ${ROOT}/core/gif.c ${ROOT}/core/share.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c ${ROOT}/core/chats.c)
+list(APPEND UI ${ROOT}/core/fingers.c ${ROOT}/core/own.c ${ROOT}/core/photo.c ${ROOT}/core/gif.c ${ROOT}/core/backdrop.c ${ROOT}/core/share.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c ${ROOT}/core/chats.c)
 # Posters. The page has no hub of its own, so core/hub_art.c stays out like core/hub.c.
 include(${ROOT}/ports/libwebp.cmake)
 include(${ROOT}/ports/opus.cmake)

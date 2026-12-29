@@ -14,3 +14,4 @@ bool foil_share_is_open(void);
 const char *foil_share_address(void);
 /* How many came since it was opened. */
 int foil_share_count(void);
+const char *foil_share_last(void); /* the name of the one that came last */

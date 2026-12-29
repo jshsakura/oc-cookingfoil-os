@@ -8,6 +8,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "backdrop.h"
 #include "cat_picture.h"
 #include "hub.h"
 #include "hub_blue.h"
@@ -22,9 +23,11 @@
 #define KEY_DOWN 0x4a4a54
 
 /* Kept by number in the settings. */
-enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR, F_ART = UI_FACE_ART };
+enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR, F_ART = UI_FACE_ART, F_OWN = F_ART + ART_COUNT };
+_Static_assert(F_AIR + 1 == F_ART && F_OWN == FOIL_LOCKS - 1, "every lock screen has a number and a name");
+static bool is_art(int kind) { return kind >= F_ART && kind < F_OWN; }
 static const char *const NAMES[FOIL_LOCKS] = {"Digits", "hiphop", "Hands", "Weather clock", "Tall digits", "Orbit", "Hourly sky", "Air",
-    "Orb radar", "Light core", "Energy cells", "Sonar", "Old radar", "Ancient stone", "Toy capsule", "Cockpit", "Compass", "Tracking scope", "Mini map", "Cassette", "Turntable", "Silver medal", "Live sky"};
+    "Orb radar", "Light core", "Energy cells", "Sonar", "Old radar", "Ancient stone", "Toy capsule", "Cockpit", "Compass", "Tracking scope", "Mini map", "Cassette", "Turntable", "Silver medal", "Live sky", "My photo or GIF"};
 static const char *const DAYS[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
 /* What changes with the minute. Whatever a face does not have stays NULL. */
@@ -56,6 +59,16 @@ static lv_obj_t *state_row(uint32_t ink)
     if (battery >= 0) ui_battery_told(row, battery, charging, ink);
     if (foil_blue_known() || foil_blue_state() == FOIL_BLUE_PAIRING || foil_blue_state() == FOIL_BLUE_ASKING) ui_icon(row, &foil_icon_blue, ink);
     if (foil_wifi_state() == FOIL_WIFI_UP) ui_icon(row, &foil_icon_wifi, ink);
+    return row;
+}
+
+/* The battery by itself, where there is no room for more. */
+static lv_obj_t *battery_mark(uint32_t ink)
+{
+    bool charging = false;
+    const int battery = ui_battery_now(&charging);
+    lv_obj_t *row = ui_group(f.all, 4);
+    if (battery >= 0) ui_battery_told(row, battery, charging, ink);
     return row;
 }
 
@@ -248,6 +261,7 @@ static void face_tower(void)
         snprintf(words, sizeof words, "%d°", w.temp);
         at(ui_text(f.all, words, &foil_bold_25, PALE), 186, 16);
     }
+    at(battery_mark(QUIET), 182, 50);
 }
 
 /* A line from one distance off the middle to another, at so many degrees past twelve. */
@@ -323,6 +337,7 @@ static bool sky_known(foil_weather_t *w)
     at(ui_text(f.all, "No weather yet", &foil_text_20, QUIET), 0, -20);
     at(time_row(62, PALE, BUTTER), 0, 102);
     day_row(152, &foil_text_20, BUTTER, INK, QUIET);
+    at(state_row(QUIET), 0, 188);
     return false;
 }
 
@@ -371,6 +386,8 @@ static void face_air(void)
         ui_text(name, four[i].name, &foil_text_20, QUIET);
         at(name, x, y + (i / 2 ? 42 : -38));
     }
+    at(ui_box(f.all, 0, 0, 100, 34, NIGHT, R_PILL), 0, -206);
+    at(state_row(QUIET), 0, -204);
     const bool day = foil_settings.ampm || foil_settings.date;
     at(ui_box(f.all, 0, 0, day ? 244 : 196, day ? 120 : 104, NIGHT, R_PILL), 0, 0);
     at(time_row(62, PALE, BUTTER), 0, day ? 16 : 0);
@@ -392,11 +409,76 @@ static void face_art(int kind)
     const bool narrow = kind == ART_CORE || kind == ART_SONAR || kind == ART_RECORD;
     if (narrow) {
         /* Inside a disc there is no room for both side by side. */
-        if (foil_settings.ampm) f.half = lv_obj_get_child(at(ui_chip(f.all, "AM", on->second, kind == ART_SONAR ? INK : PALE), 0, -64), 0);
+        if (foil_settings.ampm) f.half = lv_obj_get_child(at(ui_chip(f.all, "AM", on->second, kind == ART_SONAR ? INK : PALE), 0, -57), 0);
         if (foil_settings.date) f.date = at(ui_text(f.all, "", &foil_text_20, on->quiet), 0, on->day);
         foil_weather_t w;
         if (foil_settings.sky && foil_weather(&w)) at(sky_mark(f.all, &w, on->quiet), 0, foil_settings.date ? on->day + 29 : on->day);
     } else day_row(on->day, &foil_text_20, on->second, kind == ART_CAPSULE || kind == ART_TAPE ? PALE : INK, on->quiet);
+    /* The battery is on every one of them, where the picture leaves room. */
+    static const int16_t STATE[ART_COUNT] = {[ART_ORBS] = 168, [ART_CORE] = -89, [ART_CELLS] = 92, [ART_SONAR] = -84, [ART_GLOW] = 94, [ART_STONE] = 98, [ART_CAPSULE] = 154, [ART_PLANE] = 154,
+        [ART_COMPASS] = 166, [ART_SCOPE] = 180, [ART_MAP] = 170, [ART_TAPE] = 203, [ART_RECORD] = -76, [ART_MEDAL] = 190, [ART_SKY] = 106};
+    at(narrow ? battery_mark(on->quiet) : state_row(on->quiet), 0, STATE[kind]);
+}
+
+/* ------------------------------------------------------------------------- a picture of one's own */
+
+static struct { lv_obj_t *image, *words; lv_timer_t *alive; lv_image_dsc_t dsc[2]; int at; } own;
+
+static void own_show(const uint16_t *px)
+{
+    lv_image_dsc_t *d = &own.dsc[own.at ^= 1]; /* another one each time, or it would be taken for the same picture */
+    *d = (lv_image_dsc_t) {.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = BASE, .h = BASE, .stride = BASE * 2}, .data_size = BASE * BASE * 2, .data = (const uint8_t *) px};
+    lv_image_set_src(own.image, d);
+}
+static void own_step(lv_timer_t *t)
+{
+    (void) t;
+    const uint16_t *px = foil_backdrop_new();
+    if (px) own_show(px);
+    if (own.words && (px || foil_backdrop_failed())) {
+        if (px) lv_obj_add_flag(own.words, LV_OBJ_FLAG_HIDDEN);
+        else lv_label_set_text(own.words, ui_word("This picture cannot be shown.\nIt may be too large."));
+    }
+}
+static void own_gone(lv_event_t *e)
+{
+    /* The next screen may already show it. */
+    if (lv_event_get_target(e) != own.image) return;
+    if (own.alive) lv_timer_delete(own.alive);
+    memset(&own, 0, sizeof own);
+    foil_backdrop_close();
+}
+static void face_own(bool choosing)
+{
+    if (own.alive) lv_timer_delete(own.alive);
+    memset(&own, 0, sizeof own);
+    if (!foil_backdrop_count(choosing)) {
+        foil_backdrop_close();
+        if (!choosing) return face_digits();
+        lv_obj_t *words = at(ui_text(f.all, "Send a photo or GIF\nfrom your phone", &foil_bold_25, PALE), 0, -60);
+        lv_obj_set_style_text_align(words, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_t *send = at(ui_box(f.all, 0, 0, 190, 64, BUTTER, R_PILL), 0, 34);
+        ui_press(send, BUTTER_DOWN, ACT(A_OWN, 1));
+        lv_obj_t *in = ui_group(send, 8);
+        ui_icon(in, &foil_icon_phone, INK);
+        ui_text(in, "Send", &foil_bold_25, INK);
+        lv_obj_center(in);
+        return;
+    }
+    if (foil_backdrop_find(foil_settings.gif) < 0) snprintf(foil_settings.gif, sizeof foil_settings.gif, "%s", foil_backdrop_name(0));
+    own.image = lv_image_create(f.all);
+    lv_obj_add_event_cb(own.image, own_gone, LV_EVENT_DELETE, NULL);
+    lv_image_set_pivot(own.image, 0, 0);
+    if (ui.stage != BASE) lv_image_set_scale(own.image, (uint32_t) (ui.stage * 256 / BASE));
+    foil_backdrop_open(foil_settings.gif, BASE, f.resting || ui_frozen());
+    const uint16_t *px = foil_backdrop_new();
+    if (!px) px = foil_backdrop_now();
+    if (px) own_show(px);
+    else own.words = at(ui_text(f.all, "Opening", &foil_text_20, QUIET), 0, -40), lv_obj_set_style_text_align(own.words, LV_TEXT_ALIGN_CENTER, 0);
+    own.alive = lv_timer_create(own_step, 20, NULL);
+    at(time_row(84, 0xffffff, 0xffe27a), 0, 88);
+    day_row(144, &foil_text_20, BUTTER, INK, 0xffffff);
+    at(state_row(0xffffff), 0, 180);
 }
 
 /* -------------------------------------------------------------------------- what moves on the plainer ones */
@@ -502,7 +584,7 @@ void ui_face_tick(void)
     const struct tm tm = ui_time();
     if (tm.tm_min == f.shown) return;
     f.shown = tm.tm_min;
-    if (f.kind >= F_ART) ui_art_minute();
+    if (is_art(f.kind)) ui_art_minute();
     char words[48];
     const bool set = tm.tm_year > 124;
     snprintf(words, sizeof words, set ? (f.kind == F_TOWER ? "%02d" : "%d") : "--", foil_settings.ampm ? (tm.tm_hour + 11) % 12 + 1 : tm.tm_hour);
@@ -557,13 +639,20 @@ static bool sky_is_extra(int kind) { return kind != F_WEATHER && kind != F_HOURS
 /* What a lock screen may carry, each a press away and seen at once on the clock behind. Butter is on, dark is off. */
 static void marks(int kind)
 {
+    const bool is_own = kind == F_OWN && foil_backdrop_count(false) > 0;
     lv_obj_t *row = ui_group(ui.root, 6);
     for (int i = 0; i < (sky_is_extra(kind) ? 3 : 2); i++) {
         const bool on = i == 2 ? foil_settings.sky : i ? foil_settings.date : foil_settings.ampm;
         const uint32_t ink = on ? INK : QUIET;
-        lv_obj_t *key = ui_box(row, 0, 0, 72, 50, on ? BUTTER : KEY, R_PILL);
+        lv_obj_t *key = ui_box(row, 0, 0, is_own ? 56 : 72, 50, on ? BUTTER : KEY, R_PILL);
         ui_press(key, on ? BUTTER_DOWN : KEY_DOWN, ACT(A_MARK, i));
         lv_obj_center(i ? ui_icon(key, i == 2 ? &foil_icon_sky : &foil_icon_cal, ink) : ui_text(key, "AM", &foil_text_20, ink));
+    }
+    /* The next picture, and more of them from a phone. */
+    if (is_own) for (int i = 0; i < 2; i++) {
+        lv_obj_t *key = ui_box(row, 0, 0, 56, 50, PALE, R_PILL);
+        ui_press(key, QUIET, ACT(A_OWN, i));
+        lv_obj_center(ui_icon(key, i ? &foil_icon_phone : &foil_icon_again, INK));
     }
     lv_obj_align(row, LV_ALIGN_CENTER, 0, P(143));
 }
@@ -584,7 +673,7 @@ static void chooser(int kind)
 {
     /* The keys lie on a ground of their own, and the clock moves up so that its date stays in sight. */
     static const uint8_t UP[FOIL_LOCKS] = {[F_DIGITS] = 36, [F_HANDS] = 24, [F_WEATHER] = 50, [F_TOWER] = 52, [F_ORBIT] = 62, [F_HOURS] = 59, [F_AIR] = 44,
-        [F_ART + ART_ORBS] = 40, [F_ART + ART_CAPSULE] = 28, [F_ART + ART_PLANE] = 36, [F_ART + ART_TAPE] = 84, [F_ART + ART_MEDAL] = 74, [F_ART + ART_SCOPE] = 70, [F_ART + ART_MAP] = 60, [F_ART + ART_COMPASS] = 60};
+        [F_ART + ART_ORBS] = 40, [F_ART + ART_CAPSULE] = 28, [F_ART + ART_PLANE] = 36, [F_ART + ART_TAPE] = 84, [F_ART + ART_MEDAL] = 74, [F_ART + ART_SCOPE] = 70, [F_ART + ART_MAP] = 60, [F_ART + ART_COMPASS] = 60, [F_OWN] = 80};
     if (kind >= 0) lv_obj_set_y(f.all, -P(UP[kind]));
     ui_box(ui.root, 0, 344, BASE, BASE - 344, TRACK, 0);
     for (int side = 0; side < 2; side++) {
@@ -630,7 +719,8 @@ void ui_face_screen(bool resting, bool choosing, void *action)
     case F_WEATHER: face_weather(); break;
     case F_TOWER: face_tower(); break;
     default:
-        if (f.kind >= F_ART) face_art(f.kind - F_ART);
+        if (f.kind == F_OWN) face_own(choosing);
+        else if (f.kind >= F_ART) face_art(f.kind - F_ART);
         else face_digits();
         break;
     }

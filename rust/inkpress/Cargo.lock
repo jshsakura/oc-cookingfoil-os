@@ -40,6 +40,7 @@ version = "0.1.0"
 dependencies = [
  "demo-core",
  "kurbo",
+ "paint",
  "sound",
  "tablet",
 ]

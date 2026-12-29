@@ -38,7 +38,7 @@ static const theme_t THEMES[FOIL_THEMES] = {
 static const uint32_t ACCENTS[FOIL_THEMES] = {GOLD, GOLD, 0x88c0d0, 0xcba6f7, 0xa7c080, 0xff94b4, 0x4ee07a, 0xf2a35a};
 static const char *const THEME_NAMES[FOIL_THEMES] = {"Default", "Dark", "Navy", "Purple", "Green", "Pink", "Radar", "Cat"};
 static const char *const SCREEN_NAMES[] = {"none", "home", "menu", "store", "detail", "play", "pause", "saves",
-                                           "set", "message", "clock", "storage", "wifi", "hub", "touch", "apps", "app", "shop", "keys", "item", "picks", "clean", "blue", "version", "place", "spots", "spot", "group"};
+                                           "set", "message", "clock", "storage", "wifi", "hub", "touch", "apps", "app", "shop", "keys", "item", "picks", "clean", "blue", "version", "place", "spots", "spot", "group", "send"};
 
 static screen_t now, wanted;
 #define ARRIVE_MS 160
@@ -313,6 +313,14 @@ static void back(void)
     if (now == S_APP && ui_app_back()) return;
     if (arrange.on) return arrange_press(UI_ARRANGED);
     stop_setup();
+    if (now == S_SEND) {
+        /* Back among the lock screens, where it was asked for. */
+        choosing = true;
+        lock_back = S_GROUP;
+        arrive = LV_SCREEN_LOAD_ANIM_FADE_IN;
+        wanted = S_CLOCK;
+        return;
+    }
     /* The way back never leads to where one already is. */
     while (depth && trail[depth - 1] == now) depth--;
     const screen_t to = behind(now);
@@ -1029,7 +1037,7 @@ static void rise_in(lv_obj_t *root)
 }
 
 /* The screens that show what the hub sends. The apps say for themselves. */
-static bool needs_network(screen_t s) { return s == S_STORE || s == S_SHOP || s == S_ITEM || s == S_HUB; }
+static bool needs_network(screen_t s) { return s == S_STORE || s == S_SHOP || s == S_ITEM || s == S_HUB || s == S_SEND; }
 
 #ifdef FOIL_TABLET
 /* One screen grows over the other out of what was pressed; the step back takes it there again. */
@@ -1179,6 +1187,7 @@ static void build(screen_t s)
     case S_SAVES: saves(); break;
     case S_SET: settings(); break;
     case S_GROUP: group_screen(); break;
+    case S_SEND: ui_send_screen(); break;
     case S_CLOCK: ui_face_screen(resting, choosing, choosing ? ACT(A_GO, ui_wide() ? S_SET : S_GROUP) : ACT(A_LOCK, 0)); break;
     case S_STORAGE: ui_storage_screen(); break;
     case S_PLACE: ui_place_screen(); break;
@@ -1198,7 +1207,7 @@ static void build(screen_t s)
     default: message_screen(); break;
     }
     switch (s) {
-    case S_HOME: case S_STORE: case S_SAVES: case S_SET: case S_GROUP: case S_STORAGE: case S_PLACE: case S_PICKS: case S_CLEAN: case S_WIFI: case S_SPOTS: case S_SPOT: case S_HUB: case S_BLUE: case S_VERSION: case S_MESSAGE: case S_APPS: {
+    case S_HOME: case S_STORE: case S_SAVES: case S_SET: case S_GROUP: case S_SEND: case S_STORAGE: case S_PLACE: case S_PICKS: case S_CLEAN: case S_WIFI: case S_SPOTS: case S_SPOT: case S_HUB: case S_BLUE: case S_VERSION: case S_MESSAGE: case S_APPS: {
         if (!(s == S_MESSAGE && (installing || passing_until))) back_tab(s);
         break;
     }
@@ -1383,6 +1392,15 @@ void ui_do(void *action)
         go(S_APP, LV_SCREEN_LOAD_ANIM_FADE_IN);
         break;
     case A_TOOL: ui_app_key(n); break;
+    case A_OWN:
+        if (n == 1) {
+            ui_send_open();
+            go(S_SEND, LV_SCREEN_LOAD_ANIM_FADE_IN);
+            break;
+        }
+        if (n) ui_send_drop();
+        else ui_send_next();
+        goto changed;
 #ifdef FOIL_TABLET
     case A_CLOCK: ui_clock_ask(); break;
 #endif
@@ -1994,6 +2012,7 @@ void foil_ui_tick(void)
     ui_apps_tick(now == S_APP);
     dial_tick();
     ui_net_tick();
+    ui_send_tick();
     charge_tick();
     ui_notice_tick();
     if (now == S_PLAY || frozen.on) return;

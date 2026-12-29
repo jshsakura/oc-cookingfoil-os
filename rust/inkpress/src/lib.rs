@@ -19,6 +19,8 @@ extern crate demo_core as _;
 pub mod game;
 pub mod guard;
 pub mod lzma;
+#[cfg(feature = "music")]
+mod moving;
 pub mod outline;
 
 pub const MAP: usize = 16 * 16 * 4 * 4;
