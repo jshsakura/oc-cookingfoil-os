@@ -32,6 +32,7 @@ static struct {
     lv_obj_t *mark;
     int percent;
     bool charging;
+    port_charge_t is;
     uint32_t at;
 } charge;
 
@@ -296,7 +297,8 @@ static void charge_draw(const foil_play_layout_t *l)
     charge.mark = NULL;
     charge.percent = ui_battery_now(&charge.charging);
     charge.at = lv_tick_get();
-    foil_glass_charge(charge.percent, charge.charging);
+    charge.is = ui_charge();
+    foil_glass_charge(charge.percent, charge.charging, charge.is == PORT_CHARGE_PAUSED);
     if (charge.percent < 0 || l->bare) return;
     const bool dark = (ui.T->paper >> 8 & 255) < 128, bare = ui_wide() && !l->dpad.w;
     charge.mark = ui_battery(ui.root, charge.percent, charge.charging, bare ? 0x8e8e96 : dark ? ui.T->quiet : ui_shade(ui.T->paper, 45));
@@ -313,7 +315,7 @@ static void charge_tick(void)
     bool charging = false;
     const int percent = ui_battery_now(&charging);
     charge.at = lv_tick_get();
-    if (percent != charge.percent || charging != charge.charging) charge_draw(&keys.at);
+    if (percent != charge.percent || charging != charge.charging || ui_charge() != charge.is) charge_draw(&keys.at);
 }
 
 /* A mark with no key drawn round it. It dims under a finger. */

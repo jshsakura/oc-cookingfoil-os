@@ -112,6 +112,27 @@ int ui_battery_now(bool *charging)
     return frozen.battery;
 }
 
+port_charge_t ui_charge(void)
+{
+    bool charging = false;
+    if (ui_battery_now(&charging) < 0 || !charging) return PORT_CHARGE_NONE;
+    return frozen.on ? PORT_CHARGE_GOING : port_charge();
+}
+
+/* Says once for every time the cable goes in why the number does not rise. */
+static void charge_tick(void)
+{
+    static uint32_t looked;
+    static bool told;
+    if (frozen.on || lv_tick_elaps(looked) < 2000) return;
+    looked = lv_tick_get();
+    const port_charge_t is = ui_charge();
+    if (is == PORT_CHARGE_NONE) told = false;
+    if (is != PORT_CHARGE_PAUSED || told) return;
+    told = true;
+    ui_notice(&foil_icon_bolt, "Charging paused", ui_word("Heat or weak power"), NULL, CHIME_PLUG, false);
+}
+
 /* How bright the glass is now. Left on automatic it follows the hour: full by day, softer in the evening, low at night. */
 static int lit(void)
 {
@@ -604,7 +625,7 @@ static void hub_update(void)
     const bool set = tm.tm_year > 124;
     const int minute = set ? tm.tm_hour * 60 + tm.tm_min : 1440, wifi = (int) foil_wifi_state();
     bool charging = false;
-    const int battery = ui_battery_now(&charging), charge = charging ? battery : -1;
+    const int battery = ui_battery_now(&charging), charge = charging ? battery + 1000 * (int) ui_charge() : -1;
     if (minute == hub.minute && wifi == hub.wifi && charge == hub.charge) return;
     hub.charge = charge;
     hub.minute = minute;
@@ -617,7 +638,7 @@ static void hub_update(void)
     lv_obj_clean(hub.state);
     ui_icon(hub.state, up || wait || wifi == FOIL_WIFI_ASLEEP ? &foil_icon_net : &foil_icon_cut, up && !wait ? ui.T->good : ui.T->quiet);
     if (wait) lv_obj_center(ui_icon(lv_obj_get_child(hub.state, 0), &foil_spot_net, BUTTER));
-    if (charge >= 0) ui_battery(hub.state, charge, true, ui.T->quiet); /* only with the cable in; the menu stays bare otherwise */
+    if (charge >= 0) ui_battery(hub.state, battery, true, ui.T->quiet); /* only with the cable in; the menu stays bare otherwise */
 }
 
 /* What the menu leads to, in the order it comes with. */
@@ -1931,6 +1952,7 @@ void foil_ui_tick(void)
     ui_apps_tick(now == S_APP);
     dial_tick();
     ui_net_tick();
+    charge_tick();
     ui_notice_tick();
     if (now == S_PLAY || frozen.on) return;
     if (ui_net_busy() || (ui_wide() && now == S_TOUCH)) lv_display_trigger_activity(NULL);

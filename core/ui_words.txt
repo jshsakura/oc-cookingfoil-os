@@ -894,3 +894,5 @@
 "New talk" "새 대화"
 "Delete this?" "삭제할까요?"
 "Silver medal" "은시계 메달"
+"Charging paused" "충전 멈춤"
+"Heat or weak power" "발열이나 전력 부족입니다"

@@ -5,6 +5,9 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
+
+#include "port.h"
 
 typedef struct {
     bool there;
@@ -18,3 +21,13 @@ void foil_cell_saw(foil_cell_t *cell, int least, int mean, int most);
 int foil_cell_percent(int mv);
 /* The line stands where only a charger puts it. */
 bool foil_cell_charging(const foil_cell_t *cell);
+
+/* The AXP2101 tells by itself. What it says in one look at its two status registers. */
+port_charge_t foil_axp_charge(uint8_t status1, uint8_t status2);
+typedef struct {
+    port_charge_t is;
+    int streak; /* looks in a row that say something else */
+} foil_charge_t;
+/* The cable counts at once. Between going and paused it takes several looks to agree, as a charger that has just
+   been plugged in needs a moment and a weak one wavers. */
+void foil_charge_saw(foil_charge_t *charge, port_charge_t seen);

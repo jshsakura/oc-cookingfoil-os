@@ -122,8 +122,11 @@ int port_mic_read(int16_t *mono, int frames);
 void port_mic_close(void);
 
 /* How full the battery is in percent, -1 when the board cannot tell. `charging` means the same on every device:
-   the cable is in. Whether the charger is resting just then does not matter; every mark for it hangs on this. */
+   the cable is in. Whether the charger is resting just then is what port_charge() tells. */
 int port_battery(bool *charging);
+/* What the charger does with the cable in. A board that cannot tell says GOING. */
+typedef enum { PORT_CHARGE_NONE, PORT_CHARGE_GOING, PORT_CHARGE_FULL, PORT_CHARGE_PAUSED } port_charge_t;
+port_charge_t port_charge(void);
 /* True while the device runs from a cable, so it need not save the battery. */
 bool port_external_power(void);
 /* Sets the time of day, in seconds since 1970, and keeps it across a restart where the board can. */

@@ -36,3 +36,24 @@ int foil_cell_percent(int mv)
 }
 
 bool foil_cell_charging(const foil_cell_t *c) { return c->mv >= CHARGER_MV; }
+
+port_charge_t foil_axp_charge(uint8_t status1, uint8_t status2)
+{
+    if (!(status1 & 0x20)) return PORT_CHARGE_NONE;
+    const int phase = status2 & 7;
+    if (phase == 4) return PORT_CHARGE_FULL;
+    /* 0 to 3 are its steps of charging. Drained in spite of them, the cable gives less than the device takes. */
+    return phase > 4 || (status2 >> 5 & 3) == 2 ? PORT_CHARGE_PAUSED : PORT_CHARGE_GOING;
+}
+
+void foil_charge_saw(foil_charge_t *c, port_charge_t seen)
+{
+    enum { AGREE = 4 };
+    if (seen == c->is) {
+        c->streak = 0;
+        return;
+    }
+    if (seen == PORT_CHARGE_NONE) c->is = seen, c->streak = 0;
+    else if (c->is == PORT_CHARGE_NONE) c->is = PORT_CHARGE_GOING, c->streak = seen != PORT_CHARGE_GOING;
+    else if (++c->streak >= AGREE) c->is = seen, c->streak = 0;
+}

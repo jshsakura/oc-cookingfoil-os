@@ -246,6 +246,7 @@ EMSCRIPTEN_KEEPALIVE int web_sound(int16_t *out, int frames)
 }
 
 int port_battery(bool *charging) { *charging = false; return 82; }
+port_charge_t port_charge(void) { return PORT_CHARGE_NONE; }
 bool port_external_power(void) { return true; }
 void port_clock_set(int64_t seconds) { (void) seconds; }
 static int64_t clock_came;

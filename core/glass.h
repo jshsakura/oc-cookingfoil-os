@@ -20,7 +20,7 @@ void foil_glass_lift(uint16_t *fb, int w);
 
 /* The battery on a game that takes the whole glass, so that no game has to draw its own.
  * The interface tells it now and then; below zero there is none. */
-void foil_glass_charge(int percent, bool charging);
+void foil_glass_charge(int percent, bool charging, bool paused);
 void foil_glass_battery(uint16_t *fb, int w, int h, bool corner);
 void foil_glass_battery_lift(uint16_t *fb, int w);
 
