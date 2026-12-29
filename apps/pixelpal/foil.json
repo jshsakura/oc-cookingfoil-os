@@ -1,7 +1,7 @@
 {
   "api": 2,
   "id": "pixelpal",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "name": {
     "ko": "도트 친구",
     "en": "Pixel Pal"
@@ -14,20 +14,139 @@
   ],
   "letters": {
     "small": {
-      "size": 26
+      "size": 24
     },
     "big": {
       "size": 44
-    },
-    "small+": {
-      "size": 34
-    },
-    "big+": {
-      "size": 57
     }
   },
   "shapes": [
     "round",
     "rect"
-  ]
+  ],
+  "pieces": {
+    "again": "voice/again.wav",
+    "blue": "voice/blue.wav",
+    "buy": "voice/buy.wav",
+    "catch": "voice/catch.wav",
+    "clean": "voice/clean.wav",
+    "dirty": "voice/dirty.wav",
+    "full": "voice/full.wav",
+    "good": "voice/good.wav",
+    "grow": "voice/grow.wav",
+    "hatch": "voice/hatch.wav",
+    "hello": "voice/hello.wav",
+    "hungry": "voice/hungry.wav",
+    "love": "voice/love.wav",
+    "morning": "voice/morning.wav",
+    "night": "voice/night.wav",
+    "poor": "voice/poor.wav",
+    "red": "voice/red.wav",
+    "sleepy": "voice/sleepy.wav",
+    "wash": "voice/wash.wav",
+    "yellow": "voice/yellow.wav",
+    "yum": "voice/yum.wav",
+    "knock": "voice/knock.wav"
+  },
+  "pictures": {
+    "egg": {
+      "file": "art/egg.png",
+      "cell": [
+        136,
+        136
+      ]
+    },
+    "baby": {
+      "file": "art/baby.png",
+      "cell": [
+        136,
+        136
+      ]
+    },
+    "kid": {
+      "file": "art/kid.png",
+      "cell": [
+        136,
+        136
+      ]
+    },
+    "flower": {
+      "file": "art/flower.png",
+      "cell": [
+        136,
+        136
+      ]
+    },
+    "star": {
+      "file": "art/star.png",
+      "cell": [
+        136,
+        136
+      ]
+    },
+    "sun": {
+      "file": "art/sun.png",
+      "cell": [
+        136,
+        136
+      ]
+    },
+    "icons": {
+      "file": "art/icons.png",
+      "cell": [
+        44,
+        44
+      ]
+    },
+    "minis": {
+      "file": "art/minis.png",
+      "cell": [
+        26,
+        26
+      ]
+    },
+    "thumbs": {
+      "file": "art/thumbs.png",
+      "cell": [
+        72,
+        56
+      ]
+    },
+    "room_round": {
+      "file": "art/room_round.png"
+    },
+    "room_wide": {
+      "file": "art/room_wide.png"
+    },
+    "room_tall": {
+      "file": "art/room_tall.png"
+    },
+    "garden_round": {
+      "file": "art/garden_round.png"
+    },
+    "garden_wide": {
+      "file": "art/garden_wide.png"
+    },
+    "garden_tall": {
+      "file": "art/garden_tall.png"
+    },
+    "beach_round": {
+      "file": "art/beach_round.png"
+    },
+    "beach_wide": {
+      "file": "art/beach_wide.png"
+    },
+    "beach_tall": {
+      "file": "art/beach_tall.png"
+    },
+    "snow_round": {
+      "file": "art/snow_round.png"
+    },
+    "snow_wide": {
+      "file": "art/snow_wide.png"
+    },
+    "snow_tall": {
+      "file": "art/snow_tall.png"
+    }
+  }
 }
