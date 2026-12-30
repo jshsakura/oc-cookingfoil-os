@@ -559,14 +559,14 @@ static void homebrew(void)
     foil_store_shelf("w4", FOIL_BY_AGE);
     WAIT(foil_store_state() == FOIL_STORE_READY);
     usleep(100000);
-    check(foil_store_count() == 5 && foil_store_item(0)->kind == FOIL_KIND_FIRMWARE, "homebrew: the newest first, without what is too big or for another device");
+    check(foil_store_count() == 4 && find("Firm") < 0, "homebrew: without what is too big, for another device, or the system itself");
     const int before = asked(&same_before);
     foil_store_shelf("w4", FOIL_BY_RATING);
-    check(foil_store_state() == FOIL_STORE_READY && !strcmp(foil_store_item(0)->name, "Firm"), "one answer is every order of it");
+    check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 4, "one answer is every order of it");
     foil_store_open("w4", "SNA");
     check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 1, "and is searched on the device");
     foil_store_open("w4", "");
-    check(foil_store_count() == 5 && asked(&same) == before, "none of which asks the hub");
+    check(foil_store_count() == 4 && asked(&same) == before, "none of which asks the hub");
 
     foil_change_t news[FOIL_CHANGES];
     int count;
@@ -574,11 +574,10 @@ static void homebrew(void)
     check(count == 2 && !strcmp(news[0].version, "1.9") && !strcmp(news[0].text, "가나\n둘째") && !strcmp(news[1].version, "1.8"), "what each version of the firmware brought is kept, without what says nothing");
     foil_big_free(said);
 
-    const int one = find("Snake"), two = find("가나 게임"), firm = find("Firm");
+    const int one = find("Snake"), two = find("가나 게임");
     char file[112];
     snprintf(file, sizeof file, "%s", foil_store_item(one)->file);
     check(strcmp(file, foil_store_item(two)->file) && strstr(file, ".wasm"), "two called cart.wasm are two files");
-    check(!foil_store_get(firm), "firmware is not fetched");
     foil_about_t about;
     foil_about_open(file, foil_store_item(one)->id, "Snake");
     check(!foil_about_read(&about) && !strcmp(about.version, "1.1") && !strcmp(about.developer, "누군가") && about.released == 20261201 &&

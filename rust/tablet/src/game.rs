@@ -255,8 +255,6 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
         WATCHED.set(item);
         (shown.bar, shown.percent) = draw_progress();
         set_progress(&shown);
-    } else if it.kind as u32 == FOIL_KIND_FIRMWARE {
-        keys().text(c"This is firmware, put on\nthe device from a computer", plain(), theme().ink);
     } else if let Some(own) = own {
         let update = it.newer.then(|| act(A_GET, item));
         let rest = unsafe { it.newer && foil_store_next_newer(foil_store_next_newer(0) + 1) >= 0 };

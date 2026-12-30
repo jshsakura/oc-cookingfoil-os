@@ -127,7 +127,6 @@
 "Chip" "칩"
 "Pair again" "허브에 다시 연결"
 "Pair with the hub once more\nto get homebrew" "홈브류를 받으려면\n허브에 다시 연결해 주세요"
-"This is firmware, put on\nthe device from a computer" "컴퓨터로 기기에 설치하는\n펌웨어입니다"
 "Pair with the hub again to get homebrew." "홈브류를 받으려면 허브에 다시 연결해야 합니다."
 "The hub has no homebrew ready." "허브에 홈브류가 준비되어 있지 않습니다."
 "The file was damaged and removed. Please get it again." "파일이 손상되어 삭제했습니다. 다시 받아 주세요."
