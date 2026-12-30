@@ -588,9 +588,9 @@ void foil_scene_paint(uint16_t *out, uint32_t side, const uint16_t *from, uint32
 /* A round key on the picture, and under it what it is set to. */
 static void pause_key(int x, int y, const lv_image_dsc_t *image, const char *says, void *action)
 {
-    lv_obj_t *key = ui_box(ui.root, x - 30, y - 30, 60, 60, 0x303037, R_PILL);
-    ui_press(key, 0x4a4a54, action);
-    lv_obj_center(ui_icon(key, image, 0xffffff));
+    lv_obj_t *key = ui_box(ui.root, x - 30, y - 30, 60, 60, ui.T->card, R_PILL);
+    ui_press(key, ui.T->line, action);
+    lv_obj_center(ui_icon(key, image, ui.T->ink));
     lv_obj_t *words = ui_text(ui.root, says, &foil_text_20, 0xffffff);
     lv_obj_align(words, LV_ALIGN_CENTER, P(x - BASE / 2), P(y - BASE / 2 + 47));
 }
@@ -620,22 +620,22 @@ static void round_pause(const char *picture, const char *colors, int next)
     UI_AS_IS(pause_key(104, 142, &foil_icon_sound, loud, ACT(A_VOLUME, 0)));
     if (picture) pause_key(362, 142, &foil_icon_pad, picture, ACT(A_PAD, 0));
 
-    lv_obj_t *leave = ui_box(ui.root, BASE / 2 - 150, 240, 300, 60, 0xffffff, R_PILL);
-    ui_press(leave, 0xd6d6da, ACT(A_QUIT, 0));
+    lv_obj_t *leave = ui_box(ui.root, BASE / 2 - 150, 240, 300, 60, ui.T->card, R_PILL);
+    ui_press(leave, ui.T->line, ACT(A_QUIT, 0));
     lv_obj_t *row = ui_group(leave, 10);
-    ui_icon(row, &foil_icon_leave, INK);
-    ui_text(row, "Save and quit", &foil_bold_25, INK);
+    ui_icon(row, &foil_icon_leave, ui.T->ink);
+    ui_text(row, "Save and quit", &foil_bold_25, ui.T->ink);
     lv_obj_center(row);
-    leave = ui_box(ui.root, BASE / 2 - 130, 312, 260, 54, 0x303037, R_PILL);
-    ui_press(leave, 0x4a4a54, ACT(A_QUIT, 1));
-    lv_obj_center(ui_text(leave, "Quit without saving", &foil_text_20, 0xffffff));
+    leave = ui_box(ui.root, BASE / 2 - 130, 312, 260, 54, ui.T->card, R_PILL);
+    ui_press(leave, ui.T->line, ACT(A_QUIT, 1));
+    lv_obj_center(ui_text(leave, "Quit without saving", &foil_text_20, ui.T->ink));
     /* A game made for one colour can be worn in several. */
     if (colors) {
-        lv_obj_t *key = ui_box(ui.root, BASE / 2 - 75, 380, 150, 46, 0x303037, R_PILL);
-        ui_press(key, 0x4a4a54, ACT(A_PALETTE, next));
+        lv_obj_t *key = ui_box(ui.root, BASE / 2 - 75, 380, 150, 46, ui.T->card, R_PILL);
+        ui_press(key, ui.T->line, ACT(A_PALETTE, next));
         row = ui_group(key, 8);
-        ui_icon(row, &foil_icon_paint, 0xffffff);
-        ui_text(row, colors, &foil_text_20, 0xffffff);
+        ui_icon(row, &foil_icon_paint, ui.T->ink);
+        ui_text(row, colors, &foil_text_20, ui.T->ink);
         lv_obj_center(row);
     }
 }
