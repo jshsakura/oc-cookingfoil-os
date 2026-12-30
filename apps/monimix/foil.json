@@ -1,0 +1,486 @@
+{
+ "api": 2,
+ "id": "monimix",
+ "version": "0.2.3",
+ "name": {
+  "ko": "글자 합체 연구소",
+  "en": "Letter Mixing Lab"
+ },
+ "summary": {
+  "ko": "자음과 모음을 합쳐 글자를 만들고 낱말 기차에 태웁니다",
+  "en": "Put letters together, and the syllables into a word train"
+ },
+ "shapes": [
+  "rect"
+ ],
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "mid": {
+   "size": 30,
+   "font": "../monipath/art/Pretendard-SemiBold.otf",
+   "fine": true,
+   "tight": 1
+  },
+  "word": {
+   "size": 46,
+   "font": "../monipath/art/Pretendard-SemiBold.otf",
+   "fine": true,
+   "tight": 1
+  },
+  "tile": {
+   "size": 48,
+   "font": "../monipath/art/Pretendard-SemiBold.otf",
+   "fine": true,
+   "tight": 0,
+   "text": "가갸거겨고교구규그기나냐너녀노뇨누뉴느니다댜더뎌도됴두듀드디라랴러려로료루류르리마먀머며모묘무뮤므미바뱌버벼보뵤부뷰브비사샤서셔소쇼수슈스시아야어여오요우유으이자쟈저져조죠주쥬즈지차챠처쳐초쵸추츄츠치카캬커켜코쿄쿠큐크키타탸터텨토툐투튜트티파퍄퍼펴포표푸퓨프피하햐허혀호효후휴흐히"
+  },
+  "giant": {
+   "size": 100,
+   "font": "../monipath/art/Pretendard-SemiBold.otf",
+   "fine": true,
+   "tight": 0,
+   "text": "가갸거겨고교구규그기나냐너녀노뇨누뉴느니다댜더뎌도됴두듀드디라랴러려로료루류르리마먀머며모묘무뮤므미바뱌버벼보뵤부뷰브비사샤서셔소쇼수슈스시아야어여오요우유으이자쟈저져조죠주쥬즈지차챠처쳐초쵸추츄츠치카캬커켜코쿄쿠큐크키타탸터텨토툐투튜트티파퍄퍼펴포표푸퓨프피하햐허혀호효후휴흐히"
+  },
+  "big": {
+   "size": 74,
+   "font": "../monipath/art/Pretendard-SemiBold.otf",
+   "fine": true,
+   "tight": 1
+  }
+ },
+ "pictures": {
+  "monibig": {
+   "file": "../monipath/art/monibig.png",
+   "cell": [
+    174,
+    276
+   ]
+  },
+  "saba": {
+   "file": "../monipath/art/saba.png",
+   "cell": [
+    184,
+    223
+   ]
+  },
+  "button": {
+   "file": "../monipath/art/button.png",
+   "cell": [
+    96,
+    100
+   ]
+  },
+  "md0": {
+   "file": "../monipath/art/md0.png",
+   "cell": [
+    162,
+    211
+   ]
+  },
+  "md1": {
+   "file": "../monipath/art/md1.png",
+   "cell": [
+    164,
+    208
+   ]
+  },
+  "md2": {
+   "file": "../monipath/art/md2.png",
+   "cell": [
+    160,
+    210
+   ]
+  },
+  "md3": {
+   "file": "../monipath/art/md3.png",
+   "cell": [
+    154,
+    215
+   ]
+  },
+  "sd0": {
+   "file": "../monipath/art/sd0.png",
+   "cell": [
+    146,
+    192
+   ]
+  },
+  "sd1": {
+   "file": "../monipath/art/sd1.png",
+   "cell": [
+    146,
+    189
+   ]
+  },
+  "sd2": {
+   "file": "../monipath/art/sd2.png",
+   "cell": [
+    160,
+    191
+   ]
+  },
+  "sd3": {
+   "file": "../monipath/art/sd3.png",
+   "cell": [
+    168,
+    190
+   ]
+  },
+  "small": {
+   "file": "art/small.png",
+   "cell": [
+    56,
+    56
+   ]
+  },
+  "pot": {
+   "file": "art/pot.png"
+  },
+  "engine": {
+   "file": "art/engine.png"
+  },
+  "w0": {
+   "file": "art/w0.png"
+  },
+  "w1": {
+   "file": "art/w1.png"
+  },
+  "w2": {
+   "file": "art/w2.png"
+  },
+  "w3": {
+   "file": "art/w3.png"
+  },
+  "w4": {
+   "file": "art/w4.png"
+  },
+  "w5": {
+   "file": "art/w5.png"
+  },
+  "w6": {
+   "file": "art/w6.png"
+  },
+  "w7": {
+   "file": "art/w7.png"
+  },
+  "w8": {
+   "file": "art/w8.png"
+  },
+  "w9": {
+   "file": "art/w9.png"
+  },
+  "w10": {
+   "file": "art/w10.png"
+  },
+  "w11": {
+   "file": "art/w11.png"
+  },
+  "w12": {
+   "file": "art/w12.png"
+  },
+  "w13": {
+   "file": "art/w13.png"
+  },
+  "w14": {
+   "file": "art/w14.png"
+  },
+  "w15": {
+   "file": "art/w15.png"
+  },
+  "w16": {
+   "file": "art/w16.png"
+  },
+  "w17": {
+   "file": "art/w17.png"
+  },
+  "w18": {
+   "file": "art/w18.png"
+  },
+  "w19": {
+   "file": "art/w19.png"
+  },
+  "w20": {
+   "file": "art/w20.png"
+  },
+  "w21": {
+   "file": "art/w21.png"
+  },
+  "w22": {
+   "file": "art/w22.png"
+  },
+  "w23": {
+   "file": "art/w23.png"
+  },
+  "door": {
+   "file": "../sabashop/art/door.png"
+  },
+  "labw": {
+   "file": "art/labw.png"
+  },
+  "labt": {
+   "file": "art/labt.png"
+  },
+  "stationw": {
+   "file": "art/stationw.png"
+  },
+  "stationt": {
+   "file": "art/stationt.png"
+  },
+  "stagew": {
+   "file": "../monipath/art/stagew.png"
+  },
+  "staget": {
+   "file": "../monipath/art/staget.png"
+  },
+  "wagon": {
+   "file": "art/wagon.png"
+  },
+  "spoon": {
+   "file": "art/spoon.png"
+  }
+ },
+ "pieces": {
+  "icon": "icon.webp",
+  "hello": "voice/hello.wav",
+  "choose": "voice/choose.wav",
+  "merge": "voice/merge.wav",
+  "oops": "voice/oops.wav",
+  "putin": "voice/putin.wav",
+  "stir": "voice/stir.wav",
+  "reel": "voice/reel.wav",
+  "pull": "voice/pull.wav",
+  "train": "voice/train.wav",
+  "sticker": "voice/sticker.wav",
+  "y0": "voice/y0.wav",
+  "y1": "voice/y1.wav",
+  "y2": "voice/y2.wav",
+  "y3": "voice/y3.wav",
+  "y4": "voice/y4.wav",
+  "y5": "voice/y5.wav",
+  "y6": "voice/y6.wav",
+  "y7": "voice/y7.wav",
+  "y8": "voice/y8.wav",
+  "y9": "voice/y9.wav",
+  "y10": "voice/y10.wav",
+  "y11": "voice/y11.wav",
+  "y12": "voice/y12.wav",
+  "y13": "voice/y13.wav",
+  "y14": "voice/y14.wav",
+  "y15": "voice/y15.wav",
+  "y16": "voice/y16.wav",
+  "y17": "voice/y17.wav",
+  "y18": "voice/y18.wav",
+  "y19": "voice/y19.wav",
+  "y20": "voice/y20.wav",
+  "y21": "voice/y21.wav",
+  "y22": "voice/y22.wav",
+  "y23": "voice/y23.wav",
+  "y24": "voice/y24.wav",
+  "y25": "voice/y25.wav",
+  "y26": "voice/y26.wav",
+  "y27": "voice/y27.wav",
+  "y28": "voice/y28.wav",
+  "y29": "voice/y29.wav",
+  "y30": "voice/y30.wav",
+  "y31": "voice/y31.wav",
+  "y32": "voice/y32.wav",
+  "y33": "voice/y33.wav",
+  "y34": "voice/y34.wav",
+  "y35": "voice/y35.wav",
+  "y36": "voice/y36.wav",
+  "y37": "voice/y37.wav",
+  "y38": "voice/y38.wav",
+  "y39": "voice/y39.wav",
+  "y40": "voice/y40.wav",
+  "y41": "voice/y41.wav",
+  "y42": "voice/y42.wav",
+  "y43": "voice/y43.wav",
+  "y44": "voice/y44.wav",
+  "y45": "voice/y45.wav",
+  "y46": "voice/y46.wav",
+  "y47": "voice/y47.wav",
+  "y48": "voice/y48.wav",
+  "y49": "voice/y49.wav",
+  "y50": "voice/y50.wav",
+  "y51": "voice/y51.wav",
+  "y52": "voice/y52.wav",
+  "y53": "voice/y53.wav",
+  "y54": "voice/y54.wav",
+  "y55": "voice/y55.wav",
+  "y56": "voice/y56.wav",
+  "y57": "voice/y57.wav",
+  "y58": "voice/y58.wav",
+  "y59": "voice/y59.wav",
+  "y60": "voice/y60.wav",
+  "y61": "voice/y61.wav",
+  "y62": "voice/y62.wav",
+  "y63": "voice/y63.wav",
+  "y64": "voice/y64.wav",
+  "y65": "voice/y65.wav",
+  "y66": "voice/y66.wav",
+  "y67": "voice/y67.wav",
+  "y68": "voice/y68.wav",
+  "y69": "voice/y69.wav",
+  "y70": "voice/y70.wav",
+  "y71": "voice/y71.wav",
+  "y72": "voice/y72.wav",
+  "y73": "voice/y73.wav",
+  "y74": "voice/y74.wav",
+  "y75": "voice/y75.wav",
+  "y76": "voice/y76.wav",
+  "y77": "voice/y77.wav",
+  "y78": "voice/y78.wav",
+  "y79": "voice/y79.wav",
+  "y80": "voice/y80.wav",
+  "y81": "voice/y81.wav",
+  "y82": "voice/y82.wav",
+  "y83": "voice/y83.wav",
+  "y84": "voice/y84.wav",
+  "y85": "voice/y85.wav",
+  "y86": "voice/y86.wav",
+  "y87": "voice/y87.wav",
+  "y88": "voice/y88.wav",
+  "y89": "voice/y89.wav",
+  "y90": "voice/y90.wav",
+  "y91": "voice/y91.wav",
+  "y92": "voice/y92.wav",
+  "y93": "voice/y93.wav",
+  "y94": "voice/y94.wav",
+  "y95": "voice/y95.wav",
+  "y96": "voice/y96.wav",
+  "y97": "voice/y97.wav",
+  "y98": "voice/y98.wav",
+  "y99": "voice/y99.wav",
+  "y100": "voice/y100.wav",
+  "y101": "voice/y101.wav",
+  "y102": "voice/y102.wav",
+  "y103": "voice/y103.wav",
+  "y104": "voice/y104.wav",
+  "y105": "voice/y105.wav",
+  "y106": "voice/y106.wav",
+  "y107": "voice/y107.wav",
+  "y108": "voice/y108.wav",
+  "y109": "voice/y109.wav",
+  "y110": "voice/y110.wav",
+  "y111": "voice/y111.wav",
+  "y112": "voice/y112.wav",
+  "y113": "voice/y113.wav",
+  "y114": "voice/y114.wav",
+  "y115": "voice/y115.wav",
+  "y116": "voice/y116.wav",
+  "y117": "voice/y117.wav",
+  "y118": "voice/y118.wav",
+  "y119": "voice/y119.wav",
+  "y120": "voice/y120.wav",
+  "y121": "voice/y121.wav",
+  "y122": "voice/y122.wav",
+  "y123": "voice/y123.wav",
+  "y124": "voice/y124.wav",
+  "y125": "voice/y125.wav",
+  "y126": "voice/y126.wav",
+  "y127": "voice/y127.wav",
+  "y128": "voice/y128.wav",
+  "y129": "voice/y129.wav",
+  "y130": "voice/y130.wav",
+  "y131": "voice/y131.wav",
+  "y132": "voice/y132.wav",
+  "y133": "voice/y133.wav",
+  "y134": "voice/y134.wav",
+  "y135": "voice/y135.wav",
+  "y136": "voice/y136.wav",
+  "y137": "voice/y137.wav",
+  "y138": "voice/y138.wav",
+  "y139": "voice/y139.wav",
+  "w0v": "voice/w0v.wav",
+  "w1v": "voice/w1v.wav",
+  "w2v": "voice/w2v.wav",
+  "w3v": "voice/w3v.wav",
+  "w4v": "voice/w4v.wav",
+  "w5v": "voice/w5v.wav",
+  "w6v": "voice/w6v.wav",
+  "w7v": "voice/w7v.wav",
+  "w8v": "voice/w8v.wav",
+  "w9v": "voice/w9v.wav",
+  "w10v": "voice/w10v.wav",
+  "w11v": "voice/w11v.wav",
+  "w12v": "voice/w12v.wav",
+  "w13v": "voice/w13v.wav",
+  "w14v": "voice/w14v.wav",
+  "w15v": "voice/w15v.wav",
+  "w16v": "voice/w16v.wav",
+  "w17v": "voice/w17v.wav",
+  "w18v": "voice/w18v.wav",
+  "w19v": "voice/w19v.wav",
+  "w20v": "voice/w20v.wav",
+  "w21v": "voice/w21v.wav",
+  "w22v": "voice/w22v.wav",
+  "w23v": "voice/w23v.wav",
+  "m0": "voice/m0.wav",
+  "m1": "voice/m1.wav",
+  "m2": "voice/m2.wav",
+  "m3": "voice/m3.wav",
+  "m4": "voice/m4.wav",
+  "m5": "voice/m5.wav",
+  "m6": "voice/m6.wav",
+  "m7": "voice/m7.wav",
+  "m8": "voice/m8.wav",
+  "m9": "voice/m9.wav",
+  "m10": "voice/m10.wav",
+  "m11": "voice/m11.wav",
+  "m12": "voice/m12.wav",
+  "m13": "voice/m13.wav",
+  "m14": "voice/m14.wav",
+  "m15": "voice/m15.wav",
+  "j0": "voice/j0.wav",
+  "j1": "voice/j1.wav",
+  "j2": "voice/j2.wav",
+  "j3": "voice/j3.wav",
+  "j4": "voice/j4.wav",
+  "j5": "voice/j5.wav",
+  "j6": "voice/j6.wav",
+  "j7": "voice/j7.wav",
+  "j8": "voice/j8.wav",
+  "j9": "voice/j9.wav",
+  "j10": "voice/j10.wav",
+  "j11": "voice/j11.wav",
+  "k0": "voice/k0.wav",
+  "k1": "voice/k1.wav",
+  "k2": "voice/k2.wav",
+  "k3": "voice/k3.wav",
+  "k4": "voice/k4.wav",
+  "k5": "voice/k5.wav",
+  "k6": "voice/k6.wav",
+  "k7": "voice/k7.wav",
+  "k8": "voice/k8.wav",
+  "k9": "voice/k9.wav",
+  "n0": "../monipath/voice/n0.wav",
+  "n1": "../monipath/voice/n1.wav",
+  "n2": "../monipath/voice/n2.wav",
+  "n3": "../monipath/voice/n3.wav",
+  "n4": "../monipath/voice/n4.wav",
+  "n5": "../monipath/voice/n5.wav",
+  "n6": "../monipath/voice/n6.wav",
+  "n7": "../monipath/voice/n7.wav",
+  "n8": "../monipath/voice/n8.wav",
+  "n9": "../monipath/voice/n9.wav",
+  "n10": "../monipath/voice/n10.wav",
+  "n11": "../monipath/voice/n11.wav",
+  "n12": "../monipath/voice/n12.wav",
+  "n13": "../monipath/voice/n13.wav",
+  "n14": "../monipath/voice/n14.wav",
+  "n15": "../monipath/voice/n15.wav",
+  "n16": "../monipath/voice/n16.wav",
+  "n17": "../monipath/voice/n17.wav",
+  "n18": "../monipath/voice/n18.wav",
+  "n19": "../monipath/voice/n19.wav",
+  "n20": "../monipath/voice/n20.wav",
+  "n21": "../monipath/voice/n21.wav",
+  "n22": "../monipath/voice/n22.wav",
+  "n23": "../monipath/voice/n23.wav"
+ }
+}
