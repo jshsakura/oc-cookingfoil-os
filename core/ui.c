@@ -410,6 +410,10 @@ static void on_swipe(lv_event_t *e)
         if (foil_hub_state() == FOIL_HUB_READY && dir != LV_DIR_TOP && dir != LV_DIR_BOTTOM) ui_store_shelf(dir == LV_DIR_LEFT ? 1 : -1);
         else if (dir == LV_DIR_RIGHT) back();
         break;
+    case S_APP:
+        if ((dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) && ui_app_swipe(dir == LV_DIR_LEFT ? 1 : -1)) break;
+        if (dir == LV_DIR_RIGHT) back();
+        break;
     default:
         if (dir == LV_DIR_RIGHT) back();
         break;

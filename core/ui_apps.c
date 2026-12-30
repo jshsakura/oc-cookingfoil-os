@@ -14,7 +14,7 @@
 #endif
 
 /* A place on the ring is one app, or several ways of using one that change over on its foot. */
-enum { WAYS = 4, APP_SLOTS = 9 };
+enum { WAYS = 4, APP_SLOTS = 10 };
 /* The tablet has one more, which no ring shows. */
 #ifdef FOIL_TABLET
 enum { PLACES = APP_SLOTS + 1 };
@@ -35,6 +35,7 @@ static const struct {
     {.way = {&ui_app_term}},
     {.way = {&ui_app_utils}},
     {.way = {&ui_app_music}},
+    {.way = {&ui_app_house}},
 #ifdef FOIL_TABLET
     {.way = {&ui_app_news}},
 #endif
@@ -149,6 +150,7 @@ static const char *const ABOUT[PLACES] = {
     "Sign in to\nanother computer",
     "Dice and flashlight",
     "Plays the songs\non the device",
+    "Lights and climate\nof Home Assistant",
 #ifdef FOIL_TABLET
     "Reads what is new\nin your RSS feeds",
 #endif
@@ -292,6 +294,9 @@ bool ui_app_turn(int by)
     if (by) shown->turn(by);
     return true;
 }
+
+/* A drag to the side, for the app to take. False when it is the way back. */
+bool ui_app_swipe(int by) { return shown == &ui_app_house && ui_house_swipe(by); }
 
 bool ui_app_talking(void) { return shown == &ui_app_chat; }
 #ifdef FOIL_TABLET

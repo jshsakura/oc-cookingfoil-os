@@ -15,6 +15,7 @@
 
 #include "canvas.h"
 #include "engine.h"
+#include "port.h"
 #include "foil_app.h"
 #include "hub_json.h"
 #include "sounds.h"

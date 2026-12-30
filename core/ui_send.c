@@ -72,7 +72,7 @@ void ui_send_tick(void)
 {
     static uint32_t looked;
     if (ui_now() != S_SEND) {
-        if (foil_share_is_open() && !ui_wide()) foil_share_close();
+        if (foil_share_is_open() && !ui_wide() && !ui_house_asks()) foil_share_close();
         return;
     }
     if (lv_tick_elaps(looked) < 400) return;
