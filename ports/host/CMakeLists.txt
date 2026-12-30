@@ -51,7 +51,7 @@ add_link_options(-Wl,--gc-sections)
 include(${ROOT}/ports/cores.cmake)
 foil_cores(CORES)
 add_library(engines STATIC ${ROOT}/core/engine.c ${ROOT}/core/core_engine.c ${ROOT}/core/core_file.c ${ROOT}/core/keep.c ${ROOT}/core/engine_gb.c ${ROOT}/core/engine_w4.c
-  ${ROOT}/core/engine_nes.c ${ROOT}/core/engine_app.c ${ROOT}/core/hub_json.c ${ROOT}/core/changes.c ${ROOT}/core/widget_conf.c ${ROOT}/core/sha256.c ${ROOT}/core/wasm_host.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/music_thread.c ${ROOT}/core/squeeze.c ${ROOT}/core/rom.c ${GB} ${W4} ${NES} ${CORES})
+  ${ROOT}/core/engine_nes.c ${ROOT}/core/engine_app.c ${ROOT}/core/hub_json.c ${ROOT}/core/changes.c ${ROOT}/core/widget_conf.c ${ROOT}/core/sha256.c ${ROOT}/core/wasm_host.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/source.c ${ROOT}/core/music_thread.c ${ROOT}/core/squeeze.c ${ROOT}/core/rom.c ${GB} ${W4} ${NES} ${CORES})
 target_include_directories(engines PUBLIC ${ROOT}/core
   PRIVATE ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4)
 target_compile_definitions(engines PRIVATE RETRO_GO=1 SAMPLE_RATE=32000 FOIL_CORES=1)
@@ -171,9 +171,10 @@ target_compile_definitions(widget_test PRIVATE FOIL_TESTS="${ROOT}/tests")
 target_compile_options(widget_test PRIVATE -Wall -Wextra)
 target_link_libraries(widget_test engines art CURL::libcurl pthread m)
 
-add_executable(sounds_test ${ROOT}/tests/sounds_test.c ${ROOT}/core/sounds.c)
+add_executable(sounds_test ${ROOT}/tests/sounds_test.c ${ROOT}/core/sounds.c ${ROOT}/core/source.c)
 target_include_directories(sounds_test PRIVATE ${ROOT}/core)
 target_compile_options(sounds_test PRIVATE -Wall -Wextra)
+target_link_libraries(sounds_test pthread)
 
 add_executable(stream_test ${ROOT}/tests/stream_test.c ${ROOT}/core/recorder.c ${ROOT}/core/hangul.c ${ROOT}/core/chime.c ${ROOT}/core/library.c ${NET})
 target_compile_options(stream_test PRIVATE -Wall -Wextra)

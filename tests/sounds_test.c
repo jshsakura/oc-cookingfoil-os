@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "port.h"
 #include "sounds.h"
@@ -9,6 +10,8 @@
 static bool is_full;
 void *foil_big_alloc(size_t size) { return is_full ? NULL : malloc(size); }
 void foil_big_free(void *p) { free(p); }
+static size_t left = 1u << 30;
+size_t foil_big_left(void) { return left; }
 
 static int failures, checks;
 #define CHECK(good, what) do { checks++; if (!(good)) failures++, printf("line %d: %s\n", __LINE__, what); } while (0)
@@ -18,19 +21,23 @@ static int16_t want[TICKS][FRAMES * 2], got[TICKS][FRAMES * 2];
 
 static void number(uint8_t *at, uint32_t v, int n) { for (int i = 0; i < n; i++) at[i] = (uint8_t) (v >> 8 * i); }
 
-static FILE *wave(uint32_t size)
+static char path[] = "/tmp/foil-sounds-XXXXXX";
+static foil_source_t *wave(uint32_t size)
 {
     uint8_t head[48] = "RIFF....WAVEfmt ";
     number(head + 4, size + 40, 4), number(head + 16, 20, 4), number(head + 20, 0x11, 2), number(head + 22, 1, 2);
     number(head + 24, 32000, 4), number(head + 32, BLOCK, 2), number(head + 34, 4, 2);
     memcpy(head + 40, "data", 4), number(head + 44, size, 4);
-    FILE *f = tmpfile();
+    static foil_source_t source;
+    FILE *f = fopen(path, "wb");
     fwrite(head, 1, sizeof head, f);
     for (uint32_t i = 0; i < size; i++) fputc(i % BLOCK == 2 ? 30 : i % BLOCK == 3 ? 0 : rand() & 255, f);
-    return f;
+    fclose(f);
+    CHECK(foil_source_open(&source, path), "it opens");
+    return &source;
 }
 
-static void play(FILE *f, uint32_t size, bool again, int ahead_every, int16_t out[TICKS][FRAMES * 2])
+static void play(foil_source_t *f, uint32_t size, bool again, int ahead_every, int16_t out[TICKS][FRAMES * 2])
 {
     foil_sounds_reset();
     CHECK(foil_sounds_play(FOIL_SOUND_MUSIC, f, 0, size + 48, 80, again), "it is played");
@@ -42,9 +49,10 @@ static void play(FILE *f, uint32_t size, bool again, int ahead_every, int16_t ou
 
 int main(void)
 {
+    close(mkstemp(path));
     static const uint32_t SIZES[] = {9, BLOCK, 3000, 4096, 32768, 70001, 200000};
     for (size_t k = 0; k < sizeof SIZES / sizeof *SIZES; k++) for (int again = 0; again < 2; again++) {
-        FILE *f = wave(SIZES[k]);
+        foil_source_t *f = wave(SIZES[k]);
         is_full = true; /* nothing is held: each block from its own place */
         play(f, SIZES[k], again, 7, want);
         is_full = false;
@@ -58,22 +66,41 @@ int main(void)
         foil_sounds_play(FOIL_SOUND_MUSIC, f, 0, SIZES[k] + 48, 80, again);
         for (int i = 0; i < TICKS; i++) is_full = i < 20, foil_sounds_mix(got[i], FRAMES);
         CHECK(!memcmp(want, got, sizeof want), "the same sound, with memory from the middle on");
-        fclose(f);
+        foil_source_close(f);
     }
     /* A second and a half without the file. */
     const uint32_t size = 200000;
-    FILE *f = wave(size);
+    foil_source_t *f = wave(size);
     play(f, size, true, 0, want);
     foil_sounds_reset();
     foil_sounds_play(FOIL_SOUND_MUSIC, f, 0, size + 48, 80, true);
     for (int i = 0; i < 50; i++) foil_sounds_mix(got[i], FRAMES);
     foil_sounds_ahead();
-    fseek(f, 0, SEEK_SET);
+    fseek(f->file, 0, SEEK_SET);
     for (int i = 50; i < 95; i++) foil_sounds_mix(got[i], FRAMES);
-    CHECK(ftell(f) == 0, "the file is left alone");
+    CHECK(ftell(f->file) == 0, "the file is left alone");
     CHECK(!memcmp(want, got, sizeof *want * 95), "and the sound goes on");
+    /* All of it is brought in: it can be played anew, and nobody touches the file. */
+    left = size;
+    foil_source_load(f);
+    CHECK(!f->memory, "not without memory to spare");
+    left = 1u << 30;
+    foil_source_load(f);
+    play(f, size, true, 7, got);
+    CHECK(!memcmp(want, got, sizeof want), "the same sound while it is brought in");
+    for (int i = 0; i < 1000 && !atomic_load(&f->is_whole); i++) usleep(2000);
+    CHECK(atomic_load(&f->is_whole), "it is brought in");
+    fseek(f->file, 0, SEEK_SET);
+    play(f, size, true, 7, got);
+    CHECK(!memcmp(want, got, sizeof want) && ftell(f->file) == 0, "the same sound out of memory");
+    foil_sounds_play(FOIL_SOUND_MUSIC, f, 0, size + 48, 80, true), foil_sounds_reset();
+    CHECK(foil_source_drop(f) && !foil_source_drop(f), "it gives way");
+    play(f, size, true, 0, got);
+    CHECK(!memcmp(want, got, sizeof want), "and the file is read again");
+    foil_source_load(f); /* and closed in the middle of it */
     foil_sounds_reset();
-    fclose(f);
+    foil_source_close(f);
+    remove(path);
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;
 }
