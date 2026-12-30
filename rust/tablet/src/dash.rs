@@ -3,13 +3,17 @@
 //! down. Only the arithmetic and the text of the file. The grid is one number with a bit for every
 //! cell, so asking whether a place is free is a single comparison.
 
-pub const COLS: u8 = 4;
-pub const ROWS: u8 = 16;
-pub const MAX: usize = COLS as usize * ROWS as usize;
+pub const COLS: u8 = 5;
+pub const ROWS: u8 = 20;
+/// As many as `put` has bits for; the smallest take two cells each.
+pub const MAX: usize = 64;
 /// The longest the file can be.
 pub const TEXT_MAX: usize = HEAD.len() + (MAX + 1) * 24;
 /// The file always has this line, so that an emptied page is not taken for a new device.
-const HEAD: &[u8] = b"dash 5\n";
+const HEAD: &[u8] = b"dash 6\n";
+/// The board before had four columns of the same size.
+const HEAD_OF_FOUR: &[u8] = b"dash 5\n";
+const FOUR: u8 = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -247,8 +251,8 @@ impl Item {
     }
 
     /// The cells under it. Only for one that is inside the grid.
-    fn cells(&self) -> u64 {
-        let row = ((1u64 << self.w) - 1) << self.x;
+    fn cells(&self) -> u128 {
+        let row = ((1u128 << self.w) - 1) << self.x;
         (self.y..self.y + self.h).fold(0, |all, y| all | row << (y * COLS))
     }
 }
@@ -264,10 +268,13 @@ pub struct Dash {
 const NOTHING: Item = item(Resume, 0, 0, 0, 0);
 
 /// What stands there before anybody arranged it.
-static START: [Item; 10] = [
-    item(Clock, 0, 0, 4, 2), item(Music, 0, 2, 2, 3), item(Radio, 2, 2, 2, 3), item(Todo, 0, 5, 4, 2),
-    item(Resume, 0, 7, 2, 3), item(Fresh, 2, 7, 2, 3), item(Status, 0, 10, 4, 1), item(Weather, 0, 11, 2, 3),
-    item(Bright, 2, 11, 1, 3), item(Sound, 3, 11, 1, 3),
+static START: [Item; 13] = [
+    item(Clock, 0, 0, 3, 3), item(Weather, 3, 0, 2, 3),
+    item(Music, 0, 3, 2, 3), item(Radio, 2, 3, 2, 3), item(Sound, 4, 3, 1, 3),
+    item(Todo, 0, 6, 4, 2), item(Bright, 4, 6, 1, 2),
+    item(Resume, 0, 8, 2, 3), item(Fresh, 2, 8, 2, 3), item(Coin, 4, 8, 1, 3),
+    item(Status, 0, 11, 5, 1),
+    item(Week, 0, 12, 3, 3), item(Moon, 3, 12, 2, 3),
 ];
 
 impl Dash {
@@ -424,7 +431,7 @@ impl Dash {
     /// Everything goes up as far as there is nothing above it.
     pub fn rise(&mut self) {
         let count = self.count as usize;
-        let mut taken = 0u64;
+        let mut taken = 0u128;
         for row in 0..ROWS {
             // Those below are not in the way: each only leaves rows to them.
             for it in self.item.iter_mut().take(count).filter(|it| it.y == row) {
@@ -450,7 +457,8 @@ impl Dash {
     /// What of the file makes sense, each kind once.
     /// None for a file of another kind of board.
     pub fn read(text: &[u8]) -> Option<Dash> {
-        if !text.starts_with(HEAD) {
+        let is_of_four = text.starts_with(HEAD_OF_FOUR);
+        if !is_of_four && !text.starts_with(HEAD) {
             return None;
         }
         let mut d = Dash::EMPTY;
@@ -459,7 +467,11 @@ impl Dash {
             d.stage = kind;
         }
         for line in text.split(|&b| b == b'\n') {
-            let Some(it) = parse(line) else { continue };
+            let Some(mut it) = parse(line) else { continue };
+            // What ended at the right edge still does.
+            if is_of_four && it.w <= FOUR && it.x == FOUR - it.w {
+                it.w += COLS - FOUR;
+            }
             if it.inside() && it.cells() & d.taken() == 0 && !d.has(it.kind) {
                 d.push(it);
             }
@@ -500,7 +512,7 @@ impl Dash {
         true
     }
 
-    fn taken(&self) -> u64 {
+    fn taken(&self) -> u128 {
         self.items().iter().fold(0, |all, it| all | it.cells())
     }
 
@@ -536,7 +548,7 @@ impl Dash {
 }
 
 /// The free place nearest to where it is; when there is none so large, the largest there is.
-fn settle(from: Item, taken: u64) -> Option<Item> {
+fn settle(from: Item, taken: u128) -> Option<Item> {
     let mut best: Option<Item> = None;
     let (w0, h0) = from.kind.least();
     for w in (w0..=from.w).rev() {
@@ -551,7 +563,7 @@ fn settle(from: Item, taken: u64) -> Option<Item> {
     }
     best
 }
-fn nearest(from: Item, taken: u64) -> Option<Item> {
+fn nearest(from: Item, taken: u128) -> Option<Item> {
     let places = (0..=ROWS - from.h).flat_map(|y| (0..=COLS - from.w).map(move |x| Item { x, y, ..from }));
     places.filter(|at| at.cells() & taken == 0).min_by_key(|at| at.x.abs_diff(from.x) + at.y.abs_diff(from.y))
 }
@@ -603,7 +615,7 @@ mod tests {
         let d = Dash::first();
         check_sound(&d);
         check_risen(&d);
-        assert_eq!((d.items().len(), d.stage, d.tall()), (START.len(), Moni, 14));
+        assert_eq!((d.items().len(), d.stage, d.tall()), (START.len(), Moni, 15));
         for it in d.items() {
             let (w, h) = it.kind.least();
             assert!(it.w >= w && it.h >= h, "{it:?} is too small");
@@ -642,7 +654,7 @@ mod tests {
         assert_eq!(d.items().len(), START.len());
         // No room at all is no.
         let was = d;
-        assert!(!d.resize(1, 4, 16) && d == was);
+        assert!(!d.resize(1, COLS as i32, ROWS as i32) && d == was);
     }
 
     #[test]
@@ -666,19 +678,19 @@ mod tests {
     fn one_more_finds_room() {
         let mut d = Dash::first();
         assert!(!d.add(Clock) && !d.add(Moni), "they are there already");
-        assert!(d.add(Dice) && d.add(Timer));
+        assert!(d.add(Dice) && d.add(Timer) && d.add(Planets));
         check_sound(&d);
-        assert_eq!(d.items().len(), START.len() + 2);
+        assert_eq!(d.items().len(), START.len() + 3);
     }
 
     #[test]
     fn holes_close_from_below() {
         let mut d = Dash::first();
-        d.remove(0);
+        d.remove(10); // the line across all of it
         d.rise();
         check_sound(&d);
         check_risen(&d);
-        assert_eq!(d.tall(), 12);
+        assert_eq!(d.tall(), 14);
     }
 
     #[test]
@@ -703,8 +715,16 @@ mod tests {
         let mut d = d;
         assert!(d.to_stage(1));
         let (text, n) = d.write();
-        assert_eq!(Dash::read(&text[..n]).unwrap().stage, Music);
+        assert_eq!(Dash::read(&text[..n]).unwrap().stage, Weather);
         assert!(Dash::read(b"dash 4\nclock 0 0 4 2\n").is_none(), "that was another grid");
+    }
+
+    #[test]
+    fn a_board_of_four_columns_fills_the_fifth() {
+        let d = Dash::read(b"dash 5\nstage clock\nmoni 0 0 4 3\nmusic 0 3 2 3\nbright 2 3 1 3\nsound 3 3 1 3\nsaves 3 14 1 2").unwrap();
+        assert_eq!((d.stage, d.items()), (Clock, &[item(Moni, 0, 0, 5, 3), item(Music, 0, 3, 2, 3), item(Bright, 2, 3, 1, 3), item(Sound, 3, 3, 2, 3), item(Saves, 3, 14, 2, 2)][..]));
+        let (text, n) = d.write();
+        assert_eq!(Dash::read(&text[..n]).unwrap().items(), d.items(), "and only once");
     }
 
     #[test]
@@ -715,7 +735,7 @@ mod tests {
 
     #[test]
     fn damaged_file_keeps_what_makes_sense_once() {
-        let d = Dash::read(b"dash 5\nstage nobody\nclock 0 0 4 2\nclock 0 4 4 2\nnone 0 0 2 2\nnote 0 0 2 2\ntodo 12 0 2 2\nchat -1 0 2 2\nstore 2 3 99 99\nhub 1 1 255 2\nmoon 2 4 0 1\nmoni 0 5 2 2\nrubbish\n\xff\xfe\nsaves 2 14 2 2").unwrap();
+        let d = Dash::read(b"dash 6\nstage nobody\nclock 0 0 4 2\nclock 0 4 4 2\nnone 0 0 2 2\nnote 0 0 2 2\ntodo 12 0 2 2\nchat -1 0 2 2\nstore 2 3 99 99\nhub 1 1 255 2\nmoon 2 4 0 1\nmoni 0 5 2 2\nrubbish\n\xff\xfe\nsaves 2 14 2 2").unwrap();
         assert_eq!(d.items(), [item(Clock, 0, 0, 4, 2), item(Saves, 2, 14, 2, 2)]);
     }
 
@@ -748,14 +768,14 @@ mod tests {
                     let did = d.add(KINDS[rand(KINDS.len() as u32) as usize]);
                     (did, count + did as usize)
                 }
-                3 | 4 => (d.resize(at, rand(6) as i32, rand(9) as i32), count),
+                3 | 4 => (d.resize(at, rand(7) as i32, rand(9) as i32), count),
                 5 => {
                     d.rise();
                     check_risen(&d);
                     (true, count)
                 }
                 6 => (d.to_stage(at), count),
-                _ => (d.shift(at, rand(7) as i32 - 2, rand(19) as i32 - 1), count),
+                _ => (d.shift(at, rand(8) as i32 - 2, rand(23) as i32 - 1), count),
             };
             assert_eq!(d.items().len(), expected);
             assert!(did || d == was);

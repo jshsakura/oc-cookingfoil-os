@@ -1,4 +1,4 @@
-//! The home. On the left the dock, beside it the stage with one large widget, on the right half the board:
+//! The home. On the left the dock, beside it on a third of the glass the stage with one large widget, on the rest the board:
 //! widgets where the person put them, pushed up and down, and over its foot the bar one asks at. On a glass that
 //! stands the large one heads the board and is pushed along with it.
 
@@ -40,7 +40,7 @@ fn plan() -> Plan {
         const STAGE_H: i32 = 424;
         Plan { stage: (TOP, TOP, wide, STAGE_H), board: (TOP, 0, wide), cell: (wide + SEAM) / dash::COLS as i32, down: if MODE.get() == Mode::Tray { 0 } else { STAGE_H + TOP } }
     } else {
-        Plan { stage: (106, TOP, 444, page.page_h - 2 * TOP), board: (564, 0, 446), cell: 115, down: 0 }
+        Plan { stage: (106, TOP, 329, page.page_h - 2 * TOP), board: (449, 0, 561), cell: 115, down: 0 }
     }
 }
 /// The board has room beside it, for the keys at the corners of its widgets.
