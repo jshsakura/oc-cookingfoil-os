@@ -37,7 +37,7 @@ fn plan() -> Plan {
     let page = stage();
     if is_tall() {
         let wide = page.page_w - 2 * TOP;
-        const STAGE_H: i32 = 424;
+        const STAGE_H: i32 = 346;
         Plan { stage: (TOP, TOP, wide, STAGE_H), board: (TOP, 0, wide), cell: (wide + SEAM) / dash::COLS as i32, down: if MODE.get() == Mode::Tray { 0 } else { STAGE_H + TOP } }
     } else {
         Plan { stage: (106, TOP, 329, page.page_h - 2 * TOP), board: (449, 0, 561), cell: 115, down: 0 }
@@ -958,7 +958,7 @@ extern "C" fn ui_tab_home() {
     let is_tray = MODE.get() == Mode::Tray;
     if is_tray {
         let (at, half) = (plan().stage, page.page_h / 2);
-        tray::draw(&d, if is_tall() { (at.0, HEAD_H, at.2, half - HEAD_H - 2 * GAP + 10) } else { (at.0, HEAD_H, at.2 - 10, page.page_h - HEAD_H - TOP) });
+        tray::draw(&d, if is_tall() { (at.0, HEAD_H, at.2, half - HEAD_H - 2 * GAP + 10) } else { (at.0, HEAD_H, board_box().0 - 2 * GAP - at.0, page.page_h - HEAD_H - TOP) });
     } else if !is_tall() {
         draw_stage();
     }
