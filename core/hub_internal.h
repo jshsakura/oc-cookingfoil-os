@@ -108,7 +108,10 @@ typedef struct {
 /* Homebrew comes from its own list: "m-" or "gh-" and twelve digits, which no id of a retro game looks like. */
 #define HOMEBREW "w4"
 #define SONGS "music" /* no engine's id: the hub gives them with its homebrew */
-static inline bool of_apps(const char *system) { return !strcmp(system, HOMEBREW) || !strcmp(system, SONGS); }
+/* HOMEBREW is all of the homebrew, which is what looks for a newer one of each. The store shows it as two: */
+#define PLAYS "brew"  /* the games of it */
+#define TOOLS "tools" /* and what the hub calls an app: a reader, a radio */
+static inline bool of_apps(const char *system) { return !strcmp(system, HOMEBREW) || !strcmp(system, SONGS) || !strcmp(system, TOOLS) || !strcmp(system, PLAYS); }
 static inline bool is_homebrew(const char *id) { return (!strncmp(id, "m-", 2) && strlen(id) == 14) || (!strncmp(id, "gh-", 3) && strlen(id) == 15); }
 /* The hub's last answer about homebrew, whole: the pages of the apps are read from it. */
 static inline void homebrew_path(char *out, size_t size) { snprintf(out, size, "%s/config/homebrew.json", port_home_dir()); }

@@ -123,11 +123,11 @@ static void newer(lv_obj_t *list, void *action)
 static void owned(lv_obj_t *list, int index, bool armed, bool saved)
 {
     if (armed) {
-        lv_obj_t *ask = ui_text(list, saved ? "You can keep the save" : "This deletes the game from the device", &foil_text_20, ui.T->ink);
+        lv_obj_t *ask = ui_text(list, saved ? "You can keep the save" : foil_games[index].tool ? "This deletes the app from the device" : "This deletes the game from the device", &foil_text_20, ui.T->ink);
         lv_obj_set_width(ask, P(342));
         lv_obj_set_style_text_align(ask, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_t *in = ui_band(list, 60);
-        ui_quiet_button(in, 0, 167, NULL, saved ? "Game only" : "Delete", ALERT, ACT(A_ERASE, index * 2));
+        ui_quiet_button(in, 0, 167, NULL, saved ? foil_games[index].tool ? "App only" : "Game only" : "Delete", ALERT, ACT(A_ERASE, index * 2));
         if (saved) ui_quiet_button(in, 175, 167, NULL, "Save too", ALERT, ACT(A_ERASE, index * 2 + 1));
         else ui_quiet_button(in, 175, 167, NULL, "Cancel", ui.T->ink, ACT(A_DELETE, index));
         return;

@@ -38,6 +38,8 @@ const HEAD_2: i32 = 64;
 const EVERYTHING: &CStr = c"*";
 /// Its songs are no games: no engine runs them, and they are looked through by themselves.
 const MUSIC: &CStr = c"music";
+/// The homebrew that is no game: a reader, a radio. Not a kind of file, so the games on the device have no part for it.
+const TOOLS: &CStr = c"tools";
 /// The first that has games: the store opens there.
 pub const GAMES: usize = 1;
 
@@ -53,7 +55,7 @@ const fn system(id: &'static CStr, name: &'static CStr, image: Fixed, file: &'st
     System { id, name, image, file }
 }
 /// What the hub can hold that this device can run.
-pub static SYSTEMS: [System; 11] = [
+pub static SYSTEMS: [System; 12] = [
     system(MUSIC, c"Music", fixed!(foil_sys_music), c""),
     system(c"gb", c"Game Boy", fixed!(foil_sys_gb), c"a.gb"),
     system(c"gbc", c"Game Boy Color", fixed!(foil_sys_gbc), c"a.gbc"),
@@ -64,7 +66,8 @@ pub static SYSTEMS: [System; 11] = [
     system(c"gg", c"Game Gear", fixed!(foil_sys_gg), c"a.gg"),
     system(c"pce", c"PC Engine", fixed!(foil_sys_pce), c"a.pce"),
     system(c"lynx", c"Atari Lynx", fixed!(foil_sys_lynx), c"a.lnx"),
-    system(c"w4", c"Homebrew", fixed!(foil_sys_w4), c"a.wasm"),
+    system(c"brew", c"Homebrew", fixed!(foil_sys_w4), c"a.wasm"),
+    system(TOOLS, c"Apps", fixed!(foil_sys_tools), c""),
 ];
 struct Order {
     by: foil_order_t,
@@ -140,6 +143,11 @@ pub fn pick_system(at: i32) {
     CHOICE.set(Choice { system: (at as usize).min(SYSTEMS.len() - 1), page: 0, ..CHOICE.get() });
     ask();
 }
+/// The store as it is entered from the apps: on the shelf of those that are no games.
+#[no_mangle]
+extern "C" fn ui_store_tools() {
+    pick_system(SYSTEMS.iter().position(|s| s.id == TOOLS).unwrap_or(GAMES) as i32);
+}
 /// The store as it is entered from the player.
 pub fn open_music() {
     pick_system(0); // the songs come first
@@ -211,7 +219,7 @@ fn draw_head(pages: i32) {
         lv_obj_get_width(o.0) + 12
     };
     let room = stage().page_w - x - EDGE - parts::KEYS_IN - wide(right) - if tall { 0 } else { wide(orders) };
-    let systems = SYSTEMS.iter().enumerate().filter(|(_, s)| s.id == MUSIC || unsafe { ui_plays(s.file.as_ptr()) });
+    let systems = SYSTEMS.iter().enumerate().filter(|(_, s)| s.id == MUSIC || unsafe { ui_plays((if s.id == TOOLS { c"a.foil" } else { s.file }).as_ptr()) });
     let strip = parts::strip(x, y, room, systems.map(|(i, s)| Segment {
         image: s.image,
         name: s.name,
@@ -260,7 +268,7 @@ fn draw_card(slot: i32, at: i32, item: &foil_store_item_t) -> Card {
 
 /// A game of the hub, in the form the covers and the names of systems are asked with.
 pub fn as_game(item: &foil_store_item_t) -> foil_game_t {
-    foil_game_t { name: item.name, file: item.file, system: item.system, size: item.size, card: false }
+    foil_game_t { name: item.name, file: item.file, system: item.system, size: item.size, card: false, tool: false }
 }
 
 /// Where the head ends and a card may begin.
@@ -277,11 +285,14 @@ fn draw_empty(is_right: bool) {
     }
     if is_right && state == FOIL_STORE_READY {
         if !query().is_empty() {
-            let none = if is_music() { c"No song by that name" } else { c"No game by that name" };
+            let none = if is_music() { c"No song by that name" } else if chosen().id == TOOLS { c"No app by that name" } else { c"No game by that name" };
             return parts::nothing(head_foot(), icon, none, c"Try another name".as_ptr(), None);
         }
         if is_music() {
             return parts::nothing(head_foot(), icon, c"No songs to get", c"The hub has no songs\nfor you yet".as_ptr(), again);
+        }
+        if chosen().id == TOOLS {
+            return parts::nothing(head_foot(), icon, c"No apps to get", c"The hub has no apps\nfor you yet".as_ptr(), again);
         }
         return parts::nothing(head_foot(), icon, c"No games to get", c"Add Game Boy or custom\ngames on the hub".as_ptr(), again);
     }
@@ -303,7 +314,7 @@ fn draw_empty(is_right: bool) {
 
 /// The hub gives homebrew and songs only to a device paired as what it is.
 fn needs_repair() -> bool {
-    query().is_empty() && (chosen().id == c"w4" || is_music()) && unsafe { foil_store_repair() }
+    query().is_empty() && (chosen().id == c"brew" || chosen().id == TOOLS || is_music()) && unsafe { foil_store_repair() }
 }
 
 #[no_mangle]

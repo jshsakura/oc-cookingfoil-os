@@ -285,7 +285,7 @@ static void *menu_action(int place);
 static void step_game(int by)
 {
     const int next = picked + by;
-    if (now != S_HOME || next < 0 || next >= foil_game_count) return;
+    if (now != S_HOME || next < 0 || next >= foil_plays()) return;
     slide = by > 0 ? 1 : -1;
     picked = next;
     ui_again();
@@ -311,10 +311,15 @@ static void stop_setup(void)
 }
 
 /* One step back along the way in. The side key, a drag to the right and the arrow all end here. */
+/* The page of one that is here is of an app: the way back from it is to the apps and not to the games. */
+static bool shown_tool;
+bool ui_detail_tool(void) { return shown_tool; }
+
 static void back(void)
 {
     if (ui_wide() && now == S_MENU && ui_tab_back()) return;
     if (now == S_APP && ui_app_back()) return;
+    if (now == S_APPS && ui_apps_back()) return;
 #ifdef FOIL_TABLET
     if (now == S_BLUE && ui_pad_back()) return ui_again();
 #endif
@@ -578,7 +583,7 @@ static void home(void)
 {
     status(24);
     wordmark(56);
-    if (foil_game_count == 0) {
+    if (foil_plays() == 0) {
         lv_obj_align(ui_icon(ui.root, &foil_icon_down, ui.T->quiet), LV_ALIGN_TOP_MID, 0, ui.y + P(132));
         ui_line(172, 340, "No games yet", &foil_bold_25, ui.T->ink);
         ui_words(214, 300, "Get one from the store\nor copy it over USB", ui.T->quiet);
@@ -586,10 +591,10 @@ static void home(void)
         ui_button(128, 300, 210, 60, "Open store", ACT(A_GO, S_STORE));
         return;
     }
-    if (picked >= foil_game_count) picked = foil_game_count - 1;
+    if (picked >= foil_plays()) picked = foil_plays() - 1;
     const foil_game_t *g = &foil_games[picked];
     /* The cover is the way in, as it is on the game's own page; what else there is to know sits behind the link. */
-    ui_shelf(foil_game_count, picked, library_game, &foil_icon_play, BUTTER, ACT(A_PLAY, picked));
+    ui_shelf(foil_plays(), picked, library_game, &foil_icon_play, BUTTER, ACT(A_PLAY, picked));
     ui_glide(game_chips(g, 346, false));
     ui_lead(&foil_icon_info);
     ui_link(392, "Info", ACT(A_DETAIL, picked));
@@ -1354,7 +1359,7 @@ static void up(void)
     if (now == S_KEYS || now == S_PICKS || now == S_CLEAN || now == S_PLACE || (now == S_APP && ui_app_loose())) return back();
     stop_setup();
     leaving = true;
-    go(now == S_APP ? S_APPS : now == S_ITEM || now == S_SHOP ? S_STORE : now == S_DETAIL || now == S_SAVES || now == S_PAUSE ? S_HOME : S_SET, LV_SCREEN_LOAD_ANIM_FADE_IN);
+    go(now == S_APP ? S_APPS : now == S_ITEM || now == S_SHOP ? S_STORE : now == S_DETAIL && shown_tool ? S_APPS : now == S_DETAIL || now == S_SAVES || now == S_PAUSE ? S_HOME : S_SET, LV_SCREEN_LOAD_ANIM_FADE_IN);
 }
 #endif
 
@@ -1460,7 +1465,7 @@ void ui_do(void *action)
         wanted = S_HOME;
         anew = true;
         break;
-    case A_DETAIL: shown = n; wanted = S_DETAIL; break;
+    case A_DETAIL: shown = n; shown_tool = n >= 0 && n < foil_game_count && foil_games[n].tool; wanted = S_DETAIL; break;
     case A_PLAY: start_game(n); break;
     case A_DELETE:
         armed = armed == n ? -1 : n;
@@ -1825,7 +1830,7 @@ static screen_t behind(screen_t s)
     case S_PICKS: case S_CLEAN: return S_STORAGE;
     case S_SPOTS: return S_WIFI;
     case S_SPOT: return ui_wide() ? S_WIFI : S_SPOTS; /* the tablet has them on the one page */
-    case S_DETAIL: return S_HOME;
+    case S_DETAIL: return shown_tool ? S_APPS : S_HOME;
     case S_APP: return S_APPS;
     case S_SHOP: return S_STORE;
     case S_KEYS: return keys_from;
@@ -1937,7 +1942,7 @@ void foil_ui_rescan(void)
         if (!strcmp(foil_games[i].file, at[1])) shown = i, there = true;
     }
     armed = -1;
-    if (now == S_DETAIL && !there) wanted = S_HOME;
+    if (now == S_DETAIL && !there) wanted = shown_tool ? S_APPS : S_HOME;
     else if (now == S_HOME || now == S_DETAIL || now == S_STORAGE || now == S_SAVES || now == S_PICKS) ui_again();
 }
 

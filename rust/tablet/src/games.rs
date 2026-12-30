@@ -27,8 +27,13 @@ pub struct Game {
     pub at: &'static foil_game_t,
 }
 
+/// The games. The apps the store brought stand behind them in the list and are the apps' page's (apps.rs).
 pub fn count() -> i32 {
-    unsafe { foil_game_count }
+    unsafe { foil_game_count - foil_tool_count }
+}
+/// Everything that is here to be started, the games and behind them the apps: what is asked for by its place or its file.
+pub fn every() -> impl Iterator<Item = Game> + Clone {
+    (0..unsafe { foil_game_count }).map(|index| Game { index, at: unsafe { &*(&raw const foil_games).cast::<foil_game_t>().add(index as usize) } })
 }
 /// The library changes only on the thread that runs LVGL.
 pub fn all() -> impl Iterator<Item = Game> + Clone {
@@ -126,5 +131,5 @@ extern "C" fn ui_tab_games() {
 
 /// Is it the one that waits behind the menu?
 pub fn waits(at: i32) -> bool {
-    unsafe { foil_play_state() == FOIL_PLAY_PAUSED && all().nth(at as usize).is_some_and(|g| g.was_last()) }
+    unsafe { foil_play_state() == FOIL_PLAY_PAUSED && every().nth(at as usize).is_some_and(|g| g.was_last()) }
 }

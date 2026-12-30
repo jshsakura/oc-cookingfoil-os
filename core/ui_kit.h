@@ -210,6 +210,7 @@ LV_IMAGE_DECLARE(foil_sys_gbc);
 LV_IMAGE_DECLARE(foil_sys_nes);
 LV_IMAGE_DECLARE(foil_sys_w4);
 LV_IMAGE_DECLARE(foil_sys_music);
+LV_IMAGE_DECLARE(foil_sys_tools);
 /* On the tablet alone. */
 LV_IMAGE_DECLARE(foil_sys_gba);
 LV_IMAGE_DECLARE(foil_sys_snes);
@@ -728,6 +729,11 @@ void ui_app_screen(void);
 void ui_apps_pick(int which);
 void ui_apps_step(int by);
 bool ui_apps_choose(int which);
+bool ui_apps_back(void);
+bool ui_detail_tool(void); /* the page of one that is here shows an app */
+/* The shelf of the store that has the apps is the one that is open: on the round glass, and on the tablet. */
+void ui_shop_tools(void);
+void ui_store_tools(void);
 /* One of them. Its keys come back through A_TOOL with a number of its own choosing. */
 typedef struct ui_app {
     const lv_image_dsc_t *image;

@@ -94,6 +94,7 @@ typedef struct {
     uint64_t *heard;        /* of each address its sum: there may be a token in it */
     int heards, heard_room;
     char why[160];
+    bool tool; /* it says it is an app and no game */
 } app_t;
 
 /* The one on the glass. */
@@ -567,6 +568,8 @@ bool foil_app_about(const char *path, foil_about_app_t *out)
             out->api = (int) foil_json_number(foil_json_member(text, "api"));
             foil_json_string(foil_json_member(text, "kind"), word, sizeof word);
             out->widget = !strcmp(word, "widget");
+            foil_json_string(foil_json_member(text, "category"), word, sizeof word);
+            out->tool = !strcmp(word, "app");
             out->compact = lists(foil_json_member(text, "views"), "compact");
             out->rect = lists(foil_json_member(text, "shapes"), "rect");
             const long long every = foil_json_number(foil_json_member(text, "refresh_sec"));
@@ -647,6 +650,7 @@ static bool begin(app_t *a, const char *path)
     if (!foil_wasm_up() || !know_natives()) return snprintf(a->why, sizeof a->why, "Out of memory"), false;
     if (!foil_app_about(path, &about) || !open_pack(a, path)) return snprintf(a->why, sizeof a->why, "The game file could not be read"), false;
     if (about.api > FOIL_API) return snprintf(a->why, sizeof a->why, "This needs a newer system"), false;
+    a->tool = about.tool;
 
     char why[128] = "";
     const piece_t *p = find(a, "app.wasm");
@@ -655,7 +659,7 @@ static bool begin(app_t *a, const char *path)
     if (a->module && foil_wasm_imports_only(a->module, MODULE)) a->instance = wasm_runtime_instantiate(a->module, WASM_STACK, 0, why, sizeof why);
     if (a->instance) a->exec = wasm_runtime_create_exec_env(a->instance, WASM_STACK);
     if (!a->exec || !(a->f_update = export(a, "update")) || !(a->f_draw = export(a, "draw"))) {
-        (void) snprintf(a->why, sizeof a->why, "This game cannot run%s%s", why[0] ? ": " : "", why);
+        (void) snprintf(a->why, sizeof a->why, about.tool ? "This app cannot run%s%s" : "This game cannot run%s%s", why[0] ? ": " : "", why);
         return false;
     }
     a->f_resized = export(a, "resized");
@@ -723,7 +727,7 @@ static void app_close(void) { settle(), shut(&front), foil_engine_rows = NULL; }
 
 static bool fail(void)
 {
-    if (front.instance && wasm_runtime_get_exception(front.instance)) foil_engine_fail("The game stopped: %s", front.why);
+    if (front.instance && wasm_runtime_get_exception(front.instance)) foil_engine_fail(front.tool ? "The app stopped: %s" : "The game stopped: %s", front.why);
     else foil_engine_fail("%s", front.why);
     return false;
 }

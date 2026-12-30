@@ -19,11 +19,11 @@
 
 /* A new device speaks English; Korean is one press away in the settings. */
 foil_settings_t foil_settings = {.theme = 1, .brightness = 0, .volume = 70, .effects = true, .rest_clock = true, .dark = 5, .stay = 20, .date = true, .sky = true, .lang = 1,
-                                .touch = {1000, 0, 1000, 0}, .menu = {0, 1, 2, 3, 4}, .apps = {0, 1, 2, 3, 4, 5, 6, 7, 8}};
+                                .touch = {1000, 0, 1000, 0}, .menu = {0, 1, 2, 3, 4}, .apps = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}};
 /* The list is read a few times a second at most, so on the device it lives in the far
  * memory and leaves the near memory, which is short, to the radio and the picture. */
 FOIL_FAR foil_game_t foil_games[FOIL_MAX_GAMES];
-int foil_game_count, foil_library_turn;
+int foil_game_count, foil_library_turn, foil_tool_count;
 
 static void conf_path(char *out, int size) { snprintf(out, (size_t) size, "%s/config/foil.conf", port_home_dir()); }
 
@@ -157,13 +157,30 @@ bool foil_game_has_save(const foil_game_t *game)
 
 static int by_name(const void *a, const void *b)
 {
-    return strcmp(((const foil_game_t *) a)->name, ((const foil_game_t *) b)->name);
+    const foil_game_t *x = a, *y = b;
+    /* The games, then the apps: a list of games is the head of it. */
+    return x->tool != y->tool ? x->tool - y->tool : strcmp(x->name, y->name);
 }
 
 static bool listed(const char *file)
 {
     for (int i = 0; i < foil_game_count; i++) {
         if (!strcasecmp(foil_games[i].file, file)) return true;
+    }
+    return false;
+}
+
+/* What the hub calls an app, as core/hub_store.c wrote it down: a file name a line. */
+static uint8_t *tools;
+static size_t tools_size;
+static bool is_tool(const char *file)
+{
+    const size_t size = strlen(file);
+    for (size_t at = 0; tools && at < tools_size;) {
+        const uint8_t *end = memchr(tools + at, '\n', tools_size - at);
+        const size_t line = end ? (size_t) (end - tools) - at : tools_size - at;
+        if (line == size && !strncasecmp((const char *) tools + at, file, size)) return true;
+        at += line + 1;
     }
     return false;
 }
@@ -203,8 +220,13 @@ static void scan(bool card)
         snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
         const char *tail = strrchr(e->d_name, '.');
         foil_about_app_t about;
-        if (!g->name[0] && tail && !strcasecmp(tail, ".foil") && foil_app_about(path, &about))
-            snprintf(g->name, sizeof g->name, "%s", about.name[foil_settings.lang != 0]);
+        const bool foil = tail && !strcasecmp(tail, ".foil");
+        g->tool = foil && is_tool(e->d_name);
+        /* It is asked itself when it has no name, or when the hub's list of the apps was never here. */
+        if (foil && (!g->name[0] || !tools) && foil_app_about(path, &about)) {
+            if (!g->name[0]) snprintf(g->name, sizeof g->name, "%s", about.name[foil_settings.lang != 0]);
+            g->tool = g->tool || about.tool;
+        }
         if (!g->name[0]) {
             snprintf(g->name, sizeof g->name, "%s", e->d_name);
             char *dot = strrchr(g->name, '.');
@@ -221,10 +243,17 @@ static void scan(bool card)
 void foil_library_scan(void)
 {
     foil_core_files_look();
+    char path[200];
+    snprintf(path, sizeof path, "%s/config/tools.txt", port_home_dir());
+    tools = foil_read_file(path, 64 * 1024, &tools_size);
     foil_game_count = 0;
     scan(false);
     scan(true);
+    foil_big_free(tools);
+    tools = NULL;
     qsort(foil_games, (size_t) foil_game_count, sizeof *foil_games, by_name);
+    foil_tool_count = 0;
+    for (int i = 0; i < foil_game_count; i++) foil_tool_count += foil_games[i].tool;
     foil_library_turn++;
     foil_shrink_look();
 }

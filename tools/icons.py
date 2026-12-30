@@ -213,6 +213,7 @@ SYSTEMS = {
  'music': f'<circle cx="32" cy="32" r="27" fill="#3A3A44" {O}/><circle cx="32" cy="32" r="21.500" fill="none" stroke="#565664" stroke-width="1.800"/><circle cx="32" cy="32" r="16.500" fill="none" stroke="#565664" stroke-width="1.800"/>'
           '<path d="M13 21a22 22 0 0 1 9-8M51 43a22 22 0 0 1-9 8" fill="none" stroke="#A9A9B8" stroke-width="3" stroke-linecap="round"/>'
           '<circle cx="32" cy="32" r="11.500" fill="#FF7033" stroke="#16161A" stroke-width="2.200"/><circle cx="32" cy="32" r="2.600" fill="#F4EDDC"/>',
+ 'tools': f'<rect x="8" y="8" width="21" height="21" rx="6" fill="#FFC83D" {O}/><rect x="35" y="8" width="21" height="21" rx="6" fill="#5BA8FF" {O}/><rect x="8" y="35" width="21" height="21" rx="6" fill="#59C98A" {O}/><rect x="35" y="35" width="21" height="21" rx="6" fill="#FF7033" {O}/>',
 }
 
 

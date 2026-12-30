@@ -567,6 +567,15 @@ static void homebrew(void)
     check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 1, "and is searched on the device");
     foil_store_open("w4", "");
     check(foil_store_count() == 4 && asked(&same) == before, "none of which asks the hub");
+    /* The store shows it as two: what the hub calls an app, and the games, which is every other. */
+    foil_store_open("tools", "");
+    WAIT(foil_store_state() == FOIL_STORE_READY);
+    check(foil_store_count() == 1 && find("Bad sum") == 0 && foil_store_item(0)->kind == FOIL_KIND_HOMEBREW, "the apps of it are a list of their own");
+    foil_store_open("brew", "");
+    WAIT(foil_store_state() == FOIL_STORE_READY);
+    check(foil_store_count() == 3 && find("Bad sum") < 0 && find("Snake") >= 0 && find("Whole glass") >= 0, "and so are its games");
+    foil_store_open("w4", "");
+    check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 4, "while all of it stays one list for what looks for a newer one");
 
     foil_change_t news[FOIL_CHANGES];
     int count;
