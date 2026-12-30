@@ -198,13 +198,12 @@ static const char *const ABOUT[PLACES] = {
 #ifdef FOIL_TABLET
 enum { WIDE_GAP = 14, WIDE_TOP = 14, NAMED = 48 /* the name under a card and the air under that */ };
 /* The card of the n-th app and its name; the picture is put on it by who calls. */
-static int card_down; /* how far the cards from here on stand under their rows: the names of the shelves take room */
 static lv_obj_t *app_card(lv_obj_t *shelf, int n, const char *name, void *action)
 {
     /* Three rows fill the glass, or five of one that stands. */
     const int across = ui_tall() ? 4 : 6, step = (ui.page_h - 2 * WIDE_TOP) / (ui_tall() ? 5 : 3), high = step - NAMED;
     const int width = (ui.page_w - 40 - WIDE_GAP * (across - 1)) / across;
-    const int x = n % across * (width + WIDE_GAP), y = n / across * step + card_down;
+    const int x = n % across * (width + WIDE_GAP), y = n / across * step;
     lv_obj_t *b = ui_box(shelf, 0, 0, 1, 1, ui.T->card, 0);
     lv_obj_set_style_radius(b, 18, 0);
     lv_obj_set_size(b, width, high);
@@ -228,23 +227,15 @@ static void apps_wide(void)
     lv_obj_set_scroll_dir(shelf, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(shelf, LV_SCROLLBAR_MODE_OFF);
     int n = 0;
-    card_down = 0;
-    /* The tools of the device. What the store brings, homebrew and programs too, stands with the games. */
+    /* The tools of the device. */
     for (int i = 0; i < (int) (sizeof WIDE / sizeof *WIDE); i++) {
         lv_obj_t *ink = ui_icon(app_card(shelf, n++, WIDE[i].app->name, ACT(A_APP, K_WIDE + i)), WIDE[i].ink, ui.T->ink);
         lv_obj_center(ink);
         lv_obj_center(ui_icon(ink, WIDE[i].spot, BUTTER));
     }
-    /* Then those the store brought, a shelf for each thing they are for, each with a key for what can be done with it,
-       and the way to more of them. */
-    const int across = ui_tall() ? 4 : 6, step = (ui.page_h - 2 * WIDE_TOP) / (ui_tall() ? 5 : 3);
-    for (int g = foil_plays(), on = -1; g < foil_game_count; g++) {
-        if (foil_games[g].shelf != on) {
-            on = foil_games[g].shelf;
-            n = (n + across - 1) / across * across;
-            lv_obj_set_pos(ui_text(shelf, foil_shelf_name(on), &foil_bold_25, ui.T->quiet), 4, n / across * step + card_down);
-            card_down += 44;
-        }
+    /* Then, on the same rows, those the store brought, each with a key for what can be done with it, and the way to more
+       of them. */
+    for (int g = foil_plays(); g < foil_game_count; g++) {
         lv_obj_t *card;
         UI_AS_IS(card = app_card(shelf, n++, foil_games[g].name, ACT(A_PLAY, g)));
         const int side = lv_obj_get_style_height(card, 0) / 2;
