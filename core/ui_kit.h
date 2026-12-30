@@ -686,6 +686,18 @@ bool ui_tab_news_back(void);
 void ui_tab_radio(void);
 void ui_tab_radio_key(int n);
 void ui_tab_radio_tick(bool showing);
+/* The radio's page for the stations of the whole world (ui_app_radio_find.c). While it is open the radio's keys are its. */
+enum { UI_RADIO_FIND = 1900 }; /* the radio's key that opens it: above its own, below those that change the app */
+void ui_radio_find_show(void);
+bool ui_radio_find_open(void);
+bool ui_radio_find_back(void);
+void ui_radio_find_screen(void);
+void ui_radio_find_key(int n);
+void ui_radio_find_turn(int by);
+void ui_radio_find_tick(bool showing);
+/* The found station the radio is tuned to; false when it is tuned to one of its own. For its star: foil_radio_find_star(). */
+struct foil_found;
+bool ui_radio_find_now(struct foil_found *out);
 /* Is the app that is open the talk? It has a row of its own in the tablet's menu. */
 bool ui_app_talking(void);
 bool ui_app_housing(void); /* or the home of Home Assistant? */

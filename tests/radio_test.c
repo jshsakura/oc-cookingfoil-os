@@ -65,6 +65,10 @@ void foil_stream_stop(void) { state = FOIL_STREAM_OFF; }
 int foil_stream_state(void) { return state; }
 void foil_stream_mix(int16_t *stereo, int frames) { if (state == FOIL_STREAM_PLAYS) for (int i = 0; i < frames * 2; i++) stereo[i] = i & 32 ? 16000 : -16000; }
 
+static bool starred;
+bool foil_radio_find_starred(const foil_found_t *s) { assert(s->url[0]); return starred; }
+bool foil_radio_find_star(const foil_found_t *s) { assert(s->name[0]); starred = !starred; return true; }
+
 static foil_radio_now_t now(void) { foil_radio_now_t n; foil_radio_now(&n); return n; }
 #define UNTIL(what) do { for (int i = 0; !(what); i++) { if (i > 600) { foil_radio_now_t n = now(); printf("line %d: %s never came (playing %d waiting %d failed %d open %d busy %d on %d epoch %d stream %d %s)\n", __LINE__, #what, n.playing, n.waiting, n.failed, r.open, r.busy, r.on, r.epoch, state, streamed); return 1; } usleep(5000); } } while (0)
 
@@ -136,7 +140,7 @@ int main(int count, char **args)
     UNTIL(now().failed);
     refuse = 0;
 
-    /* One that was found stands behind the last and is played like the others; it is not what is kept. */
+    /* One that was found stands behind the last and is played like the others; its star is kept elsewhere. */
     assert(!foil_radio_play_found("x", "x", "ftp://no") && foil_station_count() == COUNT);
     assert(foil_radio_play_found("Radio Jazz", "FR", "https://d.example/jazz.mp3") && foil_station_count() == COUNT + 1);
     UNTIL(!strcmp(streamed, "https://d.example/jazz.mp3") && now().playing && !now().waiting);
@@ -152,6 +156,30 @@ int main(int count, char **args)
     usleep(100000);
     r.loaded = false, r.stars = 0, r.at = 5;
     assert(now().at == 0 && now().stars == stars);
+
+    /* It is kept: after a restart it stands there again, and is the one tuned to when it was the last one heard. */
+    assert(foil_radio_play_found("Radio Jazz", "FR", "https://d.example/jazz.mp3"));
+    assert(foil_radio_play_found("Radio Soul", "", "https://e.example/soul.mp3"));
+    UNTIL(!strcmp(streamed, "https://e.example/soul.mp3") && now().playing && !now().waiting);
+    foil_radio_quiet();
+    /* Its star is kept with those of the whole world. */
+    foil_radio_star(COUNT);
+    assert(starred && now().stars >> COUNT & 1);
+    foil_radio_star(COUNT);
+    assert(!starred && !(now().stars >> COUNT & 1));
+    UNTIL(!r.unsaved); /* it is written behind the scenes */
+    r.loaded = false, r.at = 0;
+    memset(&guest, 0, sizeof guest);
+    assert(now().at == COUNT && !now().playing && foil_station_count() == COUNT + 1);
+    assert(!strcmp(foil_station(COUNT)->name, "Radio Soul") && !foil_station(COUNT)->maker[0]);
+    char kept[64];
+    assert(foil_radio_found(kept, sizeof kept) && !strcmp(kept, "https://e.example/soul.mp3") && !foil_radio_found(kept, 8));
+    foil_radio_tune(3);
+    UNTIL(!r.unsaved);
+    r.loaded = false, r.at = 0;
+    memset(&guest, 0, sizeof guest);
+    assert(now().at == 3 && foil_station_count() == COUNT + 1 && !strcmp(foil_station(COUNT)->name, "Radio Soul"));
+    memset(&guest, 0, sizeof guest);
 
     /* What is kept is read again, and stations that are gone are passed over. */
     char path[200];

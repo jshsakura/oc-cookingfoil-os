@@ -1,4 +1,5 @@
 #include "radio.h"
+#include "radio_find.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -361,6 +362,7 @@ static void *sound(void *unused)
 /* ------------------------------------------------------------------ what is kept */
 
 static const char HEAD[] = "radio 1\n";
+enum { KEPT = 2304 }; /* the file: the stars, and the address of one that was found */
 
 static void path_of(char path[200]) { snprintf(path, 200, "%s/radio", port_data_dir()); }
 
@@ -378,9 +380,9 @@ static void load(void)
     char path[200];
     path_of(path);
     size_t size = 0;
-    char *text = (char *) foil_read_file(path, 1024, &size);
+    char *text = (char *) foil_read_file(path, KEPT, &size);
     if (!text) return;
-    char lines[1025];
+    static FOIL_FAR char lines[KEPT + 1];
     size = size < sizeof lines - 1 ? size : sizeof lines - 1;
     memcpy(lines, text, size);
     lines[size] = 0;
@@ -388,27 +390,40 @@ static void load(void)
     if (strncmp(lines, HEAD, sizeof HEAD - 1)) return;
     r.known = true;
     char *more = NULL;
+    bool on_guest = false;
     for (char *line = strtok_r(lines + sizeof HEAD - 1, "\n", &more); line; line = strtok_r(NULL, "\n", &more)) {
         char *key = strchr(line, ' ');
         if (!key) continue;
         *key++ = 0;
+        /* The one that was found elsewhere, and whether it was the last one heard. */
+        if (!strcmp(line, "found")) { if (strlen(key) < sizeof guest.url && foil_guard_url(key)) snprintf(guest.url, sizeof guest.url, "%s", key); continue; }
+        if (!strcmp(line, "found_name")) { snprintf(guest.name, sizeof guest.name, "%s", key); continue; }
+        if (!strcmp(line, "found_of")) { snprintf(guest.maker, sizeof guest.maker, "%s", key); continue; }
+        if (!strcmp(line, "at") && !strcmp(key, "found")) { on_guest = true; continue; }
         const int at = called(key);
         if (at < 0) continue; /* a station that is no more */
         if (!strcmp(line, "at")) r.at = at;
         else if (!strcmp(line, "star")) r.stars |= 1u << at;
     }
+    if (!guest.name[0]) guest.url[0] = 0;
+    if (on_guest && guest.url[0]) r.at = COUNT;
 }
 
 static void save(void)
 {
-    char path[200], text[1024];
+    char path[200];
+    static FOIL_FAR char text[KEPT]; /* from the thread that writes it down, or without one from the interface's */
     hold();
     const int at = r.at;
     const uint32_t stars = r.stars;
     r.known = true;
     r.unsaved = false;
+    /* The one that was found is kept with it, so that it is there again, and is the one tuned to when it was the last. */
+    const bool has = guest.url[0] && strlen(guest.url) < KEPT - 600 && !strpbrk(guest.name, "\r\n");
+    int n = snprintf(text, sizeof text, "%s", HEAD);
+    if (has) n += snprintf(text + n, sizeof text - (size_t) n, "found %s\nfound_name %s\nfound_of %s\n", guest.url, guest.name, guest.maker);
     let();
-    int n = snprintf(text, sizeof text, "%sat %s\n", HEAD, KNOWN[at < COUNT ? at : 0].is.key);
+    n += snprintf(text + n, sizeof text - (size_t) n, "at %s\n", at < COUNT ? KNOWN[at].is.key : has ? "found" : KNOWN[0].is.key);
     for (int i = 0; i < COUNT; i++) if (stars >> i & 1) n += snprintf(text + n, sizeof text - (size_t) n, "star %s\n", KNOWN[i].is.key);
     path_of(path);
     foil_write_file(path, text, (size_t) n);
@@ -432,12 +447,25 @@ static void save_soon(void)
 
 /* ------------------------------------------------------------------ from the interface */
 
+/* The one that was found, as the list of those with a star knows it. */
+static bool guest_as_found(foil_found_t *out)
+{
+    memset(out, 0, sizeof *out);
+    if (!guest.url[0] || strlen(guest.url) >= sizeof out->url) return false;
+    snprintf(out->name, sizeof out->name, "%.63s", guest.name);
+    if (strlen(guest.maker) == 2) memcpy(out->country, guest.maker, 3);
+    memcpy(out->url, guest.url, strlen(guest.url));
+    return true;
+}
+
 void foil_radio_now(foil_radio_now_t *out)
 {
     hold();
     load();
     *out = (foil_radio_now_t) {.at = r.at, .playing = r.want, .waiting = r.want && !r.heard, .failed = r.failed, .level = r.level, .stars = r.stars};
     let();
+    foil_found_t found;
+    if (guest_as_found(&found) && foil_radio_find_starred(&found)) out->stars |= 1u << COUNT;
 }
 
 bool foil_radio_known(void)
@@ -490,12 +518,25 @@ bool foil_radio_play_found(const char *name, const char *maker, const char *url)
 {
     if (strlen(url) >= sizeof guest.url || !foil_guard_url(url)) return false;
     hold();
+    load(); /* or what was kept would come over it */
     snprintf(guest.name, sizeof guest.name, "%s", name);
     snprintf(guest.maker, sizeof guest.maker, "%s", maker);
     snprintf(guest.url, sizeof guest.url, "%s", url);
+    const bool again = r.at == COUNT; /* then nothing would be kept: the place is the same, the station another */
     let();
     foil_radio_play(COUNT);
+    if (again) save_soon();
     return true;
+}
+
+bool foil_radio_found(char *url, size_t size)
+{
+    hold();
+    load();
+    const bool has = guest.url[0] && strlen(guest.url) < size;
+    if (has) snprintf(url, size, "%s", guest.url);
+    let();
+    return has;
 }
 
 void foil_radio_toggle(void)
@@ -550,6 +591,8 @@ void foil_radio_notch(void)
 
 void foil_radio_star(int index)
 {
+    foil_found_t found;
+    if (index == COUNT && guest_as_found(&found)) foil_radio_find_star(&found);
     if (index < 0 || index >= COUNT) return;
     hold();
     load();

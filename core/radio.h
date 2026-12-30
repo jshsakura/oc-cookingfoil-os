@@ -5,6 +5,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct {
@@ -40,11 +41,13 @@ void foil_radio_play(int index);
  * starts again. `maker` is a few letters for its tile. False when the address is none that may be asked. From the
  * interface's thread alone. */
 bool foil_radio_play_found(const char *name, const char *maker, const char *url);
+/* The address of the one that was found, kept over a restart; false when there is none or it is longer than that. */
+bool foil_radio_found(char *url, size_t size);
 void foil_radio_toggle(void);
 /* To the next one or the one before. From one with a star it goes round those with a star, when there are several. While
  * it is silent it stays so. */
 void foil_radio_step(int by);
-void foil_radio_star(int index); /* not the one that was found */
+void foil_radio_star(int index); /* the one that was found gathers with those of the whole world: radio_find.h */
 /* The needle was put on it: played when the radio plays, else only kept. */
 void foil_radio_tune(int index);
 /* A hand has the needle beside the station it is tuned to, this far, 0 to 100: so much of the sound is the hiss of an
