@@ -17,3 +17,7 @@ typedef enum {
    `playing`: a game is open, also a paused one. `fetching`: a game is on its way. What those two
    are using is left alone. */
 uint64_t foil_clean(foil_clean_t kind, bool now, bool playing, bool fetching);
+
+/* What was cut between letting go of an older file and giving its name to the newer one. At the start, before anything
+   is read: the newer one, whole and alone, gets its name, and what else is left of such a cut goes. Returns how many. */
+int foil_clean_mend(void);
