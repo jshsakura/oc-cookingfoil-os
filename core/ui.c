@@ -1634,7 +1634,7 @@ void ui_do(void *action)
         foil_settings_save();
         ui_again();
         break;
-    case A_LISTEN: foil_radio_toggle(); break;
+    case A_LISTEN: ui_heard_toggle(); break;
     case A_LOCK:
         if (ui_wide()) {
             unlock();
@@ -2065,6 +2065,7 @@ void foil_ui_tick(void)
     foil_radio_now(&radio);
     /* While a song or the radio plays the chip stays up and only the glass goes dark. */
     static bool unlit;
+    if (radio.playing || ui_disc_plays()) ui_heard_music = !radio.playing;
     if (!ui_wide() && (ui_disc_plays() || radio.playing)) {
         const bool late = after_ms && lv_display_get_inactive_time(NULL) > after_ms;
         if (late && !unlit) port_brightness(0);

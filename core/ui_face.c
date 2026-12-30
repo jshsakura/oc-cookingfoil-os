@@ -12,6 +12,7 @@
 #include "cat_picture.h"
 #include "hub.h"
 #include "hub_blue.h"
+#include "music.h"
 #include "radio.h"
 #include "ui_face_art.h"
 #include "ui_kit.h"
@@ -32,6 +33,11 @@ static const char *const NAMES[FOIL_LOCKS] = {"Digits", "hiphop", "Hands", "Weat
 static const char *const DAYS[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
 /* What changes with the minute. Whatever a face does not have stays NULL. */
+typedef struct {
+    bool is_song, playing, waiting, failed;
+    char name[120];
+} heard_t;
+
 static struct {
     lv_obj_t *all, *hour, *minute, *date, *half, *side[2], *hands[2], *ring;
     int kind, shown, sky;
@@ -41,9 +47,9 @@ static struct {
     lv_obj_t *bead[4], *bit[14];
     int far, beads, bits, fall;
     uint32_t began;
-    /* The radio's key, and what it was drawn from. */
+    /* The key of what is heard, and what it was drawn from. */
     lv_obj_t *radio, *said; /* the latter on the face that is a radio itself */
-    foil_radio_now_t heard;
+    heard_t heard;
 } f;
 
 const char *ui_face_name(int which) { return which >= 0 && which < FOIL_LOCKS ? NAMES[which] : "No clock"; }
@@ -602,19 +608,47 @@ static bool foot_is_free(int kind)
     return false;
 }
 
-/* The station that was heard last, a press away: a key while it is silent, and where there is room its name beside it
- * while it plays. */
-static void radio_key(void)
+bool ui_heard_music;
+
+/* The radio, or the song when that was heard after it. */
+static heard_t what_is_heard(void)
+{
+#ifdef FOIL_MUSIC
+    foil_music_now_t song;
+    foil_music_now(&song);
+    if (song.song.id[0] && (ui_heard_music || !foil_radio_known())) {
+        heard_t h = {.is_song = true, .playing = song.playing, .waiting = song.waiting, .failed = song.failed};
+        snprintf(h.name, sizeof h.name, "%s", song.song.title);
+        return h;
+    }
+#endif
+    foil_radio_now_t radio;
+    foil_radio_now(&radio);
+    heard_t h = {.playing = radio.playing, .waiting = radio.waiting, .failed = radio.failed};
+    const foil_station_t *s = foil_station(radio.at);
+    if (s) snprintf(h.name, sizeof h.name, "%s", s->name);
+    return h;
+}
+
+void ui_heard_toggle(void)
+{
+#ifdef FOIL_MUSIC
+    if (what_is_heard().is_song) return foil_music_toggle();
+#endif
+    foil_radio_toggle();
+}
+
+/* What was heard last, a press away: a key while it is silent, and where there is room its name beside it while it plays. */
+static void heard_key(void)
 {
     if (f.radio) lv_obj_delete(f.radio);
     f.radio = NULL;
-    foil_radio_now(&f.heard);
-    const foil_station_t *s = foil_station(f.heard.at);
+    f.heard = what_is_heard();
     if (f.said) {
-        lv_label_set_text(f.said, ui_word(f.heard.failed ? "Could not play it" : f.heard.waiting ? "Connecting" : s ? s->name : ""));
+        lv_label_set_text(f.said, ui_word(f.heard.failed ? "Could not play it" : f.heard.waiting ? "Connecting" : f.heard.name));
         return;
     }
-    if (!s || !foil_radio_known()) return;
+    if (!f.heard.name[0] || !(f.heard.is_song || foil_radio_known())) return;
     const bool on = f.heard.playing, roomy = foot_is_free(f.kind);
     f.radio = ui_box(f.all, 0, 0, 48, 48, on ? BUTTER : KEY, R_PILL);
     ui_press(f.radio, on ? BUTTER_DOWN : KEY_DOWN, ACT(A_LISTEN, 0));
@@ -624,7 +658,7 @@ static void radio_key(void)
     else {
         lv_obj_t *row = ui_group(f.radio, 10);
         ui_box(row, 0, 0, 16, 16, INK, 3);
-        lv_obj_t *name = ui_text(row, ui_word(f.heard.waiting ? "Connecting" : s->name), &foil_text_20, INK);
+        lv_obj_t *name = ui_text(row, ui_word(f.heard.waiting && !f.heard.is_song ? "Connecting" : f.heard.name), &foil_text_20, INK);
         lv_obj_set_style_max_width(name, P(150), 0);
         lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_height(name, lv_font_get_line_height(&foil_text_20));
@@ -638,12 +672,11 @@ static void radio_key(void)
     else at(f.radio, 140, 140);
 }
 
-static void radio_tick(void)
+static void heard_tick(void)
 {
     if (!f.all || f.resting) return;
-    foil_radio_now_t n;
-    foil_radio_now(&n);
-    if (n.at != f.heard.at || n.playing != f.heard.playing || n.waiting != f.heard.waiting || n.failed != f.heard.failed) radio_key();
+    const heard_t n = what_is_heard();
+    if (n.is_song != f.heard.is_song || n.playing != f.heard.playing || n.waiting != f.heard.waiting || n.failed != f.heard.failed || strcmp(n.name, f.heard.name)) heard_key();
 }
 
 void ui_face_tick(void)
@@ -656,7 +689,7 @@ void ui_face_tick(void)
         f.sky = foil_weather_seen();
         return ui_again();
     }
-    if (f.radio || f.said) radio_tick();
+    if (f.radio || f.said) heard_tick();
     if (f.said && !f.resting) ui_speaker_tick();
     const struct tm tm = ui_time();
     if (tm.tm_min == f.shown) return;
@@ -808,7 +841,7 @@ void ui_face_screen(bool resting, bool choosing, void *action)
     if (choosing) chooser(f.kind);
     else {
         handle();
-        if (!resting || f.said) radio_key();
+        if (!resting || f.said) heard_key();
     }
     ui_face_tick();
 }
