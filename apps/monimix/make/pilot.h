@@ -10,14 +10,14 @@ static void think(void)
     if (won_at) { up(4); return; }
     if (kind == MERGE) {
         if (wrong_at) { up(4); return; }
-        for (int i = 0; i < 3; i++) if ((tile[i].what == want % 10) == (tried > 0)) { tried++, drag(tile[i].x + 65, tile[i].y + 65, HOLD_X + 150, HOLD_Y + 80), up(12); return; }
+        for (int i = 0; i < 3; i++) if ((tile[i].what == want % 10) == (tried > 0)) { tried++, drag(tile[i].x + 65, tile[i].y + 65, FREE_X + 60, FREE_Y + 60), up(12); return; }
     } else if (kind == STIR) {
         if (!tile[0].gone) { tap(tile[0].x + 50, tile[0].y + 50); return; }
         if (!tile[1].gone) { drag(tile[1].x + 50, tile[1].y + 50, POT_X + 200, POT_Y + 170), up(20); return; }
         for (int i = 0; i < 60; i++) go(POT_X + 180 + (int) (cosf((float) i / 6) * 90), POT_Y + 180 + (int) (sinf((float) i / 6) * 90));
         up(6);
     } else if (kind == REEL) {
-        for (int d = 0; d < 2; d++) if (drum[d][at_drum(d)] != (d ? want % 10 : want / 10)) { drag(DRUM_X(d) + 70, MIDDLE_Y + 60, DRUM_X(d) + 70, MIDDLE_Y - 40), up(14); return; }
+        for (int d = 0; d < 2; d++) if (drum[d][at_drum(d)] != (d ? want % 10 : want / 10)) { drag(DRUM_X(d) + 70, DRUM_Y + 228, DRUM_X(d) + 70, DRUM_Y + 128), up(14); return; }
         up(4);
     } else if (kind == PULL) {
         if (broken_at) { up(4); return; }

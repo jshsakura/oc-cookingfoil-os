@@ -1,7 +1,7 @@
 {
  "api": 2,
  "id": "monimix",
- "version": "0.1.0",
+ "version": "0.2.0",
  "name": {
   "ko": "글자 합체 연구소",
   "en": "Letter Mixing Lab"
@@ -131,28 +131,18 @@
     190
    ]
   },
-  "lying": {
-   "file": "art/lying.png",
-   "colors": 63
-  },
-  "standing": {
-   "file": "art/standing.png",
-   "colors": 63
-  },
   "small": {
    "file": "art/small.png",
    "cell": [
     56,
     56
-   ],
-   "colors": 255
+   ]
   },
   "pot": {
    "file": "art/pot.png"
   },
   "engine": {
-   "file": "art/engine.png",
-   "colors": 127
+   "file": "art/engine.png"
   },
   "w0": {
    "file": "art/w0.png"
@@ -228,6 +218,30 @@
   },
   "door": {
    "file": "../sabashop/art/door.png"
+  },
+  "labw": {
+   "file": "art/labw.png"
+  },
+  "labt": {
+   "file": "art/labt.png"
+  },
+  "stationw": {
+   "file": "art/stationw.png"
+  },
+  "stationt": {
+   "file": "art/stationt.png"
+  },
+  "stagew": {
+   "file": "../monipath/art/stagew.png"
+  },
+  "staget": {
+   "file": "../monipath/art/staget.png"
+  },
+  "wagon": {
+   "file": "art/wagon.png"
+  },
+  "spoon": {
+   "file": "art/spoon.png"
   }
  },
  "pieces": {
