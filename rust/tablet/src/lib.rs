@@ -47,12 +47,16 @@ mod lv;
 mod news;
 #[cfg(not(test))]
 mod own;
+#[cfg(not(test))]
 mod pad;
 #[cfg(not(test))]
 mod parts;
+#[cfg(not(test))]
 mod pause;
 #[cfg(not(test))]
 mod music;
+#[cfg(not(test))]
+mod radio;
 #[cfg(not(test))]
 mod disk;
 #[cfg(not(test))]

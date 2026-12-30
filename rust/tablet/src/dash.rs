@@ -24,11 +24,11 @@ pub enum Kind {
     Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12,
     Foil1, Foil2, Foil3, Foil4, Foil5, Foil6, Foil7, Foil8,
     Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window,
-    House, Lamp, Scenes,
+    House, Lamp, Scenes, Radio,
 }
 use Kind::*;
 
-pub const KINDS: [Kind; 111] = [
+pub const KINDS: [Kind; 112] = [
     Resume, Games, Clock, Weather, Storage, Hub, Download, Chat, Store, Saves, Apps,
     Note, Todo, Timer, Days, Music, News, Fresh, Best, World, Today, Gauges,
     Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Dice, Paint, Calc,
@@ -39,13 +39,13 @@ pub const KINDS: [Kind; 111] = [
     Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12,
     Foil1, Foil2, Foil3, Foil4, Foil5, Foil6, Foil7, Foil8,
     Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window,
-    House, Lamp, Scenes,
+    House, Lamp, Scenes, Radio,
 ];
 
 /// What is offered, shelf by shelf (tray.rs names them). What only opens an app is on none; one that lies on a
 /// home already stays there.
 pub const SHELVES: [&[Kind]; 6] = [
-    &[House, Lamp, Scenes, Moni, Scene, Photo, Desk, Planets, Todo, Note, Music, Weather, News, Status, Quick],
+    &[House, Lamp, Scenes, Moni, Scene, Photo, Desk, Planets, Todo, Note, Music, Radio, Weather, News, Status, Quick],
     &[Clock, Flip, Dial, Ring, Date, Week, Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window,
       Days, World, Timer, Year, Hours, Weekend, Binary],
     &[Graph, Rain, Feels, Humid, Wind, Wear, Moon, Fortune, Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12],
@@ -83,7 +83,7 @@ impl Kind {
             Foil1 | Foil2 | Foil3 | Foil4 | Foil5 | Foil6 | Foil7 | Foil8
             | Own1 | Own2 | Own3 | Own4 | Own5 | Own6 | Own7 | Own8 | Own9 | Own10 | Own11 | Own12 | Scene | Planets | Photo
             | Orbs | Core | Cells | Sonar | Glow | Stone | Capsule | Plane | Compass | Scope | Map | Tape | Vinyl | Medal | Window | Lamp | Scenes
-            | Clock | Music | News | Weather | Storage | Hub | Download | Graph | Gauges | Week | Hours | Fortune | Quick | Bars => (2, 2),
+            | Clock | Music | Radio | News | Weather | Storage | Hub | Download | Graph | Gauges | Week | Hours | Fortune | Quick | Bars => (2, 2),
             _ => (1, 2),
         }
     }
@@ -95,7 +95,7 @@ impl Kind {
             Scenes | Clock | Todo | Fortune | Week | Hours | News => (4, 2),
             Status => (4, 1),
             Foil1 | Foil2 | Foil3 | Foil4 | Foil5 | Foil6 | Foil7 | Foil8
-            | Resume | Fresh | Music | Weather | Note | Days | Today | Dial | Moon | Library | Wall | World | Ring | Date
+            | Resume | Fresh | Music | Radio | Weather | Note | Days | Today | Dial | Moon | Library | Wall | World | Ring | Date
             | Humid | Wind | Cover | Poster | Recent | Life | Eyes | Breath | Flip | Timer
             | Orbs | Core | Cells | Sonar | Glow | Stone | Capsule | Plane | Compass | Scope | Map | Tape | Vinyl | Medal | Window => (2, 3),
             Sound | Bright => (1, 3),
@@ -223,6 +223,7 @@ impl Kind {
             House => "house",
             Lamp => "lamp",
             Scenes => "scenes",
+            Radio => "radio",
         }
     }
 }

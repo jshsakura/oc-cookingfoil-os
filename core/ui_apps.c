@@ -35,7 +35,7 @@ static const struct {
     {.way = {&ui_app_ftp}},
     {.way = {&ui_app_term}},
     {.way = {&ui_app_utils}},
-    {.way = {&ui_app_music}},
+    {"Music", &foil_icon_music, {&ui_app_music, &ui_app_radio}},
     {.way = {&ui_app_house}},
 #ifdef FOIL_TABLET
     {.way = {&ui_app_news}},
@@ -61,6 +61,7 @@ static const struct {
     APP(weather, sky),
     APP(calc, calc),
     APP(news, news),
+    APP(radio, radio),
     APP(ftp, files),
     APP(term, term),
     APP(dice, dice),
@@ -90,6 +91,9 @@ static int place_of(const ui_app_t *app)
 static void show(const ui_app_t *app)
 {
     shown = app;
+#ifdef FOIL_TABLET
+    if (ui_wide() && app == &ui_app_radio) return; /* the music in the dock stays the music */
+#endif
     const int place = place_of(app);
     for (int w = 0; place >= 0 && w < WAYS; w++) {
         if (RING[place].way[w] == app) used[place] = (uint8_t) w;

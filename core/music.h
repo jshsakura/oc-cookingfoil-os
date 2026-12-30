@@ -89,6 +89,9 @@ void foil_music_pitch(float pitch);
 /* The needle is off the record while it is changed: the song that is to play waits until it is told `false`. */
 void foil_music_lift(bool lifted);
 
+/* Called before a song is heard, and with foil_music_quiet(): whoever else plays by itself goes silent then (core/radio.c).
+ * NULL while there is nobody. */
+extern void (*foil_music_comes)(void);
 /* Pauses and gives the speaker back before it returns, for a game or a recording. Safe from any thread. */
 void foil_music_quiet(void);
 /* The same, and what the player holds in memory is given back too: a game needs it. It is taken anew for the next song,

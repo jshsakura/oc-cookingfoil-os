@@ -161,6 +161,7 @@ static void list_page(void)
     if (!count) {
         ui_app_empty(&foil_icon_music, "No songs yet.\nPut MP3, Opus, FLAC or\nWAV files in the\nmusic folder");
         ui_rim_tab(false, &foil_icon_again, ACT(A_TOOL, K_AGAIN));
+        ui_app_modes();
         return;
     }
     foil_music_now_t now;
@@ -174,6 +175,7 @@ static void list_page(void)
         UI_AS_IS(ui_row(l, s->title, time, ACT(A_TOOL, K_SONG + i)));
     }
     ui_rim_tab(false, &foil_icon_again, ACT(A_TOOL, K_AGAIN));
+    ui_app_modes();
 }
 
 /* `image` NULL: two bars, for pause. `way`: a bar stands beside the triangle, on the side it points to. */

@@ -218,6 +218,7 @@ LV_IMAGE_DECLARE(foil_icon_star);
 LV_IMAGE_DECLARE(foil_icon_note);
 LV_IMAGE_DECLARE(foil_spot_note);
 LV_IMAGE_DECLARE(foil_icon_wave);
+LV_IMAGE_DECLARE(foil_icon_radio);
 LV_IMAGE_DECLARE(foil_spot_wave);
 LV_IMAGE_DECLARE(foil_icon_todo);
 LV_IMAGE_DECLARE(foil_spot_todo);
@@ -658,6 +659,11 @@ void ui_disc_turn(int by);
 bool ui_disc_plays(void);
 /* Looks for this file in the music folder and plays it. */
 void ui_disc_open(const char *file);
+/* And the radio, whose dial is the glass (ui_app_dial.c). */
+void ui_dial_screen(void);
+void ui_dial_key(int n);
+void ui_dial_tick(bool showing);
+void ui_dial_turn(int by);
 void ui_item_song(int what); /* a press on the page of a song: 1 plays it, 0 deletes it; 2 opens the player */
 /* The home of Home Assistant (ui_app_house.c). */
 void ui_tab_house(void);
@@ -676,6 +682,9 @@ void ui_tab_news(void);
 void ui_tab_news_key(int n);
 void ui_tab_news_tick(bool showing);
 bool ui_tab_news_back(void);
+void ui_tab_radio(void);
+void ui_tab_radio_key(int n);
+void ui_tab_radio_tick(bool showing);
 /* Is the app that is open the talk? It has a row of its own in the tablet's menu. */
 bool ui_app_talking(void);
 bool ui_app_housing(void); /* or the home of Home Assistant? */
@@ -728,7 +737,7 @@ bool ui_app_swipe(int by);
 bool ui_house_swipe(int by);
 void ui_house_link(void);
 bool ui_house_asks(void); /* the page for a phone is open, waiting for the token */
-extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils, ui_app_music, ui_app_news, ui_app_paint, ui_app_piano, ui_app_own, ui_app_house;
+extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils, ui_app_music, ui_app_news, ui_app_paint, ui_app_piano, ui_app_radio, ui_app_own, ui_app_house;
 #ifdef FOIL_TABLET
 /* What several fingers do at once; the app that is open wants them for itself; the next place of the menu, or the one before. */
 void ui_hand_tick(screen_t now);

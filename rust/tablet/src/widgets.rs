@@ -13,7 +13,7 @@ use crate::lv::*;
 use crate::music;
 use crate::paper::Paper;
 use crate::text::Text;
-use crate::{airs, arts, banner, bits, cards, faces, gadgets, games, house, toys};
+use crate::{airs, arts, banner, bits, cards, faces, gadgets, games, house, radio, toys};
 
 /// A widget at least this high has room for more, and one less wide than NARROW only for one thing.
 const TALL: i32 = 130;
@@ -65,6 +65,7 @@ pub fn face(kind: Kind) -> (Fixed, &'static CStr) {
         Kind::Timer => (fixed!(foil_icon_timer), c"Timer"),
         Kind::Days => (fixed!(foil_icon_cal), c"Calendar"),
         Kind::Music => (fixed!(foil_icon_sound), c"Music"),
+        Kind::Radio => (fixed!(foil_icon_radio), c"Radio"),
         Kind::News => (fixed!(foil_icon_world), c"News"),
         Kind::Fresh => (fixed!(foil_icon_star), c"New"),
         Kind::Best => (fixed!(foil_icon_aim), c"Top games"),
@@ -175,6 +176,7 @@ pub fn open(kind: Kind) {
         Kind::Timer => &raw const ui_app_timer,
         Kind::Days => &raw const ui_app_days,
         Kind::Music => &raw const ui_app_music,
+        Kind::Radio => &raw const ui_app_radio,
         Kind::News => &raw const ui_app_news,
         Kind::World => &raw const ui_app_world,
         Kind::Alarm => &raw const ui_app_alarm,
@@ -285,6 +287,7 @@ pub fn stamp(kind: Kind, now: &ui_moment_t) -> u32 {
             }
             Kind::Hub | Kind::Signal => status::link(),
             Kind::Music | Kind::Cover => music::widget_stamp(),
+            Kind::Radio => radio::widget_stamp(),
             Kind::Download => {
                 let at = foil_store_getting();
                 if at < 0 { u32::MAX } else { (at as u32) << 8 | foil_store_progress() as u32 & 0xff }
@@ -351,6 +354,7 @@ pub fn fill(b: Obj, kind: Kind, w: i32, h: i32) -> Action {
         }
         Kind::Music | Kind::News if is_narrow && is_line => opener(b, w, h, kind),
         Kind::Music => music::widget(b, w, h),
+        Kind::Radio => radio::widget(b, w, h),
         Kind::News => news::widget(b, w, h, key_room()),
         Kind::Days => days(b, w, h),
         Kind::World if is_narrow => opener(b, w, h, kind),

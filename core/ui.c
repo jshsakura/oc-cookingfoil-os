@@ -15,6 +15,7 @@
 #include "ha.h"
 #include "hub_blue.h"
 #include "music.h"
+#include "radio.h"
 #include "hub_chat.h"
 #include "ui_kit.h"
 
@@ -1700,6 +1701,9 @@ bool foil_asleep_tick(void)
     foil_music_now_t song;
     foil_music_now(&song);
     if (song.playing) return false;
+    foil_radio_now_t radio;
+    foil_radio_now(&radio);
+    if (radio.playing) return false;
 #endif
     char path[200];
     quiet_path(path, sizeof path);
