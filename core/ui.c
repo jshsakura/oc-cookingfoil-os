@@ -1936,12 +1936,13 @@ void foil_ui_rescan(void)
     char at[2][sizeof foil_games[0].file] = {"", ""};
     if (picked < foil_game_count) snprintf(at[0], sizeof at[0], "%s", foil_games[picked].file);
     if (shown < foil_game_count) snprintf(at[1], sizeof at[1], "%s", foil_games[shown].file);
-    const int before = foil_game_count;
+    const int before = foil_game_count, plays = foil_plays();
     foil_library_scan();
     if (foil_game_count > before) {
+        const bool apps = foil_plays() <= plays; /* and no game among them */
         char many[48];
         snprintf(many, sizeof many, ui_word("%d new"), foil_game_count - before);
-        ui_notice(&foil_icon_games, "Game added", many, ACT(A_GO, S_HOME), CHIME_DONE, false);
+        ui_notice(apps ? &foil_icon_grid : &foil_icon_games, apps ? "App added" : "Game added", many, ACT(A_GO, apps ? S_APPS : S_HOME), CHIME_DONE, false);
     }
     picked = shown = 0;
     bool there = false;

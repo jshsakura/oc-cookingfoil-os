@@ -887,7 +887,7 @@ void ui_net_tick(void)
         if (foil_song_path(file, NULL, 0)) ui_notice(&foil_icon_music, "Song added", ui_word("It is in Music, among the apps"), ACT(A_SONG, 2), CHIME_DONE, false);
         for (int i = 0; i < foil_game_count; i++) {
             /* Of many that come one after another only the last is told of. */
-            if (!strcmp(foil_games[i].file, file) && !(up.on && foil_store_next_newer(0) >= 0)) ui_notice(&foil_icon_games, up.on ? "All apps are up to date" : "Game added", foil_games[i].name, ACT(A_DETAIL, i), CHIME_DONE, false);
+            if (!strcmp(foil_games[i].file, file) && !(up.on && foil_store_next_newer(0) >= 0)) ui_notice(foil_games[i].tool ? &foil_icon_grid : &foil_icon_games, up.on ? "All apps are up to date" : foil_games[i].tool ? "App added" : "Game added", foil_games[i].name, ACT(A_DETAIL, i), CHIME_DONE, false);
         }
     }
     upgrade_tick();
