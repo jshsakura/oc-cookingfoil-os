@@ -9,7 +9,7 @@
 enum {
     SPARE = 3 * 1024 * 1024, /* what a program may still ask for */
 #ifdef FOIL_TABLET
-    SPARE_WHOLE = 6 * 1024 * 1024, /* a stage as large as that glass takes more than four */
+    SPARE_WHOLE = 8 * 1024 * 1024, /* a stage as large as that glass takes almost five */
 #else
     SPARE_WHOLE = SPARE,
 #endif
