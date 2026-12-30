@@ -139,3 +139,37 @@ uint64_t foil_clean(foil_clean_t kind, bool now, bool playing, bool fetching)
     default: return 0;
     }
 }
+
+/* foil_write_file() and those like it close "x.new", remove "x" and rename. FAT writes the size of a file into its folder
+ * when it is closed and not before, so one that was cut while it was written says 0 there. Nobody writes this early:
+ * a newer one beside its older one is left from a cut as well, and would come up again once the older one is deleted. */
+int foil_clean_mend(void)
+{
+    static const char *const FOLDERS[] = {"games", "saves", "config", "info", "notes", "rec", ""};
+    char dir[200], path[520], to[520];
+    char (*names)[NAME] = foil_big_alloc(BATCH * NAME);
+    int mended = 0;
+    for (size_t i = 0; names && i < sizeof FOLDERS / sizeof *FOLDERS; i++) {
+        int count = 0;
+        snprintf(dir, sizeof dir, "%s%s%s", !strcmp(FOLDERS[i], "config") ? port_home_dir() : port_data_dir(), *FOLDERS[i] ? "/" : "", FOLDERS[i]);
+        DIR *d = opendir(dir);
+        for (struct dirent *e; d && count < BATCH && (e = readdir(d)) != NULL;) {
+            struct stat st;
+            if (strlen(e->d_name) >= NAME || !without(e->d_name, ".new")) continue;
+            snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+            if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) snprintf(names[count++], NAME, "%s", e->d_name);
+        }
+        if (d) closedir(d);
+        for (int n = 0; n < count; n++) {
+            struct stat st;
+            snprintf(path, sizeof path, "%s/%s", dir, names[n]);
+            snprintf(to, sizeof to, "%s/%.*s", dir, (int) without(names[n], ".new"), names[n]);
+            if (stat(path, &st) != 0) continue;
+            struct stat older;
+            if (!st.st_size || stat(to, &older) == 0) remove(path);
+            else if (rename(path, to) == 0) mended++;
+        }
+    }
+    foil_big_free(names);
+    return mended;
+}

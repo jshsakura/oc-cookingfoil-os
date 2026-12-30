@@ -12,6 +12,7 @@
 #include "chime.h"
 #include "art.h"
 #include "card.h"
+#include "clean.h"
 #include "port_pad.h"
 #include "ha.h"
 #include "hub_blue.h"
@@ -2236,6 +2237,8 @@ void foil_ui_start(void)
         ui_tab_start();
         foil_art_cut_budget(1024 * 1024);
     }
+    const int mended = foil_clean_mend();
+    if (mended) printf("MENDED %d\n", mended);
     foil_settings_load();
     foil_library_scan();
     foil_art_trim(ART_KEEP, foil_art_of_game);
