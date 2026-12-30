@@ -22,6 +22,8 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "engine.h"
@@ -44,7 +46,6 @@ static sdmmc_card_t *card;
 static sd_pwr_ctrl_handle_t power;
 static bool on_card;
 static port_card_t found = PORT_CARD_NONE; /* what the last look into it found */
-static sdmmc_host_t wires; /* how the start asked the card */
 static wl_handle_t wear = WL_INVALID_HANDLE;
 
 /* The radio's chip hangs on the other slot of the same controller, and whichever of the two
@@ -92,7 +93,6 @@ static bool mount_card(bool empties)
 #if !CONFIG_FOIL_SD_CARD
     host.do_transaction = only_read;
 #endif
-    wires = host;
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
     slot.clk = 43, slot.cmd = 44, slot.d0 = 39, slot.d1 = 40, slot.d2 = 41, slot.d3 = 42;
     slot.width = 4;
@@ -308,12 +308,25 @@ void port_card_usage(uint64_t *total, uint64_t *free_bytes)
     if (port_card_dir()) esp_vfs_fat_info(CARD, total, free_bytes);
 }
 
+/* Whether a card answers. It is only spoken to: when it is set up a second time the first bytes read from it fail, and that
+ * stops the controller for the radio's chip as well. Cards of the first kind know nothing of the second question. */
+static bool answers(void)
+{
+    sdmmc_command_t idle = {.opcode = 0, .flags = SCF_CMD_BC | SCF_RSP_R0, .timeout_ms = 100};
+    sdmmc_command_t kind = {.opcode = 8, .arg = 0x1aa, .flags = SCF_CMD_BCR | SCF_RSP_R7, .timeout_ms = 100};
+    sdmmc_command_t next = {.opcode = 55, .flags = SCF_CMD_AC | SCF_RSP_R1, .timeout_ms = 100};
+    if (sdmmc_host_set_card_clk(SDMMC_HOST_SLOT_0, SDMMC_FREQ_PROBING) != ESP_OK) return false;
+    if (sdmmc_host_do_transaction(SDMMC_HOST_SLOT_0, &idle) != ESP_OK) return false;
+    vTaskDelay(pdMS_TO_TICKS(20));
+    if (sdmmc_host_do_transaction(SDMMC_HOST_SLOT_0, &kind) == ESP_OK && kind.error == ESP_OK && (kind.response[0] & 0xff) == 0xaa) return true;
+    return sdmmc_host_do_transaction(SDMMC_HOST_SLOT_0, &next) == ESP_OK && next.error == ESP_OK;
+}
+
 /* A card can be taken in at the start alone, so one that answers is taken in by starting anew. */
 void port_card_look(void)
 {
-    static sdmmc_card_t it;
     if (port_card_dir() || !power) return;
-    if (sdmmc_card_init(&wires, &it) == ESP_OK) esp_restart();
+    if (answers()) esp_restart();
     if (!is_lost) found = PORT_CARD_NONE;
 }
 
@@ -355,8 +368,7 @@ void store_card_tick(bool is_idle)
     if (!on_card || now - asked_at < ASK_EVERY_US) return;
     asked_at = now;
     if (is_lost) {
-        static sdmmc_card_t probe;
-        if (is_idle && sdmmc_card_init(&card->host, &probe) == ESP_OK) esp_restart();
+        if (is_idle && answers()) esp_restart();
         return;
     }
     silent = sdmmc_get_status(card) == ESP_OK ? 0 : silent + 1;
