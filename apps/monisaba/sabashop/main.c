@@ -140,8 +140,8 @@ static void call_guest(int i)
 }
 static void expect(int i) { if (coming_is != i) coming_is = i, later(&coming, i < 0 ? 0 : named('g', i, "")); }
 #define MOUTH_AT (feet - 212)
-/* Only as wide as it is: the arms are out when it waves and when it cheers. */
-#define SIDE_AIR (guest_frame >= 5 && guest_frame <= 7 ? 0 : guest_frame >= 14 && guest_frame <= 16 ? 0 : 24)
+/* Only as wide as it is: the arms are out when it waves and when it cheers, and close to it when it comes up and goes down. */
+#define SIDE_AIR (guest_frame == 4 || guest_frame == 9 ? 44 : guest_frame >= 5 && guest_frame <= 7 ? 0 : guest_frame >= 14 && guest_frame <= 16 ? 0 : 24)
 #define HEAD_AIR 16
 static void touch_guest(void) { touch(guest_x + SIDE_AIR, guest_y + HEAD_AIR, GUEST_W - 2 * SIDE_AIR, (guest_y + GUEST_H < edge ? guest_y + GUEST_H : edge) - guest_y - HEAD_AIR); }
 static int bubble_on(void) { return !has_guest() || (!won_at && act != COMES && act != GOES); }
@@ -223,7 +223,9 @@ static void guest_tick(void)
         }
     } else y = -abs((int) (sinf((float) t * .0078f) * 34)), f = y > -6 ? 14 : 15 + beat % 2;
     x += gx - GUEST_W / 2, y += feet - GUEST_H;
-    if (turn & 1) return;
+    /* Coming up and going down is a quick way: every picture, as long as not much of it is to be seen. */
+    const int quick = (act == COMES || act == GOES) && !in_yard() && edge - y < 270;
+    if (turn & 1 && !quick) return;
     if (x == guest_x && y == guest_y && f == guest_frame) return;
     touch_guest(), guest_x = x, guest_y = y, guest_frame = f, touch_guest();
 }
