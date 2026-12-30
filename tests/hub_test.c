@@ -572,10 +572,10 @@ static void homebrew(void)
     foil_store_open("brew", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
     check(foil_store_count() == 3 && find("Whole glass") < 0 && find("Snake") >= 0 && find("Bad sum") >= 0, "the cartridges are a list of their own");
-    foil_store_open("atool", "");
+    foil_store_open("alife", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
     check(foil_store_count() == 1 && find("Whole glass") == 0 && foil_store_item(0)->kind == FOIL_KIND_HOMEBREW, "an app is on the shelf of what it is for");
-    foil_store_open("aplay", "");
+    foil_store_open("apet", "");
     WAIT(foil_store_state() == FOIL_STORE_READY || foil_store_state() == FOIL_STORE_FAILED);
     check(foil_store_count() == 0, "and on no other");
     foil_store_open("w4", "");
@@ -584,7 +584,7 @@ static void homebrew(void)
     snprintf(shelves, sizeof shelves, "%s/config/apps.txt", port_home_dir());
     size_t kept = 0;
     uint8_t *lines = foil_read_file(shelves, 4096, &kept);
-    check(lines && kept > 8 && !memcmp(lines + kept - 3, "\t2\n", 3) && memchr(lines, '\n', kept) == lines + kept - 1, "what each app is for is written down for those that are here");
+    check(lines && kept > 8 && !memcmp(lines + kept - 3, "\t4\n", 3) && memchr(lines, '\n', kept) == lines + kept - 1, "what each app is for is written down for those that are here");
     foil_big_free(lines);
 
     foil_change_t news[FOIL_CHANGES];

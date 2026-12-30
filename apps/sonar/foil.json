@@ -1,7 +1,7 @@
 {
   "api": 2,
   "id": "sonar",
-  "category": "play",
+  "category": "explore",
   "version": "1.1.0",
   "name": {
     "ko": "잠수함 소나",

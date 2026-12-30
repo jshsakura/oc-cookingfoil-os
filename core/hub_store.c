@@ -364,7 +364,7 @@ static void drop_newer(void)
 
 void forget_lists(void)
 {
-    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, PLAYS, "aplay", "alearn", "atool", SONGS, "*"};
+    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, PLAYS, "alearn", "apet", "aseek", "amedia", "alife", SONGS, "*"};
     char path[200];
     drop_newer();
     net.look_wanted = false;

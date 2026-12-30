@@ -596,7 +596,7 @@ static void pause_key(int x, int y, const lv_image_dsc_t *image, const char *say
 }
 
 /* On the round glass: the picture the game stopped at, dark, from rim to rim, and on it the key that goes on. */
-static void round_pause(const char *picture, const char *colors, int next, bool program)
+static void round_pause(const char *picture, const char *colors, int next)
 {
     lv_obj_set_style_bg_color(ui.root, C(NIGHT), 0);
 #ifdef FOIL_MUSIC
@@ -624,14 +624,11 @@ static void round_pause(const char *picture, const char *colors, int next, bool 
     ui_press(leave, 0xd6d6da, ACT(A_QUIT, 0));
     lv_obj_t *row = ui_group(leave, 10);
     ui_icon(row, &foil_icon_leave, INK);
-    ui_text(row, "Save and leave", &foil_bold_25, INK);
+    ui_text(row, "Save and quit", &foil_bold_25, INK);
     lv_obj_center(row);
-    /* A program keeps what it wants as it goes, so there is no sitting to throw away. */
-    if (!program) {
-        leave = ui_box(ui.root, BASE / 2 - 130, 312, 260, 54, 0x303037, R_PILL);
-        ui_press(leave, 0x4a4a54, ACT(A_QUIT, 1));
-        lv_obj_center(ui_text(leave, "Leave without saving", &foil_text_20, 0xffffff));
-    }
+    leave = ui_box(ui.root, BASE / 2 - 130, 312, 260, 54, 0x303037, R_PILL);
+    ui_press(leave, 0x4a4a54, ACT(A_QUIT, 1));
+    lv_obj_center(ui_text(leave, "Quit without saving", &foil_text_20, 0xffffff));
     /* A game made for one colour can be worn in several. */
     if (colors) {
         lv_obj_t *key = ui_box(ui.root, BASE / 2 - 75, 380, 150, 46, 0x303037, R_PILL);
@@ -648,12 +645,12 @@ void ui_pause_screen(void)
     static const char *const TINTS[FOIL_GB_PALETTES] = {"Auto", "Leaf", "Gray", "Orange", "Blue", "Rose", "Sea", "Olive"};
     const char *const picture = foil_settings.pad ? "Full" : foil_settings.big ? "Large" : "Fit";
     const int next = (foil_settings.palette + 1) % FOIL_GB_PALETTES;
-    const bool program = foil_play_engine() && !strcmp(foil_play_engine()->id, "app");
+    const bool program = ui_played_tool();
 #ifdef FOIL_TABLET
     if (ui_wide()) {
-        ui_tab_pause(program ? NULL : picture, foil_gb_tinted() ? TINTS[foil_settings.palette] : NULL, next, program);
+        ui_tab_pause(program ? NULL : picture, foil_gb_tinted() ? TINTS[foil_settings.palette] : NULL, next);
         return;
     }
 #endif
-    round_pause(program ? NULL : picture, foil_gb_tinted() ? TINTS[foil_settings.palette] : NULL, next, program);
+    round_pause(program ? NULL : picture, foil_gb_tinted() ? TINTS[foil_settings.palette] : NULL, next);
 }

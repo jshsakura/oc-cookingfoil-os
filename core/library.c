@@ -181,7 +181,7 @@ static int shelf_of(const char *file)
         const size_t line = end ? (size_t) (end - shelves) - at : shelves_size - at;
         if (line == size + 2 && shelves[at + size] == '\t' && !strncasecmp((const char *) shelves + at, file, size)) {
             const int shelf = shelves[at + size + 1] - '0';
-            return shelf >= 0 && shelf < FOIL_SHELVES ? shelf : 0;
+            return shelf >= 0 && shelf < FOIL_SHELVES ? shelf : FOIL_SHELVES;
         }
         at += line + 1;
     }
@@ -226,7 +226,7 @@ static void scan(bool card)
         const bool foil = tail && !strcasecmp(tail, ".foil");
         const int listed = foil ? shelf_of(e->d_name) : -1;
         g->tool = foil;
-        g->shelf = (uint8_t) (listed < 0 ? 0 : listed);
+        g->shelf = (uint8_t) (listed < 0 ? FOIL_SHELVES : listed);
         /* It is asked itself when it has no name, or when the hub's list does not have it. */
         if (foil && (!g->name[0] || listed < 0) && foil_app_about(path, &about)) {
             if (!g->name[0]) snprintf(g->name, sizeof g->name, "%s", about.name[foil_settings.lang != 0]);

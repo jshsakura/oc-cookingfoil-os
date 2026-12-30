@@ -722,7 +722,26 @@ static bool store_apart(const app_t *a)
     return false;
 }
 
-static void app_close(void) { settle(), shut(&front), foil_engine_rows = NULL; }
+/* What the program had kept when it was opened, for the one who leaves it without saving. */
+static struct { uint8_t *data; size_t size; bool known; } before;
+
+static void app_close(void)
+{
+    settle(), shut(&front), foil_engine_rows = NULL;
+    foil_big_free(before.data);
+    memset(&before, 0, sizeof before);
+}
+
+/* A pause has written the sitting already, and so has each minute of it. */
+static void app_forget(void)
+{
+    app_t *a = &front;
+    settle();
+    a->kept_dirty = false;
+    if (!before.known || (before.size == a->kept_size && (!before.size || !memcmp(before.data, a->kept, before.size)))) return;
+    if (before.size) foil_write_file(a->kept_path, before.data, before.size);
+    else remove(a->kept_path);
+}
 
 static bool fail(void)
 {
@@ -753,7 +772,10 @@ static bool open_front(const char *path, const char *save)
         memcpy(front.kept, saved, size);
         front.kept_size = (uint32_t) size;
     }
-    foil_big_free(saved);
+    /* A file that is there and could not be read is not taken for an empty one. */
+    before.known = saved || access(front.kept_path, F_OK) != 0;
+    before.data = saved;
+    before.size = saved ? size : 0;
     if (begin(&front, path)) return bring_in(&front), true;
     fail();
     app_close();
@@ -812,7 +834,7 @@ static bool app_resume(void) { return false; }
 
 #define ENGINE \
     .id = "app", .label = "App", .extensions = "foil", .frame_us = 33333, .uses_touch = true, .frame = app_frame, .changed = app_changed, \
-    .store = app_store, .resume = app_resume, .close = app_close
+    .store = app_store, .resume = app_resume, .forget = app_forget, .close = app_close
 const foil_engine_t foil_engine_app = {ENGINE, .width = SIDE, .height = SIDE, .open = app_open};
 
 /* The same over a whole glass with corners, whatever way that stands. */

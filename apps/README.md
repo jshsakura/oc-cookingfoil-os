@@ -17,5 +17,7 @@ Build and look at all three: 466x466, 1024x600 and 600x1024.
 | `capsule` `pixelpal` creatures to collect and to raise | `paints` `chimes` mixing colours, bells |
 | `reels` a cassette and a record | `planets` the sun and its eight |
 
+"category" in `foil.json` puts an app on its shelf in the store: `learn`, `pet`, `explore`, `media` or `life`.
+
 All drawings are shapes from the code. `mood` is the phone app jshsakura/mood-clicker laid out for a round glass; its faces, phrases and sounds are from there.
 The Korean voices were made with Supertonic 3 (Supertone).

@@ -1,7 +1,7 @@
 {
   "api": 2,
   "id": "capsule",
-  "category": "play",
+  "category": "pet",
   "version": "1.1.0",
   "name": {
     "ko": "캡슐 친구",

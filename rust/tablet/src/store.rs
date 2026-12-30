@@ -39,7 +39,7 @@ const EVERYTHING: &CStr = c"*";
 /// Its songs are no games: no engine runs them, and they are looked through by themselves.
 const MUSIC: &CStr = c"music";
 /// The apps, which are every .foil, by what they are for. Not kinds of file, so the games on the device have no part for them.
-const APPS: [&CStr; 3] = [c"aplay", c"alearn", c"atool"];
+const APPS: [&CStr; 5] = [c"alearn", c"apet", c"aseek", c"amedia", c"alife"];
 fn is_apps(id: &CStr) -> bool {
     APPS.contains(&id)
 }
@@ -58,7 +58,7 @@ const fn system(id: &'static CStr, name: &'static CStr, image: Fixed, file: &'st
     System { id, name, image, file }
 }
 /// What the hub can hold that this device can run.
-pub static SYSTEMS: [System; 14] = [
+pub static SYSTEMS: [System; 16] = [
     system(MUSIC, c"Music", fixed!(foil_sys_music), c""),
     system(c"gb", c"Game Boy", fixed!(foil_sys_gb), c"a.gb"),
     system(c"gbc", c"Game Boy Color", fixed!(foil_sys_gbc), c"a.gbc"),
@@ -70,9 +70,11 @@ pub static SYSTEMS: [System; 14] = [
     system(c"pce", c"PC Engine", fixed!(foil_sys_pce), c"a.pce"),
     system(c"lynx", c"Atari Lynx", fixed!(foil_sys_lynx), c"a.lnx"),
     system(c"brew", c"WASM-4", fixed!(foil_sys_w4), c"a.wasm"),
-    system(APPS[0], c"Fun", fixed!(foil_sys_fun), c""),
-    system(APPS[1], c"Learn", fixed!(foil_sys_learn), c""),
-    system(APPS[2], c"Tools", fixed!(foil_sys_tools), c""),
+    system(APPS[0], c"Education", fixed!(foil_sys_learn), c""),
+    system(APPS[1], c"Pets", fixed!(foil_sys_pet), c""),
+    system(APPS[2], c"Explore", fixed!(foil_sys_explore), c""),
+    system(APPS[3], c"Media", fixed!(foil_sys_media), c""),
+    system(APPS[4], c"Daily life", fixed!(foil_sys_life), c""),
 ];
 struct Order {
     by: foil_order_t,

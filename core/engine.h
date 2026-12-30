@@ -66,6 +66,9 @@ typedef struct {
     bool (*store)(bool spot);
     /* Goes back to the stored spot. False when there is none. */
     bool (*resume)(void);
+    /* Puts what store() wrote since open() back to what it was, just before a close() that is to keep nothing.
+       NULL: nothing of it is put back but the spot. */
+    void (*forget)(void);
     void (*close)(void);
 } foil_engine_t;
 

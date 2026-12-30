@@ -24,14 +24,21 @@
 #define FOIL_LOCKS 25
 enum { FOIL_MENU = 5, FOIL_APPS = 10 }; /* the places on the round menu and on the ring of the apps */
 
-/* What an app is for. "category" in the hub's list and in app.json: play, learn, tool; app is what tool was called
- * before, and one that says game or nothing is for playing. */
-typedef enum { FOIL_SHELF_FUN, FOIL_SHELF_LEARN, FOIL_SHELF_TOOL, FOIL_SHELVES } foil_shelf_t;
+/* What an app is for: "category" in the hub's list and in app.json. A word from before there were these five (play, tool)
+ * is on none of them, and then the app is only called an app. */
+typedef enum { FOIL_SHELF_LEARN, FOIL_SHELF_PET, FOIL_SHELF_EXPLORE, FOIL_SHELF_MEDIA, FOIL_SHELF_LIFE, FOIL_SHELVES } foil_shelf_t;
 static inline int foil_shelf_of(const char *word)
 {
-    return !strcmp(word, "learn") ? FOIL_SHELF_LEARN : !strcmp(word, "tool") || !strcmp(word, "app") ? FOIL_SHELF_TOOL : FOIL_SHELF_FUN;
+    static const char *const WORDS[FOIL_SHELVES] = {"learn", "pet", "explore", "media", "life"};
+    int i = 0;
+    while (i < FOIL_SHELVES && strcmp(word, WORDS[i])) i++;
+    return i;
 }
-static inline const char *foil_shelf_name(int shelf) { return shelf == FOIL_SHELF_LEARN ? "Learn" : shelf == FOIL_SHELF_TOOL ? "Tools" : "Fun"; }
+static inline const char *foil_shelf_name(int shelf)
+{
+    static const char *const NAMES[FOIL_SHELVES + 1] = {"Education", "Pets", "Explore", "Media", "Daily life", "App"};
+    return NAMES[shelf >= 0 && shelf < FOIL_SHELVES ? shelf : FOIL_SHELVES];
+}
 
 typedef struct {
     char name[72];   /* shown to the person */

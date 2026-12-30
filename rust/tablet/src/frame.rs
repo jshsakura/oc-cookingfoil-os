@@ -69,6 +69,7 @@ fn place_of(s: screen_t) -> Option<usize> {
         S_APP if unsafe { ui_app_housing() } => if crate::house::is_place() { 2 } else { 6 + further },
         S_STORE | S_SHOP | S_ITEM => 3 + further,
         S_DETAIL if unsafe { ui_detail_tool() } => 2 + further,
+        S_PAUSE if unsafe { ui_played_tool() } => 2 + further,
         S_HOME | S_DETAIL | S_SAVES | S_PAUSE => 4 + further,
         S_APP if unsafe { ui_app_playing() } => 5 + further,
         S_APP if unsafe { ui_app_setting() } => 6 + further,

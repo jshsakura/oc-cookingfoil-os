@@ -222,6 +222,7 @@ static void keep_spot(void)
 static void close_game(bool keep)
 {
     if (keep) keep_spot();
+    else if (engine->forget) engine->forget();
     owed = false;
     engine->close();
     if (keep) keep_first_spot_done();

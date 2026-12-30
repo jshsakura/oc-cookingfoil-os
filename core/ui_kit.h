@@ -210,9 +210,11 @@ LV_IMAGE_DECLARE(foil_sys_gbc);
 LV_IMAGE_DECLARE(foil_sys_nes);
 LV_IMAGE_DECLARE(foil_sys_w4);
 LV_IMAGE_DECLARE(foil_sys_music);
-LV_IMAGE_DECLARE(foil_sys_tools);
-LV_IMAGE_DECLARE(foil_sys_fun);
 LV_IMAGE_DECLARE(foil_sys_learn);
+LV_IMAGE_DECLARE(foil_sys_pet);
+LV_IMAGE_DECLARE(foil_sys_explore);
+LV_IMAGE_DECLARE(foil_sys_media);
+LV_IMAGE_DECLARE(foil_sys_life);
 /* On the tablet alone. */
 LV_IMAGE_DECLARE(foil_sys_gba);
 LV_IMAGE_DECLARE(foil_sys_snes);
@@ -397,7 +399,7 @@ void ui_play_arrive(bool yes);
 #define UI_PLAY_ARRIVES 620
 void ui_play_tick(void);
 void ui_pause_screen(void);
-void ui_tab_pause(const char *picture, const char *colors, int next_color, bool is_program); /* rust/tablet/src/pause.rs */
+void ui_tab_pause(const char *picture, const char *colors, int next_color); /* rust/tablet/src/pause.rs */
 void ui_store_screen(void);
 void ui_glide(lv_obj_t *o);
 void ui_shelf(int count, int at, const foil_game_t *(*game)(int), const lv_image_dsc_t *mark, uint32_t mark_color, void *press);
@@ -732,6 +734,7 @@ void ui_apps_pick(int which);
 void ui_apps_step(int by);
 bool ui_apps_choose(int which);
 bool ui_apps_back(void);
+bool ui_played_tool(void);
 bool ui_detail_tool(void); /* the page of one that is here shows an app */
 /* The shelf of the store that has the apps is the one that is open: on the round glass, and on the tablet. */
 void ui_shop_tools(void);

@@ -30,9 +30,8 @@ fn key((x, y, w, h): (i32, i32, i32, i32), icon: Fixed, words: &CStr, is_main: b
 
 /// # Safety
 /// `picture` and `colors` are C strings that live while this is drawn, or null where the game has no such thing.
-/// A program keeps what it wants as it goes, so there is no sitting to throw away.
 #[no_mangle]
-unsafe extern "C" fn ui_tab_pause(picture: *const c_char, colors: *const c_char, next_color: i32, is_program: bool) {
+unsafe extern "C" fn ui_tab_pause(picture: *const c_char, colors: *const c_char, next_color: i32) {
     page_stage();
     let Some(g) = games::every().find(Game::was_last) else { return ui_go(S_HOME) };
     let (t, root, page, tall) = (theme(), Obj::root(), stage(), is_tall());
@@ -75,9 +74,6 @@ unsafe extern "C" fn ui_tab_pause(picture: *const c_char, colors: *const c_char,
 
     key((x, foot - keys, w, MAIN), fixed!(foil_icon_play), c"Keep playing", true, go(S_PLAY));
     let y = foot - LEAVE;
-    if is_program {
-        return key((x, y, w, LEAVE), fixed!(foil_icon_leave), c"Save and finish", false, act(A_QUIT, 0));
-    }
     let half = (w - GAP) / 2;
     key((x, y, half, LEAVE), fixed!(foil_icon_leave), c"Save and quit", false, act(A_QUIT, 0));
     key((x + half + GAP, y, half, LEAVE), fixed!(foil_icon_stop), c"Quit unsaved", false, act(A_QUIT, 1));

@@ -111,7 +111,7 @@ extern "C" fn ui_tab_games() {
         lv_obj_update_layout(turn.0);
         lv_obj_get_width(turn.0)
     };
-    let everything = Segment { image: fixed!(foil_icon_games), name: c"My games", is_chosen: system == 0, is_picture: false, action: Do::GameSystem.action(0) };
+    let everything = Segment { image: fixed!(foil_icon_games), name: c"All", is_chosen: system == 0, is_picture: false, action: Do::GameSystem.action(0) };
     let others = SYSTEMS.iter().enumerate().skip(GAMES).filter(|&(at, _)| has(at)).map(|(at, s)| Segment {
         image: s.image,
         name: s.name,

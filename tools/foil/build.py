@@ -186,8 +186,8 @@ def about(spec):
         sys.exit('views, shapes and refresh_sec need "api": 2')
     if said.get("api", 1) < 3 and "net.stream" in said.get("permissions", []):
         sys.exit('net.stream needs "api": 3')
-    if "category" in said and said["category"] not in ("play", "learn", "tool"):
-        sys.exit("category: only play, learn, tool")
+    if "category" in said and said["category"] not in ("learn", "pet", "explore", "media", "life"):
+        sys.exit("category: only learn, pet, explore, media, life")
     for key, known in (("views", {"compact", "full"}), ("shapes", {"round", "rect"})):
         if not set(said.get(key, [])) <= known:
             sys.exit(f"{key}: only {', '.join(sorted(known))}")

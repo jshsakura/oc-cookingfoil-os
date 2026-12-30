@@ -1398,6 +1398,7 @@ unsafe extern "C" {
     pub static mut foil_games: [foil_game_t; 96usize];
     pub static mut foil_game_count: core::ffi::c_int;
     pub static mut foil_tool_count: core::ffi::c_int;
+    pub fn ui_played_tool() -> bool;
     pub fn ui_detail_tool() -> bool;
     pub fn foil_game_has_save(game: *const foil_game_t) -> bool;
     pub fn foil_play_state() -> foil_play_state_t;
@@ -1489,8 +1490,10 @@ unsafe extern "C" {
     pub static foil_sys_nes: lv_image_dsc_t;
     pub static foil_sys_w4: lv_image_dsc_t;
     pub static foil_sys_music: lv_image_dsc_t;
-    pub static foil_sys_tools: lv_image_dsc_t;
-    pub static foil_sys_fun: lv_image_dsc_t;
+    pub static foil_sys_pet: lv_image_dsc_t;
+    pub static foil_sys_explore: lv_image_dsc_t;
+    pub static foil_sys_media: lv_image_dsc_t;
+    pub static foil_sys_life: lv_image_dsc_t;
     pub static foil_sys_learn: lv_image_dsc_t;
     pub static foil_sys_gba: lv_image_dsc_t;
     pub static foil_sys_snes: lv_image_dsc_t;
