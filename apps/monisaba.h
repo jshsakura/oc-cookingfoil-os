@@ -7,6 +7,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef PILOT                                                  /* two runs of make/play_test.py with one SEED go the same way */
+static int pilot_random(void)
+{
+    static unsigned s = PILOT * 2654435761u | 1;
+    s ^= s << 13, s ^= s >> 17, s ^= s << 5;
+    return (int) (s >> 1);
+}
+#define foil_random pilot_random
+#endif
+
 #define LEN(a) ((int) (sizeof(a) / sizeof *(a)))
 enum { INK = RGB(28, 26, 28), PAPER = RGB(255, 249, 232), WHITE = RGB(255, 255, 255), YELLOW = RGB(255, 201, 60), GRASS = RGB(110, 182, 84),
        ROAD = RGB(233, 216, 180), ROAD_RIM = RGB(205, 180, 134), WALKED = RGB(255, 170, 70), DIM = RGB(226, 218, 198), PINK = RGB(255, 143, 180), BLUE = RGB(124, 196, 240) };
@@ -145,13 +155,17 @@ static int draw_card(struct deck *d)
     return c;
 }
 static int burst_at, burst_x, burst_y;                        /* stars that fly out from there */
-static void burst(int x, int y) { if (burst_at) touch(burst_x - 180, burst_y - 180, 360, 360); burst_at = ms, burst_x = x, burst_y = y, touch(x - 180, y - 180, 360, 360); }
+static void burst(int x, int y) { if (burst_at) touch(burst_x - 180, burst_y - 180, 360, 360); burst_at = ms, burst_x = x, burst_y = y, touch(x - 80, y - 80, 160, 160); }
+static float burst_way(float t) { return 40 + 116 * sinf(t * 1.5f); }
 static void burst_tick(void)
 {
     static int step;
     if (!burst_at || (ms - burst_at) / 66 == step) return;
     step = (ms - burst_at) / 66;
-    touch(burst_x - 180, burst_y - 180, 360, 360);
+    /* Only as far as they have flown. */
+    const float t = (float) (step * 66) / 700;
+    const int far = ms - burst_at > 700 ? 180 : (int) (burst_way(t) + 22 * (1.12f - t)) + 10;
+    touch(burst_x - far, burst_y - far, far * 2, far * 2);
     if (ms - burst_at > 700) burst_at = 0;
 }
 static void paint_burst(void)
@@ -159,7 +173,7 @@ static void paint_burst(void)
     static const int COLORS[] = {PINK, YELLOW, BLUE, RGB(142, 211, 111), RGB(196, 155, 255), WALKED};
     if (!burst_at) return;
     /* By the steps of burst_tick(), so that a part painted between two of them fits the rest. */
-    const float t = (float) ((ms - burst_at) / 66 * 66) / 700, way = 40 + 116 * sinf(t * 1.5f);
+    const float t = (float) ((ms - burst_at) / 66 * 66) / 700, way = burst_way(t);
     const int r = (int) (22 * (1.12f - t));
     /* Eight stars with an outline, and small dots between them, a little behind. */
     if (r > 2) for (int i = 0; i < 8; i++) {
@@ -185,6 +199,41 @@ static void paint_parts(void (*paint)(void))
     }
     part_count = 0;
 }
+/* Pictures are unpacked ahead, one in every calm moment: it takes a while, and a new scene would wait for it. */
+static struct { int *into; char name[12]; } waiting[12];
+static int waits, opened_at;
+/* `into` lets go of its picture and gets that one later; with no name, none. */
+static void later(int *into, const char *name)
+{
+    if (*into) foil_picture_close(*into), *into = 0;
+    int i = 0;
+    while (i < waits && waiting[i].into != into) i++;
+    if (i < waits) waits--, memmove(waiting + i, waiting + i + 1, (size_t) (waits - i) * sizeof *waiting);
+    if (!name) return;
+    waiting[waits].into = into, strncpy(waiting[waits].name, name, sizeof waiting->name - 1), waiting[waits++].name[sizeof waiting->name - 1] = 0;
+}
+static int have(int *into)                                    /* it is needed now */
+{
+    for (int i = 0; i < waits; i++) if (waiting[i].into == into) {
+        char name[12];
+        memcpy(name, waiting[i].name, sizeof name), later(into, 0);
+        opened_at = ms;
+        return *into = foil_picture_open(name);
+    }
+    return *into;
+}
+/* The place of a scene, standing and lying. All that belong to this way of holding the glass stay open, if there is room. */
+static int ground_of(const char *const (*place)[2], int count, int at)
+{
+    static int open[6], way = -1;
+    if (way != lies) {
+        way = lies;
+        for (int i = 0; i < count; i++) later(open + i, place[i][lies]);
+    }
+    if (have(open + at)) return open[at];
+    for (int i = 0; i < count; i++) later(open + i, 0);
+    return open[at] = foil_picture_open(place[at][lies]);
+}
 /* At the head of update(): the clock, the finger, the notes and the speech. */
 static void begin_update(void)
 {
@@ -194,4 +243,5 @@ static void begin_update(void)
     if (at >= 0) fx = at & 0xffff, fy = at >> 16;
     if (tune.count && ms >= tune.next) foil_tone(*tune.notes++, tune.step + 50, 40, TONE_SOFT), tune.count--, tune.next += tune.step;
     talk();
+    if (waits && !down && !talking() && !tune.count && !burst_at && ms - opened_at > 250) have(waiting[0].into);
 }

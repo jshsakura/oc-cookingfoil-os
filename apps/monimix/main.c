@@ -105,9 +105,7 @@ static int slot_x(int i) { return MIDDLE_X + (i * 2 - WORD[word].count + 1) * 37
 static void open_ground(void)                                 /* every scene has a place of its own */
 {
     static const char *const PLACE[][2] = {{"labt", "labw"}, {"stationt", "stationw"}, {"staget", "stagew"}};
-    static const char *now;
-    const char *const name = PLACE[scene == DONE ? 2 : scene == PLAY_ && kind == TRAIN][lies];
-    if (name != now) foil_picture_close(ground), ground = foil_picture_open(now = name);
+    ground = ground_of(PLACE, LEN(PLACE), scene == DONE ? 2 : scene == PLAY_ && kind == TRAIN);
 }
 static void enter(int to) { scene = to, scene_at = ms, burst_at = cheer_at = 0, open_ground(), touch_all(); }
 static void won(void)
@@ -454,7 +452,7 @@ static void next_stage(void)
     if (left == WORD[word].count) kind = TRAIN; else want = WORD[word].part[left], kind = draw_card(&kinds);
     enter(PLAY_), begin_play(), ask();
 }
-static void close_word(void) { foil_picture_close(word_picture), foil_picture_close(moni_dance), foil_picture_close(saba_dance), word_picture = moni_dance = saba_dance = 0; }
+static void close_word(void) { later(&word_picture, 0), later(&moni_dance, 0), later(&saba_dance, 0); }
 #define DANCES 4
 #define DANCE_STEPS 15
 static void go_word(int which)
@@ -462,7 +460,7 @@ static void go_word(int which)
     static char m[] = "md0", s[] = "sd0";
     foil_sound_stop(SOUND_VOICE), close_word();
     m[2] = (char) ('0' + kept.words % DANCES), s[2] = (char) ('0' + (kept.words + kept.words / DANCES) % DANCES);
-    word = which, filled = 0, word_picture = foil_picture_open(named('w', which, "")), moni_dance = foil_picture_open(m), saba_dance = foil_picture_open(s);
+    word = which, filled = 0, later(&word_picture, named('w', which, "")), have(&word_picture), later(&moni_dance, m), later(&saba_dance, s);
     next_stage();
 }
 static int next_word(void)                                    /* one that has no sticker yet, as long as there is any */
@@ -483,6 +481,7 @@ static void finish(void)
 {
     if (kept.sticker[word] < 200) kept.sticker[word]++;
     kept.words++, foil_keep(&kept, sizeof kept);
+    have(&moni_dance), have(&saba_dance);
     enter(DONE), dance_step = 0, say(named('w', word, "v"), "sticker"), also(joke());
 }
 static int stickers(void) { int n = 0; for (int i = 0; i < WORDS; i++) n += kept.sticker[i] > 0; return n; }

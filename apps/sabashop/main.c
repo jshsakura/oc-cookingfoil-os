@@ -130,7 +130,15 @@ static int has_guest(void) { return scene == PLAY_ && kind <= THROW; }
 static int bite_x, bite_y;                                    /* the snack on its way to the mouth */
 static void acts(int a) { act = a, act_at = ms; }
 static void feed(void) { acts(EATS), eaten = 0, bite_x = -999, touch_bubble(); }
-static void call_guest(int i) { foil_picture_close(sheet), sheet = i < 0 ? 0 : foil_picture_open(named('g', i, "")); }
+static int coming, coming_is = -1;                            /* the one after this one waits at the door */
+static void call_guest(int i)
+{
+    later(&sheet, 0);
+    if (i < 0) return;
+    if (coming_is != i) later(&coming, named('g', i, ""));
+    sheet = have(&coming), coming = 0, coming_is = -1;
+}
+static void expect(int i) { if (coming_is != i) coming_is = i, later(&coming, i < 0 ? 0 : named('g', i, "")); }
 #define MOUTH_AT (feet - 212)
 /* Only as wide as it is: the arms are out when it waves and when it cheers. */
 #define SIDE_AIR (guest_frame >= 5 && guest_frame <= 7 ? 0 : guest_frame >= 14 && guest_frame <= 16 ? 0 : 24)
@@ -549,7 +557,7 @@ static void paint_write(void)
     show(saba, saba_frame, friend_.x, friend_.y, 0), paint_bubble();
     const int all = first[strokes], done = first[stroke] + at_point + 1, end = first[stroke + 1] - 1, r = calm % 2 ? 15 : 19;
     trail(0, all, ROAD_R + 5, ROAD_RIM), trail(0, all, ROAD_R, ROAD);
-    for (int i = first[stroke] + (done + 18 - first[stroke]) / 9 * 9; i < end - 5; i += 9) dot(rx[i], ry[i], 5, WHITE);
+    for (int i = first[stroke] + (done - first[stroke]) / 9 * 9; i < end - 5; i += 9) dot(rx[i], ry[i], 5, WHITE);
     trail(0, done, ROAD_R - 6, WALKED);
     if (!won_at) star((int) rx[end], (int) ry[end], r + 5, INK), star((int) rx[end], (int) ry[end], r, YELLOW);
     show(moni, moni_frame, moni_x, moni_y, moni_flip);
@@ -605,19 +613,20 @@ static void next_guest(void)
     do want = low + foil_random() % (high - low + 1); while (want == before && high > low);
     before = want;
     call_guest(kind <= THROW ? who : -1), enter(PLAY_), begin_play(), ask();
+    expect(guest_no + 1 < KINDS && kinds[guest_no + 1] <= THROW ? line_up[guest_no + 1] : -1);
 }
-static void begin_day(void)
+static void plan_day(void)                                    /* who comes, and for what */
 {
-    foil_picture_close(big_present), foil_picture_close(moni_dance), foil_picture_close(saba_dance), big_present = moni_dance = saba_dance = 0;
     shuffle(kinds, KINDS), shuffle(line_up, GUESTS);
     /* The first day begins with what is easiest to understand. */
     if (!kept.days) for (int i = 1; i < KINDS; i++) if (kinds[i] == SERVE) kinds[i] = kinds[0], kinds[0] = SERVE;
-    guest_no = 0, next_guest();
+    expect(kinds[0] <= THROW ? line_up[0] : -1);
 }
+static void put_away(void) { later(&big_present, 0), later(&moni_dance, 0), later(&saba_dance, 0); }
+static void begin_day(void) { put_away(), guest_no = 0, next_guest(); }
 static void go_home(int greet)
 {
-    foil_picture_close(big_present), foil_picture_close(moni_dance), foil_picture_close(saba_dance), big_present = moni_dance = saba_dance = 0;
-    call_guest(-1), enter(HOME);
+    put_away(), call_guest(-1), plan_day(), enter(HOME);
     if (greet) say("hello", "open"); else say("open", 0);
 }
 
@@ -635,7 +644,7 @@ static void go_gift(void)
 {
     static char m[] = "md0", s[] = "sd0";
     m[2] = (char) ('0' + kept.days % DANCES), s[2] = (char) ('0' + (kept.days + kept.days / DANCES) % DANCES);
-    moni_dance = foil_picture_open(m), saba_dance = foil_picture_open(s);
+    later(&moni_dance, m), later(&saba_dance, s);
     call_guest(-1), enter(GIFT), say("gift", 0);
 }
 static void unpack(void)
@@ -646,7 +655,7 @@ static void unpack(void)
     if (left) while (kept.present[which]) which = (which + 1) % PRESENTS;
     if (kept.present[which] < 200) kept.present[which]++;
     kept.days++, foil_keep(&kept, sizeof kept);
-    big_present = foil_picture_open(named('z', which, ""));
+    later(&big_present, named('z', which, "")), have(&big_present), have(&moni_dance), have(&saba_dance), plan_day();
     enter(DONE), dance_step = 0, PLAY(WON, 90), burst(W / 2, BIG_AT + 115), say("got", joke());
 }
 static int dance_x(int cat, int *w, int *h)
@@ -720,9 +729,7 @@ static void paint(void)
 static void open_ground(void)                                 /* every scene has a place of its own */
 {
     static const char *const PLACE[][2] = {{"frontt", "frontw"}, {"tall", "wide"}, {"yardt", "yardw"}, {"pondt", "pondw"}, {"kitchent", "kitchenw"}, {"partyt", "partyw"}};
-    static const char *now;
-    const char *const name = PLACE[scene == HOME ? 0 : scene != PLAY_ ? 5 : kind <= COUNT ? 1 : kind == THROW ? 2 : kind == STONES ? 3 : 4][lies];
-    if (name != now) foil_picture_close(ground), ground = foil_picture_open(now = name);
+    ground = ground_of(PLACE, LEN(PLACE), scene == HOME ? 0 : scene != PLAY_ ? 5 : kind <= COUNT ? 1 : kind == THROW ? 2 : kind == STONES ? 3 : 4);
     static int way = -1;
     if (way != lies) way = lies, foil_picture_close(cloth), cloth = foil_picture_open(lies ? "clothw" : "clotht");
 }

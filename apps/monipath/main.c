@@ -337,7 +337,7 @@ static void new_fish(void)
 static void begin_play(void)
 {
     static const char *const SAY[] = {"rub", "pop", "feed", "catch"};
-    kind = (kept.fish - 1) % KINDS, got = won_at = 0, taken = -1;
+    kind = (kept.fish - 1) % KINDS, have(&under_picture), got = won_at = 0, taken = -1;
     memset(cover, 1, sizeof cover), covered = CELLS * CELLS;
     for (int i = 0; i < SPOTS; i++) spot[i].letter = -1, spot[i].gone = 0;
     spot_next = ms + 900;
@@ -367,7 +367,7 @@ static void rub_tick(void)
     }
     if (!wiped) return;
     asleep_at = ms, foil_tone(500 + (81 - covered) * 9, 40, 18, TONE_NOISE);
-    if (covered < 14) memset(cover, 0, sizeof cover), touch_all(), won();
+    if (covered < 14) memset(cover, 0, sizeof cover), touch(COVER_X - 6, COVER_Y - 6, CELL * CELLS + 12, CELL * CELLS + 12), touch(card.x - 5, card.y - 5, CARD + 10, CARD_H + 16), won();
     else touch(COVER_X + x0 * CELL - 6, COVER_Y + y0 * CELL - 6, (x1 - x0 + 1) * CELL + 12, (y1 - y0 + 1) * CELL + 12);
 }
 #define SPOT_TOUCH(i) touch(SPOT_X(i) - 76, SPOT_Y(i) - 62, 152, 152)
@@ -493,7 +493,7 @@ static void enter(int to)
 }
 static void go_village(int greet)
 {
-    foil_picture_close(word_picture), foil_picture_close(under_picture), word_picture = under_picture = 0;
+    later(&word_picture, 0), later(&under_picture, 0);
     enter(VILLAGE);
     if (greet) say("hello", "choose"); else say("choose", 0);
 }
@@ -501,12 +501,11 @@ static void go_letter(int which)
 {
     letter = which, kept.last = which;
     foil_sound_stop(SOUND_VOICE);
-    foil_picture_close(word_picture), foil_picture_close(under_picture), foil_picture_close(moni_dance), foil_picture_close(saba_dance);
-    word_picture = foil_picture_open(named('w', which, "")), under_picture = foil_picture_open(named('x', which, ""));
-    /* Opened now, while nobody speaks: unpacking takes a moment. Two dances that were not together last time. */
+    later(&word_picture, named('w', which, "")), have(&word_picture), later(&under_picture, kept.fish % KINDS == RUB ? named('x', which, "") : 0);
+    /* Two dances that were not together last time. */
     static char m[] = "md0", s[] = "sd0";
     m[2] = (char) ('0' + kept.fish % DANCES), s[2] = (char) ('0' + (kept.fish + kept.fish / DANCES) % DANCES);
-    moni_dance = foil_picture_open(m), saba_dance = foil_picture_open(s);
+    later(&moni_dance, m), later(&saba_dance, s);
     stroke = at_point = held = facing = hop_at = slip_at = 0;
     lay_road();
     enter(WALK);
@@ -525,10 +524,17 @@ static void finale(void)
 {
     if (kept.walked[letter] < 200) kept.walked[letter]++;
     foil_keep(&kept, sizeof kept);
+    have(&moni_dance), have(&saba_dance);
     enter(DONE), dance_step = 0;
     say(named('w', letter, "v"), joke());
 }
 
+static void touch_way(int a, int to)                          /* the road from one point to before another */
+{
+    float x0 = rx[a], x1 = rx[a], y0 = ry[a], y1 = ry[a];
+    for (int i = a; i < to; i++) x0 = fminf(x0, rx[i]), x1 = fmaxf(x1, rx[i]), y0 = fminf(y0, ry[i]), y1 = fmaxf(y1, ry[i]);
+    touch((int) x0 - ROAD_R, (int) y0 - ROAD_R, (int) (x1 - x0) + ROAD_R * 2 + 2, (int) (y1 - y0) + ROAD_R * 2 + 2);
+}
 /* The finger takes Moni along the road, never back and never over a corner that was not walked. */
 static void walk(void)
 {
@@ -558,21 +564,19 @@ static void walk(void)
         if (way < -1.5f) facing = 1; else if (way > 1.5f) facing = 0;
         if (best / 16 != at_point / 16) foil_tone(SCALE[best / 16 % 8], 70, 26, TONE_SOFT);
         /* What gets the colour behind her. */
-        const int a = from + (at_point > 3 ? at_point - 3 : 0), b = from + best;
-        float x0 = rx[a], x1 = rx[a], y0 = ry[a], y1 = ry[a];
-        for (int i = a; i <= b; i++) x0 = fminf(x0, rx[i]), x1 = fmaxf(x1, rx[i]), y0 = fminf(y0, ry[i]), y1 = fmaxf(y1, ry[i]);
-        touch((int) x0 - ROAD_R, (int) y0 - ROAD_R, (int) (x1 - x0) + ROAD_R * 2 + 2, (int) (y1 - y0) + ROAD_R * 2 + 2);
+        touch_way(from + (at_point > 3 ? at_point - 3 : 0), from + best + 1);
         at_point = best, walked_far = ms, asleep_at = ms;
     }
     /* A small finger seldom stops right on the star: beside it will do. */
     if (at_point >= last - 8) {
         at_point = last;
+        touch_way(from + (best > 3 ? best - 3 : 0), first[stroke + 1]);
         if (stroke + 1 == strokes) { finish(); return; }
         hop_x = rx[from + last], hop_y = ry[from + last], stroke++, at_point = 0, held = 0, facing = 0;
         /* A stroke that begins where the last one ended goes straight on. */
         if (hypotf(hop_x - rx[first[stroke]], hop_y - ry[first[stroke]]) > 12) hop_at = ms;
         PLAY(STROKE, 80), say(cheer(), 0);
-        touch(board.x, board.y, board.side, board.side);
+        touch_way(first[stroke], first[stroke + 1]);
     }
     #undef FAR
 }
@@ -581,9 +585,7 @@ static void walk(void)
 static void open_ground(void)                                 /* every scene has a place of its own */
 {
     static const char *const PLACE[][2] = {{"roadt", "roadw"}, {"meadowt", "meadoww"}, {"rivert", "riverw"}, {"staget", "stagew"}};
-    static const char *now;
-    const char *const name = PLACE[scene == VILLAGE || (scene == PLAY && kind == CATCH) ? 0 : scene == DONE ? 3 : scene == PLAY && kind == POP_UP ? 2 : 1][lies];
-    if (name != now) foil_picture_close(ground), ground = foil_picture_open(now = name);
+    ground = ground_of(PLACE, LEN(PLACE), scene == VILLAGE || (scene == PLAY && kind == CATCH) ? 0 : scene == DONE ? 3 : scene == PLAY && kind == POP_UP ? 2 : 1);
 }
 FOIL_OUT(start)
 {
