@@ -24,15 +24,23 @@ impl Paper<'_> {
 
     /// Lays a colour where `off` is below zero, softly at the edge, within a box.
     fn lay(&mut self, (x0, y0, x1, y1): (f32, f32, f32, f32), rgb: u32, much: f32, off: impl Fn(f32, f32) -> f32) {
-        let c = plain(rgb);
+        self.lay_rows((x0, x1), ((y0 - 1.0).max(0.0) as usize, (y1 + 2.0).max(0.0) as usize), rgb, much, off);
+    }
+    #[inline(always)]
+    fn lay_rows(&mut self, (x0, x1): (f32, f32), (top, foot): (usize, usize), rgb: u32, much: f32, off: impl Fn(f32, f32) -> f32) {
         let (from, to) = ((x0 - 1.0).max(0.0) as usize, ((x1 + 2.0).max(0.0) as usize).min(self.w));
-        for y in (y0 - 1.0).max(0.0) as usize..((y1 + 2.0).max(0.0) as usize).min(self.h) {
-            let Some(row) = self.px.get_mut(y * self.w + from.min(self.w)..y * self.w + to.max(from.min(self.w))) else { return };
-            for (i, cell) in row.iter_mut().enumerate() {
-                let part = (0.5 - off((from + i) as f32 + 0.5, y as f32 + 0.5)).clamp(0.0, 1.0);
-                if part > 0.0 {
-                    *cell = mix(*cell, c, (part * much * 32.0) as u32);
-                }
+        for y in top..foot.min(self.h) {
+            self.lay_dots((from, to), y, plain(rgb), much, &off);
+        }
+    }
+    #[inline(always)]
+    fn lay_dots(&mut self, (from, to): (usize, usize), y: usize, c: u16, much: f32, off: &impl Fn(f32, f32) -> f32) {
+        let from = from.min(self.w);
+        let Some(row) = self.px.get_mut(y * self.w + from..y * self.w + to.max(from)) else { return };
+        for (i, cell) in row.iter_mut().enumerate() {
+            let part = (0.5 - off((from + i) as f32 + 0.5, y as f32 + 0.5)).clamp(0.0, 1.0);
+            if part > 0.0 {
+                *cell = mix(*cell, c, (part * much * 32.0) as u32);
             }
         }
     }
@@ -65,6 +73,26 @@ impl Paper<'_> {
     pub fn tile(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, turned: f32, rgb: u32) {
         let (c, s) = (cos(turned), sin(turned));
         let (hw, hh) = (w / 2.0, h / 2.0);
+        if turned == 0.0 && w > 24.0 {
+            // Most of it is neither edge nor corner.
+            let off = |px: f32, py: f32| {
+                let (u, v) = ((px - x).abs() - hw + r, (py - y).abs() - hh + r);
+                root(u.max(0.0) * u.max(0.0) + v.max(0.0) * v.max(0.0)) + u.max(v).min(0.0) - r
+            };
+            for row in (y - hh - 1.0).max(0.0) as usize..((y + hh + 2.0).max(0.0) as usize).min(self.h) {
+                let down = (row as f32 + 0.5 - y).abs();
+                let clear = if down <= hh - r.max(1.0) { hw - 1.0 } else if down <= hh - 1.0 { hw - r - 1.0 } else { 0.0 };
+                let (a, b) = ((x - clear).max(0.0) as usize + 1, ((x + clear).max(0.0) as usize).min(self.w));
+                if a >= b {
+                    self.lay_rows((x - hw, x + hw), (row, row + 1), rgb, 1.0, off);
+                    continue;
+                }
+                self.px[row * self.w + a..row * self.w + b].fill(plain(rgb));
+                self.lay_dots(((x - hw - 1.0).max(0.0) as usize, a), row, plain(rgb), 1.0, &off);
+                self.lay_dots((b, ((x + hw + 2.0).max(0.0) as usize).min(self.w)), row, plain(rgb), 1.0, &off);
+            }
+            return;
+        }
         let (ox, oy) = (hw * c.abs() + hh * s.abs(), hw * s.abs() + hh * c.abs());
         self.lay((x - ox, y - oy, x + ox, y + oy), rgb, 1.0, |px, py| {
             let (dx, dy) = (px - x, py - y);
@@ -153,11 +181,44 @@ impl Paper<'_> {
         let (dx, dy) = (bx - ax, by - ay);
         let long = (dx * dx + dy * dy).max(0.001);
         let r = wide / 2.0;
-        self.lay((ax.min(bx) - r, ay.min(by) - r, ax.max(bx) + r, ay.max(by) + r), rgb, 1.0, |px, py| {
-            let t = (((px - ax) * dx + (py - ay) * dy) / long).clamp(0.0, 1.0);
-            let (ox, oy) = (px - ax - t * dx, py - ay - t * dy);
-            root(ox * ox + oy * oy) - r
-        });
+        let (top, foot) = (ay.min(by), ay.max(by));
+        if dx == 0.0 && wide < 12.0 && foot - top > 2.0 {
+            // Upright, as the lines of a scale are: between its ends one row is like the next.
+            let from = (ax - r - 1.0).max(0.0) as usize;
+            let to = ((ax + r + 2.0).max(0.0) as usize).min(self.w).min(from + 16);
+            let much: [u32; 16] = core::array::from_fn(|i| ((0.5 + r - ((from + i) as f32 + 0.5 - ax).abs()).clamp(0.0, 1.0) * 32.0) as u32);
+            let c = plain(rgb);
+            for y in (top - r - 1.0).max(0.0) as usize..((foot + r + 2.0).max(0.0) as usize).min(self.h) {
+                let at = y as f32 + 0.5;
+                if at < top || at > foot {
+                    let past = if at < top { top - at } else { at - foot };
+                    self.lay_dots((from, to), y, c, 1.0, &|px, _| root((px - ax) * (px - ax) + past * past) - r);
+                } else if from < to {
+                    for (cell, &much) in self.px[y * self.w + from..y * self.w + to].iter_mut().zip(&much) {
+                        if much > 0 {
+                            *cell = mix(*cell, c, much);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        // Row by row, and in each only where it is: the box around a slanting one is nearly all empty.
+        for y in (ay.min(by) - r - 1.0).max(0.0) as usize..((ay.max(by) + r + 2.0).max(0.0) as usize).min(self.h) {
+            let (up, down) = (y as f32 - r - 0.5 - ay, y as f32 + r + 1.5 - ay);
+            let (mut from, mut to) = (0.0f32, 1.0f32);
+            if dy.abs() > 0.01 {
+                let (a, b) = (up / dy, down / dy);
+                (from, to) = (a.min(b).clamp(0.0, 1.0), a.max(b).clamp(0.0, 1.0));
+            }
+            let (a, b) = (ax + dx * from, ax + dx * to);
+            let y = y as f32;
+            self.lay_rows((a.min(b) - r, a.max(b) + r), (y as usize, y as usize + 1), rgb, 1.0, |px, py| {
+                let t = (((px - ax) * dx + (py - ay) * dy) / long).clamp(0.0, 1.0);
+                let (ox, oy) = (px - ax - t * dx, py - ay - t * dy);
+                root(ox * ox + oy * oy) - r
+            });
+        }
     }
 
     /// Part of a ring, clockwise from the top, with round ends. `turn` of 1 is all of it.
@@ -272,6 +333,38 @@ mod tests {
             assert_eq!((px[0], px[w - 1], px[w * h - 1]), (0xffff, 0xffff, 0xffff));
             // The middle of the picture is in the middle of the sheet.
             assert!(px[h / 3 * w + 2] >> 11 > 20 && px[h / 3 * w + w - 3] & 31 > 20, "{w} {h}");
+        }
+    }
+
+    #[test]
+    fn a_stroke_misses_none_of_its_dots() {
+        let ends = [((8.0, 9.0), (70.0, 40.0)), ((70.0, 9.5), (8.2, 9.5)), ((30.0, 5.0), (30.0, 50.0)), ((60.0, 48.0), (20.0, 4.0)), ((40.0, 20.0), (40.0, 20.0)), ((33.3, 41.7), (33.3, 12.2)), ((0.4, -5.0), (0.4, 20.0)), ((79.6, 20.0), (79.6, 80.0)), ((-9.0, 70.0), (95.0, -8.0)), ((5.0, 30.0), (75.0, 30.02))];
+        for (a, b) in ends {
+            for wide in [1.2, 3.0, 8.4] {
+                let (mut one, mut two) = (vec![0; 80 * 60], vec![0; 80 * 60]);
+                Paper { px: &mut one, w: 80, h: 60 }.line(a, b, wide, 0xffffff);
+                let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                let long = (dx * dx + dy * dy).max(0.001);
+                Paper { px: &mut two, w: 80, h: 60 }.lay((-9.0, -9.0, 99.0, 99.0), 0xffffff, 1.0, |x, y| {
+                    let t = (((x - a.0) * dx + (y - a.1) * dy) / long).clamp(0.0, 1.0);
+                    let (ox, oy) = (x - a.0 - t * dx, y - a.1 - t * dy);
+                    root(ox * ox + oy * oy) - wide / 2.0
+                });
+                assert!(one == two, "{a:?} {b:?} {wide}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_box_is_the_same_as_dot_by_dot() {
+        for (x, y, w, h, r) in [(40.0, 30.0, 60.0, 40.0, 12.0), (39.7, 30.3, 61.5, 20.2, 10.1), (10.0, 10.0, 70.0, 50.0, 0.0), (70.0, 55.0, 40.4, 30.0, 15.0), (40.0, 30.0, 200.0, 200.0, 9.0), (40.2, 30.0, 30.0, 6.0, 3.0), (40.0, 30.0, 26.0, 50.0, 13.0)] {
+            let (mut one, mut two) = (vec![0x1234; 80 * 60], vec![0x1234; 80 * 60]);
+            Paper { px: &mut one, w: 80, h: 60 }.tile(x, y, w, h, r, 0.0, 0xffc23d);
+            Paper { px: &mut two, w: 80, h: 60 }.lay((-9.0, -9.0, 99.0, 99.0), 0xffc23d, 1.0, |px, py| {
+                let (u, v) = ((px - x).abs() - w / 2.0 + r, (py - y).abs() - h / 2.0 + r);
+                root(u.max(0.0) * u.max(0.0) + v.max(0.0) * v.max(0.0)) + u.max(v).min(0.0) - r
+            });
+            assert!(one == two, "{x} {y} {w} {h} {r}");
         }
     }
 

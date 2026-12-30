@@ -146,10 +146,18 @@ int main(int count, char **args)
     foil_radio_step(1);
     assert(now().at == 0);
     foil_radio_quiet();
+    foil_radio_star(3);
+    const uint32_t stars = now().stars;
+    UNTIL(!r.unsaved);
+    usleep(100000);
+    r.loaded = false, r.stars = 0, r.at = 5;
+    assert(now().at == 0 && now().stars == stars);
 
     /* What is kept is read again, and stations that are gone are passed over. */
     char path[200];
     path_of(path);
+    UNTIL(!r.unsaved); /* it is written behind the scenes */
+    usleep(100000);
     static const char OLD[] = "radio 1\nat cbsmusic\nstar gone\nstar ebsfm\n";
     assert(foil_write_file(path, OLD, sizeof OLD - 1));
     r.loaded = false, r.stars = 0;

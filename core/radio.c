@@ -68,6 +68,7 @@ static struct {
     pthread_mutex_t lock;
     pthread_cond_t moved;
     bool up, loaded, known;
+    bool unsaved;  /* the thread that brings the stations writes it down: the flash takes up to a second */
     int at;
     uint32_t stars;
     bool want, heard, failed;
@@ -176,6 +177,7 @@ static void rest(job_t *j, int ms)
     }
 }
 
+static void save(void);
 /* Until it breaks off or something else is wished for. */
 static void stay(const job_t *j)
 {
@@ -190,9 +192,10 @@ static void stay(const job_t *j)
         if (until.tv_nsec >= 1000000000L) until.tv_sec++, until.tv_nsec -= 1000000000L;
         hold();
         if (j->epoch == r.epoch && r.want) pthread_cond_timedwait(&r.moved, &r.lock, &until);
-        const bool goes = j->epoch == r.epoch && r.want;
+        const bool goes = j->epoch == r.epoch && r.want, writes = goes && r.unsaved && r.heard;
         let();
         if (!goes) return;
+        if (writes) save(); /* once it is heard, so as not to keep anyone waiting for it */
     }
 }
 
@@ -231,7 +234,12 @@ static void *work(void *unused)
     (void) unused;
     for (;;) {
         hold();
-        while (!r.want) pthread_cond_wait(&r.moved, &r.lock);
+        while (!r.want && !r.unsaved) pthread_cond_wait(&r.moved, &r.lock);
+        if (!r.want) {
+            let();
+            save();
+            continue;
+        }
         const int at = r.at, epoch = r.epoch;
         let();
         job_t *j = foil_big_alloc(sizeof *j);
@@ -398,11 +406,28 @@ static void save(void)
     const int at = r.at;
     const uint32_t stars = r.stars;
     r.known = true;
+    r.unsaved = false;
     let();
     int n = snprintf(text, sizeof text, "%sat %s\n", HEAD, KNOWN[at < COUNT ? at : 0].is.key);
     for (int i = 0; i < COUNT; i++) if (stars >> i & 1) n += snprintf(text + n, sizeof text - (size_t) n, "star %s\n", KNOWN[i].is.key);
     path_of(path);
     foil_write_file(path, text, (size_t) n);
+}
+
+/* Under the lock. */
+static bool rise(void)
+{
+    if (!r.up) r.up = port_net_spawn(work) && port_net_spawn(sound);
+    return r.up;
+}
+static void save_soon(void)
+{
+    hold();
+    const bool by_itself = rise();
+    r.unsaved = by_itself;
+    pthread_cond_broadcast(&r.moved);
+    let();
+    if (!by_itself) save();
 }
 
 /* ------------------------------------------------------------------ from the interface */
@@ -449,8 +474,7 @@ void foil_radio_play(int index)
     hold();
     const bool other = r.at != index;
     r.at = index;
-    if (!r.up) r.up = port_net_spawn(work) && port_net_spawn(sound);
-    r.want = r.up;
+    r.want = rise();
     r.failed = !r.up;
     r.heard = false;
     r.off = 0;
@@ -459,7 +483,7 @@ void foil_radio_play(int index)
     r.known = true;
     pthread_cond_broadcast(&r.moved);
     let();
-    if (other) save();
+    if (other) save_soon();
 }
 
 bool foil_radio_play_found(const char *name, const char *maker, const char *url)
@@ -493,7 +517,7 @@ void foil_radio_tune(int index)
     r.at = index;
     r.failed = false;
     let();
-    save();
+    save_soon();
 }
 
 void foil_radio_step(int by)
@@ -531,5 +555,5 @@ void foil_radio_star(int index)
     load();
     r.stars ^= 1u << index;
     let();
-    save();
+    save_soon();
 }

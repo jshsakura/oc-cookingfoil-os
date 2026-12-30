@@ -1075,6 +1075,7 @@ unsafe extern "C" {
     pub fn lv_obj_get_y_aligned(obj: *const lv_obj_t) -> i32;
     pub fn lv_obj_get_width(obj: *const lv_obj_t) -> i32;
     pub fn lv_obj_get_height(obj: *const lv_obj_t) -> i32;
+    pub fn lv_obj_invalidate_area(obj: *const lv_obj_t, area: *const lv_area_t) -> lv_result_t;
     pub fn lv_obj_invalidate(obj: *const lv_obj_t) -> lv_result_t;
     pub fn lv_obj_set_ext_click_area(obj: *mut lv_obj_t, size: i32);
     pub fn lv_obj_set_scrollbar_mode(obj: *mut lv_obj_t, mode: lv_scrollbar_mode_t);

@@ -129,6 +129,15 @@ fn shine(x: f32, y: f32, r: f32, lx: f32, ly: f32) -> f32 {
     a2 * a2 * a2 * a2
 }
 
+/// A sine that is good to a thousandth and costs a few products: for ribs and teeth, of which there are thousands.
+fn wave(degrees: f32) -> f32 {
+    let t = degrees / 360.0;
+    let t = t - t as i32 as f32;
+    let t = if t < 0.0 { t + 1.0 } else { t };
+    let y = if t < 0.5 { 16.0 * t * (0.5 - t) } else { -16.0 * (t - 0.5) * (1.0 - t) };
+    y + 0.225 * (y * y.abs() - y)
+}
+
 struct Pen<'a, 'b> {
     p: &'a mut Paper<'b>,
     at: Place,
@@ -178,6 +187,11 @@ impl Pen<'_, '_> {
 
 /// All of it.
 pub fn draw(p: &mut Paper, at: Place, tone: Tone, look: Look, marks: &[Mark]) {
+    still(p, at, tone, look);
+    live(p, at, tone, look, marks);
+}
+/// What does not move, and the antenna.
+fn still(p: &mut Paper, at: Place, tone: Tone, look: Look) {
     let foot = if tone.is_dark { 0x4c4c57 } else { DARK };
     rod(p, at, tone, look.sway);
     let mut pen = Pen { p, at };
@@ -210,11 +224,10 @@ pub fn draw(p: &mut Paper, at: Place, tone: Tone, look: Look, marks: &[Mark]) {
         pen.tile((x, KEY.0 + 2.5), KEY.1 + 3.0, KEY.2, 10.0, lip);
         pen.tile((x, KEY.0), KEY.1 + 3.0, KEY.2 + 2.0, 10.0, DARK);
     }
-    live(p, at, tone, look, marks);
 }
 
-/// The antenna swings on its own: only the rows above the body are drawn again.
-pub fn rod(p: &mut Paper, at: Place, tone: Tone, sway: f32) {
+/// The antenna swings on its own: only the rows above the body are drawn again, so many of them.
+pub fn rod(p: &mut Paper, at: Place, tone: Tone, sway: f32) -> usize {
     let rows = ((at.y + TOP * at.scale) as usize).min(p.h);
     let w = p.w;
     let mut above = Paper { px: &mut p.px[..rows * w], w, h: rows };
@@ -237,6 +250,7 @@ pub fn rod(p: &mut Paper, at: Place, tone: Tone, sway: f32) {
     pen.veil((end.0 - 2.6, end.1 - 3.0), 3.4, 0xffffff, 0.55);
     let foot = if tone.is_dark { 0x4c4c57 } else { DARK };
     pen.tile((ROD.0, 97.0), 46.0, 24.0, 10.0, foot);
+    rows
 }
 
 /// What moves, but for the antenna. It covers what was there.
@@ -245,6 +259,9 @@ pub fn live(p: &mut Paper, at: Place, tone: Tone, look: Look, marks: &[Mark]) {
     speaker(&mut pen, tone, look);
     window(&mut pen, tone, look, marks);
     knob(&mut pen, look.at);
+    keys(&mut pen, look);
+}
+fn keys(pen: &mut Pen, look: Look) {
     for (x, down) in KEYS.into_iter().zip(look.keys) {
         let y = KEY.0 + 2.0 * down;
         let top = blend(0x4a4a55, 0x2a2a31, down);
@@ -280,7 +297,7 @@ fn speaker(pen: &mut Pen, tone: Tone, look: Look) {
         if r > cap {
             let t = (r - cap) / (ring - cap);
             // Fine ribs, which go flat towards the rim. It is a hollow: lit on the side away from the lamp.
-            let rib = sin(r * 72.0 - 200.0 * beat) * 3.4 * (1.0 - 0.5 * t);
+            let rib = wave(r * 72.0 - 200.0 * beat) * 3.4 * (1.0 - 0.5 * t);
             let v = 44.0 + 22.0 * t + rib - up * 20.0 + 34.0 * shine(x, y, r, 0.38, -0.925) * (0.5 + 0.5 * t);
             return grey(v * (1.0 + 0.16 * beat));
         }
@@ -292,10 +309,9 @@ fn speaker(pen: &mut Pen, tone: Tone, look: Look) {
     });
 }
 
-/// How bright the glass is at this place: a lamp behind the needle.
-fn lit(tone: u32, glow: f32, far: f32, down: f32) -> [f32; 3] {
-    let lamp = glow * (0.14 + 0.30 / (1.0 + far * far));
-    over(grey(15.0 + 12.0 * (1.0 - down)), tone, lamp)
+/// How much of the lamp behind the needle is seen so far from it.
+fn lamp(glow: f32, far: f32) -> f32 {
+    glow * (0.14 + 0.30 / (1.0 + far * far))
 }
 
 fn window(pen: &mut Pen, tone: Tone, look: Look, marks: &[Mark]) {
@@ -304,7 +320,7 @@ fn window(pen: &mut Pen, tone: Tone, look: Look, marks: &[Mark]) {
     let x = across(look.at).clamp(SCALE.0 - 9.0, SCALE.1 + 9.0);
     let (s, (left, top)) = (pen.at.scale, pen.at.at(DIAL.0 - DIAL.2 / 2.0 + EDGE, DIAL.1 - DIAL.3 / 2.0 + EDGE));
     let (w, h) = ((DIAL.2 - 2.0 * EDGE) * s, (DIAL.3 - 2.0 * EDGE) * s);
-    glass(pen.p, (left, top, w, h), 16.0 * s, |u, v| lit(tone.body, look.glow, (u / s + DIAL.0 - DIAL.2 / 2.0 + EDGE - x) / 26.0, v / h));
+    glass(pen.p, (left, top, w, h), 16.0 * s, tone.body, |u| (lamp(look.glow, (u / s + DIAL.0 - DIAL.2 / 2.0 + EDGE - x) / 26.0), 1.0, 0.0));
     let ink = blend(0x8c8c96, LIGHT, look.glow);
     for i in 0..=40 {
         let at = FROM + i as f32 * 5.0;
@@ -328,25 +344,28 @@ fn window(pen: &mut Pen, tone: Tone, look: Look, marks: &[Mark]) {
     pen.line((x - 0.8, 125.0), (x - 0.8, 177.0), 1.0, blend(NEEDLE, 0xffffff, 0.45));
 }
 
-/// A box with round corners, each of its dots by itself, and light on the upper half as on glass.
-fn glass(p: &mut Paper, (left, top, w, h): (f32, f32, f32, f32), r: f32, f: impl Fn(f32, f32) -> [f32; 3]) {
+/// A box with round corners, and light on the upper half as on glass. Down a column only the light from above changes, so
+/// `f` is asked once for each: how much of the lamp is seen there, by how much all of it is dimmed, and what is added.
+fn glass(p: &mut Paper, (left, top, w, h): (f32, f32, f32, f32), r: f32, tone: u32, f: impl Fn(f32) -> (f32, f32, f32)) {
     let (wide, high) = (p.w as i32, p.h as i32);
     let r = r.min(w / 2.0).min(h / 2.0);
-    for py in (top as i32).clamp(0, high)..((top + h) as i32 + 1).clamp(0, high) {
-        for px in (left as i32).clamp(0, wide)..((left + w) as i32 + 1).clamp(0, wide) {
-            let (u, v) = (px as f32 + 0.5 - left, py as f32 + 0.5 - top);
-            let (qx, qy) = ((u - w / 2.0).abs() - w / 2.0 + r, (v - h / 2.0).abs() - h / 2.0 + r);
+    let tone = split(tone);
+    for px in (left as i32).clamp(0, wide)..((left + w) as i32 + 1).clamp(0, wide) {
+        let u = px as f32 + 0.5 - left;
+        let (lamp, dim, more) = f(u);
+        let own = (1.0 - lamp) * dim;
+        let add: [f32; 3] = core::array::from_fn(|i| tone[i] * lamp * dim + more + if i == 2 { 3.0 * own } else { 0.0 });
+        let qx = (u - w / 2.0).abs() - w / 2.0 + r;
+        for py in (top as i32).clamp(0, high)..((top + h) as i32 + 1).clamp(0, high) {
+            let v = py as f32 + 0.5 - top;
+            let qy = (v - h / 2.0).abs() - h / 2.0 + r;
             let off = if qx > 0.0 && qy > 0.0 { root(qx * qx + qy * qy) - r } else { qx.max(qy) - r };
             let part = (0.5 - off).clamp(0.0, 1.0);
             if part <= 0.0 {
                 continue;
             }
-            let mut c = f(u, v);
-            let sheen = 1.0 - v / (h * 0.42);
-            if sheen > 0.0 {
-                c = c.map(|c| c + 15.0 * sheen);
-            }
-            let colour = fine(hold(c), px as usize, py as usize);
+            let from_above = (27.0 - v * (12.0 / h)) * own + (15.0 - v * (15.0 / 0.42 / h)).max(0.0);
+            let colour = fine(hold(add.map(|c| c + from_above)), px as usize, py as usize);
             let cell = &mut p.px[(py * wide + px) as usize];
             *cell = if part >= 1.0 { colour } else { mix(*cell, colour, (part * 32.0) as u32) };
         }
@@ -355,28 +374,39 @@ fn glass(p: &mut Paper, (left, top, w, h): (f32, f32, f32, f32), r: f32, f: impl
 
 /// Turned metal with a milled edge. The light stays where it is while the knob goes round under it.
 fn knob(pen: &mut Pen, at: f32) {
-    let turned = (at / crate::tuner::TURN * 360.0) % 360.0;
+    let turned = turned_at(at);
     let (c, s) = (cos(turned), sin(turned));
     let tiny = 1.0 / pen.at.scale.max(0.2);
     pen.turned((KNOB.0, KNOB.1, KNOB.2 - 2.5), move |x, y, r| {
         let up = -y / (r + 0.01);
         if r > 31.0 {
             // Thirty-six teeth; so small a ring needs no more than their light and shade.
-            let tooth = sin((angle(x, y) - turned) * 36.0);
+            let tooth = wave((angle(x, y) - turned) * 36.0);
             return grey(58.0 + 30.0 * tooth + 34.0 * up - (r - 31.0) * 2.4);
         }
         if r > 28.6 {
             return grey(150.0 + 90.0 * up);
         }
-        // The mark of the knob goes with it, and so does the hollow for a fingertip.
-        let (u, v) = (x * c + y * s, y * c - x * s);
-        let mark = (1.7 + tiny * 0.5 - root(u * u + (v + 21.0 - (v + 21.0).clamp(-4.0, 4.0)) * (v + 21.0 - (v + 21.0).clamp(-4.0, 4.0)))) / tiny;
-        let ring = sin(r * 150.0) * 2.6;
-        let light = 104.0 + ring + 92.0 * shine(x, y, r, 0.5, -0.866) + 40.0 * shine(x, y, r, 0.94, 0.34) + 8.0 * up;
-        let hollow = root(u * u + (v - 13.0) * (v - 13.0));
-        let light = if hollow < 7.5 { light - 26.0 + 5.0 * y / 7.5 } else { light };
-        over(grey(light), NEEDLE, mark.clamp(0.0, 1.0))
+        marked(metal(x, y, r, up), (x * c + y * s, y * c - x * s), y, tiny)
     });
+}
+fn turned_at(at: f32) -> f32 {
+    (at / crate::tuner::TURN * 360.0) % 360.0
+}
+/// The face of the knob, which looks the same however it is turned.
+fn metal(x: f32, y: f32, r: f32, up: f32) -> f32 {
+    104.0 + wave(r * 150.0) * 2.6 + 92.0 * shine(x, y, r, 0.5, -0.866) + 40.0 * shine(x, y, r, 0.94, 0.34) + 8.0 * up
+}
+/// The mark of the knob goes with it, and so does the hollow for a fingertip: (u, v) is the place as the knob sees it.
+fn marked(light: f32, (u, v): (f32, f32), y: f32, tiny: f32) -> [f32; 3] {
+    if u.abs() > 7.5 {
+        return grey(light);
+    }
+    let along = v + 21.0 - (v + 21.0).clamp(-4.0, 4.0);
+    let mark = (1.7 + tiny * 0.5 - root(u * u + along * along)) / tiny;
+    let is_hollow = u * u + (v - 13.0) * (v - 13.0) < 7.5 * 7.5;
+    let light = if is_hollow { light - 26.0 + 5.0 * y / 7.5 } else { light };
+    over(grey(light), NEEDLE, mark.clamp(0.0, 1.0))
 }
 
 // ---------------------------------------------------------------- the fine dial
@@ -400,14 +430,23 @@ pub fn off_drum(w: f32, x: f32) -> f32 {
 
 /// It fills its sheet. The numbers and names on it are written by whoever has letters.
 pub fn drum(p: &mut Paper, tone: Tone, at: f32, glow: f32, marks: &[Mark]) {
+    drum_bed(p, tone, glow);
+    drum_lines(p, at, glow, marks);
+}
+/// The drum without its lines: it stays as it is while the drum turns.
+pub fn drum_bed(p: &mut Paper, tone: Tone, glow: f32) {
     let (w, h) = (p.w as f32, p.h as f32);
-    p.fill(tone.ground);
-    p.tile(w / 2.0, h / 2.0, w, h, 18.0, 0.0, DARK);
-    glass(p, (2.0, 2.0, w - 4.0, h - 4.0), 16.0, |u, v| {
+    p.fill(DARK);
+    p.round(18.0, tone.ground);
+    glass(p, (2.0, 2.0, w - 4.0, h - 4.0), 16.0, tone.body, |u| {
         let x = (u + 2.0 - w / 2.0) / (w * 0.56);
         let round = root(1.0 - x * x);
-        lit(tone.body, glow, (u + 2.0 - w / 2.0) / 90.0, v / h).map(|c| c * (0.25 + 0.75 * round) + 7.0 * round)
+        (lamp(glow, (u + 2.0 - w / 2.0) / 90.0), 0.25 + 0.75 * round, 7.0 * round)
     });
+}
+/// Over a bed that was just laid anew.
+pub fn drum_lines(p: &mut Paper, at: f32, glow: f32, marks: &[Mark]) {
+    let (w, h) = (p.w as f32, p.h as f32);
     let ink = blend(0x9c9ca6, LIGHT, glow);
     let foot = h - 9.0;
     let first = (at - 45.0) as i32;
@@ -433,6 +472,205 @@ pub fn drum(p: &mut Paper, tone: Tone, at: f32, glow: f32, marks: &[Mark]) {
         p.disc(x, h * MARKS_AT, 3.4 + 1.4 * near, blend(DARK, m.rgb, round * round));
     }
 }
+
+// ---------------------------------------------------------------- what is kept, so that little is drawn
+
+/// Dots of the sheet: from here to there, the last not among them.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Area {
+    pub x0: i32,
+    pub y0: i32,
+    pub x1: i32,
+    pub y1: i32,
+}
+impl Area {
+    fn around(at: Place, (x, y): (f32, f32), w: f32, h: f32) -> Area {
+        let (a, b) = (at.at(x - w / 2.0, y - h / 2.0), at.at(x + w / 2.0, y + h / 2.0));
+        Area { x0: a.0 as i32 - 2, y0: a.1 as i32 - 2, x1: b.0 as i32 + 3, y1: b.1 as i32 + 3 }
+    }
+}
+
+/// The speaker is kept as it looks at these many places on its way out, and on its way in.
+const OUT: usize = 10;
+const IN: usize = 3;
+const STILLS: usize = OUT + IN + 1;
+fn still_of(beat: f32) -> usize {
+    let beat = beat.clamp(-1.0, 1.0);
+    if beat >= 0.0 { (beat * OUT as f32 + 0.5) as usize } else { [0, OUT + 1, OUT + 2, OUT + 3][(-beat * IN as f32 + 0.5) as usize] }
+}
+fn beat_of(still: usize) -> f32 {
+    if still <= OUT { still as f32 / OUT as f32 } else { -((still - OUT) as f32) / IN as f32 }
+}
+
+/// What lies in the room it is given: the speaker's stills, and what of the knob does not turn. For one place, on one
+/// sheet; with another tone it draws the stills again by itself.
+#[derive(Clone, Copy)]
+pub struct Stock {
+    tone: Tone,
+    glow: i32,
+    have: u32,
+    has_knob: bool,
+    /// The still that is on the sheet.
+    shown: usize,
+}
+impl Stock {
+    pub const NEW: Stock = Stock { tone: Tone { ground: 0, body: 0, is_dark: false }, glow: -1, have: 0, has_knob: false, shown: usize::MAX };
+
+    /// All of it on a new sheet, as draw() does.
+    pub fn draw(&mut self, p: &mut Paper, at: Place, tone: Tone, look: Look, marks: &[Mark], room: &mut [u16]) {
+        still(p, at, tone, look);
+        self.shown = usize::MAX;
+        let nowhere = Look { at: -1.0, glow: -1.0, keys: [-1.0; 2], ..look };
+        self.turn(p, at, tone, (nowhere, look), marks, room, false);
+    }
+
+    fn side(r: f32, at: Place) -> usize {
+        (2.0 * r * at.scale) as usize + 8
+    }
+    /// So many dots of room it needs.
+    pub fn room(at: Place) -> usize {
+        let (s, k) = (Stock::side(SPEAKER.2, at), Stock::side(KNOB.2, at));
+        s * s * STILLS + k * k * 2
+    }
+
+    /// Brings the sheet from `was` to `look`, but for the antenna, and tells what changed: the speaker, the window,
+    /// the knob, the two keys. While it `hurries`, the speaker makes do with a still that is there.
+    pub fn turn(&mut self, p: &mut Paper, at: Place, tone: Tone, (was, look): (Look, Look), marks: &[Mark], room: &mut [u16], hurries: bool) -> [Option<Area>; 4] {
+        let mut touched = [None; 4];
+        if room.len() < Stock::room(at) {
+            live(p, at, tone, look, marks);
+            return [Some(Area { x0: 0, y0: 0, x1: p.w as i32, y1: p.h as i32 }), None, None, None];
+        }
+        let side = Stock::side(SPEAKER.2, at);
+        let (stills, cells) = room.split_at_mut(side * side * STILLS);
+        if self.speaker(p, at, tone, look, stills, hurries) {
+            touched[0] = Some(Area::around(at, (SPEAKER.0, SPEAKER.1), 2.0 * SPEAKER.2, 2.0 * SPEAKER.2));
+        }
+        let mut pen = Pen { p, at };
+        if look.at != was.at || look.glow != was.glow {
+            window(&mut pen, tone, look, marks);
+            touched[1] = Some(Area::around(at, (DIAL.0, DIAL.1), DIAL.2, DIAL.3));
+        }
+        if look.at != was.at {
+            self.knob(&mut pen, look.at, cells);
+            touched[2] = Some(Area::around(at, (KNOB.0, KNOB.1), 2.0 * KNOB.2, 2.0 * KNOB.2));
+        }
+        if look.keys != was.keys {
+            keys(&mut pen, look);
+            touched[3] = Some(Area::around(at, ((KEYS[0] + KEYS[1]) / 2.0, KEY.0), KEYS[1] - KEYS[0] + KEY.1, KEY.2 + 4.0));
+        }
+        touched
+    }
+
+    /// Did it change?
+    fn speaker(&mut self, p: &mut Paper, at: Place, tone: Tone, look: Look, stills: &mut [u16], hurries: bool) -> bool {
+        const LIGHTS: f32 = 4.0;
+        let glow = (look.glow * LIGHTS + 0.5) as i32;
+        if tone != self.tone || (glow != self.glow && !(hurries && self.have != 0)) {
+            (self.tone, self.glow, self.have, self.shown) = (tone, glow, 0, usize::MAX);
+        }
+        let mut still = still_of(look.beat);
+        if hurries && self.have != 0 {
+            still = (0..STILLS).filter(|i| self.have >> i & 1 != 0).min_by_key(|&i| ((beat_of(i) - look.beat).abs() * 100.0) as i32).unwrap_or(still);
+        }
+        if still == self.shown {
+            return false;
+        }
+        let side = Stock::side(SPEAKER.2, at);
+        let (mx, my) = at.at(SPEAKER.0, SPEAKER.1);
+        let reach = (SPEAKER.2 - EDGE) * at.scale;
+        // Its pattern of steps has to go on as on the sheet: so it is moved by whole fours.
+        let corner = |m: f32| ((m - reach) as i32 - 2).max(0) & !3;
+        let (left, top) = (corner(mx), corner(my));
+        let from = &mut stills[side * side * still..][..side * side];
+        if self.have >> still & 1 == 0 {
+            let mut own = Paper { px: from, w: side, h: side };
+            own.fill(DARK);
+            let moved = Place { x: at.x - left as f32, y: at.y - top as f32, ..at };
+            speaker(&mut Pen { p: &mut own, at: moved }, tone, Look { glow: self.glow as f32 / LIGHTS, beat: beat_of(still), ..look });
+            self.have |= 1 << still;
+        }
+        self.shown = still;
+        for y in 0..side as i32 {
+            let dy = (top + y) as f32 + 0.5 - my;
+            let half = (reach + 0.5) * (reach + 0.5) - dy * dy;
+            if half <= 0.0 || top + y >= p.h as i32 {
+                continue;
+            }
+            let half = root(half);
+            let (a, b) = ((mx - half + 0.5) as i32, ((mx + half + 0.5) as i32).min(p.w as i32).min(left + side as i32));
+            let a = a.max(left);
+            if a < b {
+                let to = ((top + y) * p.w as i32 + a) as usize;
+                let n = (b - a) as usize;
+                p.px[to..to + n].copy_from_slice(&from[y as usize * side + (a - left) as usize..][..n]);
+            }
+        }
+        true
+    }
+
+    /// The same knob as `knob` draws, from what was found out about each of its dots once: how light it is, where on the
+    /// round of a tooth, how much of it is there, and what it belongs to.
+    fn knob(&mut self, pen: &mut Pen, at: f32, cells: &mut [u16]) {
+        const NONE: u16 = 0;
+        const TEETH: u16 = 1;
+        const RIM: u16 = 2;
+        let (s, (mx, my)) = (pen.at.scale, pen.at.at(KNOB.0, KNOB.1));
+        let (side, reach) = (Stock::side(KNOB.2, pen.at), (KNOB.2 - 2.5) * s);
+        let (left, top) = ((mx - reach) as i32 - 2, (my - reach) as i32 - 2);
+        let place = |i: usize| ((left + (i % side) as i32) as f32 + 0.5 - mx, (top + (i / side) as i32) as f32 + 0.5 - my);
+        if !self.has_knob {
+            self.has_knob = true;
+            for (i, cell) in cells.chunks_exact_mut(2).take(side * side).enumerate() {
+                let (dx, dy) = place(i);
+                let part = (reach + 0.5 - root(dx * dx + dy * dy)).clamp(0.0, 1.0);
+                let (x, y) = (dx / s, dy / s);
+                let r = root(x * x + y * y);
+                let up = -y / (r + 0.01);
+                let (what, light, phase) = if part <= 0.0 {
+                    (NONE, 0.0, 0.0)
+                } else if r > 31.0 {
+                    let turn = angle(x, y) / 10.0 + 36.0;
+                    (TEETH, 58.0 + 34.0 * up - (r - 31.0) * 2.4, (turn - turn as i32 as f32) * 256.0)
+                } else if r > 28.6 {
+                    (RIM, 150.0 + 90.0 * up, 0.0)
+                } else {
+                    (RIM + 1, metal(x, y, r, up), 0.0)
+                };
+                cell[0] = light.clamp(0.0, 255.0) as u16 | (phase as u16 & 255) << 8;
+                cell[1] = (part * 32.0) as u16 | what << 8;
+            }
+        }
+        let turned = turned_at(at);
+        let (c, n) = (cos(turned), sin(turned));
+        let tiny = 1.0 / s.max(0.2);
+        let shift = turned / 10.0;
+        let shift = (shift - shift as i32 as f32) * 256.0;
+        let teeth: [i16; 256] = core::array::from_fn(|i| (30.0 * wave((i as f32 - shift) * (360.0 / 256.0))) as i16);
+        let (w, h) = (pen.p.w as i32, pen.p.h as i32);
+        for (i, cell) in cells.chunks_exact(2).take(side * side).enumerate() {
+            let what = cell[1] >> 8;
+            let (px, py) = (left + (i % side) as i32, top + (i / side) as i32);
+            if what == NONE || px < 0 || py < 0 || px >= w || py >= h {
+                continue;
+            }
+            let light = (cell[0] & 255) as f32;
+            let colour = match what {
+                TEETH => grey(light + teeth[(cell[0] >> 8) as usize] as f32),
+                RIM => grey(light),
+                _ => {
+                    let (dx, dy) = place(i);
+                    let (x, y) = (dx / s, dy / s);
+                    marked(light, (x * c + y * n, y * c - x * n), y, tiny)
+                }
+            };
+            let colour = fine(hold(colour), px as usize, py as usize);
+            let (to, part) = (&mut pen.p.px[(py * w + px) as usize], (cell[1] & 255) as u32);
+            *to = if part >= 32 { colour } else { mix(*to, colour, part) };
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -469,6 +707,52 @@ mod tests {
             let far = |a: u16, b: u16| (a >> 11).abs_diff(b >> 11).max((a & 31).abs_diff(b & 31)).max((a >> 6 & 31).abs_diff(b >> 6 & 31));
             let off = one.iter().zip(&two).filter(|(a, b)| far(**a, **b) > 12).count();
             assert!(off * 400 < w * h, "{off} of {}", w * h);
+        }
+    }
+
+    /// What is brought there step by step looks like what is drawn there at once.
+    #[test]
+    fn its_stock_draws_the_same() {
+        let far = |a: u16, b: u16| (a >> 11).abs_diff(b >> 11).max((a & 31).abs_diff(b & 31)).max((a >> 6 & 31).abs_diff(b >> 6 & 31));
+        for (scale, x, y) in [(1.0, 0.0, 0.0), (0.823, 0.0, 0.4), (0.7, 5.5, 3.2), (0.33, 1.0, 9.0), (0.2, 0.0, 0.0)] {
+            let (w, h) = ((W * scale) as usize + 12, (H * scale) as usize + 12);
+            let at = Place { x, y, scale };
+            let mut px = vec![0xffff; w * h];
+            let mut room = vec![0; Stock::room(at)];
+            let mut stock = Stock::NEW;
+            let mut was = Look { at: 890.0, ..Look::REST };
+            stock.draw(&mut Paper { px: &mut px, w, h }, at, TONE, was, &MARKS, &mut room);
+            for (i, (to, glow, beat, key)) in [(890.0, 0.0, 0.0, 0.0), (931.0, 1.0, 0.4, 1.0), (973.0, 1.0, 1.0, 0.0), (1004.7, 0.5, -1.0, 0.0), (1100.0, 1.0, 0.0, 0.4), (890.0, 0.0, 0.7, 0.0)].into_iter().enumerate() {
+                let tone = Tone { body: if i > 3 { 0x9fd3c7 } else { TONE.body }, ..TONE };
+                let look = Look { at: to, glow, beat, sway: 0.0, keys: [key, 0.0] };
+                if i == 4 {
+                    px.fill(0xffff);
+                    draw(&mut Paper { px: &mut px, w, h }, at, tone, was, &MARKS);
+                }
+                let before = px.clone();
+                let touched = stock.turn(&mut Paper { px: &mut px, w, h }, at, tone, (was, look), &MARKS, &mut room, false);
+                // Nothing changes that it does not tell of.
+                for (n, _) in before.iter().zip(&px).enumerate().filter(|(_, (a, b))| a != b) {
+                    let (x, y) = ((n % w) as i32, (n / w) as i32);
+                    assert!(touched.iter().flatten().any(|a| (a.x0..a.x1).contains(&x) && (a.y0..a.y1).contains(&y)), "{scale} step {i}: {x} {y}");
+                }
+                let mut fresh = vec![0xffff; w * h];
+                draw(&mut Paper { px: &mut fresh, w, h }, at, tone, look, &MARKS);
+                let off = fresh.iter().zip(&px).filter(|(a, b)| far(**a, **b) > 4).count();
+                assert!(off * 200 < w * h, "{scale} step {i}: {off} of {}", w * h);
+                was = look;
+            }
+            // In a hurry it takes what is there.
+            let have = stock.have;
+            stock.turn(&mut Paper { px: &mut px, w, h }, at, stock.tone, (was, Look { beat: 0.31, ..was }), &MARKS, &mut room, true);
+            assert_eq!(stock.have, have);
+        }
+    }
+
+    #[test]
+    fn a_wave_is_a_sine() {
+        for i in -900..900 {
+            assert!((wave(i as f32) - sin(i as f32)).abs() < 0.002, "{i}");
         }
     }
 
