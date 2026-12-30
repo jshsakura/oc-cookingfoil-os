@@ -9,6 +9,9 @@
  * keys in the same places, so changing layer only changes what is written on them and
  * nothing has to be built again while typing.
  *
+ * Korean is there only while the device speaks it: in any other language there are the English letters alone, and
+ * the space bar takes the place of the key that changes between them.
+ *
  * A tablet has the same keys over the whole width of its glass.
  */
 #include <stdio.h>
@@ -65,6 +68,8 @@ static struct {
     lv_obj_t *field, *words, *caret, *face[LETTERS], *shift_key, *digits_face, *lang_face;
 } keys;
 
+static bool has_korean(void) { return foil_settings.lang == 0; }
+
 static bool dark(void) { return (ui.T->paper >> 8 & 255) < 128; }
 
 static void begin(const char *title, const char *initial, void (*done)(const char *text), size_t most)
@@ -72,7 +77,7 @@ static void begin(const char *title, const char *initial, void (*done)(const cha
     snprintf(keys.title, sizeof keys.title, "%s", title ? title : "");
     hangul_start(&keys.line, keys.text, most, initial);
     keys.done = done;
-    keys.lang = foil_settings.lang == 1 ? ENGLISH : KOREAN;
+    keys.lang = has_korean() ? KOREAN : ENGLISH;
     keys.digits = keys.shift = false;
 }
 
@@ -213,7 +218,7 @@ static void show_faces(void)
     }
     /* The digits key says where it leads; the language key says what is typed now. */
     lv_label_set_text(keys.digits_face, !keys.digits ? "123" : keys.lang == KOREAN ? "ㄱㄴㄷ" : "abc");
-    lv_label_set_text(keys.lang_face, keys.lang == KOREAN ? HAN : "EN");
+    if (keys.lang_face) lv_label_set_text(keys.lang_face, keys.lang == KOREAN ? HAN : "EN");
     const bool lit = keys.shift;
     const uint32_t ground = lit ? BUTTER : ui.T->line, mark = lit ? INK : ui.T->ink;
     lv_obj_set_style_bg_color(keys.shift_key, C(ground), 0);
@@ -290,16 +295,18 @@ static void low_row(void)
 {
     const int x = (BASE - MODE_W * 2 - LOW_GAP * 2 - SPACE_W) / 2;
     lv_obj_t *digits = key(x, LOW_Y, MODE_W, LOW_H, K_DIGITS, false);
-    lv_obj_t *space = key(x + MODE_W + LOW_GAP, LOW_Y, SPACE_W, LOW_H, K_SPACE, true);
-    lv_obj_t *lang = key(x + MODE_W + SPACE_W + LOW_GAP * 2, LOW_Y, MODE_W, LOW_H, K_LANG, false);
+    const bool both = has_korean();
+    if (!both) keys.lang = ENGLISH; /* the language of the device may have changed under a half written line */
+    lv_obj_t *space = key(x + MODE_W + LOW_GAP, LOW_Y, both ? SPACE_W : SPACE_W + LOW_GAP + MODE_W, LOW_H, K_SPACE, true);
+    lv_obj_t *lang = both ? key(x + MODE_W + SPACE_W + LOW_GAP * 2, LOW_Y, MODE_W, LOW_H, K_LANG, false) : NULL;
     if (ui_wide()) {
         place(digits, 0, wide_row(3), WIDE_SIDE, WIDE_H);
-        place(space, WIDE_SIDE + WIDE_GAP, wide_row(3), WIDE_ALL - (WIDE_SIDE + WIDE_GAP) * 2, WIDE_H);
-        place(lang, WIDE_ALL - WIDE_SIDE, wide_row(3), WIDE_SIDE, WIDE_H);
+        place(space, WIDE_SIDE + WIDE_GAP, wide_row(3), WIDE_ALL - (WIDE_SIDE + WIDE_GAP) * (both ? 2 : 1), WIDE_H);
+        if (lang) place(lang, WIDE_ALL - WIDE_SIDE, wide_row(3), WIDE_SIDE, WIDE_H);
     }
     lv_obj_center(ui_box(space, 0, 0, 46, 4, ui.T->quiet, R_PILL));
     keys.digits_face = face(digits, "");
-    keys.lang_face = face(lang, "");
+    keys.lang_face = lang ? face(lang, "") : NULL;
 }
 
 /* The words are handed back from the right rim, across from the way back. */
@@ -376,6 +383,7 @@ void ui_keys_key(int n)
     case K_SHIFT: keys.shift = !keys.shift; break;
     case K_DIGITS: keys.digits = !keys.digits; break;
     case K_LANG:
+        if (!has_korean()) return;
         keys.lang = keys.lang == KOREAN ? ENGLISH : KOREAN;
         keys.digits = false;
         break;
