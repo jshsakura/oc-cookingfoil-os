@@ -442,6 +442,9 @@ void ui_storage_now(uint64_t *all, uint64_t *left);
 /* The same of the card. False without one. */
 bool ui_card_now(uint64_t *all, uint64_t *left);
 /* The lock screens (ui_face.c). Resting, one keeps still as much as it can and drifts a little. */
+/* The speaker of the radio, its middle at (x, y) on `on`, and what moves it with the sound. One at a time. */
+lv_obj_t *ui_speaker(lv_obj_t *on, int x, int y, int r);
+void ui_speaker_tick(void);
 void ui_face_screen(bool resting, bool choosing, void *action);
 void ui_face_tick(void);
 void ui_face_nudge(void);

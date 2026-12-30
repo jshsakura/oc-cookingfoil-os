@@ -1,7 +1,6 @@
 /*
- * The radio on the round glass: the glass is the dial. The scale runs round the rim with a dot for every station, a finger
- * on it or the rim itself turns the needle, and in the middle stands what is heard. Drawn by LVGL alone, so that it costs
- * no picture of its own.
+ * The radio on the round glass: the glass is the front of a portable. Its speaker sits in the middle and moves with what is
+ * heard; the scale runs round the rim with a dot for every station, and a finger on it or the rim itself turns the needle.
  */
 #include "radio.h"
 #include "ui_kit.h"
@@ -17,12 +16,15 @@ enum { K_TOGGLE, K_STAR };
 enum { FRAME_MS = 40, FROM = FOIL_DIAL_FROM, TO = 1136, BEHIND = 1096, APART = 8 /* where those stand that are only on the net */ };
 #define SWEEP 280.0f /* degrees from one end of the scale to the other; the rest is the foot */
 #define NEEDLE 0xff6a4d
-static const uint32_t COLORS[] = {0xb9c8f0, 0xffc23d, 0x9fd3c7, 0xf4b6c2, 0xcdbdf2};
+#define KEY_DOWN 0x4a4a54
+#define SPEAKER_X 233
+#define SPEAKER_Y 188
+#define SPEAKER_R 96
 
 static struct {
     lv_obj_t *face, *name, *place;
     float at, speed, drawn;
-    bool ready, held;
+    bool ready, held, pressed;
     int under; /* the station nearest to the needle in the hand */
     uint32_t drawn_at;
     foil_radio_now_t shown;
@@ -65,27 +67,28 @@ static void draw_scale(lv_event_t *e)
     l.round_start = l.round_end = true;
     for (int at = FROM; at <= FOIL_DIAL_TO; at += 5) {
         const bool is_long = at % 40 == 0, is_middle = at % 10 == 0;
-        ray(layer, &l, degrees((float) at), is_long ? 196 : is_middle ? 204 : 209, 216, is_long ? 4 : 2, is_long ? ui.T->ink : ui.T->quiet);
+        ray(layer, &l, degrees((float) at), is_long ? 196 : is_middle ? 204 : 209, 216, is_long ? 4 : 2, INK);
     }
-    const char *maker = NULL;
-    int house = -1;
     for (int i = 0; i < foil_station_count(); i++) {
-        const foil_station_t *s = foil_station(i);
-        if (s->maker != maker) maker = s->maker, house++;
         /* A line of no length with round ends is a dot. */
         const bool on = i == d.under;
-        ray(layer, &l, degrees(place_of(i)), 180, 180 + 1, on ? 15 : 9, COLORS[house % (int) (sizeof COLORS / sizeof *COLORS)]);
+        ray(layer, &l, degrees(place_of(i)), 180, 180 + 1, on ? 15 : 8, on ? INK : 0xffffff);
     }
-    ray(layer, &l, degrees(d.at), 164, 220, 6, NEEDLE);
+    ray(layer, &l, degrees(d.at), 162, 222, 10, INK);
+    ray(layer, &l, degrees(d.at), 163, 221, 5, NEEDLE);
 }
 
 static void say(int station)
 {
     const foil_station_t *s = foil_station(station);
     if (!s || !d.name) return;
-    char words[32];
-    if (s->mhz) snprintf(words, sizeof words, "%d.%d MHz", s->mhz / 10, s->mhz % 10);
-    else snprintf(words, sizeof words, "%s", ui_word("Online only"));
+    const foil_radio_now_t *n = &d.shown;
+    char where[32], words[80];
+    if (s->mhz) snprintf(where, sizeof where, "%d.%d MHz", s->mhz / 10, s->mhz % 10);
+    else snprintf(where, sizeof where, "%s", ui_word("Online only"));
+    const char *doing = n->failed ? "Could not play it" : n->waiting ? "Connecting" : n->playing ? "On air" : NULL;
+    if (doing && station == n->at) snprintf(words, sizeof words, "%s \u00b7 %s", where, ui_word(doing));
+    else snprintf(words, sizeof words, "%s", where);
     lv_label_set_text(d.name, ui_word(s->name));
     lv_label_set_text(d.place, words);
 }
@@ -99,7 +102,9 @@ static void on_hand(lv_event_t *e)
     lv_indev_get_point(lv_indev_active(), &p);
     const float half = (float) P(BASE) / 2, x = (float) (p.x - ui.x) - half, y = (float) (p.y - ui.y) - half;
     if (code == LV_EVENT_PRESSED) {
-        d.held = x * x + y * y > (float) (P(140) * P(140));
+        d.held = x * x + y * y > (float) (P(150) * P(150));
+        const float up = y + (float) P(BASE / 2 - SPEAKER_Y);
+        d.pressed = !d.held && x * x + up * up < (float) (P(SPEAKER_R) * P(SPEAKER_R));
     }
     if ((code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING) && d.held) {
         float turned = atan2f(x, -y) * 180 / 3.14159265f;
@@ -117,6 +122,9 @@ static void on_hand(lv_event_t *e)
     } else if ((code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) && d.held) {
         d.held = false;
         foil_radio_tune(d.under);
+    } else if (code == LV_EVENT_CLICKED && d.pressed) {
+        d.pressed = false;
+        foil_radio_toggle();
     }
 }
 
@@ -131,6 +139,8 @@ void ui_dial_screen(void)
     d.held = false;
     d.under = n->at;
 
+    lv_obj_set_style_bg_color(ui.root, C(BUTTER), 0);
+    ui_speaker(ui.root, SPEAKER_X, SPEAKER_Y, SPEAKER_R);
     d.face = ui_box(ui.root, 0, 0, BASE, BASE, ui.T->paper, R_PILL);
     lv_obj_set_style_bg_opa(d.face, LV_OPA_TRANSP, 0);
     lv_obj_add_flag(d.face, LV_OBJ_FLAG_CLICKABLE);
@@ -138,21 +148,20 @@ void ui_dial_screen(void)
     lv_obj_add_event_cb(d.face, draw_scale, LV_EVENT_DRAW_MAIN_END, NULL);
     lv_obj_add_event_cb(d.face, on_hand, LV_EVENT_ALL, NULL);
 
-    d.name = ui_line(150, 270, s->name, &foil_bold_25, ui.T->ink);
-    d.place = ui_line(186, 220, "", &foil_text_20, ui.T->quiet);
+    d.name = ui_line(299, 176, s->name, &foil_bold_25, INK);
+    lv_obj_set_width(d.name, P(172)); /* between the two keys */
+    lv_obj_set_style_text_align(d.name, LV_TEXT_ALIGN_CENTER, 0);
+    d.place = ui_line(334, 250, "", &foil_text_20, INK);
     say(n->at);
-    const char *doing = n->failed ? "Could not play it" : n->waiting ? "Connecting" : n->playing ? "On air" : "Off";
-    ui_line(212, 240, doing, &foil_text_20, n->playing && !n->waiting ? ui.T->good : ui.T->quiet);
 
-    lv_obj_t *key = ui_box(ui.root, BASE / 2 - 43, 258, 86, 86, BUTTER, R_PILL);
-    ui_press(key, BUTTER_DOWN, ACT(A_TOOL, K_TOGGLE));
-    if (n->playing) lv_obj_center(ui_box(key, 0, 0, 26, 26, INK, 5));
-    else lv_obj_align(ui_icon(key, &foil_icon_play, INK), LV_ALIGN_CENTER, P(2), 0);
-
-    const bool starred = n->stars >> n->at & 1;
-    lv_obj_t *star = ui_box(ui.root, BASE / 2 - 27, 86, 54, 54, ui.T->card, R_PILL);
-    ui_press(star, ui.T->line, ACT(A_TOOL, K_STAR));
-    lv_obj_center(ui_icon(star, &foil_icon_star, starred ? BUTTER : ui.T->quiet));
+    for (int side = 0; side < 2; side++) {
+        const bool lit = side && n->stars >> n->at & 1;
+        lv_obj_t *key = ui_box(ui.root, (side ? 346 : 120) - 25, 282 - 25, 50, 50, INK, R_PILL);
+        ui_press(key, KEY_DOWN, ACT(A_TOOL, side ? K_STAR : K_TOGGLE));
+        if (side) lv_obj_center(ui_icon(key, &foil_icon_star, lit ? BUTTER : 0x77777f));
+        else if (n->playing) lv_obj_center(ui_box(key, 0, 0, 16, 16, BUTTER, 3));
+        else lv_obj_center(ui_icon(key, &foil_icon_play, BUTTER));
+    }
     ui_rim_tab(false, &foil_icon_search, ACT(A_TOOL, UI_RADIO_FIND));
     ui_app_modes();
 }
@@ -179,6 +188,7 @@ void ui_dial_tick(bool showing)
     foil_radio_now_t n;
     foil_radio_now(&n);
     if (n.at != d.shown.at || n.playing != d.shown.playing || n.waiting != d.shown.waiting || n.failed != d.shown.failed || n.stars != d.shown.stars) return ui_again();
+    ui_speaker_tick();
     const float to = place_of(n.at), dt = (float) FRAME_MS / 1000;
     if (!d.face || ui_dark || port_revealing() || lv_tick_elaps(d.drawn_at) < FRAME_MS || (d.at == to && d.drawn == to)) return;
     d.drawn_at = lv_tick_get();

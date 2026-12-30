@@ -829,6 +829,7 @@
 "Mini map" "미니맵"
 "Cassette" "카세트"
 "Turntable" "LP 레코드"
+"Speaker" "스피커"
 "In two rows" "두 줄"
 "Ring" "고리"
 "Digital" "전자시계"

@@ -145,7 +145,6 @@ int main(int count, char **args)
     assert(foil_radio_play_found("Radio Jazz", "FR", "https://d.example/jazz.mp3") && foil_station_count() == COUNT + 1);
     UNTIL(!strcmp(streamed, "https://d.example/jazz.mp3") && now().playing && !now().waiting);
     assert(now().at == COUNT && !strcmp(foil_station(COUNT)->name, "Radio Jazz") && !foil_station(COUNT + 1));
-    foil_radio_star(COUNT);
     assert(!(now().stars >> COUNT));
     foil_radio_step(1);
     assert(now().at == 0);

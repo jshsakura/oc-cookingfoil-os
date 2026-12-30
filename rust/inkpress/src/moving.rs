@@ -42,3 +42,13 @@ unsafe extern "C" fn foil_moving_cover(out: *mut u16, side: u32, sheet: *const u
     let mut p = Paper { px: core::slice::from_raw_parts_mut(out, side * side), w: side, h: side };
     cover(&mut p, 0, (side, side), core::slice::from_raw_parts(sheet, w * h), w, h);
 }
+
+/// The speaker of the radio (paint::radio) with its middle at (x, y), for core/ui_speaker.c.
+/// # Safety
+/// `out` has `w` x `h` dots.
+#[no_mangle]
+unsafe extern "C" fn foil_speaker_paint(out: *mut u16, w: u32, h: u32, x: f32, y: f32, r: f32, body: u32, glow: f32, beat: f32, bare: bool) {
+    let (w, h) = (w as usize, h as usize);
+    let mut p = Paper { px: core::slice::from_raw_parts_mut(out, w * h), w, h };
+    paint::radio::alone(&mut p, paint::radio::Place::near(x, y, r), body, glow, beat, bare);
+}

@@ -19,7 +19,7 @@
 #endif
 #define FOIL_MAX_GAMES 96
 #define FOIL_THEMES 8
-#define FOIL_LOCKS 24
+#define FOIL_LOCKS 25
 enum { FOIL_MENU = 5, FOIL_APPS = 10 }; /* the places on the round menu and on the ring of the apps */
 
 typedef struct {

@@ -3,7 +3,7 @@
 //! drawn over it again and again.
 
 use crate::paper::Paper;
-use crate::vinyl::{angle, cos, fine, mix, over, root, sin, split};
+use crate::vinyl::{angle, cos, fine, mix, over, plain, root, sin, split};
 
 /// As large as it was designed. The antenna is part of it.
 pub const W: f32 = 440.0;
@@ -67,19 +67,19 @@ pub struct Place {
     pub x: f32,
     pub y: f32,
     pub scale: f32,
+    /// The sheet is all front, and nothing but the speaker is let into it.
+    pub near: bool,
 }
 impl Place {
     /// As large as fits in a box, in its middle.
     pub fn within(x: f32, y: f32, w: f32, h: f32) -> Place {
         let scale = (w / W).min(h / H);
-        Place { x: x + (w - W * scale) / 2.0, y: y + (h - H * scale) / 2.0, scale }
+        Place { x: x + (w - W * scale) / 2.0, y: y + (h - H * scale) / 2.0, scale, near: false }
     }
-    /// From so near that a square of this side is all body, with the speaker in its middle.
-    pub fn near_speaker(side: f32) -> Place {
-        // So much of the body is seen: the speaker with its rim, and none of the screws, the seam or the dial.
-        const SEEN: f32 = 172.0;
-        let scale = side / SEEN;
-        Place { x: side / 2.0 - SPEAKER.0 * scale, y: side / 2.0 - SPEAKER.1 * scale, scale }
+    /// From so near that only its speaker is seen, with the middle there and so large.
+    pub fn near(x: f32, y: f32, r: f32) -> Place {
+        let scale = r / SPEAKER.2;
+        Place { x: x - SPEAKER.0 * scale, y: y - SPEAKER.1 * scale, scale, near: true }
     }
     fn at(&self, x: f32, y: f32) -> (f32, f32) {
         (self.x + x * self.scale, self.y + y * self.scale)
@@ -98,6 +98,9 @@ impl Place {
         let near = |mx: f32, my: f32, r: f32| (u - mx) * (u - mx) + (v - my) * (v - my) < r * r;
         if !(-8.0..W + 8.0).contains(&u) || !(0.0..H).contains(&v) {
             return None;
+        }
+        if self.near {
+            return Some(if near(SPEAKER.0, SPEAKER.1, SPEAKER.2) { Part::Speaker } else { Part::Body });
         }
         // A fingertip is larger than the knob on a small one.
         Some(if near(KNOB.0, KNOB.1, KNOB.2 + 14.0) {
@@ -199,6 +202,9 @@ pub fn draw(p: &mut Paper, at: Place, tone: Tone, look: Look, marks: &[Mark]) {
 }
 /// What does not move, and the antenna.
 fn still(p: &mut Paper, at: Place, tone: Tone, look: Look) {
+    if at.near {
+        return front(p, at, tone, false);
+    }
     let foot = if tone.is_dark { 0x4c4c57 } else { DARK };
     rod(p, at, tone, look.sway);
     let mut pen = Pen { p, at };
@@ -235,6 +241,9 @@ fn still(p: &mut Paper, at: Place, tone: Tone, look: Look) {
 
 /// The antenna swings on its own: only the rows above the body are drawn again, so many of them.
 pub fn rod(p: &mut Paper, at: Place, tone: Tone, sway: f32) -> usize {
+    if at.near {
+        return 0;
+    }
     let rows = ((at.y + TOP * at.scale) as usize).min(p.h);
     let w = p.w;
     let mut above = Paper { px: &mut p.px[..rows * w], w, h: rows };
@@ -264,6 +273,9 @@ pub fn rod(p: &mut Paper, at: Place, tone: Tone, sway: f32) -> usize {
 pub fn live(p: &mut Paper, at: Place, tone: Tone, look: Look, marks: &[Mark]) {
     let mut pen = Pen { p, at };
     speaker(&mut pen, tone, look);
+    if at.near {
+        return;
+    }
     window(&mut pen, tone, look, marks);
     knob(&mut pen, look.at);
     keys(&mut pen, look);
@@ -282,38 +294,113 @@ fn keys(pen: &mut Pen, look: Look) {
     }
 }
 
-/// A cone of paper in a ring of rubber, under a lamp from above.
+/// A pressed cone in a ring of rubber with a rim of turned metal, under a lamp from above to the left. Every part goes
+/// over into the next within a dot, at any size: a hard step would be a staircase.
 fn speaker(pen: &mut Pen, tone: Tone, look: Look) {
+    const LAMP: (f32, f32) = (-0.5, -0.866);
+    /// Where the cone is pressed into a step, from the cap to the rubber.
+    const STEPS: [f32; 3] = [0.3, 0.56, 0.82];
     let beat = look.beat.clamp(-1.0, 1.0);
+    let glow = look.glow.clamp(0.0, 1.0);
     let body = split(tone.body);
-    let (ring, cap) = (56.0 + 1.5 * beat, 19.0 + 1.6 * beat);
-    pen.turned((SPEAKER.0, SPEAKER.1, SPEAKER.2 - EDGE), |x, y, r| {
-        let up = -y / (r + 0.01);
-        if r > 70.0 {
-            // A ring of the body's own colour holds it.
-            let v = 0.50 + 0.22 * up + 0.4 * shine(x, y, r, 0.6, -0.8);
-            return body.map(|c| c * v);
+    let scale = pen.at.scale;
+    let (ring, cap) = (55.0 + 1.6 * beat, 18.5 + 1.8 * beat);
+    let soft = |v: f32| { let v = v.clamp(0.0, 1.0); v * v * (3.0 - 2.0 * v) };
+    pen.turned((SPEAKER.0, SPEAKER.1, SPEAKER.2 - EDGE), move |x, y, r| {
+        // How much of a disc so wide is seen here.
+        let within = |of: f32| ((of - r) * scale + 0.5).clamp(0.0, 1.0);
+        let to_lamp = (x * LAMP.0 + y * LAMP.1) / (r + 0.01);
+        // Metal: two lights that run across it, and a bright lip on either side.
+        let bright = shine(x, y, r, -0.6, -0.8);
+        let lip = 1.0 - ((r - 73.4).abs() / 2.6).min(1.0);
+        let mut c = grey(46.0 + 96.0 * bright + 42.0 * shine(x, y, r, 0.94, -0.34) + 26.0 * to_lamp + 26.0 * lip);
+        let lay = |c: &mut [f32; 3], on: [f32; 3], much: f32| *c = core::array::from_fn(|i| c[i] + (on[i] - c[i]) * much);
+        let much = within(70.8);
+        if much > 0.0 {
+            // The rubber: half a pipe laid round, dark in the two grooves beside it.
+            let t = ((r - ring) / (69.4 - ring)).clamp(0.0, 1.0);
+            let high = 4.0 * t * (1.0 - t);
+            let turn = 2.0 * t - 1.0;
+            let lit = (to_lamp * turn).max(0.0);
+            let v = 9.0 + high * (15.0 + 7.0 * beat) + (34.0 + 10.0 * beat) * lit * high + 16.0 * lit * lit * high * high;
+            lay(&mut c, grey(v), much);
         }
-        if r > ring {
-            // The rubber bulges, and more so when it is pushed.
-            let t = (r - ring) / (70.0 - ring);
-            let round = 4.0 * t * (1.0 - t);
-            let slope = 1.0 - 2.0 * t;
-            return grey(24.0 + round * (16.0 + 14.0 * beat) - slope * up * 26.0 * (1.0 + 0.6 * beat));
+        let much = within(ring);
+        if much > 0.0 {
+            // A hollow: lit on the side away from the lamp, and in the shade of its rim on the other.
+            let t = ((r - cap) / (ring - cap)).clamp(0.0, 1.0);
+            let shade = soft((t - 0.72) / 0.28) * (0.55 + 0.45 * to_lamp);
+            let sheen = shine(x, y, r, 0.5, 0.866) * (0.35 + 0.65 * t);
+            let mut v = 35.0 + 15.0 * t - 11.0 * to_lamp + 30.0 * sheen - 20.0 * shade;
+            for at in STEPS {
+                // One side of a step is light and the other dark, each running out softly.
+                let off = (t - at) * (ring - cap) / 2.5;
+                if off.abs() < 1.0 {
+                    let fall = 1.0 - off.abs();
+                    v += off * fall * 58.0 * to_lamp;
+                }
+            }
+            // The cap stands before it and throws a shade.
+            v *= 1.0 - 0.5 * (1.0 - ((r - cap) / 7.0).clamp(0.0, 1.0));
+            lay(&mut c, grey(v * (1.0 + 0.22 * beat)), much);
         }
-        if r > cap {
-            let t = (r - cap) / (ring - cap);
-            // Fine ribs, which go flat towards the rim. It is a hollow: lit on the side away from the lamp.
-            let rib = wave(r * 72.0 - 200.0 * beat) * 3.4 * (1.0 - 0.5 * t);
-            let v = 44.0 + 22.0 * t + rib - up * 20.0 + 34.0 * shine(x, y, r, 0.38, -0.925) * (0.5 + 0.5 * t);
-            return grey(v * (1.0 + 0.16 * beat));
+        let much = within(cap);
+        if much > 0.0 {
+            // A drop of the body's colour, clean as the label of a record, brighter when it is heard.
+            let d = r / cap;
+            let (hx, hy) = (x / cap + 0.36, y / cap + 0.44);
+            let far = root(hx * hx + hy * hy);
+            let light = 0.86 + 0.10 * glow + 0.08 * beat + 0.20 * to_lamp * d - 0.20 * d * d * d;
+            let spot = soft(1.0 - far / 0.52) * 0.42 + soft(1.0 - far / 0.2) * 0.34;
+            let drop = body.map(|c| { let c = (c * light).min(255.0); c + (255.0 - c) * spot });
+            lay(&mut c, drop, much);
         }
-        // The cap: a drop of the body's colour that lights up with what is heard.
-        let (hx, hy) = (x + cap * 0.32, y + cap * 0.38);
-        let far = root(hx * hx + hy * hy) / cap;
-        let light = 0.40 + 0.22 * look.glow + 0.38 * beat.max(0.0) - 0.26 * far + if far < 0.3 { (0.3 - far) * 1.6 } else { 0.0 };
-        body.map(|c| c * light + 26.0 * (0.3 - far).max(0.0) * 3.0)
+        c
     });
+}
+
+/// The front from near: light across it, and the hollow the speaker sits in.
+fn front(p: &mut Paper, at: Place, tone: Tone, is_flat: bool) {
+    let (w, h) = (p.w as f32, p.h as f32);
+    let body = split(tone.body);
+    let (mx, my) = at.at(SPEAKER.0, SPEAKER.1);
+    let r = SPEAKER.2 * at.scale;
+    for y in 0..p.h {
+        // Down the front it goes from a little light to a little shade, as a painted board does.
+        let v = y as f32 / h;
+        for x in 0..p.w {
+            let u = x as f32 / w;
+            let (dx, dy) = (x as f32 + 0.5 - mx, y as f32 + 0.5 - my);
+            let d = root(dx * dx + dy * dy) - r;
+            let to_lamp = (-0.5 * dx - 0.866 * dy) / (d + r + 0.01);
+            let s = at.scale;
+            // The cut round it: the edge towards the lamp is in the shade, the other one catches the light.
+            let bevel = (1.0 - d.max(0.0) / (3.6 * s)).max(0.0);
+            // And a wide soft shade that says how deep it sits.
+            let deep = (1.0 - d.max(0.0) / (17.0 * s)).max(0.0);
+            let across = if is_flat { 0.0 } else { 0.06 * (1.0 - v) + 0.05 * (0.5 - u) - 0.05 * v };
+            let light = across - 0.13 * deep * deep - 0.30 * bevel * to_lamp.max(0.0);
+            let white = 0.42 * bevel * (-to_lamp).max(0.0) + light.max(0.0);
+            let dark = 1.0 + light.min(0.0);
+            if is_flat && dark > 0.998 && white < 0.002 {
+                // As whoever draws the rest of the front has it.
+                p.px[y * p.w + x] = plain(tone.body);
+                continue;
+            }
+            p.px[y * p.w + x] = fine(body.map(|c| { let c = c * dark; (c + (255.0 - c) * white).min(250.0) }), x, y);
+        }
+    }
+    let mut pen = Pen { p, at };
+    pen.disc((SPEAKER.0, SPEAKER.1), SPEAKER.2, 0x0b0b0e);
+}
+
+/// The speaker by itself on whatever is there; with `bare` the hollow for it first, in a front of one colour.
+pub fn alone(p: &mut Paper, at: Place, body: u32, glow: f32, beat: f32, bare: bool) {
+    let tone = Tone { ground: body, body, is_dark: false };
+    if bare {
+        front(p, at, tone, true);
+    }
+    speaker(&mut Pen { p, at }, tone, Look { glow, beat, ..Look::REST });
 }
 
 /// How much of the lamp behind the needle is seen so far from it.
@@ -553,6 +640,9 @@ impl Stock {
         if self.speaker(p, at, tone, look, stills, hurries) {
             touched[0] = Some(Area::around(at, (SPEAKER.0, SPEAKER.1), 2.0 * SPEAKER.2, 2.0 * SPEAKER.2));
         }
+        if at.near {
+            return touched;
+        }
         let mut pen = Pen { p, at };
         if look.at != was.at || look.glow != was.glow {
             window(&mut pen, tone, look, marks);
@@ -700,7 +790,7 @@ mod tests {
     fn it_leaves_no_trail() {
         for scale in [1.0, 0.7, 0.33] {
             let (w, h) = ((W * scale) as usize, (H * scale) as usize);
-            let at = Place { x: 0.0, y: 0.0, scale };
+            let at = Place { x: 0.0, y: 0.0, scale, near: false };
             let still = Look { at: 973.0, ..Look::REST };
             let (mut one, mut two) = (vec![0xffff; w * h], vec![0xffff; w * h]);
             draw(&mut Paper { px: &mut one, w, h }, at, TONE, still, &MARKS);
@@ -723,7 +813,7 @@ mod tests {
         let far = |a: u16, b: u16| (a >> 11).abs_diff(b >> 11).max((a & 31).abs_diff(b & 31)).max((a >> 6 & 31).abs_diff(b >> 6 & 31));
         for (scale, x, y) in [(1.0, 0.0, 0.0), (0.823, 0.0, 0.4), (0.7, 5.5, 3.2), (0.33, 1.0, 9.0), (0.2, 0.0, 0.0)] {
             let (w, h) = ((W * scale) as usize + 12, (H * scale) as usize + 12);
-            let at = Place { x, y, scale };
+            let at = Place { x, y, scale, near: false };
             let mut px = vec![0xffff; w * h];
             let mut room = vec![0; Stock::room(at)];
             let mut stock = Stock::NEW;
@@ -765,7 +855,7 @@ mod tests {
 
     #[test]
     fn a_finger_finds_its_parts() {
-        let at = Place { x: 10.0, y: 20.0, scale: 0.8 };
+        let at = Place { x: 10.0, y: 20.0, scale: 0.8, near: false };
         let on = |x: f32, y: f32| at.part(10.0 + x * 0.8, 20.0 + y * 0.8);
         assert_eq!(on(118.0, 196.0), Some(Part::Speaker));
         assert_eq!(on(366.0, 243.0), Some(Part::Knob));
@@ -787,7 +877,7 @@ mod tests {
     #[test]
     fn a_sheet_to_look_at() {
         let Ok(to) = std::env::var("PAPER") else { return };
-        let (w, h) = (960, 450);
+        let (w, h) = (1140, 690);
         let mut px = vec![0xffff; w * h];
         let mut put = |x: usize, y: usize, (sw, sh): (usize, usize), f: &dyn Fn(&mut Paper)| {
             let mut s = vec![0xffff; sw * sh];
@@ -798,11 +888,18 @@ mod tests {
         };
         let look = Look { at: 973.0, glow: 1.0, beat: 0.6, sway: 0.0, keys: [0.0, 1.0] };
         let whole = |s: f32| ((W * s) as usize, (H * s) as usize);
-        put(10, 10, whole(1.0), &|p| draw(p, Place { x: 0.0, y: 0.0, scale: 1.0 }, TONE, look, &MARKS));
-        put(480, 10, whole(0.6), &|p| draw(p, Place { x: 0.0, y: 0.0, scale: 0.6 }, Tone { body: 0xf4b6c2, ..TONE }, Look { sway: 5.0, ..Look::REST }, &MARKS));
-        put(780, 10, whole(0.35), &|p| draw(p, Place { x: 0.0, y: 0.0, scale: 0.35 }, Tone { body: 0x9fd3c7, ..TONE }, look, &MARKS));
+        put(10, 10, whole(1.0), &|p| draw(p, Place { x: 0.0, y: 0.0, scale: 1.0, near: false }, TONE, look, &MARKS));
+        put(480, 10, whole(0.6), &|p| draw(p, Place { x: 0.0, y: 0.0, scale: 0.6, near: false }, Tone { body: 0xf4b6c2, ..TONE }, Look { sway: 5.0, ..Look::REST }, &MARKS));
+        put(780, 10, whole(0.35), &|p| draw(p, Place { x: 0.0, y: 0.0, scale: 0.35, near: false }, Tone { body: 0x9fd3c7, ..TONE }, look, &MARKS));
         put(480, 230, (362, 96), &|p| drum(p, TONE, 973.0, 1.0, &MARKS));
         put(480, 340, (440, 96), &|p| drum(p, Tone { body: 0x9fd3c7, ..TONE }, 962.4, 0.0, &MARKS));
+        // From near: at rest, and while it is heard.
+        for (i, (side, body, beat)) in [(216, 0xffc23d, 0.0), (216, 0xf79ab0, 0.8), (216, 0x9fd3c7, -1.0), (132, 0xffc23d, 0.0), (96, 0xf79ab0, 0.4)].into_iter().enumerate() {
+            put(10 + i * 224, 460, (side, side), &|p| {
+                let (at, tone) = (Place::near(side as f32 / 2.0, side as f32 / 2.0, side as f32 * 0.44), Tone { body, ..TONE });
+                draw(p, at, tone, Look { glow: beat, beat, ..look }, &MARKS);
+            });
+        }
         let mut file = format!("P6 {w} {h} 255\n").into_bytes();
         px.iter().for_each(|c| file.extend([(c >> 11 << 3) as u8, (c >> 5 << 2) as u8, (c << 3) as u8]));
         std::fs::write(format!("{to}/radio.ppm"), file).unwrap();
