@@ -485,7 +485,7 @@ void ui_hub_screen(void)
 static const struct {
     const char *id, *name;
     const lv_image_dsc_t *image;
-} SYSTEMS[] = {{"gb", "Game Boy", &foil_sys_gb}, {"gbc", "Game Boy Color", &foil_sys_gbc}, {"nes", "NES", &foil_sys_nes}, {"w4", "Homebrew", &foil_sys_w4}, {"music", "Music", &foil_sys_music}};
+} SYSTEMS[] = {{"gb", "Game Boy", &foil_sys_gb}, {"gbc", "Game Boy Color", &foil_sys_gbc}, {"nes", "NES", &foil_sys_nes}, {"brew", "WASM-4", &foil_sys_w4}, {"alearn", "Education", &foil_sys_learn}, {"apet", "Pets", &foil_sys_pet}, {"aseek", "Explore", &foil_sys_explore}, {"amedia", "Media", &foil_sys_media}, {"alife", "Daily life", &foil_sys_life}, {"music", "Music", &foil_sys_music}};
 enum { SYSTEM_COUNT = sizeof SYSTEMS / sizeof *SYSTEMS };
 static int shop; /* which of them is open */
 static int page, art_seen;
@@ -495,6 +495,11 @@ void ui_shop_pick(int system)
     shop = system >= 0 && system < SYSTEM_COUNT ? system : 0;
     page = 0;
     foil_store_open(SYSTEMS[shop].id, "");
+}
+
+void ui_shop_tools(void)
+{
+    for (int i = 0; i < SYSTEM_COUNT; i++) if (!strcmp(SYSTEMS[i].id, "alearn")) ui_shop_pick(i);
 }
 
 /* -1 is every system at once, which is what a search from the store's first screen asks. */
@@ -619,20 +624,24 @@ static void shelf_game(int slot, int x)
 }
 
 static bool music(int system) { return system >= 0 && !strcmp(SYSTEMS[system].id, "music"); }
-static bool repair(int system) { return system >= 0 && (!strcmp(SYSTEMS[system].id, "w4") || music(system)) && foil_store_repair(); }
+/* The apps, by what they are for: no console's id begins so. */
+static bool tools(int system) { return system >= 0 && SYSTEMS[system].id[0] == 'a'; }
+static bool repair(int system) { return system >= 0 && (!strcmp(SYSTEMS[system].id, "brew") || tools(system) || music(system)) && foil_store_repair(); }
 
 static void small_button(lv_obj_t *in, bool on, const char *words, void *action)
 {
-    lv_obj_t *b = ui_box(in, 0, 0, 96, 40, on ? ui.T->pill : ui.T->card, R_PILL);
+    lv_obj_t *b = ui_box(in, 0, 0, 96, 40, on ? BUTTER : ui.T->card, R_PILL);
     lv_obj_set_width(b, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_hor(b, P(16), 0);
-    ui_press(b, BUTTER, action);
-    lv_obj_center(ui_text(b, words, &foil_text_20, on ? ui.T->pill_text : ui.T->ink));
+    ui_press(b, on ? BUTTER_DOWN : ui.T->line, action);
+    lv_obj_center(ui_text(b, words, &foil_text_20, on ? INK : ui.T->ink));
 }
 
 void ui_store_screen(void)
 {
-    static const int16_t PLACE[SYSTEM_COUNT][2] = {{74, 141}, {141, 74}, {233, 49}, {325, 74}, {392, 141}};
+    /* Five of the shelves fit on the arc: the picked one in the middle, two of its neighbours on each side. */
+    enum { PLACES = 5 };
+    static const int16_t PLACE[PLACES][2] = {{74, 141}, {141, 74}, {233, 49}, {325, 74}, {392, 141}};
     rim = NULL;
     if (!shelf_ready()) foil_store_shelf(SYSTEMS[store_at].id, shelf_order);
     if (!shelf_ready() || !can_browse()) {
@@ -642,10 +651,11 @@ void ui_store_screen(void)
     art_seen = foil_art_arrivals();
     /* A change of shelf waits for a game on its way; until then there is nothing of it to show. */
     const bool ready = shelf_ready() && foil_store_state() == FOIL_STORE_READY, failed = shelf_ready() && foil_store_state() == FOIL_STORE_FAILED;
-    for (int i = 0; i < SYSTEM_COUNT; i++) {
+    for (int at = 0; at < PLACES; at++) {
+        const int i = (store_at + at - PLACES / 2 + SYSTEM_COUNT) % SYSTEM_COUNT;
         const bool on = i == store_at;
         enum { side = 72 }; /* the picked one differs by its colour alone */
-        lv_obj_t *disc = ui_box(ui.root, PLACE[i][0] - side / 2, PLACE[i][1] - side / 2, side, side, on ? BUTTER : ui.T->card, R_PILL);
+        lv_obj_t *disc = ui_box(ui.root, PLACE[at][0] - side / 2, PLACE[at][1] - side / 2, side, side, on ? BUTTER : ui.T->card, R_PILL);
         ui_press(disc, BUTTER_DOWN, ACT(A_SHOP, i));
         lv_obj_center(ui_picture(disc, SYSTEMS[i].image));
     }
@@ -672,7 +682,7 @@ void ui_store_screen(void)
     } else if (ready && foil_store_count()) {
         lv_obj_t *kinds = ui_group(ui.root, 8);
         small_button(kinds, shelf_order == FOIL_BY_RATING, "Top rated", ACT(A_SHELF, 0));
-        small_button(kinds, shelf_order == FOIL_BY_AGE, music(store_at) ? "New songs" : "New", ACT(A_SHELF, 1));
+        small_button(kinds, shelf_order == FOIL_BY_AGE, music(store_at) ? "New songs" : tools(store_at) ? "New apps" : "New", ACT(A_SHELF, 1));
         /* Both as wide as the wider one. */
         lv_obj_update_layout(kinds);
         const int32_t a = lv_obj_get_width(lv_obj_get_child(kinds, 0)), b = lv_obj_get_width(lv_obj_get_child(kinds, 1));
@@ -684,7 +694,7 @@ void ui_store_screen(void)
     if (foil_store_getting() >= 0) rim = ui_rim(foil_store_progress());
     if (!count && !again) {
         if (!ready && !failed) ui_spinner(BASE / 2 - 28, 262, 56);
-        ui_words(ready || failed ? 268 : 336, 300, failed ? "The list did not arrive" : ready ? music(store_at) ? "The hub has no songs\nfor you yet" : "Add Game Boy or custom\ngames on the hub" : foil_store_getting() >= 0 ? "The list loads when\nthe download is done" : "Getting the list", ui.T->quiet);
+        ui_words(ready || failed ? 268 : 336, 300, failed ? "The list did not arrive" : ready ? music(store_at) ? "The hub has no songs\nfor you yet" : tools(store_at) ? "The hub has no apps\nfor you yet" : "Add Game Boy or custom\ngames on the hub" : foil_store_getting() >= 0 ? "The list loads when\nthe download is done" : "Getting the list", ui.T->quiet);
     }
     const int pages = (count + ON_SHELF - 1) / ON_SHELF;
     if (shelf_at >= pages) shelf_at = 0;
@@ -760,7 +770,7 @@ void ui_shop_screen(void)
         ui_as_is(searched);
         title(head);
         ui_as_is(-searched);
-        ui_line(160, 320, "Homebrew", &foil_bold_25, ui.T->ink);
+        ui_line(160, 320, SYSTEMS[shop].name, &foil_bold_25, ui.T->ink);
         ui_words(202, 300, "Pair with the hub once more\nto get homebrew", ui.T->quiet);
         ui_lead(&foil_icon_link);
         ui_button(128, 300, 210, 60, "Connect again", ACT(A_PAIR, 1));
@@ -814,10 +824,10 @@ void ui_shop_screen(void)
         }
         lv_obj_align(row, LV_ALIGN_TOP_MID, 0, ui.y + P(400));
     } else if (foil_store_query()[0]) {
-        ui_line(190, 320, music(shop) ? "No song by that name" : "No game by that name", &foil_bold_25, ui.T->ink);
+        ui_line(190, 320, music(shop) ? "No song by that name" : tools(shop) ? "No app by that name" : "No game by that name", &foil_bold_25, ui.T->ink);
     } else {
-        ui_line(180, 320, music(shop) ? "No songs to get" : "No games to get", &foil_bold_25, ui.T->ink);
-        ui_words(222, 300, music(shop) ? "The hub has no songs\nfor you yet" : "Add Game Boy or custom\ngames on the hub", ui.T->quiet);
+        ui_line(180, 320, music(shop) ? "No songs to get" : tools(shop) ? "No apps to get" : "No games to get", &foil_bold_25, ui.T->ink);
+        ui_words(222, 300, music(shop) ? "The hub has no songs\nfor you yet" : tools(shop) ? "The hub has no apps\nfor you yet" : "Add Game Boy or custom\ngames on the hub", ui.T->quiet);
         ui_lead(&foil_icon_again);
         ui_button(128, 306, 210, 60, "Refresh", ACT(A_REFRESH, 0));
     }
@@ -877,7 +887,7 @@ void ui_net_tick(void)
         if (foil_song_path(file, NULL, 0)) ui_notice(&foil_icon_music, "Song added", ui_word("It is in Music, among the apps"), ACT(A_SONG, 2), CHIME_DONE, false);
         for (int i = 0; i < foil_game_count; i++) {
             /* Of many that come one after another only the last is told of. */
-            if (!strcmp(foil_games[i].file, file) && !(up.on && foil_store_next_newer(0) >= 0)) ui_notice(&foil_icon_games, up.on ? "All apps are up to date" : "Game added", foil_games[i].name, ACT(A_DETAIL, i), CHIME_DONE, false);
+            if (!strcmp(foil_games[i].file, file) && !(up.on && foil_store_next_newer(0) >= 0)) ui_notice(foil_games[i].tool ? &foil_icon_grid : &foil_icon_games, up.on ? "All apps are up to date" : foil_games[i].tool ? "App added" : "Game added", foil_games[i].name, ACT(A_DETAIL, i), CHIME_DONE, false);
         }
     }
     upgrade_tick();

@@ -1,6 +1,7 @@
 {
   "api": 2,
   "id": "tablet",
+  "category": "explore",
   "version": "1.1.0",
   "name": {
     "ko": "고대 석판",

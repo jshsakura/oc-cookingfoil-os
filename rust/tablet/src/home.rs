@@ -1,4 +1,4 @@
-//! The home. On the left the dock, beside it the stage with one large widget, on the right half the board:
+//! The home. On the left the dock, beside it on a third of the glass the stage with one large widget, on the rest the board:
 //! widgets where the person put them, pushed up and down, and over its foot the bar one asks at. On a glass that
 //! stands the large one heads the board and is pushed along with it.
 
@@ -9,6 +9,7 @@ use crate::c::*;
 use crate::dash::{self, Dash, Item, Kind, MAX};
 use crate::lean::{self, Picture};
 use crate::lv::*;
+use crate::moves::{stretch, Spot, Way};
 use crate::frame::is_tall;
 use crate::text::Text;
 use crate::parts::{self, Look};
@@ -36,10 +37,10 @@ fn plan() -> Plan {
     let page = stage();
     if is_tall() {
         let wide = page.page_w - 2 * TOP;
-        const STAGE_H: i32 = 424;
+        const STAGE_H: i32 = 346;
         Plan { stage: (TOP, TOP, wide, STAGE_H), board: (TOP, 0, wide), cell: (wide + SEAM) / dash::COLS as i32, down: if MODE.get() == Mode::Tray { 0 } else { STAGE_H + TOP } }
     } else {
-        Plan { stage: (106, TOP, 444, page.page_h - 2 * TOP), board: (564, 0, 446), cell: 115, down: 0 }
+        Plan { stage: (106, TOP, 329, page.page_h - 2 * TOP), board: (449, 0, 561), cell: 115, down: 0 }
     }
 }
 /// The board has room beside it, for the keys at the corners of its widgets.
@@ -115,7 +116,19 @@ struct Shown {
     obj: Obj,
     grip: Obj,
     stamp: u32,
+    /// The size its picture was drawn for.
     size: (i32, i32),
+}
+/// Where each of them is on its way, and the size it has there.
+#[derive(Clone, Copy)]
+struct Going {
+    seen: (i32, i32),
+    way: Way,
+}
+static GOING: Afar<[Going; MAX]> = Afar::new();
+fn going() -> &'static mut [Going] {
+    // One thread, and nobody holds on to it.
+    GOING.at([Going { seen: (0, 0), way: Way::at(Spot::new((0, 0, 0, 0))) }; MAX]).map_or(&mut [], |g| unsafe { &mut *g })
 }
 const NOT_SHOWN: Shown = Shown { obj: Obj::NONE, grip: Obj::NONE, stamp: 0, size: (0, 0) };
 
@@ -238,6 +251,7 @@ fn sweep(to: i32) -> bool {
 }
 /// The arranging begins or ends. The way there is only a picture; what stands there then is drawn at that size.
 fn set_mode(to: Mode) {
+    keep_now();
     let was = MODE.replace(to);
     if (was == Mode::Still) == (to == Mode::Still) || was == Mode::Tray || BOARD_AT.get().is_none() {
         return;
@@ -258,7 +272,7 @@ pub fn forget() {
     }
     BOARD_AT.set(Obj::NONE);
     ON_STAGE.set(NOT_SHOWN);
-    (DIM.set(Obj::NONE), GHOST.set(Obj::NONE), SLOT.set(Obj::NONE));
+    (DIM.set(Obj::NONE), GHOST.set(Obj::NONE), SLOT.set(Obj::NONE), FRAME.set([Obj::NONE; 4]));
     tray::forget();
     SHOWN.set([NOT_SHOWN; MAX]);
     HAND.set(None);
@@ -274,7 +288,15 @@ fn path() -> Text<200> {
     Text::new().add(unsafe { CStr::from_ptr(ui_home_dir()) }.to_bytes()).add(b"/config/dash.conf")
 }
 
+/// It is to be kept, once nothing moves: the flash takes its time.
+static UNKEPT: Kept<bool> = Kept::new(false);
+fn keep_now() {
+    if UNKEPT.get() {
+        keep(DASH.get());
+    }
+}
 fn keep(d: Dash) {
+    UNKEPT.set(false);
     DASH.set(d);
     let (text, n) = d.write();
     unsafe { foil_write_file(path().as_ptr(), text.as_ptr().cast(), n) };
@@ -341,6 +363,9 @@ unsafe extern "C" fn rest(e: *mut c_void) {
 fn take(i: usize, is_grip: bool) {
     unsafe { foil_chime(CHIME_LIFT) };
     AT_LEAST.set(false);
+    if is_grip {
+        draw_edge();
+    }
     HAND.set(Some(Hand { i, was: DASH.get(), is_grip }));
     if let Some(at) = SHOWN.get().get(i) {
         unsafe {
@@ -352,6 +377,7 @@ fn take(i: usize, is_grip: bool) {
 /// It is put down: it goes to its place, and the others close up from below.
 fn put_down() {
     let Some(hand) = HAND.replace(None) else { return };
+    drop_edge();
     if withdraw() {
         let mut d = hand.was;
         let is_taken = d.to_stage(hand.i);
@@ -360,57 +386,113 @@ fn put_down() {
         return again();
     }
     unsafe { foil_chime(CHIME_DROP) };
-    if hand.is_grip {
-        // It was drawn out to where the finger was, which need not be the size it has now.
-        let mut shown = SHOWN.get();
-        shown[hand.i].size = (0, 0);
-        SHOWN.set(shown);
-    }
     let mut d = DASH.get();
     d.rise();
-    keep(d);
-    redraw_changed(None);
+    DASH.set(d);
+    UNKEPT.set(true);
 }
-/// Those whose size is another now are drawn anew; the others only glide (see glide()).
-fn redraw_changed(held: Option<usize>) {
-    let (d, mut shown) = (DASH.get(), SHOWN.get());
-    for (i, (it, at)) in d.items().iter().zip(&mut shown).enumerate() {
-        let (x, y, w, h) = place_of(it);
-        if Some(i) == held || at.obj.is_none() || at.size == (w, h) {
+
+/// Another picture of the same card, as large as it is on its way. It goes with the one that takes its place.
+fn restretch(at: &mut Shown, kind: Kind, (w, h): (i32, i32)) {
+    let Some(still) = stills::known(kind, at.size) else { return };
+    let was = unsafe { lv_obj_get_child(at.obj.0, 0) };
+    let new = if (w, h) == at.size {
+        still.on(at.obj)
+    } else {
+        let n = (w * h) as usize;
+        let px = unsafe { foil_big_alloc(3 * n + 2) }.cast::<u16>();
+        if px.is_null() {
+            return;
+        }
+        let to = unsafe { core::slice::from_raw_parts_mut(px, (3 * n).div_ceil(2)) };
+        stretch(still.dots(), (at.size.0 as usize, at.size.1 as usize), to, (w as usize, h as usize));
+        Obj(unsafe { ui_still(at.obj.0, px, w, h) }).on(LV_EVENT_DELETE, leave, px as usize)
+    };
+    new.pos(-LINE, -LINE);
+    unsafe {
+        lv_obj_move_to_index(new.0, 0);
+        lv_obj_delete(was);
+    }
+}
+unsafe extern "C" fn leave(e: *mut c_void) {
+    foil_big_free(lv_event_get_user_data(e));
+}
+
+/// Everything goes to where it belongs, and to the size it has there; every grip stays at its corner. Only once all of
+/// it rests, and no finger is down, the pictures that were stretched are drawn anew, one at a time.
+fn glide() {
+    const PICTURE_MS: u32 = 16;
+    static LAST: Kept<u32> = Kept::new(0);
+    let ms = unsafe { lv_tick_get() };
+    if ms.wrapping_sub(LAST.get()) < PICTURE_MS {
+        return;
+    }
+    LAST.set(ms);
+    let (hand, d, mut shown) = (HAND.get(), DASH.get(), SHOWN.get());
+    let mut rests = hand.is_none();
+    for (i, ((it, at), go)) in d.items().iter().zip(&mut shown).zip(going()).enumerate() {
+        if at.grip.is_none() {
             continue;
         }
-        unsafe {
-            lv_obj_delete(at.obj.0);
-            lv_obj_delete(at.grip.0);
+        let is_held = hand.is_some_and(|h| h.i == i);
+        let place = |o: Obj| unsafe { (lv_obj_get_x_aligned(o.0), lv_obj_get_y_aligned(o.0)) };
+        let (x, y) = place(at.obj);
+        if is_held && hand.is_some_and(|h| !h.is_grip) {
+            go.way = Way::at(Spot { x, y, w: go.seen.0, h: go.seen.1 });
+            continue;
         }
-        toys::drop(it.kind);
-        *at = draw_widget(i, it);
-        at.obj.pos(x, y);
-        at.grip.pos(x + w - GRIP, y + h - GRIP);
+        go.way.to(Spot::new(place_of(it)), ms);
+        rests &= go.way.is_there(ms);
+        let now = go.way.now(ms);
+        if (now.x, now.y) != (x, y) {
+            at.obj.pos(now.x, now.y);
+        }
+        if (now.w, now.h) != go.seen {
+            unsafe { lv_obj_set_size(at.obj.0, now.w, now.h) };
+            restretch(at, it.kind, (now.w, now.h));
+            go.seen = (now.w, now.h);
+        }
+        let corner = (now.x + now.w - GRIP, now.y + now.h - GRIP);
+        if !is_held && place(at.grip) != corner {
+            at.grip.pos(corner.0, corner.1);
+        }
+    }
+    if rests {
+        if let Some((i, it)) = d.items().iter().enumerate().find(|&(i, _)| !shown[i].grip.is_none() && going().get(i).is_some_and(|go| go.seen != shown[i].size)) {
+            unsafe {
+                lv_obj_delete(shown[i].obj.0);
+                lv_obj_delete(shown[i].grip.0);
+            }
+            toys::drop(it.kind);
+            shown[i] = draw_widget(i, it);
+        } else {
+            keep_now();
+        }
     }
     SHOWN.set(shown);
-    if let Some(at) = held.and_then(|i| shown.get(i)) {
-        unsafe {
-            lv_obj_move_to_index(at.obj.0, -1);
-            lv_obj_move_to_index(at.grip.0, -1);
+}
+
+/// The edge that follows the finger while a card is drawn to another size: four thin bars, for LVGL draws again all that
+/// lies under a frame.
+static FRAME: Kept<[Obj; 4]> = Kept::new([Obj::NONE; 4]);
+const LINE: i32 = 3;
+fn draw_edge() {
+    drop_edge();
+    FRAME.set(core::array::from_fn(|_| BOARD_AT.get().plate(-99, -99, LINE, LINE, accent(), 0).unflag(LV_OBJ_FLAG_CLICKABLE)));
+}
+fn move_edge((x, y, w, h): (i32, i32, i32, i32)) {
+    let bars = [(x, y, w, LINE), (x, y + h - LINE, w, LINE), (x, y, LINE, h), (x + w - LINE, y, LINE, h)];
+    for (bar, (x, y, w, h)) in FRAME.get().into_iter().zip(bars) {
+        if !bar.is_none() {
+            unsafe { lv_obj_set_size(bar.0, w, h) };
+            bar.pos(x, y);
         }
     }
 }
-/// The others go to where they belong, a part of the way every time, and every grip stays at its corner. Without
-/// one it is still the board that is not arranged, about to be drawn anew.
-fn glide() {
-    let hand = HAND.get();
-    for (i, (it, at)) in DASH.get().items().iter().zip(&SHOWN.get()).enumerate() {
-        if at.grip.is_none() || hand.is_some_and(|h| h.i == i) {
-            continue;
-        }
-        let (x, y) = unsafe { (lv_obj_get_x_aligned(at.obj.0), lv_obj_get_y_aligned(at.obj.0)) };
-        let (to_x, to_y, w, h) = place_of(it);
-        if (x, y) != (to_x, to_y) {
-            let nearer = |a: i32, b: i32| if (b - a).abs() < 4 { b } else { a + (b - a) * 3 / 10 };
-            let (x, y) = (nearer(x, to_x), nearer(y, to_y));
-            at.obj.pos(x, y);
-            at.grip.pos(x + w - GRIP, y + h - GRIP);
+fn drop_edge() {
+    for bar in FRAME.replace([Obj::NONE; 4]) {
+        if !bar.is_none() {
+            unsafe { lv_obj_delete(bar.0) };
         }
     }
 }
@@ -478,10 +560,14 @@ fn carry() {
         });
         let is_least = w < least.0 || h < least.1;
         if AT_LEAST.replace(is_least) != is_least {
-            at.obj.outline(if is_least { ALERT } else { accent() }, 3);
+            let edge = if is_least { ALERT } else { accent() };
+            at.obj.outline(edge, LINE);
+            FRAME.get().into_iter().for_each(|bar| {
+                bar.ground(edge);
+            });
         }
         let (w, h) = (w.max(least.0), h.max(least.1));
-        unsafe { lv_obj_set_size(at.obj.0, w, h) };
+        move_edge((x, y, w, h));
         at.grip.pos(x + w - GRIP, y + h - GRIP);
         next.resize(hand.i, cells(unfit(w) + SEAM, plan().cell), cells(unfit(h) + SEAM, CELL_H));
     } else {
@@ -495,7 +581,6 @@ fn carry() {
     }
     if next != DASH.get() {
         DASH.set(next);
-        redraw_changed(Some(hand.i));
     }
 }
 
@@ -518,7 +603,6 @@ pub fn hover(kind: Kind, was: &Dash, at: lv_point_t) {
     }
     if next != DASH.get() {
         DASH.set(next);
-        redraw_changed(None);
     }
     let slot = SLOT.get();
     match mine {
@@ -573,10 +657,10 @@ fn corner_key(b: Obj, corner: lv_align_t, icon: Fixed, color: u32, ink: u32, act
 
 /// The key that gives a widget the stage, in the corner that is left.
 fn stage_key(b: Obj, i: usize) {
-    let k = b.plate(0, 0, 28, 28, INK, PILL).align(LV_ALIGN_BOTTOM_LEFT, 5, -5);
+    let k = b.plate(0, 0, 28, 28, theme().line, PILL).align(LV_ALIGN_BOTTOM_LEFT, 5, -5);
     k.press(accent(), Do::Stage.action(i as i32)).steady();
     unsafe { lv_obj_set_ext_click_area(k.0, 10) };
-    k.icon(fixed!(foil_icon_large), WHITE).scale(SCALE_ONE * 7 / 8).center();
+    k.icon(fixed!(foil_icon_large), theme().ink).scale(SCALE_ONE * 7 / 8).center();
 }
 
 /// `i` is its place among the others.
@@ -586,11 +670,14 @@ fn draw_widget(i: usize, it: &Item) -> Shown {
         let (b, stamp) = fill_widget(BOARD_AT.get(), it.kind, (x, y, w, h));
         return Shown { obj: b, stamp, size: (w, h), ..NOT_SHOWN };
     }
-    let b = draw_still(BOARD_AT.get(), it.kind, pixels((it.w, it.h)), (x, y, w, h), 3);
-    corner_key(b, LV_ALIGN_TOP_LEFT, fixed!(foil_icon_stop), INK, WHITE, Do::Drop.action(i as i32));
+    let b = draw_still(BOARD_AT.get(), it.kind, pixels((it.w, it.h)), (x, y, w, h), LINE);
+    corner_key(b, LV_ALIGN_TOP_LEFT, fixed!(foil_icon_stop), theme().line, theme().ink, Do::Drop.action(i as i32));
     draw_handle(b, h, i);
     if it.kind.is_large() && h > 90 {
         stage_key(b, i);
+    }
+    if let Some(go) = going().get_mut(i) {
+        *go = Going { seen: (w, h), way: Way::at(Spot { x, y, w, h }) };
     }
     Shown { obj: b, grip: draw_grip(i, (x + w - GRIP, y + h - GRIP)), stamp: 0, size: (w, h) }
 }
@@ -608,11 +695,11 @@ fn draw_still(on: Obj, kind: Kind, full: (i32, i32), (x, y, w, h): (i32, i32, i3
 const HANDLE: i32 = 38;
 fn draw_handle(b: Obj, h: i32, i: usize) {
     let is_low = h < 2 * HANDLE + 10;
-    let k = b.plate(0, 0, HANDLE, HANDLE, INK, PILL).flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+    let k = b.plate(0, 0, HANDLE, HANDLE, theme().line, PILL).flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
     // Beside the corner it is drawn larger by, where there is no room above that.
     if is_low { k.align(LV_ALIGN_RIGHT_MID, -GRIP - 8, 0) } else { k.align(LV_ALIGN_TOP_RIGHT, -4, 4) };
     unsafe { lv_obj_set_ext_click_area(k.0, 10) };
-    k.icon(fixed!(foil_icon_move), WHITE).center();
+    k.icon(fixed!(foil_icon_move), theme().ink).center();
     for code in [LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST] {
         k.on(code, drag, i);
     }
@@ -846,8 +933,8 @@ pub fn draw_dock(lit: Option<usize>) {
         if i as i32 == count - 1 && unsafe { ui_newer() } {
             // An update waits behind the settings: an arrow up, in a ring of what it lies on.
             const MARK: i32 = 26;
-            let m = k.plate(LIGHT - MARK + 4, -4, MARK, MARK, if lit == Some(i) { t.pill } else { accent() }, PILL).outline(t.card, 3).unflag(LV_OBJ_FLAG_CLICKABLE);
-            m.icon_small(fixed!(foil_icon_up), if lit == Some(i) { t.pill_text } else { INK }, MARK / 2, 0).center();
+            let m = k.plate(LIGHT - MARK + 4, -4, MARK, MARK, if lit == Some(i) { INK } else { accent() }, PILL).outline(t.card, 3).unflag(LV_OBJ_FLAG_CLICKABLE);
+            m.icon_small(fixed!(foil_icon_up), if lit == Some(i) { accent() } else { INK }, MARK / 2, 0).center();
         }
         k.text(row.name, bold(15), if lit == Some(i) { INK } else { t.ink }).align(LV_ALIGN_BOTTOM_MID, 0, -7);
     }
@@ -871,7 +958,7 @@ extern "C" fn ui_tab_home() {
     let is_tray = MODE.get() == Mode::Tray;
     if is_tray {
         let (at, half) = (plan().stage, page.page_h / 2);
-        tray::draw(&d, if is_tall() { (at.0, HEAD_H, at.2, half - HEAD_H - 2 * GAP + 10) } else { (at.0, HEAD_H, at.2 - 10, page.page_h - HEAD_H - TOP) });
+        tray::draw(&d, if is_tall() { (at.0, HEAD_H, at.2, half - HEAD_H - 2 * GAP + 10) } else { (at.0, HEAD_H, board_box().0 - 2 * GAP - at.0, page.page_h - HEAD_H - TOP) });
     } else if !is_tall() {
         draw_stage();
     }
@@ -1055,6 +1142,7 @@ extern "C" fn ui_tab_tick(now: screen_t) {
         game::left();
     }
     if now != S_MENU {
+        keep_now();
         MODE.set(Mode::Still);
         stills::free();
         banner::tick(); // he stays while one talks to him

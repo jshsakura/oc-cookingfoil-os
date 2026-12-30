@@ -140,10 +140,12 @@ static bool sounds(const char *ending)
     return false;
 }
 
-/* The hub's apps for this kind of device, or its songs: both are in the one answer. The system itself is in it too,
+/* The hub's games for this kind of device, or its apps, or its songs, as `system` says: all are in the one answer. The system itself is in it too,
  * and none of them: it is got in the settings. */
-static void add_apps(const char *json, bool songs, struct foil_entry *entries, int *count)
+static void add_apps(const char *json, const char *system, struct foil_entry *entries, int *count)
 {
+    const bool songs = !strcmp(system, SONGS), plays = !strcmp(system, PLAYS);
+    const int shelf = app_shelf(system);
     for (const char *g = foil_json_first(foil_json_member(json, "homebrew")); g && *count < STORE_MAX; g = foil_json_next(g)) {
         struct foil_entry e = {0};
         char text[140], hash[70];
@@ -155,6 +157,9 @@ static void add_apps(const char *json, bool songs, struct foil_entry *entries, i
         const bool foil = !strcmp(text, "foil"), song = !strcmp(text, "music");
         const char *ending = foil ? ".foil" : ".wasm";
         if (song != songs || (!foil && !song && strcmp(text, "wasm"))) continue;
+        /* A cartridge is a game; a .foil is an app, on the shelf of what it is for. */
+        foil_json_string(foil_json_member(g, "category"), text, sizeof text);
+        if (!song && (foil ? plays || (shelf >= 0 && shelf != foil_shelf_of(text)) : shelf >= 0)) continue;
         e.item.kind = song ? FOIL_KIND_SONG : FOIL_KIND_HOMEBREW;
         const long long size = foil_json_number(foil_json_member(g, "size"));
         if (size <= 0 || size > (foil ? INT32_MAX : song ? SONG_MAX : APP_MAX)) continue; /* a file here is read with a long; whether it fits is asked when it is fetched */
@@ -359,7 +364,7 @@ static void drop_newer(void)
 
 void forget_lists(void)
 {
-    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, SONGS, "*"};
+    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, PLAYS, "alearn", "apet", "aseek", "amedia", "alife", SONGS, "*"};
     char path[200];
     drop_newer();
     net.look_wanted = false;
@@ -396,6 +401,25 @@ static int only(struct foil_entry *entries, int count, const char *words)
     return left;
 }
 
+/* What each app is for, a file name and its shelf a line: those that are here are put on their shelves by it. */
+static void keep_shelves(const char *json)
+{
+    struct foil_entry *apps = calloc(STORE_MAX, sizeof *apps);
+    char path[200], *text = apps ? malloc(STORE_MAX * (sizeof apps->item.file + 3) + 1) : NULL;
+    size_t n = 0;
+    for (int shelf = 0; text && shelf < FOIL_SHELVES; shelf++) {
+        int count = 0;
+        add_apps(json, APP_SHELVES[shelf], apps, &count);
+        for (int i = 0; i < count; i++) n += (size_t) sprintf(text + n, "%s\t%d\n", apps[i].item.file, shelf);
+    }
+    if (text) {
+        snprintf(path, sizeof path, "%s/config/apps.txt", port_home_dir());
+        foil_write_file(path, text, n);
+    }
+    free(text);
+    free(apps);
+}
+
 /* Asks for every app there is, or every song. One answer is all three of the lists, so all three are kept from it. */
 static int ask_apps(const call_t *c, const char *system, char etag[ETAG_MAX], struct foil_entry *entries, int *count, bool *understood, int lang)
 {
@@ -408,7 +432,8 @@ static int ask_apps(const call_t *c, const char *system, char etag[ETAG_MAX], st
     if (status == 200 && *understood && ours) {
         static int (*const ORDER[])(const void *, const void *) = {by_name, by_likes, by_day};
         char path[200];
-        add_apps(a.text, !strcmp(system, SONGS), entries, count);
+        add_apps(a.text, system, entries, count);
+        keep_shelves(a.text);
         scan_firmware(a.text, false);
         homebrew_path(path, sizeof path);
         foil_write_file(path, a.text, a.length);
@@ -862,6 +887,8 @@ static void open_list(const char *system, const char *query, foil_order_t order)
     const char *words = query ? query : "";
     const bool apps = of_apps(system);
     struct foil_entry *kept = free_now && (apps || !words[0]) ? kept_list(system, order, &head) : NULL;
+    /* That there was nothing is not kept to: what was put in the hub since would stay unseen for as long. */
+    if (kept && !head.count) free(kept), kept = NULL;
     if (kept && words[0]) head.total = head.count = only(kept, head.count, words);
     /* A shelf that is not here waits for the network with nothing changed. */
     if (!kept && order != FOIL_BY_NAME && foil_wifi_state() != FOIL_WIFI_UP) return;

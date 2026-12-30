@@ -75,8 +75,7 @@ pub fn own_pill(row: Obj, words: &CStr, look: Look, action: Action) {
 fn pill_down(look: Look) -> u32 {
     match look {
         Look::Main => accent_down(),
-        Look::Chosen => theme().pill,
-        Look::Plain | Look::Danger => theme().line,
+        Look::Plain | Look::Danger | Look::Chosen => theme().line,
         Look::Raised => theme().paper,
     }
 }
@@ -84,7 +83,8 @@ fn pill_colors(look: Look) -> (u32, u32) {
     let t = theme();
     match look {
         Look::Main => (accent(), INK),
-        Look::Chosen => (t.pill, t.pill_text),
+        // It stands beside the key that does the thing, and is not to be taken for that.
+        Look::Chosen => (mix(t.card, accent(), 34), t.ink),
         Look::Plain => (t.card, t.ink),
         Look::Raised => (t.line, t.ink),
         Look::Danger => (t.card, ALERT),
@@ -155,7 +155,7 @@ pub fn segments(row: Obj, all: impl Iterator<Item = Segment>) -> Obj {
         lv_obj_set_style_radius(group.0, CARD, 0);
     }
     for s in all {
-        let (ground, ink) = if s.is_chosen { (t.pill, t.pill_text) } else { (t.card, t.quiet) };
+        let (ground, ink) = if s.is_chosen { (accent(), INK) } else { (t.card, t.quiet) };
         let wide = unsafe { ui_text_width(word(s.name).as_ptr(), bold(18)) };
         let named = if s.is_chosen { wide + 14 } else { 0 };
         let k = group.plate(0, 0, 60 + named, TALL - 8, ground, KEY_ROUND);
@@ -170,7 +170,7 @@ pub fn segments(row: Obj, all: impl Iterator<Item = Segment>) -> Obj {
         if s.is_chosen {
             k.text(s.name, bold(18), ink).align(LV_ALIGN_LEFT_MID, 54, 0);
         }
-        k.press(if s.is_chosen { t.pill } else { t.line }, s.action);
+        k.press(if s.is_chosen { accent_down() } else { t.line }, s.action);
     }
     group
 }

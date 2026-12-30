@@ -15,6 +15,7 @@
 #include <stdatomic.h>
 #include <unistd.h>
 
+#include "app.h"
 #include "canvas.h"
 #include "engine.h"
 #include "port.h"
@@ -567,6 +568,8 @@ bool foil_app_about(const char *path, foil_about_app_t *out)
             out->api = (int) foil_json_number(foil_json_member(text, "api"));
             foil_json_string(foil_json_member(text, "kind"), word, sizeof word);
             out->widget = !strcmp(word, "widget");
+            foil_json_string(foil_json_member(text, "category"), word, sizeof word);
+            out->shelf = foil_shelf_of(word);
             out->compact = lists(foil_json_member(text, "views"), "compact");
             out->rect = lists(foil_json_member(text, "shapes"), "rect");
             const long long every = foil_json_number(foil_json_member(text, "refresh_sec"));
@@ -645,7 +648,7 @@ static bool begin(app_t *a, const char *path)
     a->why[0] = 0;
     snprintf(a->name, sizeof a->name, "%s", name ? name + 1 : path);
     if (!foil_wasm_up() || !know_natives()) return snprintf(a->why, sizeof a->why, "Out of memory"), false;
-    if (!foil_app_about(path, &about) || !open_pack(a, path)) return snprintf(a->why, sizeof a->why, "The game file could not be read"), false;
+    if (!foil_app_about(path, &about) || !open_pack(a, path)) return snprintf(a->why, sizeof a->why, "The app file could not be read"), false;
     if (about.api > FOIL_API) return snprintf(a->why, sizeof a->why, "This needs a newer system"), false;
 
     char why[128] = "";
@@ -655,7 +658,7 @@ static bool begin(app_t *a, const char *path)
     if (a->module && foil_wasm_imports_only(a->module, MODULE)) a->instance = wasm_runtime_instantiate(a->module, WASM_STACK, 0, why, sizeof why);
     if (a->instance) a->exec = wasm_runtime_create_exec_env(a->instance, WASM_STACK);
     if (!a->exec || !(a->f_update = export(a, "update")) || !(a->f_draw = export(a, "draw"))) {
-        (void) snprintf(a->why, sizeof a->why, "This game cannot run%s%s", why[0] ? ": " : "", why);
+        (void) snprintf(a->why, sizeof a->why, "This app cannot run%s%s", why[0] ? ": " : "", why);
         return false;
     }
     a->f_resized = export(a, "resized");
@@ -719,11 +722,30 @@ static bool store_apart(const app_t *a)
     return false;
 }
 
-static void app_close(void) { settle(), shut(&front), foil_engine_rows = NULL; }
+/* What the program had kept when it was opened, for the one who leaves it without saving. */
+static struct { uint8_t *data; size_t size; bool known; } before;
+
+static void app_close(void)
+{
+    settle(), shut(&front), foil_engine_rows = NULL;
+    foil_big_free(before.data);
+    memset(&before, 0, sizeof before);
+}
+
+/* A pause has written the sitting already, and so has each minute of it. */
+static void app_forget(void)
+{
+    app_t *a = &front;
+    settle();
+    a->kept_dirty = false;
+    if (!before.known || (before.size == a->kept_size && (!before.size || !memcmp(before.data, a->kept, before.size)))) return;
+    if (before.size) foil_write_file(a->kept_path, before.data, before.size);
+    else remove(a->kept_path);
+}
 
 static bool fail(void)
 {
-    if (front.instance && wasm_runtime_get_exception(front.instance)) foil_engine_fail("The game stopped: %s", front.why);
+    if (front.instance && wasm_runtime_get_exception(front.instance)) foil_engine_fail("The app stopped: %s", front.why);
     else foil_engine_fail("%s", front.why);
     return false;
 }
@@ -750,7 +772,10 @@ static bool open_front(const char *path, const char *save)
         memcpy(front.kept, saved, size);
         front.kept_size = (uint32_t) size;
     }
-    foil_big_free(saved);
+    /* A file that is there and could not be read is not taken for an empty one. */
+    before.known = saved || access(front.kept_path, F_OK) != 0;
+    before.data = saved;
+    before.size = saved ? size : 0;
     if (begin(&front, path)) return bring_in(&front), true;
     fail();
     app_close();
@@ -808,8 +833,8 @@ static bool app_changed(void) { return front.drew; }
 static bool app_resume(void) { return false; }
 
 #define ENGINE \
-    .id = "app", .label = "Homebrew", .extensions = "foil", .frame_us = 33333, .uses_touch = true, .frame = app_frame, .changed = app_changed, \
-    .store = app_store, .resume = app_resume, .close = app_close
+    .id = "app", .label = "App", .extensions = "foil", .frame_us = 33333, .uses_touch = true, .frame = app_frame, .changed = app_changed, \
+    .store = app_store, .resume = app_resume, .forget = app_forget, .close = app_close
 const foil_engine_t foil_engine_app = {ENGINE, .width = SIDE, .height = SIDE, .open = app_open};
 
 /* The same over a whole glass with corners, whatever way that stands. */

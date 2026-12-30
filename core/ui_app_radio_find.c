@@ -114,9 +114,9 @@ static void kinds(lv_obj_t *list)
     lv_obj_set_style_bg_opa(band, LV_OPA_TRANSP, 0);
     for (int i = 0; i < FOIL_FIND_PICKS; i++) {
         const bool lit = i == v.kind;
-        lv_obj_t *chip = ui_chip(band, foil_radio_find_pick_name(i), lit ? ui.T->pill : ui.T->card, lit ? ui.T->pill_text : ui.T->ink);
+        lv_obj_t *chip = ui_chip(band, foil_radio_find_pick_name(i), lit ? BUTTER : ui.T->card, lit ? INK : ui.T->ink);
         lv_obj_set_style_pad_ver(chip, P(9), 0);
-        ui_press(chip, lit ? ui.T->pill : ui.T->line, ACT(A_TOOL, F_KIND + i));
+        ui_press(chip, lit ? BUTTER_DOWN : ui.T->line, ACT(A_TOOL, F_KIND + i));
     }
 }
 
@@ -213,7 +213,8 @@ void ui_radio_find_key(int key)
         return ui_go(S_KEYS);
     }
     if (key == F_ADDRESS) {
-        ui_keys_begin("Listen to an address", "", address);
+        ui_keys_begin_long("Listen to an address", "", address); /* that of a stream is longer than a line */
+        ui_keys_english();
         return ui_go(S_KEYS);
     }
     if (key == F_VIEW) {

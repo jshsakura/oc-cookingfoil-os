@@ -27,8 +27,13 @@ pub struct Game {
     pub at: &'static foil_game_t,
 }
 
+/// The games. The apps the store brought stand behind them in the list and are the apps' page's (apps.rs).
 pub fn count() -> i32 {
-    unsafe { foil_game_count }
+    unsafe { foil_game_count - foil_tool_count }
+}
+/// Everything that is here to be started, the games and behind them the apps: what is asked for by its place or its file.
+pub fn every() -> impl Iterator<Item = Game> + Clone {
+    (0..unsafe { foil_game_count }).map(|index| Game { index, at: unsafe { &*(&raw const foil_games).cast::<foil_game_t>().add(index as usize) } })
 }
 /// The library changes only on the thread that runs LVGL.
 pub fn all() -> impl Iterator<Item = Game> + Clone {
@@ -62,7 +67,8 @@ impl Game {
 
 /// The one to go on with: played last, else the first there is.
 pub fn last() -> Option<Game> {
-    all().find(Game::was_last).or_else(|| all().next())
+    // An app that was the last thing open is still what goes on from here, though it is no game.
+    every().find(Game::was_last).or_else(|| all().next())
 }
 
 /// Which system is looked at, by its place in the store's list; 0 is all of them.
@@ -105,7 +111,7 @@ extern "C" fn ui_tab_games() {
         lv_obj_update_layout(turn.0);
         lv_obj_get_width(turn.0)
     };
-    let everything = Segment { image: fixed!(foil_icon_games), name: c"My games", is_chosen: system == 0, is_picture: false, action: Do::GameSystem.action(0) };
+    let everything = Segment { image: fixed!(foil_icon_games), name: c"All", is_chosen: system == 0, is_picture: false, action: Do::GameSystem.action(0) };
     let others = SYSTEMS.iter().enumerate().skip(GAMES).filter(|&(at, _)| has(at)).map(|(at, s)| Segment {
         image: s.image,
         name: s.name,
@@ -126,5 +132,5 @@ extern "C" fn ui_tab_games() {
 
 /// Is it the one that waits behind the menu?
 pub fn waits(at: i32) -> bool {
-    unsafe { foil_play_state() == FOIL_PLAY_PAUSED && all().nth(at as usize).is_some_and(|g| g.was_last()) }
+    unsafe { foil_play_state() == FOIL_PLAY_PAUSED && every().nth(at as usize).is_some_and(|g| g.was_last()) }
 }

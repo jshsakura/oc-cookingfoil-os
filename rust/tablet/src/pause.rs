@@ -30,17 +30,16 @@ fn key((x, y, w, h): (i32, i32, i32, i32), icon: Fixed, words: &CStr, is_main: b
 
 /// # Safety
 /// `picture` and `colors` are C strings that live while this is drawn, or null where the game has no such thing.
-/// A program keeps what it wants as it goes, so there is no sitting to throw away.
 #[no_mangle]
-unsafe extern "C" fn ui_tab_pause(picture: *const c_char, colors: *const c_char, next_color: i32, is_program: bool) {
+unsafe extern "C" fn ui_tab_pause(picture: *const c_char, colors: *const c_char, next_color: i32) {
     page_stage();
-    let Some(g) = games::all().find(Game::was_last) else { return ui_go(S_HOME) };
+    let Some(g) = games::every().find(Game::was_last) else { return ui_go(S_HOME) };
     let (t, root, page, tall) = (theme(), Obj::root(), stage(), is_tall());
     let (wide, high) = (page.page_w - 2 * EDGE, page.page_h - 2 * TOP);
 
     // Where it stopped. A tap anywhere on it goes on.
     let (w, h) = if tall { (wide, high * 46 / 100) } else { (wide - GAP - SIDE, high) };
-    let card = root.plate(EDGE, TOP, w, h, 0x0b0b0e, CARD).press(0x0b0b0e, go(S_PLAY));
+    let card = root.plate(EDGE, TOP, w, h, t.card, CARD).press(t.card, go(S_PLAY));
     let (mut pw, mut ph) = (0, 0);
     let seen = foil_play_picture(&mut pw, &mut ph);
     if let (false, Some((_, px))) = (seen.is_null(), sheet(card, w, h)) {
@@ -75,9 +74,6 @@ unsafe extern "C" fn ui_tab_pause(picture: *const c_char, colors: *const c_char,
 
     key((x, foot - keys, w, MAIN), fixed!(foil_icon_play), c"Keep playing", true, go(S_PLAY));
     let y = foot - LEAVE;
-    if is_program {
-        return key((x, y, w, LEAVE), fixed!(foil_icon_leave), c"Save and finish", false, act(A_QUIT, 0));
-    }
     let half = (w - GAP) / 2;
     key((x, y, half, LEAVE), fixed!(foil_icon_leave), c"Save and quit", false, act(A_QUIT, 0));
     key((x + half + GAP, y, half, LEAVE), fixed!(foil_icon_stop), c"Quit unsaved", false, act(A_QUIT, 1));

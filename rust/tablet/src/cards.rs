@@ -72,7 +72,7 @@ fn leaf(n: i32) -> Option<Game> {
     games::all().filter(|g| g.index != first.index).nth(n as usize - 1)
 }
 fn count() -> i32 {
-    games::count().min(LEAVES)
+    (games::count() + games::last().is_some_and(|g| g.at.tool) as i32).min(LEAVES)
 }
 
 /// The painted leaf `n`, painted now if it is not yet.
@@ -253,7 +253,8 @@ pub fn reel(b: Obj, w: i32, h: i32) -> Action {
     }
     if !is_editing() {
         let says = if leaf(0).is_some_and(|g| g.was_last()) { c"Continue playing" } else { c"My games" };
-        b.text(says, bold(18), WHITE).pos(foot, foot - 6);
+        // A cover may be as light as the words.
+        Obj(unsafe { ui_chip(b.0, word(says).as_ptr(), theme().card, theme().ink) }).pos(foot - 6, foot - 6);
     }
     let k = b.plate(w - key - foot + 4, h - key - foot + 4, key, key, accent(), PILL);
     k.icon(fixed!(foil_icon_play), INK).align(LV_ALIGN_CENTER, 2, 0);

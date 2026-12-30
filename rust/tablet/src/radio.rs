@@ -746,8 +746,8 @@ fn draw_list((x, y, w, h): (i32, i32, i32, i32), n: &foil_radio_now_t) {
     let pitch = (w - 2 * IN + 6) / count;
     for i in 0..count {
         let is_chosen = i == shelf;
-        let (ground, ink) = if is_chosen { (t.pill, t.pill_text) } else { (t.line, t.ink) };
-        let k = card.plate(IN + i * pitch, HEAD, pitch - 6, CHIP, ground, KEY_ROUND).press(if is_chosen { t.pill } else { t.quiet }, Key::Shelf.act(i));
+        let (ground, ink) = if is_chosen { (accent(), INK) } else { (t.line, t.ink) };
+        let k = card.plate(IN + i * pitch, HEAD, pitch - 6, CHIP, ground, KEY_ROUND).press(if is_chosen { accent_down() } else { t.quiet }, Key::Shelf.act(i));
         match i {
             0 => k.text(c"All", plain(), ink).center(),
             STARRED => k.icon(fixed!(foil_icon_star), ink).center(),

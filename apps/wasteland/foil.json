@@ -1,6 +1,7 @@
 {
   "api": 2,
   "id": "wasteland",
+  "category": "explore",
   "version": "1.1.0",
   "name": {
     "ko": "황무지 레이더",

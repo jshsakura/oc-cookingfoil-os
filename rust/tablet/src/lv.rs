@@ -122,6 +122,13 @@ pub fn plain() -> *const c_void {
 pub fn shade(color: u32, keep: i32) -> u32 {
     unsafe { c::ui_shade(color, keep) }
 }
+/// So many parts in a hundred of `over` on `color`.
+pub fn mix(color: u32, over: u32, part: u32) -> u32 {
+    [16, 8, 0].iter().fold(0, |all, at| {
+        let of = |c: u32| c >> at & 255;
+        all | ((of(color) * (100 - part) + of(over) * part) / 100) << at
+    })
+}
 pub fn moment() -> c::ui_moment_t {
     let mut m = c::ui_moment_t { set: false, month: 0, day: 0, weekday: 0, hour: 0, minute: 0 };
     unsafe { c::ui_moment(&mut m) };

@@ -86,7 +86,7 @@ pub fn draw(d: &Dash, (x, y, w, h): (i32, i32, i32, i32)) {
     let t = theme();
     let named = [
         (fixed!(foil_icon_star), c"Picks"), (fixed!(foil_icon_clock), c"Clocks"), (fixed!(foil_icon_sky), c"Facts"),
-        (fixed!(foil_icon_games), c"Games"), (fixed!(foil_icon_bolt), c"Device"), (fixed!(foil_icon_dice), c"Fun"),
+        (fixed!(foil_icon_games), c"Games"), (fixed!(foil_icon_bolt), c"Device"), (fixed!(foil_icon_dice), c"Extras"),
     ];
     let shelf = SHELF.get();
     parts::strip(x, y, w, named.into_iter().enumerate().map(|(i, (image, name))| {

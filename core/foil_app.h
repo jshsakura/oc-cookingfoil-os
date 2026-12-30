@@ -28,6 +28,7 @@ typedef struct {
 typedef struct {
     int api;
     bool widget;        /* "kind" */
+    int shelf;          /* "category": foil_shelf_t */
     bool compact, rect; /* it has a picture for a card; it takes a glass with corners */
     int refresh_sec;    /* 0: it did not say */
     char name[2][72];   /* Korean, English */

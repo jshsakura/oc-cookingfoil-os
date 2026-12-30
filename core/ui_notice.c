@@ -98,11 +98,13 @@ static void come(void)
     memmove(queue, queue + 1, (size_t) --waiting * sizeof *queue);
     shown.leaving = false;
     shown.since = lv_tick_get();
-    /* On the glass the other way round from everything under it, so it is never taken for a part of the page. */
-    const uint32_t ground = ui.T->ink, ink = ui.T->paper;
+    const uint32_t ground = ui.T->card, ink = ui.T->ink;
     lv_obj_t *card = shown.card = ui_box(lv_layer_top(), 0, 0, 312, 86, ground, R_CARD);
     lv_obj_set_pos(card, (lv_display_get_horizontal_resolution(NULL) - P(312)) / 2, ui.y + P(56));
-    ui_press(card, ui_shade(ground, 85), shown.is.action);
+    /* The rim keeps it from being taken for a card of the page under it. */
+    lv_obj_set_style_border_width(card, 2, 0);
+    lv_obj_set_style_border_color(card, C(BUTTER), 0);
+    ui_press(card, ui.T->line, shown.is.action);
     lv_obj_add_event_cb(card, pressed, LV_EVENT_CLICKED, NULL);
     lv_obj_remove_flag(card, LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(card, pushed, LV_EVENT_GESTURE, NULL);

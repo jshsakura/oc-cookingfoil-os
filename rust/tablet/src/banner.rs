@@ -111,23 +111,41 @@ pub fn stamp() -> u32 {
     ((can_ask() as usize) << 16 | greets() << 8 | tells()) as u32
 }
 
-fn part(on: Obj, which: u32, x: i32, y: i32) -> Obj {
+/// Drawn `side` high instead of SIDE.
+fn part(on: Obj, which: u32, x: i32, y: i32, side: i32) -> Obj {
     let (d, at) = unsafe { (foil_banner(which as i32), &*(&raw const foil_banner_parts).cast::<foil_part_t>().add(which as usize)) };
     if d.is_null() {
         return Obj::NONE;
     }
-    on.picture(Fixed(d)).pos(x + at.x as i32, y + at.y as i32)
+    let o = on.picture(Fixed(d));
+    // It is drawn smaller about its own middle.
+    let to = |at: i32, size: i32| (2 * at + size) * side / (2 * SIDE) - size / 2;
+    let (w, h) = unsafe { (lv_image_get_src_width(o.0), lv_image_get_src_height(o.0)) };
+    if side != SIDE {
+        o.scale(SCALE_ONE * side as u32 / SIDE as u32);
+    }
+    o.pos(x + to(at.x as i32, w), y + to(at.y as i32, h))
 }
 
+/// How wide his handwriting may become, and the least it can still be read at.
+const HAND: i32 = 396;
+const HAND_LEAST: i32 = 280;
 /// What he says, at (x, y) and as wide as `room`. How far down it reaches.
 fn says(b: Obj, which: usize, is_greeting: bool, (x, y): (i32, i32), room: i32) -> i32 {
     let (all, from) = if is_greeting { (&GREETS[..], BANNER_GREET) } else { (&LINES[..], BANNER_LINE) };
     let words = all[which];
     let is_korean = word(words).as_ptr() != words.as_ptr(); // the pictures of the words are Korean
-    let d = if is_korean && room >= 390 { unsafe { foil_banner(from as i32 + which as i32) } } else { core::ptr::null() };
+    let d = if is_korean && room >= HAND_LEAST { unsafe { foil_banner(from as i32 + which as i32) } } else { core::ptr::null() };
     if !d.is_null() {
-        let o = b.icon(Fixed(d), theme().ink).pos(x, y);
-        return y + unsafe { lv_image_get_src_height(o.0) };
+        let o = b.icon(Fixed(d), theme().ink);
+        let (w, h) = unsafe { (lv_image_get_src_width(o.0), lv_image_get_src_height(o.0)) };
+        // Smaller on a narrow card, about its own middle.
+        let to = |size: i32| size * room.min(HAND) / HAND;
+        if room < HAND {
+            o.scale(SCALE_ONE * room as u32 / HAND as u32);
+        }
+        o.pos(x + (to(w) - w) / 2, y + (to(h) - h) / 2);
+        return y + to(h);
     }
     let size = if !is_greeting { 20 } else if room >= 390 { 32 } else if room >= 200 { 24 } else { 20 };
     let line = unsafe { lv_font_get_line_height(bold(size)) };
@@ -154,10 +172,10 @@ fn draw_ask(b: Obj, w: i32, h: i32, him: i32) {
     let wide = if w >= 300 { (w / 2 + 12).max(204) } else { w - 12 };
     let (x, y) = (if w >= 300 { 10 } else { 6 }, h - 8 - BUBBLE_H);
     let tip = him.clamp(x + 28, x + wide - 28);
-    unsafe { ui_tail(b.0, tip - 11, y - 11, 22, 13, t.ink) };
-    let bubble = b.plate(x, y, wide, BUBBLE_H, t.ink, 18);
-    if is_editing() { bubble.unflag(LV_OBJ_FLAG_CLICKABLE) } else { holds(bubble.press(t.quiet, Do::Ask.action(0))); bubble };
-    bubble.text(c"Ask the AI", plain(), t.paper).align(LV_ALIGN_LEFT_MID, 14, 0);
+    unsafe { ui_tail(b.0, tip - 11, y - 11, 22, 13, t.card) };
+    let bubble = b.plate(x, y, wide, BUBBLE_H, t.card, 18);
+    if is_editing() { bubble.unflag(LV_OBJ_FLAG_CLICKABLE) } else { holds(bubble.press(t.line, Do::Ask.action(0))); bubble };
+    bubble.text(c"Ask the AI", plain(), t.ink).align(LV_ALIGN_LEFT_MID, 14, 0);
     mic(bubble, 3);
 }
 
@@ -169,6 +187,19 @@ fn mic(b: Obj, inset: i32) {
     k.align(LV_ALIGN_RIGHT_MID, -inset, 0).icon_small(fixed!(foil_icon_mic), INK, 19, 0);
 }
 
+/// Him, behind all that is said, with the eyes and the mouth that come and go.
+fn stand(b: Obj, now: &mut Banner, x: i32, y: i32, side: i32) {
+    let him = part(b, BANNER_MONI, x, y, side);
+    now.shut = part(b, BANNER_SHUT, x, y, side);
+    now.talk = part(b, BANNER_TALK, x, y, side);
+    for (i, o) in [him, now.shut, now.talk].into_iter().enumerate().filter(|(_, o)| !o.is_none()) {
+        unsafe { lv_obj_move_to_index(o.0, i as i32) };
+        if i > 0 {
+            o.flag(LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
 pub fn fill(b: Obj, w: i32, h: i32) -> Action {
     b.ground(theme().line);
     let was = BANNER.get();
@@ -176,14 +207,7 @@ pub fn fill(b: Obj, w: i32, h: i32) -> Action {
     let mut him_at = w / 2;
     if h >= 560 && w >= 400 {
         let (x, y) = ((w - SIDE) / 2, h - SIDE + 14);
-        part(b, BANNER_MONI, x, y);
-        now.shut = part(b, BANNER_SHUT, x, y);
-        now.talk = part(b, BANNER_TALK, x, y);
-        for o in [now.shut, now.talk] {
-            if !o.is_none() {
-                o.flag(LV_OBJ_FLAG_HIDDEN);
-            }
-        }
+        stand(b, &mut now, x, y, SIDE);
         let y = says(b, greets(), true, (24, 24), w - 48);
         now.rest = y + 12;
         now.line = b.plate(24, now.rest, w - 48, 90, 0, 0).opacity(0).unflag(LV_OBJ_FLAG_CLICKABLE);
@@ -206,14 +230,10 @@ pub fn fill(b: Obj, w: i32, h: i32) -> Action {
             }
         }
         let side = if is_beside { h * 21 / 20 } else { (h - foot + 8).min(w * 11 / 10) }.min(SIDE);
-        let him = b.picture(Fixed(unsafe { foil_banner(BANNER_MONI as i32) }));
-        him.scale(SCALE_ONE * side as u32 / SIDE as u32);
-        let over = (SIDE - side) / 2;
         if is_beside {
             him_at = w - side / 2;
         }
-        him.pos(him_at - side / 2 - over, h - side + 8 - over);
-        unsafe { lv_obj_move_to_index(him.0, 0) };
+        stand(b, &mut now, him_at - side / 2, h - side + 8, side);
     }
     BANNER.set(now);
     rise(&now);

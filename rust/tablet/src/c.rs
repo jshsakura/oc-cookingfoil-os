@@ -663,6 +663,8 @@ pub struct foil_game_t {
     pub system: [core::ffi::c_char; 8usize],
     pub size: u32,
     pub card: bool,
+    pub tool: bool,
+    pub shelf: u8,
 }
 pub const FOIL_LOOK: _bindgen_ty_17 = 10;
 pub type _bindgen_ty_17 = core::ffi::c_uint;
@@ -1395,6 +1397,7 @@ unsafe extern "C" {
     pub fn foil_settings_save();
     pub static mut foil_games: [foil_game_t; 96usize];
     pub static mut foil_game_count: core::ffi::c_int;
+    pub static mut foil_tool_count: core::ffi::c_int;
     pub fn foil_game_has_save(game: *const foil_game_t) -> bool;
     pub fn foil_play_state() -> foil_play_state_t;
     pub fn foil_play_picture(w: *mut core::ffi::c_int, h: *mut core::ffi::c_int) -> *const u16;
@@ -1485,6 +1488,11 @@ unsafe extern "C" {
     pub static foil_sys_nes: lv_image_dsc_t;
     pub static foil_sys_w4: lv_image_dsc_t;
     pub static foil_sys_music: lv_image_dsc_t;
+    pub static foil_sys_pet: lv_image_dsc_t;
+    pub static foil_sys_explore: lv_image_dsc_t;
+    pub static foil_sys_media: lv_image_dsc_t;
+    pub static foil_sys_life: lv_image_dsc_t;
+    pub static foil_sys_learn: lv_image_dsc_t;
     pub static foil_sys_gba: lv_image_dsc_t;
     pub static foil_sys_snes: lv_image_dsc_t;
     pub static foil_sys_sms: lv_image_dsc_t;
@@ -1730,6 +1738,8 @@ unsafe extern "C" {
     pub fn ui_chat_open() -> bool;
     pub fn ui_chat_begin();
     pub fn ui_chat_speak();
+    pub fn ui_detail_tool() -> bool;
+    pub fn ui_played_tool() -> bool;
     pub static ui_app_calc: ui_app_t;
     pub static ui_app_watch: ui_app_t;
     pub static ui_app_timer: ui_app_t;

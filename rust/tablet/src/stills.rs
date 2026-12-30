@@ -43,7 +43,7 @@ pub fn of(kind: Kind, (w, h): (i32, i32), to: (i32, i32)) -> Option<Still> {
         return None;
     }
     let (all, n) = ((w * h) as usize, (to.0 * to.1) as usize);
-    let px = unsafe { foil_big_alloc(3 * n) }.cast::<u16>();
+    let px = unsafe { foil_big_alloc(3 * n + 2) }.cast::<u16>();
     let mut color = 0;
     if !px.is_null() {
         unsafe {
@@ -61,6 +61,10 @@ pub fn of(kind: Kind, (w, h): (i32, i32), to: (i32, i32)) -> Option<Still> {
     *free
 }
 impl Still {
+    /// Its colours, and how solid they are.
+    pub fn dots(&self) -> &'static [u16] {
+        unsafe { core::slice::from_raw_parts(self.px, (3 * self.size.0 * self.size.1) as usize / 2 + 1) }
+    }
     pub fn on(&self, b: Obj) -> Obj {
         Obj(unsafe { ui_still(b.0, self.px, self.size.0, self.size.1) })
     }

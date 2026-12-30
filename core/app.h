@@ -4,9 +4,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <string.h>
+
 #include "engine.h"
 
-#define FOIL_VERSION "0.2.62" /* every release moves the last number by one; the others move only when the owner says so */
+#define FOIL_VERSION "0.2.63" /* every release moves the last number by one; the others move only when the owner says so */
 /* What a person is shown: a build of one's own also says when it was made, or two of them look the same. */
 #ifdef FOIL_BUILD
 #define FOIL_VERSION_WORDS FOIL_VERSION " (" FOIL_BUILD ")"
@@ -22,12 +24,30 @@
 #define FOIL_LOCKS 25
 enum { FOIL_MENU = 5, FOIL_APPS = 10 }; /* the places on the round menu and on the ring of the apps */
 
+/* What an app is for: "category" in the hub's list and in app.json. A word from before there were these five (play, tool)
+ * is on none of them, and then the app is only called an app. */
+typedef enum { FOIL_SHELF_LEARN, FOIL_SHELF_PET, FOIL_SHELF_EXPLORE, FOIL_SHELF_MEDIA, FOIL_SHELF_LIFE, FOIL_SHELVES } foil_shelf_t;
+static inline int foil_shelf_of(const char *word)
+{
+    static const char *const WORDS[FOIL_SHELVES] = {"learn", "pet", "explore", "media", "life"};
+    int i = 0;
+    while (i < FOIL_SHELVES && strcmp(word, WORDS[i])) i++;
+    return i;
+}
+static inline const char *foil_shelf_name(int shelf)
+{
+    static const char *const NAMES[FOIL_SHELVES + 1] = {"Education", "Pets", "Explore", "Media", "Daily life", "App"};
+    return NAMES[shelf >= 0 && shelf < FOIL_SHELVES ? shelf : FOIL_SHELVES];
+}
+
 typedef struct {
     char name[72];   /* shown to the person */
     char file[112];  /* inside <data>/games */
     char system[8];  /* engine id */
     uint32_t size;
     bool card;       /* on the memory card */
+    bool tool;       /* an app, which is every .foil: it stands with the apps and not with the games */
+    uint8_t shelf;   /* of an app: foil_shelf_t, as the hub says of it or it says itself */
 } foil_game_t;
 
 enum { FOIL_LOOK = 10 };
@@ -75,6 +95,9 @@ extern foil_game_t foil_games[FOIL_MAX_GAMES];
 extern int foil_game_count;
 /* Another number each time the list was read. */
 extern int foil_library_turn;
+/* The apps among foil_games are its last ones, so the games are the first foil_game_count - foil_tool_count. */
+extern int foil_tool_count;
+static inline int foil_plays(void) { return foil_game_count - foil_tool_count; }
 void foil_library_scan(void);
 /* What was fetched along with it goes too; its saves only when asked. */
 bool foil_library_remove(int index, bool saves);

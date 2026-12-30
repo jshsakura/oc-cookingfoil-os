@@ -558,8 +558,8 @@ fn draw_tabs(room: i32, rooms: i32, wide: i32) {
     for r in 0..rooms {
         let name = room_name(r).as_ptr();
         let w = (unsafe { ui_text_width(name, bold(20)) } + 48).max(76);
-        let (ground, ink) = if r == room { (t.pill, t.pill_text) } else { (t.card, t.quiet) };
-        let k = strip.plate(x, 0, w, TABS, ground, PILL).press(if r == room { t.pill } else { t.line }, key(K_ROOM + r));
+        let (ground, ink) = if r == room { (accent(), INK) } else { (t.card, t.quiet) };
+        let k = strip.plate(x, 0, w, TABS, ground, PILL).press(if r == room { accent_down() } else { t.line }, key(K_ROOM + r));
         k.own_text(name, bold(20), ink).center();
         if r == room {
             middle = x + w / 2;

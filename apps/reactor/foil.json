@@ -1,6 +1,7 @@
 {
   "api": 2,
   "id": "reactor",
+  "category": "life",
   "version": "1.1.0",
   "name": {
     "ko": "빛의 원자로",

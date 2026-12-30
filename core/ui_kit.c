@@ -376,7 +376,7 @@ uint32_t ui_tile_color(const char *name)
 #ifdef FOIL_TABLET
     /* A colour, not a shade of paper. */
     static const uint32_t SLEEVES[7] = {0xb9c8f0, 0xffc23d, 0x9fd3c7, 0xf4b6c2, 0xcdbdf2, 0xd6e9a8, 0xf6c9a0};
-    if (ui_wide()) return SLEEVES[h % 7];
+    if (ui_wide()) return (ui.T->paper >> 8 & 255) < 128 ? ui_shade(SLEEVES[h % 7], 72) : SLEEVES[h % 7];
 #endif
     return TILES[h % 4];
 }
@@ -570,7 +570,7 @@ static void ring_on(int i, bool on)
         lv_obj_t *a = ring_arc(0, 0, size, size < 28 ? 3 : 4);
         lv_obj_set_parent(a, tile);
         lv_obj_center(a);
-        lv_obj_set_style_arc_color(a, C(ui.T->pill), LV_PART_MAIN);
+        lv_obj_set_style_arc_color(a, C(ui.T->quiet), LV_PART_MAIN);
         go_round(a);
         late[i].ring = a;
         late[i].color = lv_obj_get_style_bg_color(tile, 0);
@@ -1160,6 +1160,7 @@ const char *ui_system_words(const foil_game_t *game)
     const foil_engine_t *engine = foil_engine_for(game->file);
     const char *dot = strrchr(game->file, '.');
     if (!strcmp(game->system, "music")) return "Music";
+    if (game->tool) return foil_shelf_name(game->shelf);
     if (dot && !strcasecmp(dot, ".bin")) return "Firmware";
     if (strcmp(game->system, "gb") != 0) return engine ? engine->label : "Homebrew";
     return dot && (dot[3] == 'c' || dot[3] == 'C') ? "Game Boy Color" : "Game Boy";
