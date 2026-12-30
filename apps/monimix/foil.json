@@ -1,7 +1,7 @@
 {
  "api": 2,
  "id": "monimix",
- "version": "0.2.2",
+ "version": "0.2.3",
  "name": {
   "ko": "글자 합체 연구소",
   "en": "Letter Mixing Lab"
@@ -245,6 +245,7 @@
   }
  },
  "pieces": {
+  "icon": "icon.webp",
   "hello": "voice/hello.wav",
   "choose": "voice/choose.wav",
   "merge": "voice/merge.wav",

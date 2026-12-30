@@ -1,7 +1,7 @@
 {
  "api": 2,
  "id": "sabashop",
- "version": "0.2.4",
+ "version": "0.2.5",
  "name": {
   "ko": "사바의 간식 가게",
   "en": "Saba's Snack Shop"
@@ -309,6 +309,7 @@
   }
  },
  "pieces": {
+  "icon": "icon.webp",
   "hello": "voice/hello.wav",
   "open": "voice/open.wav",
   "serve": "voice/serve.wav",

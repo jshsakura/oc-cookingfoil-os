@@ -1,7 +1,7 @@
 {
  "api": 2,
  "id": "monipath",
- "version": "0.5.2",
+ "version": "0.5.3",
  "name": {
   "ko": "모니의 글자 길",
   "en": "Moni's Letter Road"
@@ -318,6 +318,7 @@
   }
  },
  "pieces": {
+  "icon": "icon.webp",
   "again": "voice/again.wav",
   "c1": "voice/c1.wav",
   "c2": "voice/c2.wav",
