@@ -90,7 +90,7 @@ pub fn press(b: Obj, w: i32, h: i32) -> Action {
 pub fn recent(b: Obj, w: i32, h: i32) -> Action {
     const TALL: i32 = 56;
     let t = theme();
-    let n = ((h - 16) / TALL).min(games::count());
+    let n = ((h - 16) / TALL).min(games::count() + games::last().is_some_and(|g| g.at.tool) as i32);
     if n == 0 {
         return widgets::opener(b, w, h, Kind::Games);
     }

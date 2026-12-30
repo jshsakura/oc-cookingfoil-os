@@ -283,9 +283,7 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
     fill_from_list(about, it);
     let own: Option<Game> = games::every().find(|own| is_same(&own.at.file, &g.file));
     let is_saved = own.is_some_and(|own| own.has_save());
-    // What is here knows whether it is an app; the list of the store does not say.
-    let is_tool = own.is_some_and(|own| own.at.tool);
-    let g = foil_game_t { tool: is_tool, ..g };
+    let is_tool = g.tool;
     unsafe {
         if !foil_art_has(g.file.as_ptr()) {
             foil_art_want(g.file.as_ptr(), it.id.as_ptr());

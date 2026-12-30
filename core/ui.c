@@ -591,13 +591,15 @@ static void home(void)
         ui_button(128, 300, 210, 60, "Open store", ACT(A_GO, S_STORE));
         return;
     }
-    if (picked >= foil_plays()) picked = foil_plays() - 1;
-    const foil_game_t *g = &foil_games[picked];
+    /* An app that waits is still the one picked: the shelf shows the last game without letting go of it. */
+    if (picked >= foil_plays() && foil_play_state() == FOIL_PLAY_IDLE) picked = foil_plays() - 1;
+    const int at = LV_MIN(picked, foil_plays() - 1);
+    const foil_game_t *g = &foil_games[at];
     /* The cover is the way in, as it is on the game's own page; what else there is to know sits behind the link. */
-    ui_shelf(foil_plays(), picked, library_game, &foil_icon_play, BUTTER, ACT(A_PLAY, picked));
+    ui_shelf(foil_plays(), at, library_game, &foil_icon_play, BUTTER, ACT(A_PLAY, at));
     ui_glide(game_chips(g, 346, false));
     ui_lead(&foil_icon_info);
-    ui_link(392, "Info", ACT(A_DETAIL, picked));
+    ui_link(392, "Info", ACT(A_DETAIL, at));
     slide = 0;
 }
 

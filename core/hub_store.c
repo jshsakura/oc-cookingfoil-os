@@ -144,7 +144,8 @@ static bool sounds(const char *ending)
  * and none of them: it is got in the settings. */
 static void add_apps(const char *json, const char *system, struct foil_entry *entries, int *count)
 {
-    const bool songs = !strcmp(system, SONGS), tools = !strcmp(system, TOOLS), plays = !strcmp(system, PLAYS);
+    const bool songs = !strcmp(system, SONGS), plays = !strcmp(system, PLAYS);
+    const int shelf = app_shelf(system);
     for (const char *g = foil_json_first(foil_json_member(json, "homebrew")); g && *count < STORE_MAX; g = foil_json_next(g)) {
         struct foil_entry e = {0};
         char text[140], hash[70];
@@ -156,9 +157,9 @@ static void add_apps(const char *json, const char *system, struct foil_entry *en
         const bool foil = !strcmp(text, "foil"), song = !strcmp(text, "music");
         const char *ending = foil ? ".foil" : ".wasm";
         if (song != songs || (!foil && !song && strcmp(text, "wasm"))) continue;
-        /* One that says nothing is a game. */
+        /* A cartridge is a game; a .foil is an app, on the shelf of what it is for. */
         foil_json_string(foil_json_member(g, "category"), text, sizeof text);
-        if (!strcmp(text, "app") ? plays : tools) continue;
+        if (!song && (foil ? plays || (shelf >= 0 && shelf != foil_shelf_of(text)) : shelf >= 0)) continue;
         e.item.kind = song ? FOIL_KIND_SONG : FOIL_KIND_HOMEBREW;
         const long long size = foil_json_number(foil_json_member(g, "size"));
         if (size <= 0 || size > (foil ? INT32_MAX : song ? SONG_MAX : APP_MAX)) continue; /* a file here is read with a long; whether it fits is asked when it is fetched */
@@ -363,7 +364,7 @@ static void drop_newer(void)
 
 void forget_lists(void)
 {
-    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, PLAYS, TOOLS, SONGS, "*"};
+    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, PLAYS, "aplay", "alearn", "atool", SONGS, "*"};
     char path[200];
     drop_newer();
     net.look_wanted = false;
@@ -400,21 +401,23 @@ static int only(struct foil_entry *entries, int count, const char *words)
     return left;
 }
 
-/* Which of the homebrew are apps and no games, a file name a line: the games that are here are told apart by it. */
-static void keep_tools(const char *json)
+/* What each app is for, a file name and its shelf a line: those that are here are put on their shelves by it. */
+static void keep_shelves(const char *json)
 {
-    struct foil_entry *tools = calloc(STORE_MAX, sizeof *tools);
-    char path[200], *text = tools ? malloc(STORE_MAX * (sizeof tools->item.file + 1) + 1) : NULL;
-    int count = 0;
+    struct foil_entry *apps = calloc(STORE_MAX, sizeof *apps);
+    char path[200], *text = apps ? malloc(STORE_MAX * (sizeof apps->item.file + 3) + 1) : NULL;
     size_t n = 0;
+    for (int shelf = 0; text && shelf < FOIL_SHELVES; shelf++) {
+        int count = 0;
+        add_apps(json, APP_SHELVES[shelf], apps, &count);
+        for (int i = 0; i < count; i++) n += (size_t) sprintf(text + n, "%s\t%d\n", apps[i].item.file, shelf);
+    }
     if (text) {
-        add_apps(json, TOOLS, tools, &count);
-        for (int i = 0; i < count; i++) n += (size_t) sprintf(text + n, "%s\n", tools[i].item.file);
-        snprintf(path, sizeof path, "%s/config/tools.txt", port_home_dir());
+        snprintf(path, sizeof path, "%s/config/apps.txt", port_home_dir());
         foil_write_file(path, text, n);
     }
     free(text);
-    free(tools);
+    free(apps);
 }
 
 /* Asks for every app there is, or every song. One answer is all three of the lists, so all three are kept from it. */
@@ -430,7 +433,7 @@ static int ask_apps(const call_t *c, const char *system, char etag[ETAG_MAX], st
         static int (*const ORDER[])(const void *, const void *) = {by_name, by_likes, by_day};
         char path[200];
         add_apps(a.text, system, entries, count);
-        keep_tools(a.text);
+        keep_shelves(a.text);
         scan_firmware(a.text, false);
         homebrew_path(path, sizeof path);
         foil_write_file(path, a.text, a.length);

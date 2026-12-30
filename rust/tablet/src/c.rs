@@ -664,6 +664,7 @@ pub struct foil_game_t {
     pub size: u32,
     pub card: bool,
     pub tool: bool,
+    pub shelf: u8,
 }
 pub const FOIL_LOOK: _bindgen_ty_17 = 10;
 pub type _bindgen_ty_17 = core::ffi::c_uint;
@@ -1489,6 +1490,8 @@ unsafe extern "C" {
     pub static foil_sys_w4: lv_image_dsc_t;
     pub static foil_sys_music: lv_image_dsc_t;
     pub static foil_sys_tools: lv_image_dsc_t;
+    pub static foil_sys_fun: lv_image_dsc_t;
+    pub static foil_sys_learn: lv_image_dsc_t;
     pub static foil_sys_gba: lv_image_dsc_t;
     pub static foil_sys_snes: lv_image_dsc_t;
     pub static foil_sys_sms: lv_image_dsc_t;

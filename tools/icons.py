@@ -213,6 +213,8 @@ SYSTEMS = {
  'music': f'<circle cx="32" cy="32" r="27" fill="#3A3A44" {O}/><circle cx="32" cy="32" r="21.500" fill="none" stroke="#565664" stroke-width="1.800"/><circle cx="32" cy="32" r="16.500" fill="none" stroke="#565664" stroke-width="1.800"/>'
           '<path d="M13 21a22 22 0 0 1 9-8M51 43a22 22 0 0 1-9 8" fill="none" stroke="#A9A9B8" stroke-width="3" stroke-linecap="round"/>'
           '<circle cx="32" cy="32" r="11.500" fill="#FF7033" stroke="#16161A" stroke-width="2.200"/><circle cx="32" cy="32" r="2.600" fill="#F4EDDC"/>',
+ 'fun': f'<circle cx="32" cy="32" r="25" fill="#FFC83D" {O}/><circle cx="23" cy="27" r="3.600" fill="#16161A"/><circle cx="41" cy="27" r="3.600" fill="#16161A"/><path d="M20 37a12 12 0 0 0 24 0z" fill="#16161A"/>',
+ 'learn': f'<path d="M8 14c8-3 16-3 24 2 8-5 16-5 24-2v36c-8-3-16-3-24 2-8-5-16-5-24-2z" fill="#5BA8FF" {O}/><path d="M32 16v36" stroke="#16161A" stroke-width="2.600"/><path d="M14 24c4-1 8-1 12 1M14 32c4-1 8-1 12 1M38 25c4-2 8-2 12-1M38 33c4-2 8-2 12-1" fill="none" stroke="#F2F1EE" stroke-width="2.600" stroke-linecap="round"/>',
  'tools': f'<rect x="8" y="8" width="21" height="21" rx="6" fill="#FFC83D" {O}/><rect x="35" y="8" width="21" height="21" rx="6" fill="#5BA8FF" {O}/><rect x="8" y="35" width="21" height="21" rx="6" fill="#59C98A" {O}/><rect x="35" y="35" width="21" height="21" rx="6" fill="#FF7033" {O}/>',
 }
 
