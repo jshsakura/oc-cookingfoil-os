@@ -213,7 +213,8 @@ void ui_radio_find_key(int key)
         return ui_go(S_KEYS);
     }
     if (key == F_ADDRESS) {
-        ui_keys_begin("Listen to an address", "", address);
+        ui_keys_begin_long("Listen to an address", "", address); /* that of a stream is longer than a line */
+        ui_keys_english();
         return ui_go(S_KEYS);
     }
     if (key == F_VIEW) {
