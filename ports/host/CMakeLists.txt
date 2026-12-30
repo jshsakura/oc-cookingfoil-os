@@ -60,6 +60,9 @@ target_compile_options(engines PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions
 find_package(ZLIB REQUIRED)
 target_link_libraries(engines PUBLIC wamr ZLIB::ZLIB foil_rust)
 
+add_executable(picture_test ${ROOT}/tests/picture_test.c ${ROOT}/core/canvas.c)
+target_compile_options(picture_test PRIVATE -Wall -Wextra)
+target_link_libraries(picture_test m)
 add_executable(cell_test ${ROOT}/tests/cell_test.c ${ROOT}/core/cell.c)
 add_executable(behind_test ${ROOT}/tests/behind_test.c ${ROOT}/core/behind.c)
 target_include_directories(behind_test PRIVATE ${ROOT}/core)
