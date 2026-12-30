@@ -268,9 +268,8 @@ static void apps_list(void)
 {
     lv_obj_t *l = ui_list("More apps");
     if (!foil_tool_count) ui_section(l, "Apps from the store\ngather here");
-    for (int g = foil_plays(), on = -1; g < foil_game_count; g++) {
+    for (int g = foil_plays(); g < foil_game_count; g++) {
         lv_obj_t *row;
-        if (foil_games[g].shelf != on) ui_section(l, foil_shelf_name(on = foil_games[g].shelf));
         ui_lead_game(&foil_games[g]);
         UI_AS_IS(row = ui_row(l, foil_games[g].name, "      ", ACT(A_PLAY, g)));
         lv_obj_t *key = ui_box(row, 0, 0, 74, 62, ui.T->card, R_LARGE);
