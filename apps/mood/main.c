@@ -13,17 +13,18 @@
 enum { HAPPY, EXCITED, ANGRY, SAD, ANXIOUS, MOODS };
 enum { PICK, TAP, MONTH, DAY };
 static const char *const NAME[] = {"행복해요", "설레요", "화나요", "슬퍼요", "불안해요"};
-static const int TONE[] = {RGB(255, 201, 61), RGB(255, 125, 174), RGB(255, 107, 94), RGB(111, 160, 255), RGB(181, 140, 255)};
-/* the water of each, and what the days of the calendar begin from */
-static const int DEEP[] = {RGB(130, 84, 8), RGB(112, 44, 74), RGB(118, 40, 34), RGB(34, 62, 120), RGB(72, 52, 120)};
-#define GROUND RGB(18, 18, 22)
-#define SURFACE RGB(34, 34, 40)
-#define LINE RGB(56, 56, 64)
-#define INK RGB(236, 236, 240)
-#define INK2 RGB(200, 200, 208)
-#define MUTED RGB(160, 160, 170)
-#define FAINT RGB(110, 110, 120)
-#define STAMP RGB(226, 78, 60)
+static const int TONE[] = {RGB(255, 209, 102), RGB(255, 150, 194), RGB(255, 132, 112), RGB(122, 180, 255), RGB(184, 160, 255)};
+/* Darkened alone they turn to mud, yellow first: far down each has a full colour of its own. */
+static const int DEPTH[] = {RGB(84, 48, 0), RGB(72, 8, 48), RGB(76, 14, 8), RGB(6, 32, 84), RGB(38, 18, 88)};
+/* It is dark all over: a mood is its own light on black, a little of it or much (tint()). */
+#define GROUND RGB(0, 0, 0)
+#define SURFACE RGB(30, 30, 34)
+#define LINE RGB(46, 46, 52)
+#define INK RGB(244, 244, 246)
+#define INK2 RGB(204, 204, 212)
+#define MUTED RGB(154, 154, 164)
+#define FAINT RGB(104, 104, 114)
+#define STAMP RGB(255, 112, 92)
 
 /* ---- what is kept: a line for each day, the oldest first */
 #define MAGIC 0x4d4f4f44
@@ -47,6 +48,8 @@ static int mix(int a, int b, int part) /* of 100 of b */
     const int r = (a >> 11) + ((b >> 11) - (a >> 11)) * part / 100, g = (a >> 5 & 63) + ((b >> 5 & 63) - (a >> 5 & 63)) * part / 100, l = (a & 31) + ((b & 31) - (a & 31)) * part / 100;
     return r << 11 | g << 5 | l;
 }
+
+static int tint(int of, int part) { return part < 24 ? mix(GROUND, DEPTH[of], part * 100 / 24) : mix(DEPTH[of], TONE[of], (part - 24) * 100 / 76); }
 
 /* ---- days */
 static int today(void) { return (int) (foil_now() / 86400); }
@@ -82,15 +85,30 @@ static void save(void) { if (unsaved) foil_keep(&book, 8 + (uint32_t) book.count
 
 /* ---- the things of a frame */
 enum { T_NONE, T_PICTURE, T_BOX, T_WORDS, T_FRAME, T_LINE };
-typedef struct { short kind, x, y, w, h; int a, b, c, d; char words[44]; } thing_t;
+typedef struct { int a, b, c, d; short kind, x, y, w, h, none; char words[44]; } thing_t;
 #define MOST 170
 static thing_t now_[MOST], was[MOST];
 static int count, was_count, everything = 1;
+/* By whole numbers, not by bytes: the program is interpreted, so every step of a loop counts. */
+enum { NUMBERS = sizeof(thing_t) / sizeof(int) };
+_Static_assert(sizeof(thing_t) % sizeof(int) == 0, "it is copied by whole numbers");
+static int is_same(const thing_t *a, const thing_t *b)
+{
+    const int *p = (const int *) a, *q = (const int *) b;
+    for (int i = 0; i < NUMBERS; i++) if (p[i] != q[i]) return 0;
+    return 1;
+}
+static void copy(thing_t *to, const thing_t *from)
+{
+    int *p = (int *) to;
+    const int *q = (const int *) from;
+    for (int i = 0; i < NUMBERS; i++) p[i] = q[i];
+}
 
 static thing_t *put(int kind, int x, int y, int w, int h)
 {
     thing_t *t = &now_[count < MOST ? count++ : MOST - 1];
-    memset(t, 0, sizeof *t);
+    for (int i = 0; i < NUMBERS; i++) ((int *) t)[i] = 0;
     t->kind = (short) kind, t->x = (short) x, t->y = (short) y, t->w = (short) w, t->h = (short) h;
     return t;
 }
@@ -151,7 +169,10 @@ static void flow(void)
 static void push(int x, float by)
 {
     const float at = (float) x * SPRINGS / (float) W;
-    for (int i = 0; i <= SPRINGS; i++) { const float d = ((float) i - at) / 3; speed[i] += by * expf(-d * d / 2); }
+    static float bell[13];
+    if (!bell[0]) for (int i = 0; i < LEN(bell); i++) bell[i] = expf(-(float) (i * i) / 18);
+    const int mid_ = (int) (at + .5f);
+    for (int i = clamp(mid_ - 12, 0, SPRINGS); i <= SPRINGS && i <= mid_ + 12; i++) speed[i] += by * bell[abs(i - mid_)];
     /* What goes down there comes up elsewhere. */
     float mean = 0;
     for (int i = 0; i <= SPRINGS; i++) mean += speed[i];
@@ -184,32 +205,51 @@ static void spoil(int x, int y, int w, int h)
     if (dirty_count == LEN(dirty)) { everything = 1; return; }
     dirty[dirty_count++] = a;
 }
+static short front_y[1024 / 4 + 3], back_y[1024 / 4 + 3];
+static int top_y, foot_y;
+enum { GLOWS = 36 }; /* how deep the light goes */
 static void water(const area_t *d)
 {
-    const int body = DEEP[wet_mood], edge = mix(DEEP[wet_mood], TONE[wet_mood], 70);
-    const int far = mix(GROUND, DEEP[wet_mood], 55);
-    int top = H, foot = 0;
-    for (int i = 0; i <= SPRINGS; i++) {
-        if (surface[i] < top) top = surface[i];
-        if (behind[i] < top) top = behind[i];
-        if (surface[i] > foot) foot = surface[i];
-    }
+    /* The light is at the top of the water and goes out on the way down. */
+    static const struct { int down, part; } GLOW[] = {{0, 50}, {13, 27}};
+    int lit[LEN(GLOW)];
+    for (int i = 0; i < LEN(GLOW); i++) lit[i] = tint(wet_mood, GLOW[i].part);
+    const int body = tint(wet_mood, 12), far = tint(wet_mood, 9);
+    int top = top_y, foot = foot_y;
     if (d->y1 <= top - 2) return;
+    foot += GLOWS;
     if (foot < d->y1) foil_box(d->x0, foot, d->x1 - d->x0, d->y1 - foot, 0, body, 255);
     if (d->y0 > foot + 3) return;
-    for (int x = d->x0 & ~3; x < d->x1; x += 4) {
-        const int y = height_at(x + 2), b = over(behind, x + 2);
-        if (b < y) foil_box(x, b, 4, y - b, 0, far, 255);
-        if (y < foot) foil_box(x, y, 4, foot - y, 0, body, 255);
+    for (int x = d->x0 & ~7; x < d->x1; x += 8) {
+        const int c = x >> 2, low = (front_y[c] + front_y[c + 1]) >> 1;
+        for (int k = 0; k < 2; k++) {
+            const int y = front_y[c + k], b = back_y[c + k];
+            if (b < y) foil_box(x + k * 4, b, 4, y - b, 0, far, 255);
+            foil_box(x + k * 4, y, 4, GLOW[1].down + 8, 0, lit[0], 255);
+        }
+        /* Further down the steps are not seen, so they are twice as wide. */
+        for (int i = 1; i < LEN(GLOW); i++) foil_box(x, low + GLOW[i].down, 8, (i + 1 < LEN(GLOW) ? GLOW[i + 1].down : GLOWS) - GLOW[i].down, 0, lit[i], 255);
+        if (low + GLOWS < foot) foil_box(x, low + GLOWS, 8, foot - low - GLOWS, 0, body, 255);
     }
-    for (int i = d->x0 * SPRINGS / W; i < SPRINGS && i * W / SPRINGS < d->x1; i++) foil_line(i * W / SPRINGS, surface[i], (i + 1) * W / SPRINGS, surface[i + 1], 3, edge);
+    for (int i = d->x0 * SPRINGS / W; i < SPRINGS && i * W / SPRINGS < d->x1; i++) foil_line(i * W / SPRINGS, surface[i], (i + 1) * W / SPRINGS, surface[i + 1], 3, TONE[wet_mood]);
+}
+static void measure_water(void)
+{
+    top_y = H, foot_y = 0;
+    for (int i = 0; i <= SPRINGS; i++) {
+        if (surface[i] < top_y) top_y = surface[i];
+        if (behind[i] < top_y) top_y = behind[i];
+        if (surface[i] > foot_y) foot_y = surface[i];
+    }
+    for (int i = 0; i < W / 4 + 3; i++) front_y[i] = (short) height_at(i * 4 + 2), back_y[i] = (short) over(behind, i * 4 + 2);
 }
 static void show(void)
 {
     dirty_count = 0;
+    if (is_wet) measure_water();
     for (int i = 0; i < count || i < was_count; i++) {
         const thing_t none = {0}, *a = i < count ? &now_[i] : &none, *b = i < was_count ? &was[i] : &none;
-        if (!memcmp(a, b, sizeof *a)) continue;
+        if (is_same(a, b)) continue;
         spoil(a->x, a->y, a->w, a->h), spoil(b->x, b->y, b->w, b->h);
     }
     if (is_wet != was_wet || shake || was_shaken) everything = 1;
@@ -223,7 +263,7 @@ static void show(void)
             for (int k = 0; k < 4; k++) { if (four[k] < lo) lo = four[k]; if (four[k] > hi) hi = four[k]; }
         }
         if (!moved) continue;
-        spoil(from * W / SPRINGS - 2, lo - 4, 8 * W / SPRINGS + 4, hi - lo + 9);
+        spoil(from * W / SPRINGS - 2, lo - 4, 8 * W / SPRINGS + 4, hi - lo + 9 + GLOWS);
     }
     if (everything) dirty[0] = (area_t) {0, 0, W, H}, dirty_count = 1, everything = 0;
     for (int k = 0; k < dirty_count; k++) {
@@ -233,12 +273,14 @@ static void show(void)
         if (is_wet) water(d);
         for (int i = 0; i < count; i++) { const thing_t *t = &now_[i]; if (t->x <= d->x1 && t->x + t->w >= d->x0 && t->y <= d->y1 && t->y + t->h >= d->y0) draw_thing(t); }
     }
-    memcpy(was, now_, sizeof was), was_count = count;
-    memcpy(surface_was, surface, sizeof surface), memcpy(behind_was, behind, sizeof behind), was_wet = is_wet;
+    for (int i = 0; i < count; i++) copy(&was[i], &now_[i]);
+    was_count = count;
+    if (is_wet) for (int i = 0; i <= SPRINGS; i++) surface_was[i] = surface[i], behind_was[i] = behind[i];
+    was_wet = is_wet;
 }
 
 /* ---- the words that come up under the finger */
-static struct { const char *s; float x, y; int from, until, font; } pop[5];
+static struct { const char *s; float x, y; int from, until, font; } pop[3];
 static unsigned char lately[24];
 static int lately_at;
 static void say(int x, int y, int stage)
@@ -305,6 +347,7 @@ static void enter(int to)
     if (screen == TAP && to != TAP) save();
     screen = to, since = ms, everything = 1;
     memset(pop, 0, sizeof pop), memset(bubble, 0, sizeof bubble), memset(drop, 0, sizeof drop), shake = 0;
+    for (int i = 0; i <= SPRINGS; i++) surface[i] = behind[i] = (short) (H + 6);
     foil_sound_stop(SOUND_MUSIC);
 }
 static void begin(int which)
@@ -315,8 +358,8 @@ static void begin(int which)
     enter(TAP);
     foil_tone(660 + which * 60, 90, 40, TONE_SOFT);
 }
-static void top_key(int *x, int *y) { *x = wide ? 60 : W / 2, *y = wide ? 60 : 36; }
-static int back_hit(void) { int x, y; top_key(&x, &y); return near(x, y, wide ? 46 : 32); }
+static void top_key(int *x, int *y) { *x = wide ? 60 : 20, *y = wide ? 60 : 233; }
+static int back_hit(void) { int x, y; top_key(&x, &y); return wide ? near(x, y, 46) : fx < 64 && fy > 180 && fy < 286; }
 
 static void hit(void)
 {
@@ -387,7 +430,9 @@ static void tapping(void)
         const int rest = clamp((int) ((float) H + 6 - seen * (float) (H + 46)), -40, H + 6), from = late[LATE - 1][abs(i - 5)];
         behind[i] = (short) clamp(rest + (from - rest) * 3 / 4 - (seen > .02f ? 9 : 0), -40, H + 6);
     }
-    for (int i = 0; i < LEN(pop); i++) if (pop[i].until > ms && !full_at) pop[i].y -= .8f;
+    /* Two dots now and then look like one all the time, and the letters, which cost the most, are drawn a third as often. */
+    static int beats;
+    if (++beats % 3 == 0) for (int i = 0; i < LEN(pop); i++) if (pop[i].until > ms && !full_at) pop[i].y -= 2;
     for (int i = 0; i < LEN(bubble); i++) if (bubble[i].until > ms) bubble[i].y -= bubble[i].v;
     if (unsaved && ms - saved_at > 2000) save();
 }
@@ -443,7 +488,14 @@ static void in_month(void)
 }
 
 /* ---- drawing */
-static void back_key(void) { int x, y; top_key(&x, &y); const int r = wide ? 32 : 21; disc(x, y, r, SURFACE); stroke(x + 5, y, x - 6, y, 3, INK2), stroke(x - 7, y, x - 1, y - 6, 3, INK2), stroke(x - 7, y, x - 1, y + 6, 3, INK2); }
+static void back_key(void) /* on the round glass the tab every page of the system has */
+{
+    int x, y;
+    top_key(&x, &y);
+    if (wide) disc(x, y, 32, SURFACE);
+    else box(-40, 189, 92, 88, 44, GROUND, 255), box(-34, 195, 80, 76, 38, LINE, 255);
+    stroke(x + 4, y - 9, x - 5, y, 3, INK), stroke(x - 5, y, x + 4, y + 9, 3, INK);
+}
 static void draw_pick(void)
 {
     char s[44];
@@ -459,10 +511,10 @@ static void draw_pick(void)
     for (int i = 0; i < (wide ? 5 : 6); i++) {
         int cx, cy;
         mood_at(i, &cx, &cy);
-        disc(cx, cy, Z(58), SURFACE);
-        if (i < MOODS && t && t->count[i]) rim(cx, cy, Z(58), 3, mix(SURFACE, TONE[i], 70));
-        picture(faces, i, cx, cy - Z(13), i < MOODS ? TONE[i] : INK2);
-        words(label, i < MOODS ? NAME[i] : "달력", cx, cy + Z(34), INK);
+        disc(cx, cy, Z(62), i < MOODS ? tint(i, 17) : SURFACE);
+        rim(cx, cy, Z(62), 3, i < MOODS ? tint(i, 70) : FAINT);
+        picture(faces, i, cx, cy - Z(18), i < MOODS ? TONE[i] : INK2);
+        words(label, i < MOODS ? NAME[i] : "달력", cx, cy + Z(27), INK);
     }
 }
 static void draw_day(int cx, int cy)
@@ -504,9 +556,10 @@ static void draw_month(void)
         cell_at(day, &cx, &cy);
         const day_t *t = find(day);
         const int n = total(t);
-        if (n) disc(cx, cy, Z(20), mix(DEEP[most(t)], TONE[most(t)], clamp(n / 2, 0, 72))), kept++;
+        const int much = clamp(40 + n / 2, 0, 92);
+        if (n) disc(cx, cy, Z(20), tint(most(t), much)), kept++;
         if (day == is_now) rim(cx, cy, Z(21), 2, INK);
-        snprintf(s, sizeof s, "%d", d), words(label, s, cx, cy, n ? INK : FAINT);
+        snprintf(s, sizeof s, "%d", d), words(label, s, cx, cy, !n ? FAINT : much > 62 ? RGB(20, 20, 24) : INK);
         if (n && t->stamp) disc(cx + Z(14), cy - Z(14), Z(6), STAMP), stamps++;
     }
     if (kept) snprintf(s, sizeof s, "기록 %d일, 도장 %d번", kept, stamps), words(label, s, x, month_y + (wide ? 236 : 172), MUTED);
@@ -517,8 +570,8 @@ static void draw_tap(void)
     char s[44];
     const int cx = W / 2, cy = H / 2;
     const day_t *t = find(today());
-    for (int i = 0; i < LEN(bubble); i++) if (bubble[i].until > ms && bubble[i].y > (float) height_at(clamp((int) bubble[i].x, 0, W - 1))) rim((int) bubble[i].x, (int) bubble[i].y, bubble[i].r, 2, mix(GROUND, TONE[mood], 85));
-    for (int i = 0; i < LEN(drop); i++) if (drop[i].r) disc((int) drop[i].x, (int) drop[i].y, drop[i].r, mix(DEEP[mood], TONE[mood], 70));
+    for (int i = 0; i < LEN(bubble); i++) if (bubble[i].until > ms && bubble[i].y > (float) height_at(clamp((int) bubble[i].x, 0, W - 1))) rim((int) bubble[i].x, (int) bubble[i].y, bubble[i].r, 2, tint(mood, 85));
+    for (int i = 0; i < LEN(drop); i++) if (drop[i].r) disc((int) drop[i].x, (int) drop[i].y, drop[i].r, tint(mood, 80));
     if (breath_at) {
         /* Four seconds in, four seconds out. */
         const int age = (ms - breath_at) % BREATH_MS, is_in = age < BREATH_MS / 2;
@@ -542,7 +595,7 @@ static void draw_tap(void)
     }
     for (int i = 0; i < LEN(pop); i++) if (pop[i].until > ms) {
         const int left = pop[i].until - ms;
-        words(pop[i].font, pop[i].s, (int) pop[i].x, (int) pop[i].y + (ms - pop[i].from < 130 ? (130 - (ms - pop[i].from)) / 7 : 0), left > 380 ? INK : left > 190 ? INK2 : MUTED);
+        words(pop[i].font, pop[i].s, (int) pop[i].x, (int) pop[i].y + (ms - pop[i].from < 90 ? 10 : 0), left > 380 ? INK : left > 190 ? INK2 : MUTED);
     }
     if (!full_at) picture(icons, mood, cx - foil_letters_width(small, NAME[mood], 1) / 2 - 4, wide ? 60 : 82, TONE[mood]), words(small, NAME[mood], cx + 18, wide ? 60 : 82, INK);
     back_key();
