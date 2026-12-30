@@ -37,6 +37,7 @@
 #include "esp_sleep.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
+#include "guarded.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -371,8 +372,7 @@ void port_power_off(void)
 
 static void storage_start(void)
 {
-    const esp_vfs_fat_mount_config_t mount = {.format_if_mount_failed = true, .max_files = 6, .allocation_unit_size = 4096};
-    ESP_ERROR_CHECK(esp_vfs_fat_spiflash_mount_rw_wl("/storage", "storage", &mount, &wear));
+    guarded_mount("/storage", &wear);
     mkdir("/storage/games", 0775);
     mkdir("/storage/saves", 0775);
     mkdir("/storage/config", 0775);

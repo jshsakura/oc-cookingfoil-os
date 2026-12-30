@@ -29,7 +29,7 @@ typedef struct {
     uint32_t seq;       /* the last entry written */
     uint32_t page, row; /* where the next entry goes */
     uint32_t fat_from, fat_size, fats, root_from, data_from, clusters;
-    bool has_log, is_fat;
+    bool has_log, is_fat, is_small; /* small: FAT12, whose table has twelve bits for each */
 } foil_guard_t;
 
 typedef struct {

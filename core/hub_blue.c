@@ -90,7 +90,7 @@ bool blue_wants_radio(int64_t now)
         next_at = now;
     }
     lock();
-    const bool away = net.rest_wanted || net.setup_wanted || net.setup_open || net.getting >= 0;
+    const bool away = net.rest_wanted || net.setup_wanted || net.setup_open || (net.getting >= 0 && !port_blue_shares());
     unlock();
 
     switch (atomic_exchange(&wish, NOTHING)) {

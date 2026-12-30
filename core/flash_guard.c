@@ -67,8 +67,9 @@ static void read_shape(foil_guard_t *g)
     g->data_from = g->root_from + (half(b + 17) * ENTRY + SIZE - 1) / SIZE;
     if (!g->fat_from || !g->fats || g->fats > 2 || !g->fat_size || all <= g->data_from) return;
     g->clusters = all - g->data_from;
-    /* Fewer would be FAT12 and more FAT32. */
-    g->is_fat = g->clusters >= 4085 && g->clusters < 65525 && (g->clusters + 2) * 2 <= g->fat_size * SIZE;
+    /* Fewer are FAT12, as on 10 MB, and more would be FAT32. */
+    g->is_small = g->clusters < 4085;
+    g->is_fat = g->clusters < 65525 && (g->is_small ? ((g->clusters + 2) * 3 + 1) / 2 : (g->clusters + 2) * 2) <= g->fat_size * SIZE;
 }
 
 static bool mark_done(foil_guard_t *g, uint32_t page, uint32_t row)
@@ -149,7 +150,22 @@ typedef struct {
     bool is_sure; /* every file was seen, so what none of them owns is free */
 } walk_t;
 
-static unsigned next_of(const walk_t *w, unsigned cluster) { return half(w->table + cluster * 2); }
+static unsigned next_of(const walk_t *w, unsigned cluster)
+{
+    if (!w->g->is_small) return half(w->table + cluster * 2);
+    const unsigned two = half(w->table + cluster * 3 / 2), next = cluster & 1 ? two >> 4 : two & 0xfff;
+    return next >= 0xff7 ? next | 0xf000 : next;
+}
+/* The sectors of the table it was in are put down in `changed`. */
+static void set_free(walk_t *w, unsigned cluster, uint8_t *changed)
+{
+    const uint32_t at = w->g->is_small ? cluster * 3 / 2 : cluster * 2;
+    uint8_t *e = w->table + at;
+    if (!w->g->is_small) e[0] = e[1] = 0;
+    else if (cluster & 1) e[0] &= 0x0f, e[1] = 0;
+    else e[0] = 0, e[1] &= 0xf0;
+    changed[at / SIZE] = changed[(at + 1) / SIZE] = 1;
+}
 static bool is_owned(const walk_t *w, unsigned c) { return w->owned[c / 8] >> c % 8 & 1; }
 static bool is_cluster(const walk_t *w, unsigned c) { return c >= 2 && c < w->g->clusters + 2; }
 
@@ -203,17 +219,17 @@ static bool give_back(walk_t *w)
 {
     foil_guard_t *g = w->g;
     bool good = true;
-    for (uint32_t s = 0; s < g->fat_size; s++) {
-        int freed = 0;
-        for (unsigned c = s * SIZE / 2; c < (s + 1) * SIZE / 2; c++) {
-            if (!is_cluster(w, c) || is_owned(w, c) || !next_of(w, c) || next_of(w, c) == 0xfff7) continue;
-            w->table[c * 2] = w->table[c * 2 + 1] = 0;
-            freed++;
-        }
-        for (uint32_t n = 0; freed && n < g->fats; n++)
-            good = write_logged(g, g->fat_from + n * g->fat_size + s, w->table + s * SIZE) && good;
-        w->mended->freed += freed;
+    uint8_t *changed = calloc(1, g->fat_size);
+    if (!changed) return false;
+    for (unsigned c = 2; is_cluster(w, c); c++) {
+        if (is_owned(w, c) || !next_of(w, c) || next_of(w, c) == 0xfff7) continue;
+        set_free(w, c, changed);
+        w->mended->freed++;
     }
+    for (uint32_t s = 0; s < g->fat_size; s++)
+        for (uint32_t n = 0; changed[s] && n < g->fats; n++)
+            good = write_logged(g, g->fat_from + n * g->fat_size + s, w->table + s * SIZE) && good;
+    free(changed);
     return good;
 }
 
