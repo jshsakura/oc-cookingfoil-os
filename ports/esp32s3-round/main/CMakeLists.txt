@@ -1,5 +1,5 @@
 # The shared code calls into this component for its port, and nothing else here names net.c.
-idf_component_register(SRCS main.c board.c fell.c card.c net.c blue.c shell.c ../../shell_libssh2.c INCLUDE_DIRS . WHOLE_ARCHIVE
+idf_component_register(SRCS main.c board.c fell.c card.c guarded.c net.c blue.c shell.c ../../shell_libssh2.c INCLUDE_DIRS . WHOLE_ARCHIVE
   REQUIRES foil esp_lcd esp_driver_i2c esp_driver_i2s esp_driver_gpio esp_driver_spi
            esp_driver_usb_serial_jtag fatfs esp_driver_sdmmc sdmmc wear_levelling esp_timer spi_flash pthread esp_hw_support vfs
            esp_wifi esp_netif esp_event nvs_flash bt esp_http_server esp_http_client mbedtls lwip libssh2)
