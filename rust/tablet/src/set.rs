@@ -233,7 +233,7 @@ unsafe extern "C" fn ui_tab_settings(s: *const ui_set_t) {
     let heard = lay_picks(Obj::NONE, &tones, PICKS_AT, 0, wide - 16) * KEY_LINE + 6;
 
     // Both columns end on the same line: the rows of the shorter one are a little taller.
-    let rows = (10, 9 + !s.blue.is_null() as i32);
+    let rows = (10, 10 + !s.blue.is_null() as i32);
     let (left, right) = (rows.0 * ROW + heard, rows.1 * ROW + FILLED + SAID);
     let high = if tall { 0 } else { left.max(right) };
     let mut col = Column { on, x: EDGE, y: TOP - 8, wide, row: ROW + (high - left).max(0) / rows.0 };
@@ -306,7 +306,7 @@ unsafe fn idle(col: &mut Column) {
 }
 
 unsafe fn connections(col: &mut Column, s: &ui_set_t) {
-    let mut c = col.group(c"Connections", if s.blue.is_null() { 2 } else { 3 }, 0);
+    let mut c = col.group(c"Connections", if s.blue.is_null() { 3 } else { 4 }, 0);
     if foil_wifi_state() == FOIL_WIFI_UP {
         c.shown(fixed!(foil_icon_net), c"Wi-Fi", s.wifi, go(S_WIFI), true); // the network's own name
     } else {
@@ -316,6 +316,7 @@ unsafe fn connections(col: &mut Column, s: &ui_set_t) {
         c.value(fixed!(foil_icon_blue), c"Bluetooth", s.blue, go(S_BLUE), true);
     }
     c.value(fixed!(foil_icon_link), c"Hub", s.hub, go(S_HUB), true);
+    c.value(fixed!(foil_icon_house), c"Home Assistant", crate::house::link_words().as_ptr(), crate::house::to_link(), true);
 }
 
 unsafe fn time(col: &mut Column) {

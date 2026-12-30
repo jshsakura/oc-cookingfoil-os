@@ -610,6 +610,14 @@ static esp_err_t on_http(esp_http_client_event_t *event)
         if (strlen(event->header_value) < sizeof response->location) strcpy(response->location, event->header_value);
     }
 #endif
+    if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Location")) {
+        port_http_response_t *response = event->user_data;
+        if (strlen(event->header_value) < response->moved_size) strcpy(response->moved, event->header_value);
+    }
+    if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Content-Length")) {
+        port_http_response_t *response = event->user_data;
+        response->size = strtoll(event->header_value, NULL, 10);
+    }
     if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Content-Type")) {
         port_http_response_t *response = event->user_data;
         response->lines = strncasecmp(event->header_value, "application/x-ndjson", 20) == 0;

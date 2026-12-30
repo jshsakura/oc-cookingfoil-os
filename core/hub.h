@@ -30,7 +30,7 @@ typedef enum {
 typedef enum { FOIL_STORE_IDLE, FOIL_STORE_LOADING, FOIL_STORE_READY, FOIL_STORE_FAILED } foil_store_state_t;
 
 /* Firmware is only shown: it takes the whole device, so it goes on from a computer. */
-typedef enum { FOIL_KIND_GAME, FOIL_KIND_HOMEBREW, FOIL_KIND_FIRMWARE, FOIL_KIND_SONG } foil_kind_t;
+typedef enum { FOIL_KIND_GAME, FOIL_KIND_HOMEBREW, FOIL_KIND_SONG } foil_kind_t;
 
 typedef struct {
     char id[48];

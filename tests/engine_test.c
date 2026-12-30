@@ -185,7 +185,18 @@ static void widget(const char *path)
     /* The glass turns: rows of 600 now. */
     e->fit(600, 1024);
     CHECK(e->width == 600 && e->frame(&in, big, audio) > 0 && big[1023 * 600] == ground && big[1024 * 600 - 1] == ground, "turned");
-    CHECK(e->store(true) && access("/tmp/foiltest-widget.disk", F_OK) == 0, "the one on the glass keeps");
+    /* A minute of play later it is on the disk without having been asked for, and no frame waited. */
+    in.x = in.y = -1;
+    for (int i = 0; i < 1800; i++) e->frame(&in, NULL, audio);
+    for (int i = 0; i < 200 && access("/tmp/foiltest-widget.disk", F_OK) != 0; i++) usleep(10000);
+    CHECK(access("/tmp/foiltest-widget.disk", F_OK) == 0, "kept while it is played");
+    remove("/tmp/foiltest-widget.disk");
+    e->frame(&in, NULL, audio);
+    CHECK(e->store(true) && access("/tmp/foiltest-widget.disk", F_OK) != 0, "what did not change is not written again");
+    e->close();
+    CHECK(e->open(path, "/tmp/foiltest-widget"), "again");
+    e->fit(600, 1024);
+    CHECK(e->frame(&in, big, audio) > 0 && e->store(true) && access("/tmp/foiltest-widget.disk", F_OK) == 0, "the one on the glass keeps");
     e->close();
     remove("/tmp/foiltest-widget.disk");
     foil_app_has_corners(false);

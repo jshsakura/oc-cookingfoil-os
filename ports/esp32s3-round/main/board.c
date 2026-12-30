@@ -37,6 +37,7 @@
 #include "esp_sleep.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
+#include "guarded.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -371,8 +372,7 @@ void port_power_off(void)
 
 static void storage_start(void)
 {
-    const esp_vfs_fat_mount_config_t mount = {.format_if_mount_failed = true, .max_files = 6, .allocation_unit_size = 4096};
-    ESP_ERROR_CHECK(esp_vfs_fat_spiflash_mount_rw_wl("/storage", "storage", &mount, &wear));
+    guarded_mount("/storage", &wear);
     mkdir("/storage/games", 0775);
     mkdir("/storage/saves", 0775);
     mkdir("/storage/config", 0775);
@@ -854,19 +854,23 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
             /* The columns of this band that changed. Sending is the slow part, so a figure
              * that moves on a still ground costs its own width and not the whole glass. */
             int left = 0, right = window.src_w;
+            const foil_rows_t *told = window.stale || window.src_h > FOIL_ROWS_MAX ? NULL : foil_engine_rows;
             if (shown) {
                 uint16_t *old = shown + (size_t) first * window.src_w;
                 const uint16_t *new = fb + (size_t) first * window.src_w;
                 if (!window.stale) left = window.src_w, right = 0;
                 for (int r = 0; r < rows; r++, old += window.src_w, new += window.src_w) {
+                    int a = 0, b = window.src_w;
                     if (!window.stale) {
-                        if (memcmp(old, new, (size_t) window.src_w * 2) == 0) continue;
-                        int a = 0, b = window.src_w;
-                        while (a < left && old[a] == new[a]) a++;
-                        while (b > right && old[b - 1] == new[b - 1]) b--;
-                        left = a, right = b;
+                        /* What nobody drew on is not even looked at: reading it is slow too. */
+                        if (told) a = told->from[first + r], b = told->to[first + r];
+                        if (a >= b || memcmp(old + a, new + a, (size_t) (b - a) * 2) == 0) continue;
+                        while (old[a] == new[a]) a++;
+                        while (old[b - 1] == new[b - 1]) b--;
+                        if (a < left) left = a;
+                        if (b > right) right = b;
                     }
-                    memcpy(old, new, (size_t) window.src_w * 2);
+                    memcpy(old + a, new + a, (size_t) (b - a) * 2);
                 }
                 if (left >= right) continue;
             }

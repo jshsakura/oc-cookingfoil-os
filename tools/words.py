@@ -41,7 +41,7 @@ C_TAKES = ("ui_word ui_text ui_line ui_words ui_head ui_list ui_button ui_button
 # Calls inside those whose literals are not phrases.
 C_OWN = {"strcmp", "strncmp", "strcasecmp", "strstr", "strchr", "strlen", "foil_asset", "sizeof"}
 # Said the same in every language.
-SAME = {"English", "cookingfoil", "CookingFoil", "CookingFoil OS", "Open-Meteo", "AM", "PM", "USB", "FTP", "SSH", "RSS", "abc", "EN", "km/h", "kHz", "MP3", "exFAT", "FAT32", "hiphop"}
+SAME = {"English", "HA", "Home Assistant", "cookingfoil", "CookingFoil", "CookingFoil OS", "Open-Meteo", "AM", "PM", "USB", "FTP", "SSH", "RSS", "abc", "EN", "km/h", "kHz", "MP3", "exFAT", "FAT32", "hiphop"}
 
 
 def hangul(s):

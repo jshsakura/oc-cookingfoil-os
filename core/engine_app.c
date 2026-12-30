@@ -9,14 +9,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <unistd.h>
 
 #include "canvas.h"
 #include "engine.h"
+#include "port.h"
 #include "foil_app.h"
+#include "guard.h"
 #include "hub_json.h"
+#include "sha256.h"
 #include "sounds.h"
 #include "squeeze.h"
 #include "wasm_host.h"
@@ -47,6 +52,8 @@
 #define URL_MAX 1024
 #define LINES_MAX 1024
 #define BODY_MAX (16 * 1024)
+/* Addresses of streams that were read in the owner's own lists. */
+#define HEARD_MOST 2048
 
 typedef struct {
     char name[20];
@@ -54,7 +61,7 @@ typedef struct {
 } piece_t;
 
 typedef struct {
-    FILE *file;
+    foil_source_t file;
     piece_t *pieces;
     int piece_count;
     uint8_t *program;
@@ -82,6 +89,10 @@ typedef struct {
     char name[128];    /* of its file */
     foil_conf_t *conf; /* once it asked for something of it */
     foil_fetch_t *fetches[FETCHES];
+    bool owned[FETCHES];    /* it went to an address the owner named */
+    int32_t looked[FETCHES]; /* so much of the answer was looked through for addresses */
+    uint64_t *heard;        /* of each address its sum: there may be a token in it */
+    int heards, heard_room;
     char why[160];
 } app_t;
 
@@ -112,12 +123,12 @@ static const piece_t *find(const app_t *a, const char *name)
 }
 
 /* The whole piece, unpacked, in large memory. */
-static uint8_t *take(const app_t *a, const piece_t *p)
+static uint8_t *take_once(foil_source_t *from, const piece_t *p)
 {
     uint8_t *out = p ? foil_big_alloc(p->size) : NULL, *in = out;
     if (!out) return NULL;
     if (p->packed != p->size) in = foil_big_alloc(p->packed);
-    bool good = in && !fseek(a->file, (long) p->at, SEEK_SET) && fread(in, 1, p->packed, a->file) == p->packed;
+    bool good = in && foil_source_read(from, p->at, in, p->packed);
     if (in != out) {
         good = good && foil_inflate(in, p->packed, out, p->size) == p->size;
         foil_big_free(in);
@@ -127,19 +138,25 @@ static uint8_t *take(const app_t *a, const piece_t *p)
     return NULL;
 }
 
+/* What was brought in to read faster makes way when there is no room. */
+static uint8_t *take(app_t *a, const piece_t *p)
+{
+    uint8_t *out = take_once(&a->file, p);
+    return out || !p || !foil_source_drop(&a->file) ? out : take_once(&a->file, p);
+}
+
 static bool open_pack(app_t *a, const char *path)
 {
     uint8_t head[12];
     uint16_t count;
-    a->file = fopen(path, "rb");
-    if (!a->file || fseek(a->file, 0, SEEK_END)) return false;
-    const long size = ftell(a->file);
-    if (size < 12 || fseek(a->file, 0, SEEK_SET) || fread(head, 1, 12, a->file) != 12 || memcmp(head, "FOILAPP1", 8)) return false;
+    if (!foil_source_open(&a->file, path)) return false;
+    const uint32_t size = a->file.size;
+    if (!foil_source_read(&a->file, 0, head, 12) || memcmp(head, "FOILAPP1", 8)) return false;
     memcpy(&count, head + 8, 2);
-    if (!count || count > PIECES_MAX || !(a->pieces = foil_big_alloc(count * sizeof *a->pieces)) || fread(a->pieces, sizeof *a->pieces, count, a->file) != count) return false;
+    if (!count || count > PIECES_MAX || !(a->pieces = foil_big_alloc(count * sizeof *a->pieces)) || !foil_source_read(&a->file, 12, a->pieces, count * sizeof *a->pieces)) return false;
     for (int i = 0; i < count; i++) {
         const piece_t *p = &a->pieces[i];
-        if (!p->size || p->size > PIECE_MAX * (p->packed == p->size ? 16 : 1) || p->packed > p->size || p->at > (uint32_t) size || p->packed > (uint32_t) size - p->at) return false;
+        if (!p->size || p->size > PIECE_MAX * (p->packed == p->size ? 16 : 1) || p->packed > p->size || p->at > size || p->packed > size - p->at) return false;
     }
     a->piece_count = count;
     return true;
@@ -147,16 +164,15 @@ static bool open_pack(app_t *a, const char *path)
 
 /* --------------------------------------------------------- what a program may call */
 
-/* The rows of the picture on the glass that were drawn on, as far as the clip goes. The round board sends its picture
- * in another way and has no internal memory to give for them. */
-#if defined FOIL_TABLET || !defined ESP_PLATFORM
-#define TELLS_ROWS 1
+/* The rows of the picture on the glass that were drawn on, as far as the clip goes. */
+#ifdef FOIL_TABLET
 static foil_rows_t rows;
+#else
+static FOIL_FAR foil_rows_t rows;
 #endif
 static void drawing(app_t *a)
 {
     a->drew = true;
-#ifdef TELLS_ROWS
     if (a->marked || a->is_card) return;
     a->marked = true;
     const foil_canvas_t *c = &a->canvas;
@@ -165,7 +181,6 @@ static void drawing(app_t *a)
         if (c->x0 < rows.from[y]) rows.from[y] = (uint16_t) c->x0;
         if (c->x1 > rows.to[y]) rows.to[y] = (uint16_t) c->x1;
     }
-#endif
 }
 static void n_clip(wasm_exec_env_t e, int x, int y, int w, int h) { app_t *a = of(e); a->marked = false; foil_canvas_clip(&a->canvas, x, y, w, h); }
 static void n_box(wasm_exec_env_t e, int x, int y, int w, int h, int r, int color, int alpha)
@@ -274,7 +289,7 @@ static int n_sound(wasm_exec_env_t e, int which, const char *name, int volume, i
 {
     app_t *a = of(e);
     const piece_t *p = find(a, name);
-    return p && !a->is_card && p->packed == p->size && foil_sounds_play(which, a->file, p->at, p->size, volume, again != 0);
+    return p && !a->is_card && p->packed == p->size && foil_sounds_play(which, &a->file, p->at, p->size, volume, again != 0);
 }
 static void n_sound_stop(wasm_exec_env_t e, int which) { if (!of(e)->is_card) foil_sounds_stop(which); }
 static int n_sound_on(wasm_exec_env_t e, int which) { return !of(e)->is_card && foil_sounds_playing(which); }
@@ -368,6 +383,65 @@ static int n_config_has_auth(wasm_exec_env_t e, const char *key)
     return c && foil_conf_has_auth(c, key);
 }
 
+/* ---- a radio station: what plays is the network's (core/stream.c) */
+
+static uint64_t sum_of(const char *text, size_t size)
+{
+    foil_sha256_t sha;
+    uint8_t sum[32];
+    uint64_t v;
+    foil_sha256_begin(&sha);
+    foil_sha256_add(&sha, (const uint8_t *) text, size);
+    foil_sha256_end(&sha, sum);
+    memcpy(&v, sum, sizeof v);
+    return v;
+}
+static bool was_heard(const app_t *a, uint64_t sum)
+{
+    for (int i = 0; i < a->heards; i++) if (a->heard[i] == sum) return true;
+    return false;
+}
+
+/* Every address in a list of the owner's may be listened to, whoever has it. One that is cut off at the end is none. */
+static void hear(app_t *a, const char *text, size_t size, bool whole)
+{
+    for (size_t at = 0; at + 8 < size; at++) {
+        if ((text[at] | 32) != 'h' || (strncasecmp(text + at, "http://", 7) && strncasecmp(text + at, "https://", 8))) continue;
+        size_t n = 0;
+        while (at + n < size && (unsigned char) text[at + n] > ' ' && !strchr("\"<>\\", text[at + n])) n++;
+        if (n > URL_MAX || (at + n == size && !whole)) return;
+        const uint64_t sum = sum_of(text + at, n);
+        at += n - 1;
+        if (was_heard(a, sum)) continue;
+        if (a->heards == a->heard_room) {
+            const int room = a->heard_room ? a->heard_room * 2 : 64;
+            uint64_t *more = room <= HEARD_MOST ? foil_big_alloc((size_t) room * sizeof *more) : NULL;
+            if (!more) return;
+            if (a->heards) memcpy(more, a->heard, (size_t) a->heards * sizeof *more);
+            foil_big_free(a->heard);
+            a->heard = more, a->heard_room = room;
+        }
+        a->heard[a->heards++] = sum;
+    }
+}
+
+static int n_stream_start(wasm_exec_env_t e, const char *url)
+{
+    app_t *a = of(e);
+    const foil_conf_t *c = conf_of(a);
+    char line[8], *hosts = NULL;
+    if (a->is_card || !c || !foil_conf_permits(c, "net.stream") || strlen(url) > URL_MAX || !foil_guard_url(url)) return FOIL_STREAM_DENIED;
+    if (!was_heard(a, sum_of(url, strlen(url))) && !foil_conf_owns(c, url)) {
+        if (!foil_conf_may(c, url, "", "", line, sizeof line)) return FOIL_STREAM_DENIED;
+        if (!(hosts = foil_conf_hosts(c))) return FOIL_STREAM_ERROR;
+    }
+    const bool good = net && net->tune && net->tune(url, hosts);
+    foil_big_free(hosts);
+    return good ? 0 : FOIL_STREAM_ERROR;
+}
+static void n_stream_stop(wasm_exec_env_t e) { if (!of(e)->is_card && net && net->tune) net->tune_off(); }
+static int n_stream_state(wasm_exec_env_t e) { return !of(e)->is_card && net && net->tune ? net->tune_state() : FOIL_STREAM_OFF; }
+
 static int n_http_start(wasm_exec_env_t e, const char *method, const char *url, const char *auth, const char *lines, const uint8_t *body, uint32_t size)
 {
     static const char *const METHODS[] = {"GET", "POST", "PUT", "PATCH", "DELETE"};
@@ -379,15 +453,21 @@ static int n_http_start(wasm_exec_env_t e, const char *method, const char *url, 
     if (!c || !known || strlen(url) > URL_MAX || strlen(lines) > LINES_MAX || size > BODY_MAX || !foil_conf_may(c, url, auth, lines, line, sizeof line)) return FOIL_HTTP_DENIED;
     int h = 0;
     for (int i = 0; net && i < FETCHES && !h; i++) if (!a->fetches[i] && (a->fetches[i] = net->start(method, url, lines, line, body, size))) h = i + 1;
+    if (h) a->owned[h - 1] = foil_conf_owns(c, url) && foil_conf_permits(c, "net.stream"), a->looked[h - 1] = 0;
     memset(line, 0, sizeof line);
     return h;
 }
 static foil_fetch_t *fetch(const app_t *a, int h) { return h >= 1 && h <= FETCHES ? a->fetches[h - 1] : NULL; }
 static int n_http_poll(wasm_exec_env_t e, int h, uint8_t *res, uint32_t res_size, uint8_t *body, uint32_t max)
 {
-    foil_fetch_t *f = fetch(of(e), h);
+    app_t *a = of(e);
+    foil_fetch_t *f = fetch(a, h);
     foil_http_res_t out = {.state = FOIL_HTTP_ERROR};
     if (f) net->look(f, &out, body, max);
+    if (f && a->owned[h - 1] && out.copied_len > a->looked[h - 1]) {
+        a->looked[h - 1] = out.copied_len;
+        hear(a, (const char *) body, (size_t) out.copied_len, out.copied_len == out.total_len);
+    }
     memcpy(res, &out, res_size < sizeof out ? res_size : sizeof out);
     return out.state;
 }
@@ -452,6 +532,9 @@ static NativeSymbol natives[] = {
     NATIVE("http_poll", n_http_poll, "(i*~*~)i"),
     NATIVE("http_close", n_http_close, "(i)"),
     NATIVE("wol", n_wol, "($)i"),
+    NATIVE("stream_start", n_stream_start, "($)i"),
+    NATIVE("stream_stop", n_stream_stop, "()"),
+    NATIVE("stream_state", n_stream_state, "()i"),
 };
 
 /* ----------------------------------------------------------------------- app.json */
@@ -476,8 +559,8 @@ bool foil_app_about(const char *path, foil_about_app_t *out)
     for (int i = 0; i < count && i < ABOUT_AMONG && fread(&p, sizeof p, 1, f) == 1; i++) {
         if (strncmp(p.name, "app.json", sizeof p.name)) continue;
         if (!p.size || p.size > FOIL_ABOUT_MAX || p.packed > p.size) break;
-        const app_t a = {.file = f};
-        uint8_t *data = take(&a, &p);
+        foil_source_t from = {.file = f, .size = UINT32_MAX};
+        uint8_t *data = take_once(&from, &p);
         char *text = foil_big_alloc(p.size + 1), word[16] = "";
         if (data && text) {
             memcpy(text, data, p.size);
@@ -512,6 +595,8 @@ static void shut(app_t *a)
     if (a->module) wasm_runtime_unload(a->module);
     /* It reads from the file that is closed here. */
     if (!a->is_card) foil_sounds_reset();
+    if (!a->is_card && net && net->tune) net->tune_off();
+    foil_big_free(a->heard);
     for (int i = 0; i < PICTURES; i++) foil_picture_close(a->pictures[i]);
     for (int i = 0; i < LETTERS; i++) foil_letters_close(a->letters[i]);
     foil_big_free(a->program);
@@ -519,7 +604,7 @@ static void shut(app_t *a)
     foil_big_free(a->kept);
     for (int i = 0; i < FETCHES; i++) if (a->fetches[i]) net->end(a->fetches[i]);
     foil_conf_close(a->conf);
-    if (a->file) fclose(a->file);
+    foil_source_close(&a->file);
     const foil_slot_t slot = a->slot;
     memset(a, 0, sizeof *a);
     a->slot = slot;
@@ -580,7 +665,61 @@ static bool begin(app_t *a, const char *path)
 
 /* ------------------------------------------------------------------------ the glass */
 
-static void app_close(void) { shut(&front), foil_engine_rows = NULL; }
+/* What a program keeps while it is played goes to the disk beside it: flash can take a second, and
+ * the pictures would wait for it. One at a time, and of the game's thread alone but for the writing. */
+enum { APART_STACK = 6 * 1024 };
+static struct {
+    pthread_t thread;
+    bool up, good;
+    _Atomic bool over;
+    char path[280];
+    uint8_t *data;
+    uint32_t size;
+} apart;
+
+static void *write_apart(void *ctx)
+{
+    apart.good = foil_write_file(apart.path, apart.data, apart.size);
+    atomic_store(&apart.over, true);
+    return ctx;
+}
+
+/* Nothing is being written any more. False when the last one failed. */
+static bool settle(void)
+{
+    if (!apart.up) return true;
+    pthread_join(apart.thread, NULL);
+    apart.up = false;
+    foil_big_free(apart.data);
+    apart.data = NULL;
+    return apart.good;
+}
+
+/* False when it could not begin, or the last one is still at it. */
+static bool store_apart(const app_t *a)
+{
+    if (apart.up && !atomic_load(&apart.over)) return false;
+    foil_sounds_ahead();
+    settle();
+    if (!(apart.data = foil_big_alloc(a->kept_size ? a->kept_size : 1))) return false;
+    memcpy(apart.data, a->kept, a->kept_size);
+    apart.size = a->kept_size;
+    snprintf(apart.path, sizeof apart.path, "%s", a->kept_path);
+    atomic_store(&apart.over, false);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+#ifdef ESP_PLATFORM
+    pthread_attr_setstacksize(&attr, APART_STACK);
+#endif
+    apart.up = pthread_create(&apart.thread, &attr, write_apart, NULL) == 0;
+    pthread_attr_destroy(&attr);
+    if (apart.up) return true;
+    foil_big_free(apart.data);
+    apart.data = NULL;
+    return false;
+}
+
+static void app_close(void) { settle(), shut(&front), foil_engine_rows = NULL; }
 
 static bool fail(void)
 {
@@ -600,7 +739,7 @@ static bool open_front(const char *path, const char *save)
         front.kept_size = (uint32_t) size;
     }
     foil_big_free(saved);
-    if (begin(&front, path)) return true;
+    if (begin(&front, path)) return foil_source_load(&front.file), true;
     fail();
     app_close();
     return false;
@@ -611,8 +750,6 @@ static bool app_open(const char *path, const char *save)
     front.slot = (foil_slot_t){.width = SIDE, .height = SIDE, .shape = FOIL_SHAPE_ROUND, .view = FOIL_VIEW_FULL, .safe_radius = SAFE_RADIUS};
     return open_front(path, save);
 }
-
-static bool app_store(bool spot);
 
 static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
 {
@@ -626,21 +763,19 @@ static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
     a->drew = a->marked = false;
     foil_engine_rows = NULL;
     if (fb) {
-#ifdef TELLS_ROWS
         memset(rows.from, 0xff, sizeof rows.from), memset(rows.to, 0, sizeof rows.to);
-#endif
         a->canvas = (foil_canvas_t){fb, a->slot.width, a->slot.height, 0, 0, a->slot.width, a->slot.height};
         const bool good = run(a, a->f_draw);
         a->canvas.px = NULL;
         if (!good) return fail(), -1;
-#ifdef TELLS_ROWS
         foil_engine_rows = a->slot.height <= FOIL_ROWS_MAX ? &rows : NULL;
-#endif
     }
-    if (a->kept_dirty && a->ticks % KEEP_EVERY == 0) app_store(false);
+    if (apart.up && atomic_load(&apart.over) && !settle()) a->kept_dirty = true;
+    if (a->kept_dirty && a->ticks % KEEP_EVERY == 0 && store_apart(a)) a->kept_dirty = false;
     /* 32000 / 30 is not whole. */
     const int frames = a->ticks % 3 ? 1067 : 1066;
     foil_sounds_mix(audio, frames);
+    if (net && net->tune) net->tune_mix(audio, frames);
     return frames;
 }
 
@@ -650,6 +785,7 @@ static bool app_store(bool spot)
     app_t *a = &front;
     if (!a->instance) return false;
     if (spot && !run(a, export(a, "leave"))) return fail();
+    if (!settle()) a->kept_dirty = true;
     if (!a->kept_dirty) return true;
     if (!foil_write_file(a->kept_path, a->kept, a->kept_size)) return false;
     a->kept_dirty = false;

@@ -2,6 +2,8 @@
  * When Bluetooth is on, and what for. A phone that is paired tells the time by itself, so the
  * device looks for it once after it starts, before Wi-Fi is joined, and now and then while there
  * is no Wi-Fi to ask instead. The radio is on only for that, because a game needs its memory.
+ * On the round console Wi-Fi goes off meanwhile and comes back after. The tablet keeps both, and a
+ * phone it knows stays connected: it is let back in whenever it comes near.
  */
 #include <stdatomic.h>
 #include <time.h>
@@ -23,7 +25,7 @@ static atomic_llong told;
 static atomic_bool known;
 static bool begun, by_hand;
 static int job; /* PAIR or ASK while the radio is wanted */
-static int64_t until, next_at;
+static int64_t until, next_at, stay_at;
 
 foil_blue_state_t foil_blue_state(void)
 {
@@ -38,6 +40,8 @@ void foil_blue_ask(void) { atomic_store(&wish, ASK); }
 void foil_blue_stop(void) { atomic_store(&wish, STOP); }
 void foil_blue_forget(void) { atomic_store(&wish, FORGET); }
 const char *foil_blue_name(void) { return port_blue_name(); }
+bool foil_blue_alone(void) { return !port_blue_shares(); }
+bool foil_blue_here(void) { return port_blue_has() && port_blue_here(); }
 bool foil_blue_known(void) { return atomic_load(&known); }
 int64_t foil_blue_told(void) { return atomic_load(&told); }
 
@@ -68,7 +72,10 @@ bool foil_blue_time(const uint8_t *now, size_t now_size, const uint8_t *zone, si
 
 static void settle(foil_blue_state_t as)
 {
-    if (port_blue_on()) port_blue_end();
+    if (port_blue_on()) {
+        if (port_blue_shares() && port_blue_paired()) port_blue_stay();
+        else port_blue_end();
+    }
     job = NOTHING;
     atomic_store(&state, as);
 }
@@ -88,7 +95,7 @@ bool blue_wants_radio(int64_t now)
         next_at = now;
     }
     lock();
-    const bool away = net.rest_wanted || net.setup_wanted || net.setup_open || net.getting >= 0;
+    const bool away = !port_blue_shares() && (net.rest_wanted || net.setup_wanted || net.setup_open || net.getting >= 0);
     unlock();
 
     switch (atomic_exchange(&wish, NOTHING)) {
@@ -97,6 +104,7 @@ bool blue_wants_radio(int64_t now)
     case STOP: settle(quiet()); break;
     case FORGET:
         settle(quiet());
+        if (port_blue_on()) port_blue_end();
         port_blue_forget();
         atomic_store(&state, quiet());
         break;
@@ -114,20 +122,31 @@ bool blue_wants_radio(int64_t now)
     if (!job && now >= next_at && port_wifi_state() != PORT_WIFI_UP && !joining && port_blue_paired()) job = ASK, by_hand = false, until = 0;
     /* What nobody is looking at stays quiet about it. */
     if (job) atomic_store(&state, job == PAIR ? FOIL_BLUE_PAIRING : FOIL_BLUE_ASKING);
-    return job != NOTHING;
+    return job != NOTHING || (port_blue_shares() && atomic_load(&known));
 }
 
 void step_blue(int64_t now)
 {
-    if (!job || port_wifi_state() != PORT_WIFI_OFF) return;
-    if (!port_blue_on()) {
-        if (!port_blue_begin(job == PAIR)) {
+    /* Where both fit the network only finishes joining first: the radio chip is woken for one at a time. */
+    if (port_blue_shares() ? !port_blue_on() && port_wifi_state() == PORT_WIFI_JOINING : port_wifi_state() != PORT_WIFI_OFF) return;
+    if (!job) {
+        /* Nothing is asked; the phone is only let in. */
+        if (port_blue_on() || now < stay_at) return;
+        stay_at = now + SOON_US;
+        if (port_blue_begin(false)) port_blue_stay();
+        return;
+    }
+    if (!until) {
+        /* A phone that is here already is asked over the link it has. */
+        if ((job == PAIR || !port_blue_on()) && !port_blue_begin(job == PAIR)) {
             next_at = now + SOON_US;
             settle(FOIL_BLUE_LOST);
             return;
         }
         until = now + (job == PAIR ? PAIR_US : ASK_US);
     }
+    /* Not every phone tells the time. One that is here and does not has been waited for long enough. */
+    if (port_blue_shares() && port_blue_here() && until > now + ASK_US) until = now + ASK_US;
     port_blue_time_t answer;
     int64_t seconds;
     if (port_blue_time(&answer) && foil_blue_time(answer.now, answer.now_size, answer.zone, answer.zone_size, &seconds)) {
@@ -140,6 +159,6 @@ void step_blue(int64_t now)
     } else if (now >= until) {
         next_at = now + (time(NULL) < CLOCK_SET ? SOON_US : LATER_US);
         const foil_blue_state_t as = quiet();
-        settle(by_hand ? FOIL_BLUE_LOST : as);
+        settle(by_hand && !foil_blue_here() ? FOIL_BLUE_LOST : as);
     }
 }

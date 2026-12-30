@@ -1,6 +1,7 @@
 /* The PC's side of port_net.h: the network is already there, HTTP is libcurl. */
 #include <curl/curl.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <arpa/inet.h>
@@ -12,11 +13,14 @@
 
 /* The PC keeps its own time. */
 bool port_blue_has(void) { return false; }
+bool port_blue_shares(void) { return false; }
 const char *port_blue_name(void) { return "CookingFoil-PC"; }
 bool port_blue_paired(void) { return false; }
 void port_blue_forget(void) {}
 bool port_blue_begin(bool pairing) { (void) pairing; return false; }
 void port_blue_end(void) {}
+void port_blue_stay(void) {}
+bool port_blue_here(void) { return false; }
 bool port_blue_on(void) { return false; }
 bool port_blue_time(port_blue_time_t *out) { (void) out; return false; }
 
@@ -79,7 +83,9 @@ static size_t on_header(char *data, size_t size, size_t count, void *ctx)
 #ifdef FOIL_TABLET
         {"location:", t->response->location, sizeof t->response->location},
 #endif
+        {"location:", t->response->moved, t->response->moved_size},
     };
+    if (n > 15 && !strncasecmp(data, "content-length:", 15)) t->response->size = strtoll(data + 15, NULL, 10);
     for (size_t i = 0; i < sizeof take / sizeof *take; i++) {
         const size_t name = strlen(take[i].name);
         if (n <= name || strncasecmp(data, take[i].name, name)) continue;

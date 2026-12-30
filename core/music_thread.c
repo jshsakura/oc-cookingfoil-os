@@ -1,0 +1,39 @@
+/* A thread that unpacks sound: for the player and for core/stream.c. */
+#include <pthread.h>
+#include <stdbool.h>
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+#include "esp_pthread.h"
+#include "sdkconfig.h"
+
+enum { STACK = 32 * 1024 }; /* unpacking a song takes up to 20 of it at once: Opus */
+#endif
+
+bool music_thread(void *(*run)(void *));
+bool music_thread(void *(*run)(void *))
+{
+    pthread_t thread;
+    pthread_attr_t attr;
+#ifdef ESP_PLATFORM
+    esp_pthread_cfg_t before;
+    if (esp_pthread_get_cfg(&before) != ESP_OK) before = esp_pthread_get_default_config();
+    esp_pthread_cfg_t mine = esp_pthread_get_default_config();
+    mine.stack_size = STACK;
+#if CONFIG_SPIRAM_XIP_FROM_PSRAM /* only then is the far memory there while the flash is written */
+    mine.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+#endif
+    mine.thread_name = "music";
+    esp_pthread_set_cfg(&mine);
+#endif
+    pthread_attr_init(&attr);
+#ifdef ESP_PLATFORM
+    pthread_attr_setstacksize(&attr, STACK);
+#endif
+    const bool made = pthread_create(&thread, &attr, run, NULL) == 0;
+    pthread_attr_destroy(&attr);
+    if (made) pthread_detach(thread);
+#ifdef ESP_PLATFORM
+    esp_pthread_set_cfg(&before);
+#endif
+    return made;
+}

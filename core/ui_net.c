@@ -35,7 +35,7 @@ static int stamp(void)
 bool ui_net_busy(void)
 {
     const screen_t s = ui_now();
-    if (foil_store_getting() >= 0 || ui_send_busy()) return true;
+    if (foil_store_getting() >= 0 || ui_send_busy() || ui_house_asks()) return true;
     /* A list on its way ends with the network, and that goes to sleep with the glass. It fails by itself in the end. */
     if ((s == S_STORE || s == S_SHOP) && foil_store_state() == FOIL_STORE_LOADING) return true;
     if (s == S_SET || s == S_VERSION) {
@@ -346,7 +346,7 @@ const char *ui_blue_word(void)
     switch (foil_blue_state()) {
     case FOIL_BLUE_NONE: return "None";
     case FOIL_BLUE_PAIRING: case FOIL_BLUE_ASKING: return "Connecting";
-    default: return foil_blue_known() ? "Connected" : "Not connected";
+    default: return foil_blue_here() ? "Connected" : foil_blue_known() ? "Paired" : "Not connected";
     }
 }
 
@@ -389,7 +389,7 @@ void ui_blue_screen(void)
         title("Bluetooth");
         ringed(&foil_icon_blue, 148, ui.T->ink);
         ui_spinner(BASE / 2 - 46, 134, 92);
-        ui_words(244, 300, "Asking the phone the time", ui.T->quiet);
+        ui_words(244, 300, foil_blue_alone() ? "Asking the phone the time.\nWi-Fi is off until then" : "Asking the phone the time", ui.T->quiet);
         break;
     case FOIL_BLUE_IDLE:
         done("Bluetooth", foil_blue_told() ? "The clock is set" : "Paired with a phone", "Set again at every start");
@@ -410,7 +410,7 @@ void ui_blue_screen(void)
         ui_words(244, 300, "This device has no Bluetooth", ui.T->quiet);
         break;
     default:
-        blue_offer("Pair your phone", "It tells the device the time,\nno Wi-Fi needed", "Pair", BLUE_PAIR);
+        blue_offer("Pair your phone", foil_blue_alone() ? "It tells the device the time.\nWi-Fi is off while pairing" : "It tells the device the time,\nno Wi-Fi needed", "Pair", BLUE_PAIR);
         break;
     }
 }
@@ -719,7 +719,7 @@ static void card(int slot, int i, int getting)
     const int x = BASE / 2 + (slot % 2 ? CELL_GAP / 2 : -CELL_GAP / 2 - CELL_W), y = CELL_TOP + slot / 2 * (CELL_H + CELL_GAP);
     /* No card round it: the page is the screen cut in four through its middle. */
     lv_obj_t *r = ui_box(ui.root, x, y, CELL_W, CELL_H, ui.T->paper, R_CARD);
-    const bool mine = i == getting, shown = item->kind == FOIL_KIND_FIRMWARE, free_now = getting < 0 && (!item->have || item->newer) && !shown;
+    const bool mine = i == getting, free_now = getting < 0 && (!item->have || item->newer);
     /* A press opens the game's own page; getting it is asked for there. */
     ui_press(r, ui.T->line, ACT(A_ITEM, i));
     lv_obj_t *poster = ui_tile(r, &g, (CELL_W - POSTER) / 2, 8, POSTER, 46);
@@ -731,8 +731,8 @@ static void card(int slot, int i, int getting)
     }
     lv_obj_t *mark = ui_box(r, (CELL_W + POSTER) / 2 - 22, 8 + POSTER - 36, 38, 38, mine || free_now ? BUTTER : ui.T->card, R_PILL);
     lv_obj_add_flag(mark, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_center(ui_icon(mark, mine ? &foil_icon_stop : shown ? &foil_icon_info : item->newer ? &foil_icon_again : item->have ? &foil_icon_check : &foil_icon_down,
-                          mine || free_now ? INK : shown ? ui.T->ink : item->have ? ui.T->good : ui.T->quiet));
+    lv_obj_center(ui_icon(mark, mine ? &foil_icon_stop : item->newer ? &foil_icon_again : item->have ? &foil_icon_check : &foil_icon_down,
+                          mine || free_now ? INK : item->have ? ui.T->good : ui.T->quiet));
     /* One line under the poster; a name too long for it travels. */
     lv_obj_t *name;
     UI_AS_IS(name = ui_text(r, item->name, &foil_text_20, ui.T->ink));
@@ -889,6 +889,18 @@ void ui_net_tick(void)
         if (ui_now() == S_HOME) ui_again();
     }
     const screen_t s = ui_now();
+    /* A list that did not come is asked for again as soon as there is somebody to ask, and then a little less often. */
+    static uint32_t failed_at;
+    static int fails;
+    if (foil_store_state() == FOIL_STORE_READY) fails = 0;
+    if ((s == S_STORE || s == S_SHOP) && foil_store_state() == FOIL_STORE_FAILED) {
+        if (!failed_at) failed_at = lv_tick_get() | 1;
+        const uint32_t after = 3000u << (fails < 4 ? fails : 4);
+        if (foil_wifi_state() == FOIL_WIFI_UP && foil_hub_state() == FOIL_HUB_READY && lv_tick_elaps(failed_at) > after) {
+            fails++, failed_at = 0;
+            foil_store_refresh();
+        }
+    } else failed_at = 0;
     if (s != S_STORE && s != S_SHOP && s != S_ITEM && s != S_WIFI && s != S_SPOTS && s != S_SPOT && s != S_HUB && s != S_BLUE && s != S_GROUP) {
         stamp_shown = stamp();
         return;

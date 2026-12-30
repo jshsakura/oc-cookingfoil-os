@@ -38,30 +38,42 @@ unsafe impl Sync for Row {}
 const fn row(image: Fixed, name: &'static CStr, to: Action) -> Row {
     Row { image, name, to }
 }
-/// The place of the music among the apps (core/ui_apps.c, MUSIC_PLACE).
+/// The place of the music among the apps (core/ui_apps.c, RING).
 const MUSIC: i32 = 8;
+/// And that of the home of Home Assistant.
+const HOUSE_AT: i32 = 9;
 const HOME: Row = row(fixed!(foil_icon_home), c"Home", go(S_MENU));
 const TALK: Row = row(fixed!(foil_icon_chat), c"Talk", act(A_SHOW, 0));
+const HOUSE: Row = row(fixed!(foil_icon_house), c"HA", act(A_APP, HOUSE_AT));
 const SHOP: Row = row(fixed!(foil_icon_grid), c"Store", go(S_STORE));
 const GAMES: Row = row(fixed!(foil_icon_games), c"Games", go(S_HOME));
 const MEDIA: Row = row(fixed!(foil_icon_media), c"Media", act(A_APP, MUSIC));
 const APPS: Row = row(fixed!(foil_icon_apps), c"Apps", go(S_APPS));
 const SETTINGS: Row = row(fixed!(foil_icon_slide), c"Settings", go(S_SET));
 /// The home, the five of the round device's menu in the same pictures, and the media. The store stands between
-/// what it fills.
-pub static DOCK: &[Row] = &[HOME, TALK, APPS, SHOP, GAMES, MEDIA, SETTINGS];
+/// what it fills. The home of Home Assistant is among them once it was connected in the settings.
+static WITH_HOUSE: [Row; 8] = [HOME, TALK, HOUSE, APPS, SHOP, GAMES, MEDIA, SETTINGS];
+static WITHOUT: [Row; 7] = [HOME, TALK, APPS, SHOP, GAMES, MEDIA, SETTINGS];
+fn has_house() -> bool {
+    unsafe { foil_ha_has_token() }
+}
+pub fn dock() -> &'static [Row] {
+    if has_house() { &WITH_HOUSE } else { &WITHOUT }
+}
 /// Which place of the dock a screen belongs to.
 fn place_of(s: screen_t) -> Option<usize> {
+    let further = has_house() as usize;
     Some(match s {
         S_MENU => 0,
         S_APP if unsafe { ui_app_talking() } => 1,
-        S_STORE | S_SHOP | S_ITEM => 3,
-        S_HOME | S_DETAIL | S_SAVES | S_PAUSE => 4,
-        S_APP if unsafe { ui_app_playing() } => 5,
-        S_APP if unsafe { ui_app_setting() } => 6,
-        S_APPS | S_APP => 2,
+        S_APP if unsafe { ui_app_housing() } => if crate::house::is_place() { 2 } else { 6 + further },
+        S_STORE | S_SHOP | S_ITEM => 3 + further,
+        S_HOME | S_DETAIL | S_SAVES | S_PAUSE => 4 + further,
+        S_APP if unsafe { ui_app_playing() } => 5 + further,
+        S_APP if unsafe { ui_app_setting() } => 6 + further,
+        S_APPS | S_APP => 2 + further,
         S_KEYS => return KEYS_OF.get(),
-        _ => 6,
+        _ => 6 + further,
     })
 }
 /// The place one was at when the keyboard came: it belongs to whoever asked.
@@ -71,7 +83,7 @@ static KEYS_OF: Kept<Option<usize>> = Kept::new(None);
 #[no_mangle]
 extern "C" fn ui_tab_dock_step(by: i32) {
     let at = place_of(unsafe { ui_now() }).unwrap_or(0) as i32 + by;
-    if let Some(row) = usize::try_from(at).ok().and_then(|i| DOCK.get(i)) {
+    if let Some(row) = usize::try_from(at).ok().and_then(|i| dock().get(i)) {
         unsafe { ui_do(row.to.0) };
     }
 }
@@ -82,7 +94,7 @@ fn framed(s: screen_t) -> bool {
 }
 /// One of the places the dock itself leads to: a step back from there is home.
 fn is_place(s: screen_t) -> bool {
-    matches!(s, S_STORE | S_HOME | S_APPS | S_SET) || (s == S_APP && unsafe { ui_app_talking() || ui_app_playing() })
+    matches!(s, S_STORE | S_HOME | S_APPS | S_SET) || (s == S_APP && unsafe { ui_app_talking() || ui_app_playing() || (ui_app_housing() && crate::house::is_place()) })
 }
 
 /// From here on a stage unit is a pixel.
@@ -97,6 +109,7 @@ extern "C" fn ui_tab_frame(s: screen_t) {
     home::forget();
     crate::locks::forget();
     crate::when::forget();
+    crate::house::forget();
     juke::forget();
     store::forget();
     game::forget();

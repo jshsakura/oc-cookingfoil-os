@@ -5,6 +5,7 @@
 #include "engine.h"
 #include "feed.h"
 #include "gif.h"
+#include "ha.h"
 #include "hub_about.h"
 #include "hub_art.h"
 #include "rom.h"

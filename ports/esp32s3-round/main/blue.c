@@ -36,16 +36,24 @@ bool pad_stack(void);
 #define PHONE "phone" /* pads are bonded too, so the phone is written down by itself */
 #endif
 
-static bool on, pairing;
+static bool on, pairing, staying;
 static uint8_t address_type;
 static atomic_int link_now = BLE_HS_CONN_HANDLE_NONE;
-static atomic_bool asking, answered;
+static atomic_bool asking, answered, here;
 static int64_t ask_at;
 static uint16_t now_at, zone_at, last_at;
 static port_blue_time_t answer;
 
 bool port_blue_has(void) { return true; }
 bool port_blue_on(void) { return on; }
+bool port_blue_shares(void)
+{
+#if CONFIG_IDF_TARGET_ESP32P4
+    return true; /* both are the radio chip's, and it has the memory for them */
+#else
+    return false;
+#endif
+}
 
 const char *port_blue_name(void)
 {
@@ -93,6 +101,11 @@ static void phone_keep(const ble_addr_t *who)
     else nvs_erase_key(h, "who");
     nvs_commit(h);
     nvs_close(h);
+}
+static bool phone_is(const ble_addr_t *one)
+{
+    ble_addr_t who;
+    return phone_kept(&who) && !ble_addr_cmp(&who, one);
 }
 bool port_blue_paired(void)
 {
@@ -241,15 +254,27 @@ static int on_gap(struct ble_gap_event *event, void *arg)
         printf("BLUE the phone left: %d\n", event->disconnect.reason);
         atomic_store(&link_now, BLE_HS_CONN_HANDLE_NONE);
         atomic_store(&asking, false);
+        atomic_store(&here, false);
         show();
         break;
     case BLE_GAP_EVENT_ENC_CHANGE:
         printf("BLUE link locked: %d\n", event->enc_change.status);
         if (ble_gap_conn_find(event->enc_change.conn_handle, &link)) break;
+#if CONFIG_IDF_TARGET_ESP32P4
+        /* Open for good, the door is only for the one phone; a pairing that came through it is not kept. */
+        if (!event->enc_change.status && !pairing && !phone_is(&link.peer_id_addr)) {
+            ble_store_util_delete_peer(&link.peer_id_addr);
+            ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+            break;
+        }
+#endif
         /* Pairing asks for no number, so a phone that is not known gets in only while its owner lets it. */
         if (event->enc_change.status || (!pairing && !link.sec_state.bonded)) ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
 #if CONFIG_IDF_TARGET_ESP32P4
-        else if (pairing) phone_keep(&link.peer_id_addr);
+        else {
+            if (pairing) phone_keep(&link.peer_id_addr);
+            atomic_store(&here, true);
+        }
 #endif
         break;
     case BLE_GAP_EVENT_REPEAT_PAIRING:
@@ -274,9 +299,17 @@ static void show(void)
     const size_t n = strlen(port_blue_name());
     name[0] = (uint8_t) (n + 1), name[1] = 0x09;
     memcpy(name + 2, port_blue_name(), n);
-    const struct ble_gap_adv_params how = {.conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN,
-                                           .itvl_min = BLE_GAP_ADV_ITVL_MS(30), .itvl_max = BLE_GAP_ADV_ITVL_MS(50)};
-    int rc = ble_gap_adv_set_data(WORDS, sizeof WORDS);
+    struct ble_gap_adv_params how = {.conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN,
+                                     .itvl_min = BLE_GAP_ADV_ITVL_MS(30), .itvl_max = BLE_GAP_ADV_ITVL_MS(50)};
+    uint8_t words[sizeof WORDS];
+    memcpy(words, WORDS, sizeof words);
+    if (staying) {
+        /* Hours of it: seldom, and in no stranger's list. */
+        how.disc_mode = BLE_GAP_DISC_MODE_NON;
+        how.itvl_min = BLE_GAP_ADV_ITVL_MS(152), how.itvl_max = BLE_GAP_ADV_ITVL_MS(212);
+        words[2] = 0x04;
+    }
+    int rc = ble_gap_adv_set_data(words, sizeof words);
     if (!rc) rc = ble_gap_adv_rsp_set_data(name, (int) n + 2);
     if (!rc) rc = ble_gap_adv_start(address_type, NULL, BLE_HS_FOREVER, &how, on_gap, NULL);
     printf("BLUE shown as %s: %d\n", port_blue_name(), rc);
@@ -306,6 +339,7 @@ static void room(const char *when)
 bool port_blue_begin(bool with_pairing)
 {
     if (on) port_blue_end();
+    staying = false;
     room("before");
     if (!storage()) return false;
 #if CONFIG_IDF_TARGET_ESP32P4
@@ -345,6 +379,17 @@ bool port_blue_begin(bool with_pairing)
     room("on");
     return true;
 #endif
+}
+
+bool port_blue_here(void) { return atomic_load(&here); }
+
+void port_blue_stay(void)
+{
+    if (!on) return;
+    pairing = false, staying = true;
+    atomic_store(&answered, false);
+    ble_gap_adv_stop();
+    if (atomic_load(&link_now) == BLE_HS_CONN_HANDLE_NONE) show();
 }
 
 void port_blue_end(void)

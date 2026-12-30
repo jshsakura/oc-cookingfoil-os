@@ -12,6 +12,7 @@
 #include "art.h"
 #include "card.h"
 #include "port_pad.h"
+#include "ha.h"
 #include "hub_blue.h"
 #include "music.h"
 #include "hub_chat.h"
@@ -19,6 +20,7 @@
 
 #define REST_AFTER_MS 60000
 #define REST_AFTER_BAT_MS 30000
+#define REST_READING_MS 180000 /* there is something long to read, and nobody touches the glass for that */
 #define REST_BRIGHTNESS 12
 
 static const theme_t THEMES[FOIL_THEMES] = {
@@ -302,7 +304,7 @@ static bool peeking;
 static void stop_setup(void)
 {
     if (now == S_WIFI && foil_wifi_state() == FOIL_WIFI_SETUP) foil_wifi_setup_end();
-    if (now == S_BLUE && foil_blue_state() == FOIL_BLUE_PAIRING) foil_blue_stop();
+    if (now == S_BLUE && foil_blue_alone() && foil_blue_state() == FOIL_BLUE_PAIRING) foil_blue_stop();
 }
 
 /* One step back along the way in. The side key, a drag to the right and the arrow all end here. */
@@ -310,6 +312,9 @@ static void back(void)
 {
     if (ui_wide() && now == S_MENU && ui_tab_back()) return;
     if (now == S_APP && ui_app_back()) return;
+#ifdef FOIL_TABLET
+    if (now == S_BLUE && ui_pad_back()) return ui_again();
+#endif
     if (arrange.on) return arrange_press(UI_ARRANGED);
     stop_setup();
     if (now == S_SEND) {
@@ -408,6 +413,10 @@ static void on_swipe(lv_event_t *e)
     case S_STORE:
         if (foil_hub_state() == FOIL_HUB_READY && dir != LV_DIR_TOP && dir != LV_DIR_BOTTOM) ui_store_shelf(dir == LV_DIR_LEFT ? 1 : -1);
         else if (dir == LV_DIR_RIGHT) back();
+        break;
+    case S_APP:
+        if ((dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT) && ui_app_swipe(dir == LV_DIR_LEFT ? 1 : -1)) break;
+        if (dir == LV_DIR_RIGHT) back();
         break;
     default:
         if (dir == LV_DIR_RIGHT) back();
@@ -853,6 +862,8 @@ static void group_screen(void)
         ui_row(l, "Bluetooth", ui_blue_word(), ACT(A_GO, S_BLUE));
         ui_lead(&foil_icon_link);
         ui_row(l, "Hub", foil_hub_state() == FOIL_HUB_READY ? "Connected" : "Not connected", ACT(A_GO, S_HUB));
+        ui_lead(&foil_icon_house);
+        ui_row(l, "Home Assistant", foil_ha_has_token() ? "Connected" : "Off", ACT(A_HOUSE, 0));
     }
 }
 
@@ -1414,6 +1425,7 @@ void ui_do(void *action)
 #ifdef FOIL_TABLET
     case A_CLOCK: ui_clock_ask(); break;
 #endif
+    case A_HOUSE: ui_house_link(); break;
     case A_SHOW:
         /* From inside a conversation the tablet's menu leads to the list of them. */
         if (ui_wide() && now == S_APP && ui_app_talking()) ui_app_back();
@@ -2041,7 +2053,8 @@ void foil_ui_tick(void)
     /* Opened by hand it leads home; the lock screen leads back to where one was. */
     const bool desk = now == S_CLOCK && !choosing && lock_back == S_NONE;
     const bool locked = now == S_CLOCK && !choosing && !desk;
-    const uint32_t after_ms = ui_wide() ? (uint32_t) foil_settings.dark * 60000 : locked ? (uint32_t) foil_settings.stay * 1000 : plugged ? REST_AFTER_MS : REST_AFTER_BAT_MS;
+    uint32_t after_ms = ui_wide() ? (uint32_t) foil_settings.dark * 60000 : locked ? (uint32_t) foil_settings.stay * 1000 : plugged ? REST_AFTER_MS : REST_AFTER_BAT_MS;
+    if (after_ms && after_ms < REST_READING_MS && ui_news_is_open()) after_ms = REST_READING_MS;
     /* While a song plays the chip stays up and only the glass goes dark. */
     static bool unlit;
     if (!ui_wide() && ui_disc_plays()) {

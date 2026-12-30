@@ -28,7 +28,7 @@ typedef struct {
     uint32_t head;     /* where the sound begins in the file, as far as it is known */
     uint32_t a_second; /* bytes of it, 0 when that is only learnt by playing */
 } foil_song_t;
-typedef enum { FOIL_TUNE_MP3, FOIL_TUNE_WAV, FOIL_TUNE_FLAC, FOIL_TUNE_OPUS } foil_tune_kind_t;
+typedef enum { FOIL_TUNE_MP3, FOIL_TUNE_WAV, FOIL_TUNE_FLAC, FOIL_TUNE_OPUS, FOIL_TUNE_AAC } foil_tune_kind_t;
 
 typedef struct {
     foil_song_t song; /* an empty id when nothing was chosen */

@@ -73,6 +73,7 @@ enum {
     A_SPOT, A_SPOT_USE, A_SPOT_DROP, A_EFFECTS, A_NOTICE, A_CHARGE, A_CORES, A_SONG, A_ARRANGE,
     A_OWN, /* the picture of the own lock screen: 0 the next one, 1 the page that takes them from a phone, 2 it goes */
     A_NEWS, A_STAY,
+    A_HOUSE, /* Home Assistant is connected, or let go */
     A_UPGRADE, /* an app of the library to the newest there is, or UI_ALL_APPS */
 };
 enum { UI_ALL_APPS = 9999 };
@@ -248,6 +249,17 @@ LV_IMAGE_DECLARE(foil_spot_box);
 LV_IMAGE_DECLARE(foil_spot_aim);
 LV_IMAGE_DECLARE(foil_spot_spin);
 LV_IMAGE_DECLARE(foil_spot_info);
+LV_IMAGE_DECLARE(foil_icon_house);
+LV_IMAGE_DECLARE(foil_icon_lamp);
+LV_IMAGE_DECLARE(foil_icon_cool);
+LV_IMAGE_DECLARE(foil_icon_blind);
+LV_IMAGE_DECLARE(foil_icon_plug);
+LV_IMAGE_DECLARE(foil_icon_tv);
+LV_IMAGE_DECLARE(foil_icon_lock);
+LV_IMAGE_DECLARE(foil_icon_fan);
+LV_IMAGE_DECLARE(foil_icon_robot);
+LV_IMAGE_DECLARE(foil_icon_scene);
+LV_IMAGE_DECLARE(foil_spot_house);
 LV_IMAGE_DECLARE(foil_ear_left);
 LV_IMAGE_DECLARE(foil_ear_right);
 
@@ -476,7 +488,14 @@ void ui_hub_screen(void);
 void ui_hub_type(void); /* asks for the address of the hub on the keyboard */
 void ui_blue_screen(void);
 /* The tablet's Bluetooth is for a game pad: ui_pad.c, and its page in rust/tablet/src/pad.rs. */
-enum { UI_PAD_POWER, UI_PAD_SEARCH, UI_PAD_FORGET, UI_PAD_PICK };
+enum { UI_PAD_POWER, UI_PAD_SEARCH, UI_PAD_FORGET, UI_PAD_KEYS, UI_PAD_KEYS_BACK, UI_PAD_PICK, UI_PAD_KEY = 64 };
+/* The page where a key of the pad is given another meaning: which one waits for its key, or -1. */
+bool ui_pad_on_keys(void);
+int ui_pad_waits(void);
+/* The n-th thing a key can be, NULL after the last, and what is that now; "" when it is as the pad has it. */
+const char *ui_pad_key(int n);
+const char *ui_pad_key_now(int n);
+bool ui_pad_back(void); /* there was a page in front of the page */
 void ui_tab_pad(void);
 /* What is marked so takes the arrows to its sides for itself, through ui_tab_turn(); a bar is taken by its last child. */
 #define UI_TURNS LV_OBJ_FLAG_USER_3
@@ -639,6 +658,14 @@ bool ui_disc_plays(void);
 /* Looks for this file in the music folder and plays it. */
 void ui_disc_open(const char *file);
 void ui_item_song(int what); /* a press on the page of a song: 1 plays it, 0 deletes it; 2 opens the player */
+/* The home of Home Assistant (ui_app_house.c). */
+void ui_tab_house(void);
+void ui_tab_house_key(int n);
+void ui_tab_house_link(void); /* how it is connected, from the settings */
+void ui_tab_house_tick(bool showing);
+bool ui_tab_house_back(void);
+bool ui_tab_house_swipe(int by);
+bool ui_tab_house_asks(void); /* it waits for what a phone sends */
 void ui_tab_music(void);
 void ui_tab_music_key(int n);
 void ui_tab_song(const char *file); /* the player opens and plays this one of the folder `music` */
@@ -650,6 +677,7 @@ void ui_tab_news_tick(bool showing);
 bool ui_tab_news_back(void);
 /* Is the app that is open the talk? It has a row of its own in the tablet's menu. */
 bool ui_app_talking(void);
+bool ui_app_housing(void); /* or the home of Home Assistant? */
 /* Is one conversation on the glass, rather than the list of them? */
 bool ui_chat_open(void);
 /* The conversation that was open, or a new one: not the list of them. */
@@ -695,7 +723,11 @@ void ui_app_empty(const lv_image_dsc_t *image, const char *words);
 void ui_app_call(void);
 bool ui_app_back(void);
 bool ui_app_turn(int by);
-extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils, ui_app_music, ui_app_news, ui_app_paint, ui_app_piano, ui_app_own;
+bool ui_app_swipe(int by);
+bool ui_house_swipe(int by);
+void ui_house_link(void);
+bool ui_house_asks(void); /* the page for a phone is open, waiting for the token */
+extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils, ui_app_music, ui_app_news, ui_app_paint, ui_app_piano, ui_app_own, ui_app_house;
 #ifdef FOIL_TABLET
 /* What several fingers do at once; the app that is open wants them for itself; the next place of the menu, or the one before. */
 void ui_hand_tick(screen_t now);
@@ -725,6 +757,7 @@ lv_obj_t *ui_wheel(lv_obj_t *card, int x, int count, int at, lv_event_cb_t turne
 void ui_news_open(void);
 bool ui_news_shut(void);
 bool ui_news_any(void);
+bool ui_news_is_open(void);
 lv_obj_t *ui_news_key(lv_obj_t *on);
 
 void ui_notice(const lv_image_dsc_t *image, const char *title, const char *words, void *action, int sound, bool stays);

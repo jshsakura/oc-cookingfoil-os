@@ -22,6 +22,9 @@ void foil_blue_stop(void);
 void foil_blue_forget(void);
 /* Whether a phone is paired, also while the state says something else. */
 bool foil_blue_known(void);
+bool foil_blue_here(void); /* a phone is connected right now */
+/* Wi-Fi is off while a phone is asked. */
+bool foil_blue_alone(void);
 /* The name a phone lists the device under. */
 const char *foil_blue_name(void);
 /* When a phone last set the clock, in seconds since 1970; 0 for not since the start. */

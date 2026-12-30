@@ -255,8 +255,6 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
         WATCHED.set(item);
         (shown.bar, shown.percent) = draw_progress();
         set_progress(&shown);
-    } else if it.kind as u32 == FOIL_KIND_FIRMWARE {
-        keys().text(c"This is firmware, put on\nthe device from a computer", plain(), theme().ink);
     } else if let Some(own) = own {
         let update = it.newer.then(|| act(A_GET, item));
         let rest = unsafe { it.newer && foil_store_next_newer(foil_store_next_newer(0) + 1) >= 0 };
@@ -264,7 +262,7 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
         if rest && armed != own.index {
             // Beside the size and the kind, where the row has room to spare on both glasses.
             let all = Obj::root().row(0).align(LV_ALIGN_TOP_RIGHT, -EDGE - 22, beside().1 + GLANCE_DOWN - 8);
-            parts::pill(all, None, c"Update all apps", Look::Plain, act(A_UPGRADE, UI_ALL_APPS));
+            parts::pill(all, None, c"Update all apps", Look::Plain, act(A_UPGRADE, UI_ALL_APPS as i32));
         }
         if WATCHED.get() == item && armed != own.index {
             Obj::root().text(c"Download complete", plain(), theme().good).align(LV_ALIGN_TOP_RIGHT, -EDGE - 22, beside().1 + if is_tall() { GLANCE_DOWN + 2 } else { KEYS_DOWN + 10 });

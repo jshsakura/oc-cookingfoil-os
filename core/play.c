@@ -363,7 +363,7 @@ static void *run(void *unused)
             const bool new = !engine->changed || engine->changed();
             if (new || still >= STILL_MAX) {
                 /* What is stamped on it here the engine does not know of, so once a second all of it is looked through. */
-                if (!new || !engine->fit || still >= STILL_MAX || ++parts >= 30) foil_engine_rows = NULL, parts = 0;
+                if (!new || still >= STILL_MAX || ++parts >= 30) foil_engine_rows = NULL, parts = 0;
                 if (layout.glass) foil_glass_stamp(picture, engine->width, engine->height, pressed, turned);
                 if (layout.bare) foil_glass_battery(picture, engine->width, engine->height, engine->fit != NULL);
                 if (engine->fit) foil_glass_key(picture, engine->width);

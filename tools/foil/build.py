@@ -4,7 +4,7 @@
 The folder holds foil.json:
   sources   C or C++ files of the program
   flags     extra flags for the compiler (optional)
-  letters   {name: {size, text (more letters to bake), font, fine}}   every letter in the sources is baked
+  letters   {name: {size, text (more letters to bake), only (just these), font, fine}}   every letter in the sources is baked
             fine: smooth edges, for system 0.2.49 and later; tight: takes so many hundredths of the size off each step
   pictures  {name: {file, cell: [w, h], count, colors}}          a sheet cut left to right, top to bottom
   pieces    {name: file}   as they are: a wave (16 kHz mono IMA ADPCM), a .tpr.z, any data
@@ -45,6 +45,8 @@ def program(folder, spec):
 
 
 def baked(spec, sources):
+    if "only" in spec:
+        return sorted(map(ord, set(spec["only"])))
     words = spec.get("text", "") + "".join("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', s)) for s in sources)
     return sorted({ord(c) for c in words if ord(c) > 126} | set(range(32, 127)))
 
@@ -168,7 +170,7 @@ def pictures(folder, spec):
 
 ABOUT = ("api", "id", "kind", "version", "name", "summary", "views", "shapes", "refresh_sec", "permissions", "allowed_hosts", "config_schema")
 ABOUT_MAX = 16 * 1024
-API = 2
+API = 3
 
 
 def about(spec):
@@ -180,6 +182,8 @@ def about(spec):
         sys.exit(f"api {said['api']}: this builder knows up to {API}")
     if said.get("api", 1) < 2 and {"views", "shapes", "refresh_sec"} & said.keys():
         sys.exit('views, shapes and refresh_sec need "api": 2')
+    if said.get("api", 1) < 3 and "net.stream" in said.get("permissions", []):
+        sys.exit('net.stream needs "api": 3')
     for key, known in (("views", {"compact", "full"}), ("shapes", {"round", "rect"})):
         if not set(said.get(key, [])) <= known:
             sys.exit(f"{key}: only {', '.join(sorted(known))}")

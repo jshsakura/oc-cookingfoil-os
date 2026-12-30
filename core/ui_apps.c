@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "chime.h"
+#include "ha.h"
 #include "recorder.h"
 #include "ui_kit.h"
 #include "music.h"
@@ -14,7 +15,7 @@
 #endif
 
 /* A place on the ring is one app, or several ways of using one that change over on its foot. */
-enum { WAYS = 4, APP_SLOTS = 9 };
+enum { WAYS = 4, APP_SLOTS = 10 };
 /* The tablet has one more, which no ring shows. */
 #ifdef FOIL_TABLET
 enum { PLACES = APP_SLOTS + 1 };
@@ -35,6 +36,7 @@ static const struct {
     {.way = {&ui_app_term}},
     {.way = {&ui_app_utils}},
     {.way = {&ui_app_music}},
+    {.way = {&ui_app_house}},
 #ifdef FOIL_TABLET
     {.way = {&ui_app_news}},
 #endif
@@ -122,10 +124,13 @@ _Static_assert((int) APP_SLOTS == (int) FOIL_APPS, "the order is kept for as man
  */
 static int at;
 
+/* What has to be set up first is not among them until it is (settings, network). */
+static bool is_out(int place) { return RING[foil_settings.apps[place]].way[0] == &ui_app_house && !foil_ha_has_token(); }
+
 void ui_apps_step(int by)
 {
     if (ui_arranging(NULL)) return;
-    at = (at + by + APP_SLOTS) % APP_SLOTS;
+    do at = (at + by + APP_SLOTS) % APP_SLOTS; while (is_out(at));
     ui_again();
 }
 
@@ -149,6 +154,7 @@ static const char *const ABOUT[PLACES] = {
     "Sign in to\nanother computer",
     "Dice and flashlight",
     "Plays the songs\non the device",
+    "Lights and climate\nof your home",
 #ifdef FOIL_TABLET
     "Reads what is new\nin your RSS feeds",
 #endif
@@ -203,8 +209,9 @@ void ui_apps_screen(void)
 #endif
     int lifted;
     const bool arranging = ui_arranging(&lifted);
+    if (is_out(at)) at = (at + 1) % APP_SLOTS;
     const int on = arranging ? lifted : at;
-    for (int i = 0; i < APP_SLOTS; i++) ui_arrange_disc(ui_ring_disc(i, i == on, image_of(foil_settings.apps[i]), arranging ? ACT(A_ARRANGE, i) : ACT(A_APP, i)), i);
+    for (int i = 0, hour = 0; i < APP_SLOTS; i++) if (!is_out(i)) ui_arrange_disc(ui_ring_disc(hour++, i == on, image_of(foil_settings.apps[i]), arranging ? ACT(A_ARRANGE, i) : ACT(A_APP, i)), i);
     const int which = foil_settings.apps[on < 0 ? at : on];
     ui_ring_item_t it = {.image = image_of(which), .name = RING[which].name ? RING[which].name : RING[which].way[0]->name, .value = "", .hint = "Open", .about = ABOUT[which], .action = ACT(A_APP, at)};
     if (arranging) {
@@ -293,7 +300,11 @@ bool ui_app_turn(int by)
     return true;
 }
 
+/* A drag to the side, for the app to take. False when it is the way back. */
+bool ui_app_swipe(int by) { return shown == &ui_app_house && ui_house_swipe(by); }
+
 bool ui_app_talking(void) { return shown == &ui_app_chat; }
+bool ui_app_housing(void) { return shown == &ui_app_house; }
 #ifdef FOIL_TABLET
 bool ui_app_hands(void) { return shown == &ui_app_paint || shown == &ui_app_piano; }
 bool ui_app_setting(void) { return shown == ui_app_set_page(); }

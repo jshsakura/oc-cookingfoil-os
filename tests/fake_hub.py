@@ -120,6 +120,23 @@ class Hub(BaseHTTPRequestHandler):
         self.wfile.write(body[start:start + 100] if cut else body[start:])
         self.close_connection = True
 
+    def in_pieces(self, body, other):
+        """A part of what is asked for and the line goes dead, again and again. With `other` the file is another one from the
+        second time on, as long as the first and comes whole."""
+        state["swaps"] = state.get("swaps", 0) + (1 if other else 0)
+        now = other if other and state["swaps"] > 1 else body
+        etag = 'W/"%s"' % hashlib.sha1(now).hexdigest()
+        part = self.headers.get("Range", "")
+        start = int(part[6:-1]) if part and self.headers.get("If-Range", etag) == etag else 0
+        with open(sys.argv[1] + "/ranges", "a") as f:
+            f.write("%d %d\n" % (int(part[6:-1]) if part else 0, start))
+        self.send_response(206 if start else 200)
+        self.send_header("ETag", etag)
+        self.send_header("Content-Length", str(len(now) - start))
+        self.end_headers()
+        self.wfile.write(now[start:] if now is other else now[start:start + max(7000, len(now) // 5)])
+        self.close_connection = True
+
     def voice(self, asked):
         """`blocks` blocks of sound, each beginning with its number; "slow" ones a moment apart, "cut" ends too soon."""
         if not self.paired():
@@ -185,6 +202,14 @@ class Hub(BaseHTTPRequestHandler):
             size = max(size, int(query["pageSize"][0]))
             return self.listed({"total": len(games), "page": page, "pageSize": size,
                                 "games": games[(page - 1) * size:page * size]})
+        if url.path == "/api/retro/games/gb-0000000001/rom" and "pieces" in state["words"]():
+            return self.in_pieces(SMALL, None)
+        if url.path == "/api/retro/games/gb-0000000001/rom" and "swapped" in state["words"]():
+            return self.in_pieces(b"\xee" * len(SMALL), SMALL)
+        if url.path == "/api/retro/games/gb-0000000001/rom" and "dead" in state["words"]():
+            with open(sys.argv[1] + "/ranges", "a") as f:
+                f.write("dead\n")
+            return self.reply(503, {"error": "busy"})
         if url.path == "/api/retro/games/gb-0000000001/rom" or url.path == "/api/retro/games/gbc-0000000006/rom":
             return self.reply(200, SMALL, "application/octet-stream")
         if url.path == "/api/retro/games/gb-0000000002/rom":
@@ -210,6 +235,8 @@ class Hub(BaseHTTPRequestHandler):
                 return self.reply(200, NEW_FIRM, "application/octet-stream")
             if "4444" in url.path and ("cuts" in state["words"]() or "whole" in state["words"]()):
                 return self.broken_off(CART, "cuts" in state["words"]())
+            if "7777" in url.path and "pieces" in state["words"]():
+                return self.in_pieces(FOIL, None)
             if "7777" in url.path:
                 return self.reply(200, FOIL, "application/octet-stream")
             return self.reply(200, CART + (b"2" if "2222" in url.path else b""), "application/octet-stream")

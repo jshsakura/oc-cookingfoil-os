@@ -1,0 +1,7 @@
+{
+  "api": 3, "id": "radio-test", "version": "0.1.0", "name": "Radio test",
+  "permissions": ["net.local", "net.stream"],
+  "allowed_hosts": ["radio.example"],
+  "config_schema": [{"key": "base_url", "type": "url"}, {"key": "what", "type": "text"}],
+  "sources": ["main.c"]
+}

@@ -41,7 +41,7 @@ include(${ROOT}/ports/rust.cmake)
 foil_rust(rust TABLET)
 
 add_library(engines STATIC ${ROOT}/core/engine.c ${ROOT}/core/core_engine.c ${ROOT}/core/core_file.c ${ROOT}/core/keep.c ${ROOT}/core/engine_gb.c ${ROOT}/core/engine_w4.c
-  ${ROOT}/core/engine_nes.c ${ROOT}/core/engine_app.c ${ROOT}/core/hub_json.c ${ROOT}/core/changes.c ${ROOT}/core/widget_conf.c ${ROOT}/core/sha256.c ${ROOT}/core/wasm_host.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/squeeze.c ${ROOT}/core/rom.c ${GB} ${W4} ${NES})
+  ${ROOT}/core/engine_nes.c ${ROOT}/core/engine_app.c ${ROOT}/core/hub_json.c ${ROOT}/core/changes.c ${ROOT}/core/widget_conf.c ${ROOT}/core/sha256.c ${ROOT}/core/wasm_host.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/source.c ${ROOT}/core/music_thread.c ${ROOT}/core/squeeze.c ${ROOT}/core/rom.c ${GB} ${W4} ${NES})
 target_include_directories(engines PUBLIC ${ROOT}/core
   PRIVATE ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4)
 target_compile_definitions(engines PRIVATE RETRO_GO=1 SAMPLE_RATE=32000)
@@ -55,7 +55,7 @@ target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
 
 file(GLOB ASSETS ${ROOT}/ui/assets/*.c)
 file(GLOB UI ${ROOT}/core/ui*.c)
-list(APPEND UI ${ROOT}/core/fingers.c ${ROOT}/core/own.c ${ROOT}/core/photo.c ${ROOT}/core/gif.c ${ROOT}/core/backdrop.c ${ROOT}/core/share.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c ${ROOT}/core/chats.c)
+list(APPEND UI ${ROOT}/core/fingers.c ${ROOT}/core/own.c ${ROOT}/core/ha.c ${ROOT}/core/photo.c ${ROOT}/core/gif.c ${ROOT}/core/backdrop.c ${ROOT}/core/share.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c ${ROOT}/core/chats.c)
 # Posters. The page has no hub of its own, so core/hub_art.c stays out like core/hub.c.
 include(${ROOT}/ports/libwebp.cmake)
 include(${ROOT}/ports/opus.cmake)

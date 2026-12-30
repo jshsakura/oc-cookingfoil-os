@@ -16,11 +16,48 @@ fn key(n: u32) -> Action {
     act(A_BLUE, n as i32)
 }
 
+const CELL: i32 = 84;
+
+/// What each key of a game is on this pad. The one that was pressed waits for its key.
+fn keys_page() {
+    parts::page(c"Pad buttons", None);
+    let (t, b) = (theme(), parts::body());
+    let waits = unsafe { ui_pad_waits() };
+    let words = if waits >= 0 { c"Press the key on the pad. Touch it again for the pad's own" } else { c"Choose a button, then press the key on the pad" };
+    let wide = unsafe { stage().page_w } - 4 * EDGE;
+    let l = b.text(words, plain(), t.quiet);
+    unsafe { lv_obj_set_width(l.0, wide) };
+    l.pos(EDGE, 0);
+    let across = if wide > 700 { 4 } else { 2 };
+    let w = (wide - GAP * (across - 1)) / across;
+    for n in 0.. {
+        let name = unsafe { ui_pad_key(n) };
+        if name.is_null() {
+            break;
+        }
+        let is_waiting = n == waits;
+        let (back, ink, quiet) = if is_waiting { (accent(), INK, INK) } else { (t.card, t.ink, t.quiet) };
+        let cell = b.plate(EDGE + n % across * (w + GAP), 44 + n / across * (CELL + GAP), w, CELL, back, CARD);
+        cell.press(if is_waiting { accent_down() } else { t.line }, key(UI_PAD_KEY + n as u32));
+        cell.text_at(name, bold(20), ink).pos(18, 14);
+        let now = unsafe { ui_pad_key_now(n) };
+        let (below, is_own) = match unsafe { *now } {
+            _ if is_waiting => (c"Press a key".as_ptr(), false),
+            0 => (c"As it came".as_ptr(), false),
+            _ => (now, true),
+        };
+        cell.text_at(below, plain(), if is_own { accent() } else { quiet }).pos(18, 46);
+    }
+}
+
 /// # Safety
 /// Only from the interface's thread; the names stay until it asks for them again.
 #[no_mangle]
 unsafe extern "C" fn ui_tab_pad() {
     page_stage();
+    if ui_pad_on_keys() {
+        return keys_page();
+    }
     parts::page(c"Bluetooth", None);
     let (t, b) = (theme(), parts::body());
     let state = port_pad_state();
@@ -66,6 +103,8 @@ unsafe extern "C" fn ui_tab_pad() {
     l.align(LV_ALIGN_TOP_MID, 0, if shows_name { 222 } else { 190 });
 
     let keys = b.row(12);
+    // Upright there is no room for four beside each other.
+    let below = if is_on && stage().page_w < 780 { b.row(12) } else { keys };
     if !matches!(state, PORT_PAD_OFF | PORT_PAD_BROKEN) {
         let (icon, name) = match state {
             PORT_PAD_SEARCHING => (fixed!(foil_icon_stop), c"Stop"),
@@ -76,14 +115,20 @@ unsafe extern "C" fn ui_tab_pad() {
             let look = if has_known || state == PORT_PAD_SEARCHING { Look::Plain } else { Look::Main };
             parts::pill(keys, Some(icon), name, look, key(UI_PAD_SEARCH));
         }
+        if is_on {
+            parts::pill(keys, Some(fixed!(foil_icon_pad)), c"Pad buttons", Look::Plain, key(UI_PAD_KEYS));
+        }
         if has_known && state != PORT_PAD_SEARCHING {
-            parts::pill(keys, Some(fixed!(foil_icon_trash)), c"Forget", Look::Plain, key(UI_PAD_FORGET));
+            parts::pill(below, Some(fixed!(foil_icon_trash)), c"Forget", Look::Plain, key(UI_PAD_FORGET));
         }
     }
     let is_off = state == PORT_PAD_OFF;
     let power: &CStr = if is_off { c"Turn Bluetooth on" } else { c"Turn Bluetooth off" };
-    parts::pill(keys, Some(fixed!(foil_icon_blue)), power, if is_off { Look::Main } else { Look::Plain }, key(UI_PAD_POWER));
-    keys.align(LV_ALIGN_TOP_MID, 0, 276);
+    parts::pill(below, Some(fixed!(foil_icon_blue)), power, if is_off { Look::Main } else { Look::Plain }, key(UI_PAD_POWER));
+    if below.0 != keys.0 {
+        below.align(LV_ALIGN_TOP_MID, 0, 344);
+    }
+    keys.align(LV_ALIGN_TOP_MID, 0, if below.0 != keys.0 { 288 } else { 276 });
 
     if state != PORT_PAD_SEARCHING {
         return;

@@ -53,6 +53,9 @@ const char *port_pad_name(void) { return ""; }
 void port_pad_forget(void) {}
 int port_pad_battery(void) { return -1; }
 uint32_t port_pad_held(void) { return 0; }
+uint32_t port_pad_says(uint16_t *code) { return *code = 0; }
+void port_pad_assign(uint16_t code, uint32_t held) { (void) code, (void) held; }
+uint16_t port_pad_assigned(uint32_t held) { (void) held; return 0; }
 void port_touch_as(int x, int y, bool down) { (void) x, (void) y, (void) down; }
 uint32_t port_update_size(void) { return 0; } /* a PC and a page have nothing to update */
 bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent)) { (void) path, (void) sum, (void) progress; return false; }

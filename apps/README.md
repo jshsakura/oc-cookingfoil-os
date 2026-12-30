@@ -13,7 +13,9 @@ Build and look at all three: 466x466, 1024x600 and 600x1024.
 | `orbs` `sonar` `wasteland` `scope` radars and a sight | `clockplay` reading a clock |
 | `reactor` `limit` a clock of light, a countdown | `count` how many are there |
 | `tablet` `minimap` `cockpit` a stone map, a courier's map, a plane | `letters` hearing and finding a Korean syllable |
+| `mood` how the day felt, tapped into a cup and kept on a calendar | |
 | `capsule` `pixelpal` creatures to collect and to raise | `paints` `chimes` mixing colours, bells |
 | `reels` a cassette and a record | `planets` the sun and its eight |
 
-All drawings are shapes from the code. The Korean voices were made with Supertonic 3 (Supertone).
+All drawings are shapes from the code. `mood` is the phone app jshsakura/mood-clicker laid out for a round glass; its faces, phrases and sounds are from there.
+The Korean voices were made with Supertonic 3 (Supertone).
