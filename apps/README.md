@@ -16,9 +16,6 @@ Build and look at all three: 466x466, 1024x600 and 600x1024.
 | `mood` how the day felt, tapped into a cup and kept on a calendar | |
 | `capsule` `pixelpal` creatures to collect and to raise | `paints` `chimes` mixing colours, bells |
 | `reels` a cassette and a record | `planets` the sun and its eight |
-| | `monisaba` Moni and Saba: writing letters, joining them, numbers at a snack shop; three games in one app. For the tablet only |
 
-All drawings are shapes from the code, except in `monisaba`. Its pictures were painted by FLUX.2 klein (`paint.py`) and cut out by
-`cut.py`. `main.c` is the stage where a game is chosen; each game is a part in a folder of its own (`part.h`), and is also an app by
-itself for its own `make/play_test.py`. It carries Pretendard under the SIL Open Font License (`monipath/art/Pretendard-LICENSE.txt`). `mood` is the phone app jshsakura/mood-clicker laid out for a round glass; its faces, phrases and sounds are from there.
+All drawings are shapes from the code. `mood` is the phone app jshsakura/mood-clicker laid out for a round glass; its faces, phrases and sounds are from there.
 The Korean voices were made with Supertonic 3 (Supertone).
