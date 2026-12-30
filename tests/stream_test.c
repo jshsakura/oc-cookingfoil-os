@@ -1,6 +1,7 @@
 /*
  * Radio stations through a program that plays them (tests/widgets/radio), against tests/fake_radio.py.
  *   stream_test <radio.foil> <folder of the tests> <case or "all">
+ *   stream_test <radio.foil> <folder of the tests> real <server> <path, or @path of a list>   a real one, for 20 seconds
  */
 #include <math.h>
 #include <pthread.h>
@@ -52,7 +53,7 @@ static const char *now = "";
 #define CHECK(good, ...) do { checks++; if (!(good)) { failures++; printf("%s, line %d: ", now, __LINE__); printf(__VA_ARGS__); puts(""); } } while (0)
 
 static struct said { int started, state, waited, played, fetched; } said;
-static char pack[200], save[200], base[100];
+static char pack[200], save[200], base[300];
 
 /* How much of this tone is in one side, of all of it. */
 static double share(const int16_t *s, int frames, int side, double hertz)
@@ -175,6 +176,12 @@ int main(int argc, char **argv)
     for (int i = 0; i < 100 && foil_wifi_state() != FOIL_WIFI_UP; i++) usleep(20000);
     heard_t h;
 #define CASE(name) if ((now = name) && (!strcmp(which, name) || !strcmp(which, "all")))
+    if (!strcmp(which, "real") && argc > 5) {
+        now = "real";
+        snprintf(base, sizeof base, "%s", argv[4]);
+        h = play(argv[5], 20000, 0);
+        CHECK(said.state == FOIL_STREAM_PLAYS && said.waited < 150 && h.loud > 32000 * 13, "it plays: %d, waited %d, %d frames", said.state, said.waited, h.loud);
+    }
     CASE("mp3") {
         h = play("/live.mp3", 12000, 0); /* 20 KB a second: well over 64 KB */
         SOUNDS(h, 30);
