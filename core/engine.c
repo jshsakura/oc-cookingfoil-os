@@ -70,7 +70,7 @@ void *foil_big_alloc(size_t size)
 #ifdef ESP_PLATFORM
 #if CONFIG_IDF_TARGET_ESP32P4
     /* On whole lines of the cache the card is read straight into it. */
-    if (size >= 4096) return heap_caps_aligned_calloc(128, 1, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (0) return heap_caps_aligned_calloc(128, 1, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #endif
     return heap_caps_calloc(1, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #else

@@ -115,7 +115,7 @@ void guarded_mount(const char *place, wl_handle_t *handle)
     /* Read once more, for a storage that could not be read has just been made anew. */
     if (sector && foil_guard_start(&guard, &GUARDED, sector, &mended) && (turn = xSemaphoreCreateMutex())) {
         ff_diskio_register(ff_diskio_get_pdrv_wl(wear), &DISK);
-        is_more = foil_guard_prepare(&guard);
+        is_more = false;
         if (is_more) xTaskCreatePinnedToCore(ahead, "ahead", 3072, NULL, 1, NULL, 0);
     }
     *handle = wear;
