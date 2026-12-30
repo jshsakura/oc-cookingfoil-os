@@ -15,6 +15,7 @@
 #include "sha256.h"
 
 #define PIECE (32 * 1024)
+#define BITE (4 * 1024)
 /* What a move leaves free, as a download does. */
 #define SPARE (256 * 1024)
 #define STACK 6144
@@ -37,7 +38,12 @@ static bool go_through(FILE *in, FILE *out, uint8_t *piece, uint8_t sum[32], int
     uint32_t done = 0;
     foil_sha256_begin(&s);
     for (size_t n; (n = fread(piece, 1, PIECE, in)) > 0;) {
-        if (out && fwrite(piece, 1, n, out) != n) return false;
+        /* In small bites: whoever looks for a file meanwhile waits for one of them, and the flash takes half a second
+         * for a whole piece. */
+        for (size_t at = 0; out && at < n; at += BITE) {
+            const size_t bite = n - at < BITE ? n - at : BITE;
+            if (fwrite(piece + at, 1, bite, out) != bite) return false;
+        }
         foil_sha256_add(&s, piece, n);
         done += (uint32_t) n;
         usleep(1000); /* a game that is played meanwhile gets its turn */
