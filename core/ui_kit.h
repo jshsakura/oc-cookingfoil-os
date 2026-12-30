@@ -725,6 +725,7 @@ lv_obj_t *ui_wheel(lv_obj_t *card, int x, int count, int at, lv_event_cb_t turne
 void ui_news_open(void);
 bool ui_news_shut(void);
 bool ui_news_any(void);
+bool ui_news_is_open(void);
 lv_obj_t *ui_news_key(lv_obj_t *on);
 
 void ui_notice(const lv_image_dsc_t *image, const char *title, const char *words, void *action, int sound, bool stays);

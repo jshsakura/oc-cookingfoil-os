@@ -19,6 +19,7 @@
 
 #define REST_AFTER_MS 60000
 #define REST_AFTER_BAT_MS 30000
+#define REST_READING_MS 180000 /* there is something long to read, and nobody touches the glass for that */
 #define REST_BRIGHTNESS 12
 
 static const theme_t THEMES[FOIL_THEMES] = {
@@ -2041,7 +2042,8 @@ void foil_ui_tick(void)
     /* Opened by hand it leads home; the lock screen leads back to where one was. */
     const bool desk = now == S_CLOCK && !choosing && lock_back == S_NONE;
     const bool locked = now == S_CLOCK && !choosing && !desk;
-    const uint32_t after_ms = ui_wide() ? (uint32_t) foil_settings.dark * 60000 : locked ? (uint32_t) foil_settings.stay * 1000 : plugged ? REST_AFTER_MS : REST_AFTER_BAT_MS;
+    uint32_t after_ms = ui_wide() ? (uint32_t) foil_settings.dark * 60000 : locked ? (uint32_t) foil_settings.stay * 1000 : plugged ? REST_AFTER_MS : REST_AFTER_BAT_MS;
+    if (after_ms && after_ms < REST_READING_MS && ui_news_is_open()) after_ms = REST_READING_MS;
     /* While a song plays the chip stays up and only the glass goes dark. */
     static bool unlit;
     if (!ui_wide() && ui_disc_plays()) {
