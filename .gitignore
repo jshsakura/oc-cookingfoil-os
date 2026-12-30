@@ -9,3 +9,4 @@ __pycache__/
 target/
 ports/web/tablet/moni.woff2
 third_party/private
+.sheepcat/
