@@ -74,6 +74,13 @@ impl Place {
         let scale = (w / W).min(h / H);
         Place { x: x + (w - W * scale) / 2.0, y: y + (h - H * scale) / 2.0, scale }
     }
+    /// From so near that a square of this side is all body, with the speaker in its middle.
+    pub fn near_speaker(side: f32) -> Place {
+        // So much of the body is seen: the speaker with its rim, and none of the screws, the seam or the dial.
+        const SEEN: f32 = 172.0;
+        let scale = side / SEEN;
+        Place { x: side / 2.0 - SPEAKER.0 * scale, y: side / 2.0 - SPEAKER.1 * scale, scale }
+    }
     fn at(&self, x: f32, y: f32) -> (f32, f32) {
         (self.x + x * self.scale, self.y + y * self.scale)
     }
