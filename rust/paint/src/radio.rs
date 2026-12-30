@@ -512,6 +512,11 @@ pub struct Stock {
 impl Stock {
     pub const NEW: Stock = Stock { tone: Tone { ground: 0, body: 0, is_dark: false }, glow: -1, have: 0, has_knob: false, shown: usize::MAX };
 
+    /// The sheet was drawn as a whole: what is on it is none of its stills.
+    pub fn is_new(&mut self) {
+        self.shown = usize::MAX;
+    }
+
     fn side(r: f32, at: Place) -> usize {
         (2.0 * r * at.scale) as usize + 8
     }

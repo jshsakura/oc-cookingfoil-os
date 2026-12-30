@@ -189,11 +189,6 @@ struct Shown {
     /// Alone on its page, not one of many things on the home.
     is_page: bool,
     drum: Sheet,
-    /// What the portable keeps of itself, and the drum without its lines, laid for this much light.
-    room: Sheet,
-    stock: Stock,
-    bed: Sheet,
-    bed_glow: f32,
     names: [Obj; MOST],
     numbers: [Obj; NUMBERS],
     /// What is written beside it, which changes under the hand, and for which place it was written.
@@ -209,10 +204,6 @@ const NOTHING: Shown = Shown {
     tone: Tone { ground: 0, body: 0, is_dark: false },
     is_page: false,
     drum: Sheet::NONE,
-    room: Sheet::NONE,
-    stock: Stock::NEW,
-    bed: Sheet::NONE,
-    bed_glow: -1.0,
     names: [Obj::NONE; MOST],
     numbers: [Obj::NONE; NUMBERS],
     name: Obj::NONE,
@@ -245,10 +236,61 @@ fn touches(o: Obj) {
         o.on(code, touched, 0);
     }
 }
-/// Dots that are never seen themselves. They go when what they are for goes.
-fn apart(of: Obj, w: usize, h: usize) -> Sheet {
-    let Some((obj, px)) = sheet(of, w as i32, h as i32) else { return Sheet::NONE };
-    Sheet { obj: obj.flag(LV_OBJ_FLAG_HIDDEN), px: px.as_mut_ptr(), w, h }
+/// Dots that are never seen themselves, but drawn from. They outlast the screen they were made on: with every station the
+/// page is built anew, and nothing about the portable is another then.
+#[derive(Clone, Copy)]
+struct Store {
+    px: *mut u16,
+    len: usize,
+}
+impl Store {
+    const NONE: Store = Store { px: core::ptr::null_mut(), len: 0 };
+    /// So many dots; none when there is no memory for them. True when they are the ones that were there.
+    fn take(&mut self, len: usize) -> bool {
+        if self.len == len {
+            return true;
+        }
+        self.leave();
+        self.px = unsafe { foil_big_alloc(len * 2) }.cast();
+        self.len = if self.px.is_null() { 0 } else { len };
+        false
+    }
+    fn leave(&mut self) {
+        unsafe { foil_big_free(self.px.cast()) };
+        *self = Store::NONE;
+    }
+    fn dots(&self) -> &'static mut [u16] {
+        if self.len == 0 { &mut [] } else { unsafe { core::slice::from_raw_parts_mut(self.px, self.len) } }
+    }
+}
+#[derive(Clone, Copy)]
+struct Spare {
+    /// What the portable keeps of itself, for this place on its sheet.
+    room: Store,
+    at: Place,
+    stock: Stock,
+    /// The drum without its lines, and in what light.
+    bed: Store,
+    lit: (Tone, usize, f32),
+    seen: u32,
+}
+const NO_TONE: Tone = Tone { ground: 0, body: 0, is_dark: false };
+static SPARE: Kept<Spare> = Kept::new(Spare { room: Store::NONE, at: NOTHING.at, stock: Stock::NEW, bed: Store::NONE, lit: (NO_TONE, 0, -1.0), seen: 0 });
+/// So long after the last radio went from the glass the memory goes back.
+const SPARE_MS: u32 = 1500;
+fn tidy() {
+    let mut k = SPARE.get();
+    if k.room.len + k.bed.len == 0 {
+        return;
+    }
+    let ms = unsafe { lv_tick_get() };
+    if !SHOWN.get().body.obj.is_none() {
+        k.seen = ms;
+    } else if ms.wrapping_sub(k.seen) > SPARE_MS {
+        k.room.leave();
+        k.bed.leave();
+    }
+    SPARE.set(k);
 }
 fn put(on: Obj, (x, y): (i32, i32), (w, h): (i32, i32), ground: u32, is_page: bool) {
     let hand = ready();
@@ -265,7 +307,14 @@ fn put(on: Obj, (x, y): (i32, i32), (w, h): (i32, i32), ground: u32, is_page: bo
             holds_still(obj);
         }
     }
-    SHOWN.set(Shown { body, at, tone, is_page, room: apart(obj, 256, Stock::room(at).div_ceil(256)), fresh: true, ..NOTHING });
+    SHOWN.set(Shown { body, at, tone, is_page, fresh: true, ..NOTHING });
+    let mut k = SPARE.get();
+    if !k.room.take(Stock::room(at)) || k.at != at {
+        (k.at, k.stock) = (at, Stock::NEW);
+    }
+    k.stock.is_new();
+    k.seen = unsafe { lv_tick_get() };
+    SPARE.set(k);
 }
 
 const DRUM_H: i32 = 104;
@@ -278,7 +327,6 @@ fn put_drum(on: Obj, x: i32, y: i32, w: i32, ground: u32, touch: bool) {
     }
     obj.pos(x, y);
     s.drum = Sheet { obj, px: px.as_mut_ptr(), w: w as usize, h: DRUM_H as usize };
-    s.bed = apart(obj, s.drum.w, s.drum.h);
     s.tone.ground = ground;
     let tag = |font: *const c_void| {
         let l = obj.own_text(c"".as_ptr(), font, WHITE).flag(LV_OBJ_FLAG_HIDDEN);
@@ -309,19 +357,21 @@ const TAG: i32 = 64;
 fn dimmed(rgb: u32, much: f32) -> u32 {
     shade(rgb, (much.clamp(0.0, 1.0) * 100.0) as i32)
 }
-fn turn_drum(s: &mut Shown, look: &Look, spots: &Spots) {
+fn turn_drum(s: &Shown, look: &Look, spots: &Spots) {
     let w = s.drum.w as f32;
     let mut p = s.drum.paper();
-    if s.bed.obj.is_none() {
+    let mut k = SPARE.get();
+    let (was_there, light) = (k.bed.take(s.drum.w * s.drum.h), (s.tone, s.drum.w, look.glow));
+    if k.bed.len == 0 {
         portable::drum_bed(&mut p, s.tone, look.glow);
     } else {
-        let mut bed = s.bed.paper();
-        if s.bed_glow != look.glow {
-            s.bed_glow = look.glow;
-            portable::drum_bed(&mut bed, s.tone, look.glow);
+        if !was_there || k.lit != light {
+            k.lit = light;
+            portable::drum_bed(&mut Paper { px: k.bed.dots(), w: s.drum.w, h: s.drum.h }, s.tone, look.glow);
         }
-        p.px.copy_from_slice(bed.px);
+        p.px.copy_from_slice(k.bed.dots());
     }
+    SPARE.set(k);
     portable::drum_lines(&mut p, look.at, look.glow, &spots.marks()[..spots.count]);
     let lay = |l: Obj, seen: Option<(f32, f32)>, y: i32, rgb: u32| {
         let half = TAG as f32 / 2.0;
@@ -419,21 +469,17 @@ fn move_on() {
     if h.look != was || s.fresh {
         let marks = spots.marks();
         let mut p = s.body.paper();
-        if s.fresh || s.room.obj.is_none() {
-            portable::rod(&mut p, s.at, s.tone, h.look.sway);
-            portable::live(&mut p, s.at, s.tone, h.look, &marks[..spots.count]);
-            unsafe { lv_obj_invalidate(s.body.obj.0) };
-        } else {
-            if h.look.sway != was.sway {
-                let foot = portable::rod(&mut p, s.at, s.tone, h.look.sway);
-                show_again(s.body, Area { x0: 0, y0: 0, x1: s.body.w as i32, y1: foot as i32 });
-            }
-            let hurries = h.tuner.is_held || h.tuner.is_loose;
-            let touched = s.stock.turn(&mut p, s.at, s.tone, (was, h.look), &marks[..spots.count], s.room.paper().px, hurries);
-            touched.into_iter().flatten().for_each(|a| show_again(s.body, a));
+        if h.look.sway != was.sway {
+            let foot = portable::rod(&mut p, s.at, s.tone, h.look.sway);
+            show_again(s.body, Area { x0: 0, y0: 0, x1: s.body.w as i32, y1: foot as i32 });
         }
+        let hurries = h.tuner.is_held || h.tuner.is_loose;
+        let mut k = SPARE.get();
+        let touched = k.stock.turn(&mut p, s.at, s.tone, (was, h.look), &marks[..spots.count], k.room.dots(), hurries);
+        SPARE.set(k);
+        touched.into_iter().flatten().for_each(|a| show_again(s.body, a));
         if !s.drum.obj.is_none() && (h.look.at != was.at || h.look.glow != was.glow || s.fresh) {
-            turn_drum(&mut s, &h.look, &spots);
+            turn_drum(&s, &h.look, &spots);
         }
         s.fresh = false;
     }
@@ -752,6 +798,7 @@ extern "C" fn ui_tab_radio_key(key: i32) {
 #[no_mangle]
 extern "C" fn ui_tab_radio_tick(showing: bool) {
     move_on();
+    tidy();
     // Nothing is taken away under a finger.
     if !showing || is_held() || HAND.get().tuner.is_loose || stamp(&now()) == SEEN.get() {
         return;
