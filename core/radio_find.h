@@ -52,6 +52,12 @@ bool foil_radio_find_starred(const foil_found_t *station);
 /* Gives it a star or takes it away. False when all the stars are given. */
 bool foil_radio_find_star(const foil_found_t *station);
 
+/* The station that was asked for cannot be had: the one behind it in what was found, or among those with a star, is
+ * to be tried instead. False after four in a row, and when there is no other. */
+bool foil_radio_find_blocked(const char *url, bool starred, foil_found_t *next);
+/* One of them is heard: the four are counted anew. */
+void foil_radio_find_heard(void);
+
 /* One piece of the list's answer after the other; used by the thread here, and by the tests. */
 typedef struct {
     foil_found_t *out;

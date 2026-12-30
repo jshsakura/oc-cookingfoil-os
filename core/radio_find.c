@@ -207,6 +207,7 @@ static struct {
     int count;
     foil_found_t star[FOIL_FIND_STARS];
     int stars;
+    int blocked; /* one after the other */
 } f = {.lock = PTHREAD_MUTEX_INITIALIZER, .moved = PTHREAD_COND_INITIALIZER};
 
 static void hold(void) { pthread_mutex_lock(&f.lock); }
@@ -475,4 +476,30 @@ bool foil_radio_find_star(const foil_found_t *station)
     if (done) save();
     let();
     return done;
+}
+
+/* ------------------------------------------------------------------ one that cannot be had */
+
+enum { BLOCKED_MOST = 4 };
+
+bool foil_radio_find_blocked(const char *url, bool starred, foil_found_t *next)
+{
+    hold();
+    load();
+    const foil_found_t *list = starred ? f.star : f.found;
+    const int count = starred ? f.stars : f.count;
+    int at = -1;
+    for (int i = 0; i < count && at < 0; i++) if (!strcmp(list[i].url, url)) at = i;
+    const bool goes = at >= 0 && count > 1 && ++f.blocked < BLOCKED_MOST;
+    if (goes) *next = list[(at + 1) % count];
+    else f.blocked = 0;
+    let();
+    return goes;
+}
+
+void foil_radio_find_heard(void)
+{
+    hold();
+    f.blocked = 0;
+    let();
 }

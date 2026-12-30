@@ -153,6 +153,7 @@ void ui_dial_screen(void)
     lv_obj_t *star = ui_box(ui.root, BASE / 2 - 27, 86, 54, 54, ui.T->card, R_PILL);
     ui_press(star, ui.T->line, ACT(A_TOOL, K_STAR));
     lv_obj_center(ui_icon(star, &foil_icon_star, starred ? BUTTER : ui.T->quiet));
+    ui_rim_tab(false, &foil_icon_search, ACT(A_TOOL, UI_RADIO_FIND));
     ui_app_modes();
 }
 

@@ -238,6 +238,19 @@ int main(int argc, char **argv)
     foil_radio_find_pick(2);
     CHECK(wait_for_it() == FOIL_FIND_DONE && given_up == 1 && calls == 2 && strstr(asked[1], "tag=jazz") && foil_radio_find_count() == 5);
 
+    /* ---- a station that cannot be had: the next one, round the list, and after four in a row no more */
+    CHECK(foil_radio_find_at(4, &s) && foil_radio_find_blocked(s.url, false, &s) && !strcmp(s.name, "Seoul Wave"));
+    CHECK(foil_radio_find_blocked(s.url, false, &s) && !strcmp(s.name, "Jazz One"));
+    CHECK(foil_radio_find_blocked(s.url, false, &s) && !strcmp(s.name, "Not Soma"));
+    CHECK(!foil_radio_find_blocked(s.url, false, &s) && !strcmp(s.name, "Not Soma"));
+    /* One that is heard in between: counted anew. */
+    CHECK(foil_radio_find_blocked(s.url, false, &s) && foil_radio_find_blocked(s.url, false, &s));
+    foil_radio_find_heard();
+    CHECK(foil_radio_find_blocked(s.url, false, &s) && foil_radio_find_blocked(s.url, false, &s) && foil_radio_find_blocked(s.url, false, &s));
+    CHECK(!foil_radio_find_blocked(s.url, false, &s));
+    /* One that is not in the list, and a list of one. */
+    CHECK(!foil_radio_find_blocked("https://elsewhere.example/a", false, &s) && !foil_radio_find_blocked(s.url, true, &s));
+
     /* ---- stars: kept in a file, the newest last, and no more than there is room for */
     foil_found_t a, b;
     CHECK(foil_radio_find_at(0, &a) && foil_radio_find_at(3, &b));
@@ -249,6 +262,8 @@ int main(int argc, char **argv)
     CHECK(foil_radio_find_stars() == 2);
     CHECK(foil_radio_find_star_at(0, &s) && !memcmp(&s, &a, sizeof s));
     CHECK(foil_radio_find_star_at(1, &s) && !memcmp(&s, &b, sizeof s) && !foil_radio_find_star_at(2, &s));
+    CHECK(foil_radio_find_blocked(a.url, true, &s) && !strcmp(s.url, b.url) && foil_radio_find_blocked(b.url, true, &s) && !strcmp(s.url, a.url));
+    foil_radio_find_heard();
     CHECK(foil_radio_find_star(&a) && foil_radio_find_stars() == 1 && !foil_radio_find_starred(&a) && foil_radio_find_starred(&b));
     foil_found_t one = {.name = "Filler"};
     for (int i = 1; i < FOIL_FIND_STARS; i++) {

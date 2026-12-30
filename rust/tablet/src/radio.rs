@@ -20,6 +20,8 @@ use paint::vinyl::angle;
 #[derive(Clone, Copy)]
 enum Key { Station, Star, Toggle, Back, Next, Shelf }
 const KEYS: i32 = 8;
+/// UI_RADIO_FIND of core/ui_kit.h.
+const FIND: i32 = 1900;
 impl Key {
     fn act(self, n: i32) -> Action {
         act(A_TOOL, self as i32 + n * KEYS)
@@ -623,6 +625,8 @@ fn draw_list((x, y, w, h): (i32, i32, i32, i32), n: &foil_radio_now_t) {
     let listed = || stations().filter(|&(i, s)| is_listed(n, shelf, i, s));
     // The way back stands on the other card: here nothing makes room for it.
     parts::title(c"Radio", Some(listed().count() as i32), x + (x == EDGE) as i32, y);
+    // The stations of the whole world: a page in front of this one (core/ui_app_radio_find.c).
+    card.plate(w - IN - CHIP, (HEAD - CHIP) / 2, CHIP, CHIP, t.line, KEY_ROUND).press(t.quiet, act(A_TOOL, FIND)).icon(fixed!(foil_icon_search), t.ink).center();
 
     let count = HOUSES + houses().count() as i32;
     let pitch = (w - 2 * IN + 6) / count;

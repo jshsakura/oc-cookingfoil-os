@@ -154,7 +154,7 @@ file(GLOB ASSETS ${ROOT}/ui/assets/*.c)
 file(GLOB UI ${ROOT}/core/ui*.c)
 list(APPEND UI ${ROOT}/core/fingers.c ${ROOT}/core/own.c ${ROOT}/core/ha.c ${ROOT}/core/photo.c ${ROOT}/core/gif.c ${ROOT}/core/backdrop.c ${ROOT}/core/share.c ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c)
 # FOIL_EXTRA adds sources from outside the tree, such as a stand-in for the network.
-set(NET ${ROOT}/core/hub.c ${ROOT}/core/behind.c ${ROOT}/core/widget_net.c ${ROOT}/core/stream.c ${ROOT}/core/radio.c ${ROOT}/core/hub_store.c ${ROOT}/core/hub_art.c ${ROOT}/core/hub_chat.c ${ROOT}/core/hub_voice.c ${ROOT}/core/hub_speak.c ${ROOT}/core/hub_about.c ${ROOT}/core/hub_weather.c ${ROOT}/core/hub_blue.c ${ROOT}/core/weather.c ${ROOT}/core/net_console.c net.c)
+set(NET ${ROOT}/core/hub.c ${ROOT}/core/behind.c ${ROOT}/core/widget_net.c ${ROOT}/core/stream.c ${ROOT}/core/radio.c ${ROOT}/core/radio_find.c ${ROOT}/core/hub_store.c ${ROOT}/core/hub_art.c ${ROOT}/core/hub_chat.c ${ROOT}/core/hub_voice.c ${ROOT}/core/hub_speak.c ${ROOT}/core/hub_about.c ${ROOT}/core/hub_weather.c ${ROOT}/core/hub_blue.c ${ROOT}/core/weather.c ${ROOT}/core/net_console.c net.c)
 find_package(CURL REQUIRED)
 add_executable(hub_test ${ROOT}/tests/hub_test.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/hangul.c ${ROOT}/core/library.c ${NET})
 target_compile_definitions(hub_test PRIVATE UPDATE_PAUSE_MS=200 FETCH_PAUSE_MS=100 UPDATE_LATE_MS=1500 FOIL_NET_IDLE_MS=400 FOIL_PAIR_POLL_MS=100 FOIL_TESTS="${ROOT}/tests")
@@ -202,7 +202,7 @@ target_link_libraries(feed_test foil_rust engines art lvgl CURL::libcurl pthread
 
 # A stand-in replaces the network, not the console that drives it.
 if(FOIL_EXTRA)
-  set(NET ${ROOT}/core/net_console.c ${ROOT}/core/weather.c ${ROOT}/core/radio.c ${ROOT}/tests/fake_rows.c net.c)
+  set(NET ${ROOT}/core/net_console.c ${ROOT}/core/weather.c ${ROOT}/core/radio.c ${ROOT}/core/radio_find.c ${ROOT}/tests/fake_rows.c net.c)
 else()
   list(APPEND NET ${ROOT}/core/hub_rows.c)
 endif()
