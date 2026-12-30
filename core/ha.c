@@ -22,7 +22,7 @@ enum { ROOM = 64 * 1024, URL = 200, TOKEN = 400, NAME = 48, WAITING = 8 };
 enum { MISSES = 2 }; /* one answer that does not come is not worth a word */
 #define SETTLES_US (3 * SECOND_US / 2)
 
-static struct {
+static FOIL_FAR struct {
     char url[URL], token[TOKEN];
     bool read;
     foil_ha_thing_t *all;

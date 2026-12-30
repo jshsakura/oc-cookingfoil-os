@@ -89,7 +89,7 @@ static atomic_int count;
 /* Asking for Home Assistant: what the address ends in, and what was typed until the interface takes it. */
 static bool asking; /* set before the thread begins */
 static char key[20];
-static struct { char where[FOIL_SHARE_ADDRESS], token[FOIL_SHARE_TOKEN]; } typed;
+static FOIL_FAR struct { char where[FOIL_SHARE_ADDRESS], token[FOIL_SHARE_TOKEN]; } typed;
 static _Atomic bool there_is;
 static _Atomic char reply;
 

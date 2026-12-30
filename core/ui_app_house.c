@@ -33,7 +33,7 @@ static struct {
 
 /* ------------------------------------------------------------------ the pages */
 
-static struct { short room, first, count; } sheet[PAGES];
+static FOIL_FAR struct { short room, first, count; } sheet[PAGES];
 static int sheets;
 
 static bool is_told(const foil_ha_thing_t *t) { return t->kind == FOIL_HA_SENSOR || t->kind == FOIL_HA_CONTACT; }
