@@ -1,4 +1,5 @@
 /* core/radio.c against stations that are not there: radio_test <empty folder>. */
+#undef NDEBUG /* what is asserted here also does something */
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -65,7 +66,7 @@ int foil_stream_state(void) { return state; }
 void foil_stream_mix(int16_t *stereo, int frames) { if (state == FOIL_STREAM_PLAYS) for (int i = 0; i < frames * 2; i++) stereo[i] = i & 32 ? 16000 : -16000; }
 
 static foil_radio_now_t now(void) { foil_radio_now_t n; foil_radio_now(&n); return n; }
-#define UNTIL(what) do { for (int i = 0; !(what); i++) { if (i > 600) { printf("line %d: %s never came\n", __LINE__, #what); return 1; } usleep(5000); } } while (0)
+#define UNTIL(what) do { for (int i = 0; !(what); i++) { if (i > 600) { foil_radio_now_t n = now(); printf("line %d: %s never came (playing %d waiting %d failed %d open %d busy %d on %d epoch %d stream %d %s)\n", __LINE__, #what, n.playing, n.waiting, n.failed, r.open, r.busy, r.on, r.epoch, state, streamed); return 1; } usleep(5000); } } while (0)
 
 int main(int count, char **args)
 {
