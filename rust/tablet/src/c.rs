@@ -1485,6 +1485,7 @@ unsafe extern "C" {
     pub static foil_sys_nes: lv_image_dsc_t;
     pub static foil_sys_w4: lv_image_dsc_t;
     pub static foil_sys_music: lv_image_dsc_t;
+    pub static foil_sys_tools: lv_image_dsc_t;
     pub static foil_sys_gba: lv_image_dsc_t;
     pub static foil_sys_snes: lv_image_dsc_t;
     pub static foil_sys_sms: lv_image_dsc_t;

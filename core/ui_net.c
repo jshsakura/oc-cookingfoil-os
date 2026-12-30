@@ -485,7 +485,7 @@ void ui_hub_screen(void)
 static const struct {
     const char *id, *name;
     const lv_image_dsc_t *image;
-} SYSTEMS[] = {{"gb", "Game Boy", &foil_sys_gb}, {"gbc", "Game Boy Color", &foil_sys_gbc}, {"nes", "NES", &foil_sys_nes}, {"w4", "Homebrew", &foil_sys_w4}, {"music", "Music", &foil_sys_music}};
+} SYSTEMS[] = {{"gb", "Game Boy", &foil_sys_gb}, {"gbc", "Game Boy Color", &foil_sys_gbc}, {"nes", "NES", &foil_sys_nes}, {"brew", "Homebrew", &foil_sys_w4}, {"tools", "Apps", &foil_sys_tools}, {"music", "Music", &foil_sys_music}};
 enum { SYSTEM_COUNT = sizeof SYSTEMS / sizeof *SYSTEMS };
 static int shop; /* which of them is open */
 static int page, art_seen;
@@ -619,7 +619,7 @@ static void shelf_game(int slot, int x)
 }
 
 static bool music(int system) { return system >= 0 && !strcmp(SYSTEMS[system].id, "music"); }
-static bool repair(int system) { return system >= 0 && (!strcmp(SYSTEMS[system].id, "w4") || music(system)) && foil_store_repair(); }
+static bool repair(int system) { return system >= 0 && (!strcmp(SYSTEMS[system].id, "brew") || !strcmp(SYSTEMS[system].id, "tools") || music(system)) && foil_store_repair(); }
 
 static void small_button(lv_obj_t *in, bool on, const char *words, void *action)
 {

@@ -38,6 +38,8 @@ const HEAD_2: i32 = 64;
 const EVERYTHING: &CStr = c"*";
 /// Its songs are no games: no engine runs them, and they are looked through by themselves.
 const MUSIC: &CStr = c"music";
+/// The homebrew that is no game: a reader, a radio. Not a kind of file, so the games on the device have no part for it.
+const TOOLS: &CStr = c"tools";
 /// The first that has games: the store opens there.
 pub const GAMES: usize = 1;
 
@@ -53,7 +55,7 @@ const fn system(id: &'static CStr, name: &'static CStr, image: Fixed, file: &'st
     System { id, name, image, file }
 }
 /// What the hub can hold that this device can run.
-pub static SYSTEMS: [System; 11] = [
+pub static SYSTEMS: [System; 12] = [
     system(MUSIC, c"Music", fixed!(foil_sys_music), c""),
     system(c"gb", c"Game Boy", fixed!(foil_sys_gb), c"a.gb"),
     system(c"gbc", c"Game Boy Color", fixed!(foil_sys_gbc), c"a.gbc"),
@@ -64,7 +66,8 @@ pub static SYSTEMS: [System; 11] = [
     system(c"gg", c"Game Gear", fixed!(foil_sys_gg), c"a.gg"),
     system(c"pce", c"PC Engine", fixed!(foil_sys_pce), c"a.pce"),
     system(c"lynx", c"Atari Lynx", fixed!(foil_sys_lynx), c"a.lnx"),
-    system(c"w4", c"Homebrew", fixed!(foil_sys_w4), c"a.wasm"),
+    system(c"brew", c"Homebrew", fixed!(foil_sys_w4), c"a.wasm"),
+    system(TOOLS, c"Apps", fixed!(foil_sys_tools), c""),
 ];
 struct Order {
     by: foil_order_t,
@@ -211,7 +214,7 @@ fn draw_head(pages: i32) {
         lv_obj_get_width(o.0) + 12
     };
     let room = stage().page_w - x - EDGE - parts::KEYS_IN - wide(right) - if tall { 0 } else { wide(orders) };
-    let systems = SYSTEMS.iter().enumerate().filter(|(_, s)| s.id == MUSIC || unsafe { ui_plays(s.file.as_ptr()) });
+    let systems = SYSTEMS.iter().enumerate().filter(|(_, s)| s.id == MUSIC || unsafe { ui_plays((if s.id == TOOLS { c"a.foil" } else { s.file }).as_ptr()) });
     let strip = parts::strip(x, y, room, systems.map(|(i, s)| Segment {
         image: s.image,
         name: s.name,
@@ -303,7 +306,7 @@ fn draw_empty(is_right: bool) {
 
 /// The hub gives homebrew and songs only to a device paired as what it is.
 fn needs_repair() -> bool {
-    query().is_empty() && (chosen().id == c"w4" || is_music()) && unsafe { foil_store_repair() }
+    query().is_empty() && (chosen().id == c"brew" || chosen().id == TOOLS || is_music()) && unsafe { foil_store_repair() }
 }
 
 #[no_mangle]

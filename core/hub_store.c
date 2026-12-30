@@ -140,10 +140,11 @@ static bool sounds(const char *ending)
     return false;
 }
 
-/* The hub's apps for this kind of device, or its songs: both are in the one answer. The system itself is in it too,
+/* The hub's games for this kind of device, or its apps, or its songs, as `system` says: all are in the one answer. The system itself is in it too,
  * and none of them: it is got in the settings. */
-static void add_apps(const char *json, bool songs, struct foil_entry *entries, int *count)
+static void add_apps(const char *json, const char *system, struct foil_entry *entries, int *count)
 {
+    const bool songs = !strcmp(system, SONGS), tools = !strcmp(system, TOOLS), plays = !strcmp(system, PLAYS);
     for (const char *g = foil_json_first(foil_json_member(json, "homebrew")); g && *count < STORE_MAX; g = foil_json_next(g)) {
         struct foil_entry e = {0};
         char text[140], hash[70];
@@ -155,6 +156,9 @@ static void add_apps(const char *json, bool songs, struct foil_entry *entries, i
         const bool foil = !strcmp(text, "foil"), song = !strcmp(text, "music");
         const char *ending = foil ? ".foil" : ".wasm";
         if (song != songs || (!foil && !song && strcmp(text, "wasm"))) continue;
+        /* One that says nothing is a game. */
+        foil_json_string(foil_json_member(g, "category"), text, sizeof text);
+        if (!strcmp(text, "app") ? plays : tools) continue;
         e.item.kind = song ? FOIL_KIND_SONG : FOIL_KIND_HOMEBREW;
         const long long size = foil_json_number(foil_json_member(g, "size"));
         if (size <= 0 || size > (foil ? INT32_MAX : song ? SONG_MAX : APP_MAX)) continue; /* a file here is read with a long; whether it fits is asked when it is fetched */
@@ -359,7 +363,7 @@ static void drop_newer(void)
 
 void forget_lists(void)
 {
-    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, SONGS, "*"};
+    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, PLAYS, TOOLS, SONGS, "*"};
     char path[200];
     drop_newer();
     net.look_wanted = false;
@@ -408,7 +412,7 @@ static int ask_apps(const call_t *c, const char *system, char etag[ETAG_MAX], st
     if (status == 200 && *understood && ours) {
         static int (*const ORDER[])(const void *, const void *) = {by_name, by_likes, by_day};
         char path[200];
-        add_apps(a.text, !strcmp(system, SONGS), entries, count);
+        add_apps(a.text, system, entries, count);
         scan_firmware(a.text, false);
         homebrew_path(path, sizeof path);
         foil_write_file(path, a.text, a.length);
