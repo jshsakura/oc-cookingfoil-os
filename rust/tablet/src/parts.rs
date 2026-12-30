@@ -91,36 +91,33 @@ fn pill_colors(look: Look) -> (u32, u32) {
     }
 }
 
-/// One of the keys of a page. Without words it is as wide as it is high.
+/// One of the keys of a page.
 pub struct Key {
     pub icon: Option<Fixed>,
-    pub words: Option<&'static CStr>,
+    pub words: &'static CStr,
     pub look: Look,
-    /// How much of the row it gets next to the others.
-    pub share: i32,
     pub action: Action,
 }
-pub const WIDE_TALL: i32 = 52;
-/// The keys of a page side by side, from one end of the row to the other.
-pub fn wide_keys(x: i32, y: i32, wide: i32, keys: &[Key]) {
-    const GAP: i32 = 12;
-    let squares = keys.iter().filter(|k| k.words.is_none()).count() as i32;
-    let shares: i32 = keys.iter().filter(|k| k.words.is_some()).map(|k| k.share).sum::<i32>().max(1);
-    let room = wide - GAP * (keys.len() as i32 - 1) - squares * WIDE_TALL;
-    let mut at = x;
-    for (i, k) in keys.iter().enumerate() {
-        let w = if i + 1 == keys.len() { x + wide - at } else if k.words.is_some() { room * k.share / shares } else { WIDE_TALL };
-        let (ground, ink) = pill_colors(k.look);
-        let b = Obj::root().plate(at, y, w, WIDE_TALL, ground, KEY_ROUND).press(pill_down(k.look), k.action);
+pub const PAGE_KEY: i32 = 48;
+impl Key {
+    /// As wide as its words, but none is a small thing beside the others.
+    pub fn wide(&self) -> i32 {
+        let words = unsafe { ui_text_width(word(self.words).as_ptr(), plain()) };
+        (words + 44 + if self.icon.is_some() { 32 } else { 0 }).max(116)
+    }
+}
+/// The keys of a page side by side, all of one height.
+pub fn page_keys(mut x: i32, y: i32, keys: &[Key]) {
+    for k in keys {
+        let (w, (ground, ink)) = (k.wide(), pill_colors(k.look));
+        let b = Obj::root().plate(x, y, w, PAGE_KEY, ground, KEY_ROUND).press(pill_down(k.look), k.action);
         let inner = b.row(8).unflag(LV_OBJ_FLAG_CLICKABLE);
         if let Some(icon) = k.icon {
             inner.icon(icon, ink);
         }
-        if let Some(words) = k.words {
-            inner.text(words, plain(), ink);
-        }
+        inner.text(k.words, plain(), ink);
         inner.center();
-        at += w + GAP;
+        x += w + 10;
     }
 }
 
