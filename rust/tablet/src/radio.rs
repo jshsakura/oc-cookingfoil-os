@@ -12,7 +12,7 @@ use crate::lv::*;
 use crate::paper::Paper;
 use crate::parts;
 use crate::text::Text;
-use paint::radio::{self as portable, Look, Mark, Part, Place, Tone};
+use paint::radio::{self as portable, Area, Look, Mark, Part, Place, Stock, Tone};
 use paint::tuner::{nearest, Told, Tuner, TURN};
 use paint::vinyl::angle;
 
@@ -189,6 +189,11 @@ struct Shown {
     /// Alone on its page, not one of many things on the home.
     is_page: bool,
     drum: Sheet,
+    /// What the portable keeps of itself, and the drum without its lines, laid for this much light.
+    room: Sheet,
+    stock: Stock,
+    bed: Sheet,
+    bed_glow: f32,
     names: [Obj; MOST],
     numbers: [Obj; NUMBERS],
     /// What is written beside it, which changes under the hand, and for which place it was written.
@@ -204,6 +209,10 @@ const NOTHING: Shown = Shown {
     tone: Tone { ground: 0, body: 0, is_dark: false },
     is_page: false,
     drum: Sheet::NONE,
+    room: Sheet::NONE,
+    stock: Stock::NEW,
+    bed: Sheet::NONE,
+    bed_glow: -1.0,
     names: [Obj::NONE; MOST],
     numbers: [Obj::NONE; NUMBERS],
     name: Obj::NONE,
@@ -236,6 +245,11 @@ fn touches(o: Obj) {
         o.on(code, touched, 0);
     }
 }
+/// Dots that are never seen themselves. They go when what they are for goes.
+fn apart(of: Obj, w: usize, h: usize) -> Sheet {
+    let Some((obj, px)) = sheet(of, w as i32, h as i32) else { return Sheet::NONE };
+    Sheet { obj: obj.flag(LV_OBJ_FLAG_HIDDEN), px: px.as_mut_ptr(), w, h }
+}
 fn put(on: Obj, (x, y): (i32, i32), (w, h): (i32, i32), ground: u32, is_page: bool) {
     let hand = ready();
     let Some((obj, px)) = sheet(on, w, h) else { return };
@@ -251,7 +265,7 @@ fn put(on: Obj, (x, y): (i32, i32), (w, h): (i32, i32), ground: u32, is_page: bo
             holds_still(obj);
         }
     }
-    SHOWN.set(Shown { body, at, tone, is_page, fresh: true, ..NOTHING });
+    SHOWN.set(Shown { body, at, tone, is_page, room: apart(obj, 256, Stock::room(at).div_ceil(256)), fresh: true, ..NOTHING });
 }
 
 const DRUM_H: i32 = 104;
@@ -264,6 +278,7 @@ fn put_drum(on: Obj, x: i32, y: i32, w: i32, ground: u32, touch: bool) {
     }
     obj.pos(x, y);
     s.drum = Sheet { obj, px: px.as_mut_ptr(), w: w as usize, h: DRUM_H as usize };
+    s.bed = apart(obj, s.drum.w, s.drum.h);
     s.tone.ground = ground;
     let tag = |font: *const c_void| {
         let l = obj.own_text(c"".as_ptr(), font, WHITE).flag(LV_OBJ_FLAG_HIDDEN);
@@ -294,9 +309,20 @@ const TAG: i32 = 64;
 fn dimmed(rgb: u32, much: f32) -> u32 {
     shade(rgb, (much.clamp(0.0, 1.0) * 100.0) as i32)
 }
-fn turn_drum(s: &Shown, look: &Look, spots: &Spots) {
+fn turn_drum(s: &mut Shown, look: &Look, spots: &Spots) {
     let w = s.drum.w as f32;
-    portable::drum(&mut s.drum.paper(), s.tone, look.at, look.glow, &spots.marks()[..spots.count]);
+    let mut p = s.drum.paper();
+    if s.bed.obj.is_none() {
+        portable::drum_bed(&mut p, s.tone, look.glow);
+    } else {
+        let mut bed = s.bed.paper();
+        if s.bed_glow != look.glow {
+            s.bed_glow = look.glow;
+            portable::drum_bed(&mut bed, s.tone, look.glow);
+        }
+        p.px.copy_from_slice(bed.px);
+    }
+    portable::drum_lines(&mut p, look.at, look.glow, &spots.marks()[..spots.count]);
     let lay = |l: Obj, seen: Option<(f32, f32)>, y: i32, rgb: u32| {
         let half = TAG as f32 / 2.0;
         match seen.filter(|&(x, _)| x > 22.0 && x < w - 22.0) {
@@ -343,6 +369,16 @@ fn retell(s: &mut Shown, h: &Hand, spots: &Spots) {
     }
 }
 
+/// Only this part of a sheet goes to the glass once more.
+fn show_again(s: Sheet, a: Area) {
+    unsafe {
+        let mut at = core::mem::zeroed::<lv_area_t>();
+        lv_obj_get_coords(s.obj.0, &mut at);
+        let part = lv_area_t { x1: at.x1 + a.x0, y1: at.y1 + a.y0, x2: at.x1 + a.x1 - 1, y2: at.y1 + a.y1 - 1 };
+        lv_obj_invalidate_area(s.obj.0, &part);
+    }
+}
+
 /// The needle has weight, the dial lights up, the speaker moves with what is heard and the antenna swings.
 fn move_on() {
     let mut s = SHOWN.get();
@@ -383,13 +419,21 @@ fn move_on() {
     if h.look != was || s.fresh {
         let marks = spots.marks();
         let mut p = s.body.paper();
-        if h.look.sway != was.sway {
+        if s.fresh || s.room.obj.is_none() {
             portable::rod(&mut p, s.at, s.tone, h.look.sway);
+            portable::live(&mut p, s.at, s.tone, h.look, &marks[..spots.count]);
+            unsafe { lv_obj_invalidate(s.body.obj.0) };
+        } else {
+            if h.look.sway != was.sway {
+                let foot = portable::rod(&mut p, s.at, s.tone, h.look.sway);
+                show_again(s.body, Area { x0: 0, y0: 0, x1: s.body.w as i32, y1: foot as i32 });
+            }
+            let hurries = h.tuner.is_held || h.tuner.is_loose;
+            let touched = s.stock.turn(&mut p, s.at, s.tone, (was, h.look), &marks[..spots.count], s.room.paper().px, hurries);
+            touched.into_iter().flatten().for_each(|a| show_again(s.body, a));
         }
-        portable::live(&mut p, s.at, s.tone, h.look, &marks[..spots.count]);
-        unsafe { lv_obj_invalidate(s.body.obj.0) };
         if !s.drum.obj.is_none() && (h.look.at != was.at || h.look.glow != was.glow || s.fresh) {
-            turn_drum(&s, &h.look, &spots);
+            turn_drum(&mut s, &h.look, &spots);
         }
         s.fresh = false;
     }
