@@ -2,7 +2,9 @@
  *
  * For the tablet alone, and for a child that cannot read yet: everything is said, nothing is lost, and what went
  * wrong is told and can be put right. Every guest brings another thing to do with the hand: drag, tap, pull and let go,
- * step from stone to stone, and write. After the fifth there is a present, and it stays on the shelf at home. */
+ * step from stone to stone, and write. After the fifth there is a present, and it stays on the shelf at home.
+ *
+ * Who is served stands at the counter, and the whole glass is the shop: walks in, waits, eats one after the other, walks out. */
 #ifdef PILOT                                                  /* plays by itself: make/play_test.py */
 #include "foil.h"
 static int pilot_touch(void);
@@ -19,6 +21,7 @@ static struct { int magic, days, coins; unsigned char present[PRESENTS]; } kept;
 #define MAGIC 0x53484f31
 static int back, buttons, moni, monibig, saba, guests, foods, presents, boxes, bell, opener;
 static int big_present, moni_dance, saba_dance;               /* open only at the end of a day */
+static int counter, plates;                                  /* the shop from behind the counter */
 static int text_mid, text_word, text_tile, text_huge;
 enum { HOME, PLAY_, GIFT, DONE } scene;
 static int scene_at;
@@ -33,19 +36,34 @@ static int BX, BY, SIDE_;                                     /* the paper */
 #define SHELF_STEP 92
 #define FOOD 72
 #define GUEST 170
+/* The counter: its far edge, the middle of the guest, what is on it. */
+static struct { int edge, gx, bubble_x, bubble_y, plate_x, plate_y, food_x, food_y, step, row, stars_x, stars_y; } shop;
+#define BUBBLE_W 206
+#define BUBBLE_H 226
+static int at_counter(void);
+static void place(void)                                       /* what stands elsewhere when the guest is at the counter */
+{
+    const int c = at_counter();
+    friend_.x = c ? lies ? 236 : 0 : lies ? 836 : 400, friend_.y = c ? shop.edge - 176 : lies ? 368 : 796;
+    basket.x = lies ? c ? 878 : 700 : 96, basket.y = lies ? c ? 10 : 40 : 24;
+}
 static void arrange(void)
 {
     foil_slot_info(&glass, sizeof glass);
     W = glass.width, H = glass.height, lies = W > H;
     SIDE_ = lies ? 540 : 560, BX = lies ? 104 : 20, BY = lies ? 30 : 100;
     card.x = lies ? 672 : 30, card.y = lies ? 116 : 690;
-    friend_.x = lies ? 836 : 400, friend_.y = lies ? 368 : 796;
     home.x = lies ? 4 : 488, home.y = lies ? 96 : 2;
     voice.x = lies ? 4 : 380, voice.y = lies ? 206 : 2;
     next.x = lies ? 750 : 452, next.y = lies ? 470 : 690;
-    basket.x = lies ? 700 : 96, basket.y = lies ? 40 : 24;
     shelf.x = lies ? 440 : 30, shelf.y = lies ? 116 : 120;
     open_.x = lies ? 620 : 205, open_.y = lies ? 346 : 390;
+    shop.edge = lies ? 400 : 520, shop.gx = lies ? 612 : 284;
+    shop.bubble_x = lies ? 800 : 386, shop.bubble_y = lies ? 92 : 112;
+    shop.plate_x = lies ? 468 : 24, shop.plate_y = lies ? 414 : 548;
+    shop.food_x = lies ? 26 : 38, shop.food_y = lies ? 428 : 812, shop.step = lies ? 71 : 90, shop.row = lies ? 80 : 98;
+    shop.stars_x = lies ? 512 : 140, shop.stars_y = lies ? 34 : 128;
+    place();
 }
 
 /* ---- the lines */
@@ -92,19 +110,35 @@ static void won(void)
     if (won_at) return;
     won_at = ms, kept.coins++, PLAY(WON, 90), touch(basket.x - 6, basket.y - 6, 156, 74), touch(BX + SIDE_ / 2 - 130, BY + 6, 260, 46);
     touch(card.x - 5, card.y - 5, CARD + 10, CARD + 80);
-    burst(card.x + CARD / 2, card.y + CARD / 2);
+    touch(shop.stars_x - 126, shop.stars_y - 28, 252, 62);
+    if (kind == SERVE) burst(shop.gx, shop.edge - 280); else burst(card.x + CARD / 2, card.y + CARD / 2);
     say(named('t', who * 3 + foil_random() % 3, ""), guest_no % 2 ? joke() : 0), cheer_at = ms;
 }
 
-/* SERVE: snacks from the left into the basket on the right, then the bell */
-#define TRAY_X (BX + 266)
-#define TRAY_Y (BY + 70)
-#define TRAY_W (SIDE_ - 266 - 18)
-#define TRAY_H 312
-#define BELL_X (BX + SIDE_ - 160)
-#define BELL_Y (BY + SIDE_ - 138)
+/* The guest at the counter. Its pictures: breathing 0-3, eyes shut 4, waving 5-7, mouth open 8-9, eating 10-13, joy 14-16, walking 17-20. */
+enum { COMES, WAITS, GLAD, NO, EATS, JOY, GOES } act;
+static int act_at, sheet, eaten, guest_x, guest_y, guest_frame = -1;
+#define GUEST_W 300
+#define GUEST_H 400
+#define UNDER 60                                              /* so much of it is behind the counter */
+#define WALK_MS 1000
+#define BITE_MS (want > 5 ? 640 : 800)
+static int at_counter(void) { return scene == PLAY_ && kind == SERVE; }
+static void call_guest(int i) { foil_picture_close(sheet), sheet = i < 0 ? 0 : foil_picture_open(named('g', i, "")); }
+static void acts(int a) { act = a, act_at = ms; }
+#define MOUTH_AT (shop.edge - 152)
+static void touch_bubble(void) { touch(shop.bubble_x - 40, shop.bubble_y - 6, BUBBLE_W + 46, BUBBLE_H + 16); }
+static void touch_guest(void) { touch(guest_x, guest_y, GUEST_W, shop.edge - guest_y); }
+static int bubble_on(void) { return !won_at && act != COMES && act != GOES; }
+/* What the plate, the bell and a flying snack need. */
+#define TRAY_X shop.plate_x
+#define TRAY_Y shop.plate_y
+#define TRAY_W 372
+#define TRAY_H 172
+#define BELL_X (lies ? 872 : 430)
+#define BELL_Y (lies ? 446 : 572)
 static int in_tray(void) { int n = 0; for (int i = 0; i < things; i++) n += thing[i].mark != 0; return n; }
-static void lay(int i, int into)                              /* a snack to its place at home, or to the first free one in the basket */
+static void lay(int i, int into)                              /* a snack to its place, or to the first free one on the plate */
 {
     if (i != taken) touch(thing[i].x, thing[i].y, FOOD, FOOD);
     int at = 0;
@@ -113,21 +147,70 @@ static void lay(int i, int into)                              /* a snack to its 
         for (int j = 0; j < things; j++) if (j != i && thing[j].mark == at) again = 1;
     }
     thing[i].mark = at;
-    if (into) at--, thing[i].x = TRAY_X + 8 + at % 3 * (TRAY_W - 14) / 3, thing[i].y = TRAY_Y + 10 + at / 3 * 74;
-    else thing[i].x = BX + 18 + i % 3 * 80, thing[i].y = BY + 84 + i / 3 * 92;
+    /* Four in front, four behind them, and the rest between, as on a real plate. */
+    static const short ON[12][2] = {{46, 62}, {112, 66}, {178, 66}, {244, 62}, {78, 14}, {144, 12}, {210, 14}, {14, 34}, {278, 34}, {112, 90}, {178, 90}, {144, 40}};
+    if (into) at--, thing[i].x = TRAY_X + ON[at][0], thing[i].y = TRAY_Y + ON[at][1];
+    else thing[i].x = shop.food_x + i % 6 * shop.step, thing[i].y = shop.food_y + i / 6 * shop.row;
     touch(thing[i].x, thing[i].y, FOOD, FOOD);
+}
+static int bite_x, bite_y;                                    /* the snack on its way to the mouth */
+static void guest_tick(void)
+{
+    const int t = ms - act_at, beat = ms / 130;
+    int x = 0, y = 0, f;
+    if (act == COMES || act == GOES) {
+        /* In from the right and out to the right, step by step. */
+        float k = fminf((float) t / WALK_MS, 1);
+        k = act == COMES ? (1 - k) * (1 - k) : k * k;
+        x = (int) (k * (float) (W - shop.gx + GUEST_W / 2)), y = -abs((int) (sinf((float) t * .0126f) * 16)), f = 17 + t / 110 % 4;
+        if (act == COMES && t >= WALK_MS) acts(WAITS), touch_bubble(), PLAY(POP, 60);
+    } else if (act == WAITS) {
+        static const unsigned char REST[] = {0, 1, 2, 3, 2, 1};
+        static const unsigned char HAND[] = {5, 6, 7, 6};
+        if (taken >= 0 && moved) f = 8 + beat % 2;
+        else if (t < 1300) f = HAND[beat % 4];
+        else f = beat % 24 == 0 ? 4 : REST[beat / 2 % 6];
+    } else if (act == GLAD) {
+        y = -(int) (sinf((float) t * .0105f) * 26), f = t < 60 ? 14 : 15;
+        if (t > 300) acts(WAITS), act_at -= 1300, y = 0;
+    } else if (act == NO) {
+        x = (int) (sinf((float) t * .025f) * 14), f = 4;
+        if (t > 760) acts(WAITS), act_at -= 1300, x = 0;
+    } else if (act == EATS) {
+        const int into = t % BITE_MS;
+        f = into < 300 ? 8 + into / 150 : 10 + into / 90 % 4;
+        if (t / BITE_MS >= want) acts(JOY), won(), touch_bubble(), y = 0, f = 14;
+        else {
+            int one = 0;
+            while (one < things && thing[one].mark != t / BITE_MS + 1) one++;
+            if (eaten < t / BITE_MS + 1) eaten++, say(named('c', eaten, ""), 0), speech.wait = ms, touch(thing[one].x, thing[one].y, FOOD, FOOD);
+            touch(bite_x, bite_y, FOOD, FOOD);
+            const float k = (float) into / 300;
+            if (k < 1) {
+                bite_x = (int) ((float) thing[one].x + (float) (shop.gx - FOOD / 2 - thing[one].x) * k);
+                bite_y = (int) ((float) thing[one].y + (float) (MOUTH_AT - FOOD / 2 - thing[one].y) * k - sinf(k * 3.14f) * 60);
+                touch(bite_x, bite_y, FOOD, FOOD);
+            } else if (bite_x > -500) bite_x = -999, foil_tone(240, 70, 34, TONE_NOISE);
+        }
+    } else y = -abs((int) (sinf((float) t * .0078f) * 34)), f = y > -6 ? 14 : 15 + beat % 2;
+    x += shop.gx - GUEST_W / 2, y += shop.edge + UNDER - GUEST_H;
+    if (x == guest_x && y == guest_y && f == guest_frame) return;
+    touch_guest(), guest_x = x, guest_y = y, guest_frame = f, touch_guest();
 }
 static void serve_tick(void)
 {
-    if (won_at) return;
-    if (tapped) {
-        if (in(BELL_X - 8, BELL_Y - 8, 146, 140)) {
+    guest_tick();
+    if (won_at || act >= EATS) return;
+    if (tapped && act != COMES) {
+        if (in(BELL_X - 12, BELL_Y - 12, 156, 148)) {
             const int n = in_tray();
             foil_tone(1568, 500, 50, TONE_SOFT);
-            if (n == want) won(); else say(n < want ? "less" : "more", 0);
+            /* Eaten in the order they were put there; what was taken away again leaves no gap. */
+            if (n == want) for (int m = 1, next = 1; m <= THINGS; m++) for (int i = 0; i < things; i++) if (thing[i].mark == m) { thing[i].mark = next++; break; }
+            if (n == want) acts(EATS), eaten = 0, bite_x = -999, touch_bubble(); else acts(NO), say(n < want ? "less" : "more", 0);
             return;
         }
-        for (int i = things - 1; i >= 0; i--) if (in(thing[i].x - 4, thing[i].y - 8, FOOD + 8, FOOD + 16)) {
+        for (int i = things - 1; i >= 0; i--) if (in(thing[i].x - 2, thing[i].y - 6, FOOD + 4, FOOD + 12)) {
             taken = i, moved = 0, pressed_x = fx, pressed_y = fy, foil_tone(700, 60, 24, TONE_SOFT);
             break;
         }
@@ -141,18 +224,41 @@ static void serve_tick(void)
         asleep_at = ms;
         return;
     }
-    /* A snack that was only tapped goes to the other side by itself. */
-    const int was = thing[taken].mark != 0, i = taken;
-    const int over = thing[i].x + FOOD / 2 > TRAY_X - 20 && thing[i].y + FOOD / 2 > TRAY_Y - 40 && thing[i].y + FOOD / 2 < TRAY_Y + TRAY_H + 30;
+    /* A snack that was only tapped goes to the other side by itself; held out to the guest it goes on the plate too. */
+    const int was = thing[taken].mark != 0, i = taken, cx = thing[i].x + FOOD / 2, cy = thing[i].y + FOOD / 2;
+    const int over = (cx > TRAY_X - 24 && cx < TRAY_X + TRAY_W + 24 && cy > TRAY_Y - 30 && cy < TRAY_Y + TRAY_H + 24) || (cy < shop.edge && abs(cx - shop.gx) < 150);
     touch(thing[i].x, thing[i].y, FOOD, FOOD), lay(i, moved ? over : !was), taken = -1;
     const int n = in_tray();
-    if ((thing[i].mark != 0) != was) { PLAY(POP, 60); if (n) say(named('c', n, ""), 0); }
+    if ((thing[i].mark != 0) != was) { PLAY(POP, 60); if (!was) acts(GLAD); if (n) say(named('c', n, ""), 0); }
 }
+static const char *const WORD[] = {"하나", "둘", "셋", "넷", "다섯", "여섯", "일곱", "여덟", "아홉", "열"};
 static void paint_serve(void)
 {
-    if (seen(TRAY_X - 5, TRAY_Y - 5, TRAY_W + 10, TRAY_H + 10)) foil_box(TRAY_X - 5, TRAY_Y - 5, TRAY_W + 10, TRAY_H + 10, 30, INK, 255), foil_box(TRAY_X, TRAY_Y, TRAY_W, TRAY_H, 25, WOOD, 255), foil_box(TRAY_X + 8, TRAY_Y + 8, TRAY_W - 16, TRAY_H - 16, 18, RGB(240, 206, 150), 255);
+    /* The guest and Saba only down to the edge of the counter. */
+    const int above = hole_y + hole_h > shop.edge ? shop.edge - hole_y : hole_h;
+    if (above > 0) {
+        foil_clip(hole_x, hole_y, hole_w, above);
+        show(saba, saba_frame, friend_.x, friend_.y, 0);
+        show(sheet, guest_frame < 0 ? 0 : guest_frame, guest_x, guest_y, 0);
+        foil_clip(hole_x, hole_y, hole_w, hole_h);
+    }
+    show(plates, 0, TRAY_X, TRAY_Y, 0);
     show(bell, 0, BELL_X, BELL_Y, 0);
-    for (int i = 0; i < things; i++) if (i != taken) show(foods, who, thing[i].x, thing[i].y, 0);
+    /* Those farther away first. */
+    for (int far = 1; far >= 0; far--) for (int i = 0; i < things; i++) {
+        const int m = thing[i].mark, behind = m && thing[i].y < TRAY_Y + 50;
+        if (i != taken && behind == far && !(act >= EATS && m && m <= eaten)) show(foods, who, thing[i].x, thing[i].y, 0);
+    }
+    const int bx = shop.bubble_x, by = shop.bubble_y;
+    if (bubble_on() && seen(bx - 40, by - 6, BUBBLE_W + 46, BUBBLE_H + 16)) {
+        foil_triangle(bx - 34, by + 150, bx + 14, by + 96, bx + 14, by + 140, INK);
+        plate(bx, by, BUBBLE_W, BUBBLE_H, 40, WHITE);
+        foil_triangle(bx - 22, by + 143, bx + 8, by + 106, bx + 8, by + 134, WHITE);
+        digits(text_huge, want, bx + (want > 9 ? 62 : 58), by + 32, WALKED);
+        show(foods, who, bx + 114, by + 44, 0);
+        words(text_word, WORD[want - 1], bx + BUBBLE_W / 2, by + 146, INK);
+    }
+    if (act == EATS) show(foods, who, bite_x, bite_y, 0);
     if (taken >= 0) show(foods, who, thing[taken].x, thing[taken].y, 0);
 }
 
@@ -423,7 +529,7 @@ static void paint_write(void)
 }
 
 /* ---- a guest comes in */
-static void enter(int to) { scene = to, scene_at = ms, burst_at = cheer_at = 0, touch_all(); }
+static void enter(int to) { scene = to, place(), scene_at = ms, burst_at = cheer_at = 0, touch_all(); }
 static void begin_play(void)
 {
     unsigned char cell[12];
@@ -433,6 +539,7 @@ static void begin_play(void)
     if (kind == SERVE) {
         things = want + 3 > THINGS ? THINGS : want + 3;
         for (int i = 0; i < things; i++) lay(i, 0);
+        acts(COMES), guest_x = W, guest_y = shop.edge + UNDER - GUEST_H, guest_frame = 17;
     } else if (kind == COUNT) {
         things = want;
         for (int i = 0; i < things; i++) thing[i].x = BX + 26 + cell[i] % 4 * (SIDE_ - 40) / 4 + foil_random() % 24, thing[i].y = BY + 66 + cell[i] / 4 * 112 + foil_random() % 22;
@@ -467,7 +574,7 @@ static void next_guest(void)
     const int low = kind == STONES ? 3 : kind == WRITE || (kind == SERVE && kept.days < 1) ? 1 : 2, high = kind == THROW && most > 5 ? 5 : most;
     do want = low + foil_random() % (high - low + 1); while (want == before && high > low);
     before = want;
-    enter(PLAY_), begin_play(), ask();
+    call_guest(kind == SERVE ? who : -1), enter(PLAY_), begin_play(), ask();
 }
 static void begin_day(void)
 {
@@ -480,7 +587,7 @@ static void begin_day(void)
 static void go_home(int greet)
 {
     foil_picture_close(big_present), foil_picture_close(moni_dance), foil_picture_close(saba_dance), big_present = moni_dance = saba_dance = 0;
-    enter(HOME);
+    call_guest(-1), enter(HOME);
     if (greet) say("hello", "open"); else say("open", 0);
 }
 
@@ -495,7 +602,7 @@ static void go_gift(void)
     static char m[] = "md0", s[] = "sd0";
     m[2] = (char) ('0' + kept.days % DANCES), s[2] = (char) ('0' + (kept.days + kept.days / DANCES) % DANCES);
     moni_dance = foil_picture_open(m), saba_dance = foil_picture_open(s);
-    enter(GIFT), say("gift", 0);
+    call_guest(-1), enter(GIFT), say("gift", 0);
 }
 static void unpack(void)
 {
@@ -544,7 +651,6 @@ static void paint_home(void)
     show(saba, 18 + (big_frame() + 5) % 14, PAL_X, PAL_Y, 0);
     paint_coins();
 }
-static const char *const WORD[] = {"하나", "둘", "셋", "넷", "다섯", "여섯", "일곱", "여덟", "아홉", "열"};
 static void paint_card(void)
 {
     if (!seen(card.x - 5, card.y - 5, CARD + 10, CARD + 80)) return;
@@ -559,13 +665,17 @@ static void paint_card(void)
     if (kind <= THROW) show(foods, who, kind == THROW ? card.x + 89 : card.x + 172, card.y + (kind == THROW ? 150 : 158), 0);
     if (!secret) words(text_word, WORD[want - 1], card.x + (lies ? 84 : CARD / 2), card.y + CARD + 14, INK);
 }
+static void paint_stars(int x, int y)                         /* one for every guest of the day */
+{
+    const int served = scene != PLAY_ ? A_DAY : guest_no + (won_at != 0);
+    for (int i = 0; i < A_DAY; i++) star(x + (i - 2) * 48, y, 18, INK), star(x + (i - 2) * 48, y, 14, i < served ? YELLOW : WHITE);
+}
 static void paint_board(void)
 {
     plate(BX, BY, SIDE_, SIDE_, 36, PAPER);
     if (seen(BX, BY, SIDE_, SIDE_)) {
         if (scene == PLAY_) {
-            if (kind == SERVE) paint_serve();
-            else if (kind == COUNT) paint_count();
+            if (kind == COUNT) paint_count();
             else if (kind == THROW) paint_throw();
             else if (kind == STONES) paint_stones();
             else paint_write();
@@ -578,13 +688,18 @@ static void paint_board(void)
                 show(cat ? saba_dance : moni_dance, i < DANCE_STEPS ? i : DANCE_STEPS * 2 - 2 - i, x, BY + SIDE_ - 24 - h, 0);
             }
         }
-        /* A star for every guest of the day. */
-        const int served = scene != PLAY_ ? A_DAY : guest_no + (won_at != 0);
-        for (int i = 0; i < A_DAY; i++) star(BX + SIDE_ / 2 + (i - 2) * 48, BY + 28, 18, INK), star(BX + SIDE_ / 2 + (i - 2) * 48, BY + 28, 14, i < served ? YELLOW : WHITE);
+        paint_stars(BX + SIDE_ / 2, BY + 28);
     }
 }
 static void paint(void)
 {
+    if (at_counter()) {
+        foil_picture(counter, 0, 0, 0, 1, 0, -1), paint_serve();
+        show(buttons, 0, home.x, home.y, 0), show(buttons, 1, voice.x, voice.y, 0);
+        plate(shop.stars_x - 124, shop.stars_y - 24, 248, 48, 24, WHITE), paint_stars(shop.stars_x, shop.stars_y);
+        paint_coins(), paint_burst();
+        return;
+    }
     /* On the paper nothing of the shop is seen. */
     if (scene == HOME || hole_x < BX + 12 || hole_y < BY + 12 || hole_x + hole_w > BX + SIDE_ - 12 || hole_y + hole_h > BY + SIDE_ - 12) foil_picture(back, 0, 0, 0, 1, 0, -1);
     if (scene == HOME) { paint_home(); paint_burst(); return; }
@@ -596,14 +711,14 @@ static void paint(void)
 }
 
 /* ---- what the system calls */
-static void open_ground(void) { foil_picture_close(back), back = foil_picture_open(lies ? "lying" : "standing"); }
+static void open_ground(void) { foil_picture_close(back), back = foil_picture_open(lies ? "lying" : "standing"), foil_picture_close(counter), counter = foil_picture_open(lies ? "wide" : "tall"); }
 FOIL_OUT(start)
 {
     foil_kept(&kept, sizeof kept);
     if (kept.magic != MAGIC) memset(&kept, 0, sizeof kept), kept.magic = MAGIC;
     text_mid = foil_letters_open("mid"), text_word = foil_letters_open("word"), text_tile = foil_letters_open("tile"), text_huge = foil_letters_open("huge");
     buttons = foil_picture_open("button"), moni = foil_picture_open("moni"), monibig = foil_picture_open("monibig"), saba = foil_picture_open("saba");
-    guests = foil_picture_open("guest"), foods = foil_picture_open("food"), presents = foil_picture_open("present"), boxes = foil_picture_open("box"), bell = foil_picture_open("bell"), opener = foil_picture_open("door");
+    guests = foil_picture_open("guest"), foods = foil_picture_open("food"), presents = foil_picture_open("present"), boxes = foil_picture_open("box"), bell = foil_picture_open("bell"), plates = foil_picture_open("plate"), opener = foil_picture_open("door");
     arrange(), open_ground();
     ms = foil_ms();
     go_home(1);
@@ -651,14 +766,17 @@ static void saba_tick(void)
 }
 static void play_tick(void)
 {
-    if (tapped && !won_at && (in(voice.x, voice.y, BUTTON, 100) || in(card.x, card.y, CARD, CARD))) ask();
+    if (tapped && !won_at && (in(voice.x, voice.y, BUTTON, 100) || (at_counter() ? in(shop.bubble_x, shop.bubble_y, BUBBLE_W, BUBBLE_H) || (taken < 0 && in(shop.gx - 100, shop.edge - 290, 200, 280)) : in(card.x, card.y, CARD, CARD)))) ask();
     if (kind == SERVE) serve_tick();
     else if (kind == COUNT) count_tick();
     else if (kind == THROW) throw_tick();
     else if (kind == STONES) stones_tick();
     else write_tick();
+    if (at_counter() && !won_at && act == EATS) return;
     if (!won_at) remind(choosing ? "howmany" : SAY[kind]);
     else if (ms - won_at > 1100 && !talking()) {
+        if (at_counter() && act != GOES) { acts(GOES); return; }
+        if (at_counter() && ms - act_at < WALK_MS) return;
         foil_keep(&kept, sizeof kept);
         if (++guest_no < A_DAY) next_guest(); else go_gift();
     }

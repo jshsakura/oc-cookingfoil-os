@@ -1,7 +1,7 @@
 {
  "api": 2,
  "id": "sabashop",
- "version": "0.1.0",
+ "version": "0.2.0",
  "name": {
   "ko": "사바의 간식 가게",
   "en": "Saba's Snack Shop"
@@ -210,6 +210,59 @@
   },
   "door": {
    "file": "art/door.png"
+  },
+  "wide": {
+   "file": "art/wide.png",
+   "colors": 255
+  },
+  "tall": {
+   "file": "art/tall.png",
+   "colors": 255
+  },
+  "plate": {
+   "file": "art/plate.png"
+  },
+  "g0": {
+   "file": "art/g0.png",
+   "cell": [
+    300,
+    400
+   ]
+  },
+  "g1": {
+   "file": "art/g1.png",
+   "cell": [
+    300,
+    400
+   ]
+  },
+  "g2": {
+   "file": "art/g2.png",
+   "cell": [
+    300,
+    400
+   ]
+  },
+  "g3": {
+   "file": "art/g3.png",
+   "cell": [
+    300,
+    400
+   ]
+  },
+  "g4": {
+   "file": "art/g4.png",
+   "cell": [
+    300,
+    400
+   ]
+  },
+  "g5": {
+   "file": "art/g5.png",
+   "cell": [
+    300,
+    400
+   ]
   }
  },
  "pieces": {

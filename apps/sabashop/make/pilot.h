@@ -8,6 +8,7 @@ static void think(void)
     if (scene == DONE) { up(140); if (kept.days == 2) tap(home.x + 48, home.y + 48); else tap(next.x + 48, next.y + 48); return; }
     if (won_at) { up(4); return; }
     if (kind == SERVE) {
+        if (act == COMES || act >= NO) { up(3); return; }
         const int n = in_tray(), over = made[SERVE] < 1;
         static int phase;
         if (!n && !phase) { tap(BELL_X + 60, BELL_Y + 60), up(20), phase = over ? 1 : 2; return; }
@@ -16,7 +17,7 @@ static void think(void)
         const int into = n < want + (phase == 1);
         for (int i = 0; i < things; i++) if ((thing[i].mark == 0) == into) {
             const int x = thing[i].x + 36, y = thing[i].y + 36;
-            if (i % 3 == 2) tap(x, y); else if (into) drag(x, y, TRAY_X + 120, TRAY_Y + 150); else drag(x, y, BX + 100, BY + 400);
+            if (i % 3 == 2) tap(x, y); else if (into) drag(x, y, i % 2 ? TRAY_X + 160 : shop.gx, i % 2 ? TRAY_Y + 80 : shop.edge - 120); else drag(x, y, shop.food_x + 100, shop.food_y + 60);
             return;
         }
     } else if (kind == COUNT) {
