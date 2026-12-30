@@ -1,6 +1,7 @@
 {
   "api": 2,
   "id": "mood",
+  "category": "app",
   "version": "1.0.1",
   "name": {
     "ko": "무드 클리커",

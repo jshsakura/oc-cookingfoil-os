@@ -11,7 +11,7 @@ The folder holds foil.json:
             not taken, but the letters of this one hold what stands in their sources
   pieces    {name: file}   as they are: a wave (16 kHz mono IMA ADPCM), a .tpr.z, any data
 Paths are from the folder. ~ works.
-What the system and the hub read goes into the pack as app.json: api id kind version name summary views shapes
+What the system and the hub read goes into the pack as app.json: api id kind category version name summary views shapes
 refresh_sec permissions allowed_hosts config_schema. Nothing else of foil.json does.
 
 A pack:     "FOILAPP1", u16 pieces, u16 0, then per piece char name[20], u32 at, u32 packed, u32 size.
@@ -170,7 +170,7 @@ def pictures(folder, spec):
     return struct.pack("<4s4H2hI", b"TPR2", count, w, h, len(solid) + 1, *foot, at + len(body)) + head + table + body
 
 
-ABOUT = ("api", "id", "kind", "version", "name", "summary", "views", "shapes", "refresh_sec", "permissions", "allowed_hosts", "config_schema")
+ABOUT = ("api", "id", "kind", "category", "version", "name", "summary", "views", "shapes", "refresh_sec", "permissions", "allowed_hosts", "config_schema")
 ABOUT_MAX = 16 * 1024
 API = 3
 
@@ -186,6 +186,8 @@ def about(spec):
         sys.exit('views, shapes and refresh_sec need "api": 2')
     if said.get("api", 1) < 3 and "net.stream" in said.get("permissions", []):
         sys.exit('net.stream needs "api": 3')
+    if said.get("category", "game") not in ("game", "app"):
+        sys.exit("category: only app, game")
     for key, known in (("views", {"compact", "full"}), ("shapes", {"round", "rect"})):
         if not set(said.get(key, [])) <= known:
             sys.exit(f"{key}: only {', '.join(sorted(known))}")
