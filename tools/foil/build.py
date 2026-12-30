@@ -7,6 +7,8 @@ The folder holds foil.json:
   letters   {name: {size, text (more letters to bake), only (just these), font, fine}}   every letter in the sources is baked
             fine: smooth edges, for system 0.2.49 and later; tight: takes so many hundredths of the size off each step
   pictures  {name: {file, cell: [w, h], count, colors}}          a sheet cut left to right, top to bottom
+  parts     {before: folder}   the pictures and pieces of other folders with a foil.json, each as "before:name"; their letters are
+            not taken, but the letters of this one hold what stands in their sources
   pieces    {name: file}   as they are: a wave (16 kHz mono IMA ADPCM), a .tpr.z, any data
 Paths are from the folder. ~ works.
 What the system and the hub read goes into the pack as app.json: api id kind version name summary views shapes
@@ -197,19 +199,24 @@ def main(folder, out):
     folder = Path(folder).resolve()
     spec = json.loads((folder / "foil.json").read_text())
     sources = [path(folder, s).read_text() for s in spec["sources"]]
+    parts = {k: (path(folder, p), json.loads((path(folder, p) / "foil.json").read_text())) for k, p in spec.get("parts", {}).items()}
+    sources += [path(f, s).read_text() for f, p in parts.values() for s in p["sources"]]
     # First, where the system looks for it without reading through a large pack.
     pieces = {"app.json": data} if (data := about(spec)) else {}
     pieces["app.wasm"] = program(folder, spec)
     for name, s in spec.get("letters", {}).items():
         pieces[name] = letters(folder, s, sources)
-    for name, s in spec.get("pictures", {}).items():
-        pieces[name] = pictures(folder, s)
-    for name, s in spec.get("pieces", {}).items():
-        data = path(folder, s).read_bytes()
-        pieces[name] = zlib.decompress(data) if s.endswith(".z") else data
+    for before, (at, one) in {"": (folder, spec), **{f"{k}:": v for k, v in parts.items()}}.items():
+        for name, s in one.get("pictures", {}).items():
+            pieces[before + name] = pictures(at, s)
+        for name, s in one.get("pieces", {}).items():
+            if before and name == "icon":
+                continue
+            data = path(at, s).read_bytes()
+            pieces[before + name] = zlib.decompress(data) if s.endswith(".z") else data
     if len(pieces) > 16384:
         sys.exit(f"{len(pieces)} pieces; the device takes at most 16384")
-    at, table, body = 12 + 32 * len(pieces), b"", b""
+    at, table, body, there = 12 + 32 * len(pieces), b"", b"", {}
     for name, data in pieces.items():
         if len(name.encode()) > 19 or not data:
             sys.exit(f"{name}: an empty piece, or a name longer than 19 bytes")
@@ -219,8 +226,11 @@ def main(folder, out):
             packed = data
         elif len(data) > 2 << 20:
             sys.exit(f"{name}: {len(data)} bytes; the device unpacks at most 2 MB at once")
-        table += struct.pack("<20sIII", name.encode(), at + len(body), len(packed), len(data))
-        body += packed
+        # What is the same under two names lies in the pack once.
+        if packed not in there:
+            there[packed] = at + len(body)
+            body += packed
+        table += struct.pack("<20sIII", name.encode(), there[packed], len(packed), len(data))
         print(f"{name:20} {len(data):8} {len(packed):8}")
     Path(out).write_bytes(b"FOILAPP1" + struct.pack("<HH", len(pieces), 0) + table + body)
     print(f"{out}: {at + len(body)} bytes")
