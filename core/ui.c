@@ -315,6 +315,11 @@ static void stop_setup(void)
 /* The page of one that is here is of an app: the way back from it is to the apps and not to the games. */
 static bool shown_tool;
 bool ui_detail_tool(void) { return shown_tool; }
+bool ui_played_tool(void)
+{
+    for (int i = 0; i < foil_game_count; i++) if (!strcmp(foil_games[i].file, foil_settings.last)) return foil_games[i].tool;
+    return false;
+}
 
 static void back(void)
 {
@@ -1362,7 +1367,7 @@ static void up(void)
     if (now == S_KEYS || now == S_PICKS || now == S_CLEAN || now == S_PLACE || (now == S_APP && ui_app_loose())) return back();
     stop_setup();
     leaving = true;
-    go(now == S_APP ? S_APPS : now == S_ITEM || now == S_SHOP ? S_STORE : now == S_DETAIL && shown_tool ? S_APPS : now == S_DETAIL || now == S_SAVES || now == S_PAUSE ? S_HOME : S_SET, LV_SCREEN_LOAD_ANIM_FADE_IN);
+    go(now == S_APP ? S_APPS : now == S_ITEM || now == S_SHOP ? S_STORE : (now == S_DETAIL && shown_tool) || (now == S_PAUSE && ui_played_tool()) ? S_APPS : now == S_DETAIL || now == S_SAVES || now == S_PAUSE ? S_HOME : S_SET, LV_SCREEN_LOAD_ANIM_FADE_IN);
 }
 #endif
 
@@ -1517,7 +1522,7 @@ void ui_do(void *action)
         if (n) foil_play_drop();
         else foil_play_stop();
         foil_net_rest(false);
-        wanted = S_HOME;
+        wanted = ui_played_tool() ? S_APPS : S_HOME;
         break;
     case A_DASH: if (ui_wide()) ui_tab_act(n); break;
 #ifdef FOIL_TABLET

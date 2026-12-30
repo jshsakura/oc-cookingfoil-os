@@ -733,6 +733,7 @@ void ui_apps_step(int by);
 bool ui_apps_choose(int which);
 bool ui_apps_back(void);
 bool ui_detail_tool(void); /* the page of one that is here shows an app */
+bool ui_played_tool(void); /* what is played, or was last, is an app */
 /* The shelf of the store that has the apps is the one that is open: on the round glass, and on the tablet. */
 void ui_shop_tools(void);
 void ui_store_tools(void);
