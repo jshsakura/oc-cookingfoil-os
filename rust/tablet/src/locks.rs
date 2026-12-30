@@ -76,8 +76,8 @@ const fn look(back: u8, face: u8, font: u8, ink: u8, size: u8, place: u8, shows:
     Look { back, face, font, ink, size, place, shows, side }
 }
 const MADE: [(&CStr, Look); 12] = [
-    (c"Large digits", look(0, 0, 0, 0, 2, 4, DATE | AIR, 0)), (c"Two hands", look(0, 3, 0, 0, 2, 4, DATE | AIR | SECONDS, 0)),
-    (c"Gauges", look(15, 0, 0, 1, 2, 4, DATE | AIR, 0)), (c"Flip clock", look(0, 2, 0, 1, 2, 4, DATE | AIR, 0)),
+    (c"Large digits", look(0, 0, 0, 0, 1, 4, DATE | AIR, 0)), (c"Two hands", look(0, 3, 0, 0, 1, 4, DATE | AIR | SECONDS, 0)),
+    (c"Gauges", look(15, 0, 0, 1, 2, 4, DATE | AIR, 0)), (c"Flip clock", look(0, 2, 0, 1, 1, 4, DATE | AIR, 0)),
     (c"Orb radar", look(16, 0, 0, 1, 1, 6, DATE, 0)), (c"Cockpit", look(17, 0, 0, 1, 2, 4, DATE, 0)),
     (c"Cassette", look(18, 0, 0, 11, 2, 4, DATE, 0)), (c"Honeycomb", look(19, 0, 0, 2, 2, 4, DATE, 0)),
     (c"Sonar", look(20, 0, 0, 1, 1, 4, DATE, 0)), (c"Scenery", look(7, 0, 0, 1, 1, 1, DATE | AIR, 0)),
@@ -223,7 +223,10 @@ struct Shape {
 /// The clock and what is told with it, in a part of the glass. Where a shape goes is given back.
 fn write(b: Obj, l: Look, (x0, y0, w, h): (i32, i32, i32, i32), inks: Inks) -> Option<Shape> {
     let (face, now) = (FACES[l.face as usize].0, moment());
-    let share = |of: [i32; 3]| of[l.size as usize];
+    // With the whole glass to itself it leaves air round it; a tile, an instrument and what stands beside a picture
+    // have little room as it is.
+    let is_tight = w < 420 || l.side != 0 || matches!(BACKS[l.back as usize].0, Back::Panel(_));
+    let share = |tight: [i32; 3], free: [i32; 3]| if is_tight { tight } else { free }[l.size as usize];
     let (across, down) = (l.place as i32 % 3, l.place as i32 / 3);
     let (hour, minute) = told();
     if matches!(face, Face::Dial | Face::Ring) && w * 10 > h * 13 {
@@ -231,7 +234,7 @@ fn write(b: Obj, l: Look, (x0, y0, w, h): (i32, i32, i32, i32), inks: Inks) -> O
     }
 
     // It is read from across the room.
-    let small = if w < 260 { 6 } else if w < 420 { 26 } else { [28, 34, 38][l.size as usize] };
+    let small = if w < 260 { 6 } else if w < 420 { 26 } else { share([28, 34, 38], [24, 28, 34]) };
     // What stands under the time: a line for the day, one for the weather and the battery.
     let line = |words: &Text<96>| (words.bytes().len() > 0).then(|| b.own_text(words.as_ptr(), bold(small), inks.quiet));
     let is_apart = matches!(face, Face::Digits);
@@ -268,7 +271,7 @@ fn write(b: Obj, l: Look, (x0, y0, w, h): (i32, i32, i32, i32), inks: Inks) -> O
     let (step, gap) = (small * 14 / 10, small * 8 / 10);
     let below = step * (day.is_some() as i32 + is_told as i32) + gap;
 
-    let (most_w, most_h) = (w * share([52, 76, 100]) / 100, (h - below) * share([44, 70, 100]) / 100);
+    let (most_w, most_h) = (w * share([52, 76, 100], if w > h { [34, 48, 68] } else { [54, 74, 94] }) / 100, (h - below) * share([44, 70, 100], [36, 50, 70]) / 100);
     // As wide and high as the clock is, and what draws it once its corner is known.
     let square = most_h.min(most_w);
     let mut shape = None;
@@ -408,7 +411,7 @@ fn under_shape(b: Obj, face: Face, font: u8, (x, y, side): (i32, i32, i32), inks
 /// A round clock on a glass that lies: what is told stands at its side and not under it.
 fn beside(b: Obj, l: Look, (x0, y0, w, h): (i32, i32, i32, i32), inks: Inks) -> Option<Shape> {
     let (face, now) = (FACES[l.face as usize].0, moment());
-    let side = (h * [62, 82, 100][l.size as usize] / 100).min(w * 58 / 100);
+    let side = (h * if w < 420 { [62, 82, 100] } else { [50, 64, 82] }[l.size as usize] / 100).min(w * 58 / 100);
     let big = (side / 9).clamp(28, 60) / 2 * 2;
     let small = big * 6 / 10 / 2 * 2;
     let column = b.plate(0, 0, 10, 10, 0, 0).opacity(0);
