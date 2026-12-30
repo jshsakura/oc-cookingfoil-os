@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "carry.h"
 #include "clean.h"
 #include "core_file.h"
 #include "hub.h"
@@ -62,7 +63,7 @@ static const struct {
     [PICKED] = {"Picked games", "You can keep the save"},
     [GAMES] = {"All games", "You can keep the save"},
     [EVERYTHING] = {"Delete all", "All games and saves go.\nCovers, settings, notes stay."},
-    [FORMAT] = {"Format SD card", "Everything on the card is erased:\ngames, saves, music, all of it."},
+    [FORMAT] = {"Format SD card", "Everything on the card is erased:\ngames, music, pictures, all of it."},
 };
 static int asked = -1, pick_count;
 static bool sure;
@@ -82,7 +83,7 @@ static uint64_t weight(int what)
     uint64_t sum = 0;
     if (what == FORMAT) {
         uint64_t all = 0, left = 0;
-        if (port_on_card()) port_storage_usage(&all, &left);
+        if (port_card_formats()) port_card_usage(&all, &left);
         return all - left;
     }
     if (what < FOIL_CLEAN_KINDS) return sweep_kind((foil_clean_t) what, false);
@@ -113,8 +114,8 @@ static void wide_storage(const ui_disk_part_t *kinds, uint64_t all, uint64_t lef
     memset(&d, 0, sizeof d);
     d.all = all, d.left = left, d.freed = freed, d.games = foil_game_count;
     d.card = port_card();
-    d.on_card = foil_settings.place == 2;
-    d.home = port_home_card();
+    d.on_card = foil_store_to_card();
+    d.formats = port_card_formats();
     d.cores = foil_core_files_new();
     if (d.card == PORT_CARD_IN) port_card_usage(&d.card_all, &d.card_left);
     memcpy(d.kind, kinds, sizeof d.kind);
@@ -333,6 +334,7 @@ bool ui_clean_do(bool saves)
         asked = -1;
         sure = false;
         if (foil_store_getting() >= 0) ui_fail("Wait for the download\nto finish first");
+        else if (foil_carry_percent() >= 0) ui_fail("Wait for the app\nto be moved first");
         else {
             if (foil_play_state() != FOIL_PLAY_IDLE) foil_play_stop();
             ui_card_empty();

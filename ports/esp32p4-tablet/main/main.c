@@ -28,6 +28,8 @@
 #include <sys/stat.h>
 
 #include "app.h"
+#include "carry.h"
+#include "music.h"
 #include "ui_kit.h"
 #include "board.h"
 #include "hub.h"
@@ -124,6 +126,13 @@ static void print_files(void)
         }
         if (d) closedir(d);
     }
+    if (port_card_dir()) snprintf(dir, sizeof dir, "%s/games", port_card_dir());
+    DIR *d = port_card_dir() ? opendir(dir) : NULL;
+    for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        if (stat(path, &st) == 0) printf("FILE %8ld sd/%s\n", (long) st.st_size, e->d_name);
+    }
+    if (d) closedir(d);
 }
 
 static void serial_task(void *unused)
@@ -162,7 +171,7 @@ static void print_stat(void)
     printf("STAT screen=%s picked=%d game=%s fps=%d drawn=%d work_us=%d engine_us=%d push_us=%d ui_ms=%d ui_flush_ms=%d ui_worst_ms=%d ram=%u psram=%u battery=%d card=%d refreshes=%u games=%d store=%d reveal=%d/%dus live=%d/%d/%dus\n",
            foil_ui_screen(), foil_ui_picked(), foil_settings.last, fps, drawn, work, foil_play_engine_us(), board_present_us(), board_render_ms(false), board_flush_ms(), board_render_ms(true),
            (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-           battery, store_on_card(), board_refreshes(), foil_game_count, (int) foil_store_state(), steps, worst, frames, mean, slowest);
+           battery, port_card_dir() != NULL, board_refreshes(), foil_game_count, (int) foil_store_state(), steps, worst, frames, mean, slowest);
 }
 
 /* How fast the chip itself runs, apart from any game: a plain loop, then memory far away. */
@@ -251,7 +260,7 @@ static void command(const char *line)
         const char *dot = strrchr(line, '.');
         if (dot && (!strcmp(dot, ".gif") || !strcmp(dot, ".jpg")) && !strchr(line, '/')) { /* a picture for the clock */
             char path[LINE + 40];
-            snprintf(path, sizeof path, "%s/photos/%s", port_data_dir(), line + 5);
+            snprintf(path, sizeof path, "%s/photos/%s", port_bulk_dir(), line + 5);
             printf("DROP %d\n", remove(path) == 0);
             return;
         }
@@ -314,11 +323,12 @@ static void command(const char *line)
     if (strcmp(line, "stat") != 0) printf("OK %s\n", line);
 }
 
-/* The game stops where it is: what it saves next would have nowhere to go. */
-static void card_gone(void)
+/* Nothing is lost by starting anew now. */
+static bool is_idle(void)
 {
-    puts("CARD gone");
-    if (foil_play_state() == FOIL_PLAY_RUNNING) foil_ui_key(FOIL_KEY_HOME, false);
+    foil_music_now_t song;
+    foil_music_now(&song);
+    return foil_play_state() == FOIL_PLAY_IDLE && foil_store_getting() < 0 && foil_carry_percent() < 0 && !song.playing;
 }
 
 static uint32_t tick(void) { return (uint32_t) (esp_timer_get_time() / 1000); }
@@ -355,7 +365,7 @@ void app_main(void)
         const uint32_t wait = lv_timer_handler();
         foil_ui_tick();
         const bool opening = board_reveal();
-        if (store_card_lost()) card_gone();
+        store_card_tick(is_idle());
         switch (board_key()) {
         case BOARD_KEY_HOME: foil_ui_key(FOIL_KEY_HOME, false); break;
         case BOARD_KEY_HOME_LONG: foil_ui_key(FOIL_KEY_HOME, true); break;

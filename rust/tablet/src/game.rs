@@ -39,10 +39,11 @@ struct Shown {
     item: i32,
     bar: Obj,
     percent: Obj,
+    is_moving: bool,
     /// How wide the bar is when it is all here.
     room: i32,
 }
-const NOTHING: Shown = Shown { about: 0, art: 0, item: -1, bar: Obj::NONE, percent: Obj::NONE, room: BAR };
+const NOTHING: Shown = Shown { about: 0, art: 0, item: -1, bar: Obj::NONE, percent: Obj::NONE, is_moving: false, room: BAR };
 static SHOWN: Kept<Shown> = Kept::new(NOTHING);
 /// The one that was seen arriving on this page: that it is done is said once.
 static WATCHED: Kept<i32> = Kept::new(-1);
@@ -163,19 +164,23 @@ fn draw_own_keys(index: i32, is_armed: bool, is_saved: bool, update: Option<Acti
     parts::pill(row, None, c"Cancel", Look::Plain, act(A_DELETE, index));
 }
 
-/// Getting it: the bar and the number, which the tick moves.
-fn draw_progress() -> (Obj, Obj) {
+/// Getting it, or moving it: the bar and the number, which the tick moves.
+fn draw_progress(is_moving: bool) -> (Obj, Obj) {
     let t = theme();
     let row = keys();
     let track = row.plate(0, 0, BAR, 12, t.line, PILL);
     let bar = track.plate(0, 0, 12, 12, accent(), PILL);
     let percent = row.text(c"", bold(20), t.ink);
-    parts::pill(row, Some(fixed!(foil_icon_stop)), c"Cancel", Look::Plain, act(A_CANCEL, 0));
+    if is_moving {
+        row.text(c"Moving", plain(), t.quiet);
+    } else {
+        parts::pill(row, Some(fixed!(foil_icon_stop)), c"Cancel", Look::Plain, act(A_CANCEL, 0));
+    }
     (bar, percent)
 }
 
 fn set_progress(shown: &Shown) {
-    let percent = unsafe { foil_store_progress() }.clamp(0, 100);
+    let percent = unsafe { if shown.is_moving { foil_carry_percent() } else { foil_store_progress() } }.clamp(0, 100);
     unsafe { lv_obj_set_width(shown.bar.0, (shown.room * percent / 100).max(12)) };
     shown.percent.words(Text::<16>::new().num(percent, 1).add(b"%").as_ptr());
 }
@@ -204,10 +209,36 @@ fn draw_words(about: &foil_about_t, is_waiting: bool) {
     }
 }
 
-fn draw_name(g: &foil_game_t) {
+fn is_card_in() -> bool {
+    unsafe { port_card() == PORT_CARD_IN }
+}
+
+/// Where it lies, and the key that takes it to the other place. Beside its name.
+const MOVE_W: i32 = 210;
+fn draw_move(g: &foil_game_t, index: i32) {
+    if !is_card_in() {
+        return;
+    }
+    let row = Obj::root().row(0).align(LV_ALIGN_TOP_RIGHT, -EDGE - 22, beside().1 + 12);
+    parts::pill(row, None, if g.card { c"Move to built-in" } else { c"Move to SD card" }, Look::Plain, act(A_CARRY, index));
+}
+
+/// Where the one that is got goes: this one alone. Where all go is said in the settings.
+fn draw_choice(row: Obj) {
+    if !is_card_in() {
+        return;
+    }
+    let now = unsafe { ui_item_place() };
+    for (n, name) in [(1, c"Built-in"), (2, c"SD card")] {
+        parts::pill(row, None, name, if now == n { Look::Chosen } else { Look::Plain }, act(A_PUT, n));
+    }
+}
+
+/// `spare`: what is kept free of it on the right.
+fn draw_name(g: &foil_game_t, spare: i32) {
     lay_cards();
     let (x, y) = beside();
-    Obj::root().own_line(g.name.as_ptr(), bold(26), theme().ink, x + 22, y + 18, stage().page_w - x - EDGE - 44);
+    Obj::root().own_line(g.name.as_ptr(), bold(26), theme().ink, x + 22, y + 18, stage().page_w - x - EDGE - 44 - spare);
 }
 
 /// `index` in the library, or -1 and `item` in the store's list. `armed` is the one about to be deleted.
@@ -218,11 +249,18 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
     if index >= 0 {
         let Some(own) = games::all().nth(index as usize) else { return unsafe { ui_go(S_HOME) } };
         let (about, is_waiting) = read_about(own.at, c"".as_ptr());
-        draw_name(own.at);
+        draw_name(own.at, if is_card_in() { MOVE_W } else { 0 });
         draw_left(own.at, about);
         draw_glance(own.at, about, own.has_save());
         let update = unsafe { foil_store_app_newer(own.at.file.as_ptr()) }.then(|| act(A_UPGRADE, index));
-        draw_own_keys(index, armed == index, own.has_save(), update);
+        if unsafe { foil_carry_is(own.at.file.as_ptr()) } {
+            shown.is_moving = true;
+            (shown.bar, shown.percent) = draw_progress(true);
+            set_progress(&shown);
+        } else {
+            draw_own_keys(index, armed == index, own.has_save(), update);
+            draw_move(own.at, index);
+        }
         draw_words(about, is_waiting);
         return SHOWN.set(shown);
     }
@@ -248,12 +286,12 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
             foil_art_want(g.file.as_ptr(), it.id.as_ptr());
         }
     }
-    draw_name(&g);
+    draw_name(&g, 0);
     draw_left(&g, about);
     draw_glance(&g, about, is_saved);
     if unsafe { foil_store_getting() } == item {
         WATCHED.set(item);
-        (shown.bar, shown.percent) = draw_progress();
+        (shown.bar, shown.percent) = draw_progress(false);
         set_progress(&shown);
     } else if let Some(own) = own {
         let update = it.newer.then(|| act(A_GET, item));
@@ -268,7 +306,9 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
             Obj::root().text(c"Download complete", plain(), theme().good).align(LV_ALIGN_TOP_RIGHT, -EDGE - 22, beside().1 + if is_tall() { GLANCE_DOWN + 2 } else { KEYS_DOWN + 10 });
         }
     } else {
-        parts::pill(keys(), Some(fixed!(foil_icon_down)), c"Get", Look::Main, act(A_GET, item));
+        let row = keys();
+        parts::pill(row, Some(fixed!(foil_icon_down)), c"Get", Look::Main, act(A_GET, item));
+        draw_choice(row);
     }
     draw_words(about, is_waiting);
     SHOWN.set(shown);
@@ -291,7 +331,7 @@ fn fill_from_list(about: &mut foil_about_t, it: &foil_store_item_t) {
 #[no_mangle]
 extern "C" fn ui_tab_game_stale() -> bool {
     let shown = SHOWN.get();
-    if !shown.bar.is_none() && unsafe { foil_store_getting() } == shown.item {
+    if !shown.bar.is_none() && (shown.is_moving || unsafe { foil_store_getting() } == shown.item) {
         set_progress(&shown);
     }
     unsafe { foil_about_seen() != shown.about || (shown.item >= 0 && foil_art_arrivals() != shown.art) }

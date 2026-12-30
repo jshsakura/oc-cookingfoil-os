@@ -159,7 +159,7 @@ static void take(int fd, const char *name, long size, char *buf, size_t held)
         snprintf(words, sizeof words, "larger than %d MB", MOST_MB);
         return answer(fd, "413 Too Large", words);
     }
-    snprintf(path, sizeof path, "%s/photos", port_data_dir());
+    snprintf(path, sizeof path, "%s/photos", port_bulk_dir());
     mkdir(path, 0775);
     snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", name);
     snprintf(part, sizeof part, "%s.part", path);

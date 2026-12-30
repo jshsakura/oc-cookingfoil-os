@@ -68,6 +68,9 @@ static bool is_private(const char *name)
     return (n == 6 && !strncasecmp(name, "config", 6)) || (n == 5 && (!strncasecmp(name, "cores", 5) || !strncasecmp(name, "shell", 5))); /* programs come from the hub alone, and the key of this device goes nowhere */
 }
 
+/* The memory card is a folder of this name beside the others. */
+#define CARD_NAME "sd"
+
 /* Normalizes a virtual FTP path under "/" so ".." can never escape port_data_dir(). */
 static void norm_path(const char *cwd, const char *arg, char *out, size_t size)
 {
@@ -92,7 +95,8 @@ static void norm_path(const char *cwd, const char *arg, char *out, size_t size)
         return;
     }
     /* The settings hold passwords and tokens, and whoever is in this network can log in here. */
-    if (is_private(parts[0])) {
+    const bool is_card = !strcmp(parts[0], CARD_NAME);
+    if (is_private(parts[0]) || (is_card && depth > 1 && is_private(parts[1]))) {
         snprintf(out, size, "/.private/none"); /* there is no such folder, so nothing works with it */
         return;
     }
@@ -104,7 +108,11 @@ static void norm_path(const char *cwd, const char *arg, char *out, size_t size)
 
 static void real_path(const char *vpath, char *out, size_t size)
 {
-    if (!strcmp(vpath, "/")) snprintf(out, size, "%s", port_data_dir());
+    const size_t n = sizeof CARD_NAME;
+    if (!strncmp(vpath, "/" CARD_NAME, n) && (!vpath[n] || vpath[n] == '/')) {
+        const char *card = port_card_dir();
+        snprintf(out, size, "%s%s", card ? card : "/gone", vpath + n);
+    } else if (!strcmp(vpath, "/")) snprintf(out, size, "%s", port_data_dir());
     else snprintf(out, size, "%s%s", port_data_dir(), vpath);
 }
 
@@ -225,10 +233,14 @@ static void list(client_t *c, const char *arg, int how)
         good = send_all(data, c->out, (size_t) entry(c->out, sizeof c->out, how, name ? name + 1 : c->path, &st));
     }
     DIR *d = S_ISDIR(st.st_mode) ? opendir(c->real) : NULL;
-    const bool top = !strcmp(c->path, "/");
+    const bool top = !strcmp(c->path, "/"), top_of_card = !strcmp(c->path, "/" CARD_NAME);
+    if (top && port_card_dir() && stat(port_card_dir(), &st) == 0) {
+        const int n = entry(c->out, sizeof c->out, how, CARD_NAME, &st);
+        if (n > 0 && (size_t) n < sizeof c->out) good = send_all(data, c->out, (size_t) n);
+    }
     const size_t base = strlen(c->real);
     for (struct dirent *e; good && d && (e = readdir(d)) != NULL;) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || (top && is_private(e->d_name))) continue;
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || ((top || top_of_card) && is_private(e->d_name)) || (top && !strcmp(e->d_name, CARD_NAME))) continue;
         if ((size_t) snprintf(c->real + base, sizeof c->real - base, "/%s", e->d_name) >= sizeof c->real - base || stat(c->real, &st)) continue;
         const int n = entry(c->out, sizeof c->out, how, e->d_name, &st);
         if (n > 0 && (size_t) n < sizeof c->out) good = send_all(data, c->out, (size_t) n);

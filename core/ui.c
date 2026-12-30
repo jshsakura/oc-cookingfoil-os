@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "carry.h"
 #include "come.h"
 #include "foil_app.h"
 #include "widget.h"
@@ -46,6 +47,7 @@ static screen_t now, wanted;
 /* A press this long ago still says where the next screen comes from. */
 #define PRESS_MS 1500
 static int picked, shown, slide, armed = -1;
+static int put_at; /* where the app of the store that is looked at goes, 0 where all go */
 static int place_for; /* the game in the hub's list that waits for an answer */
 static char message[160];
 static lv_obj_t *clock_label;
@@ -340,8 +342,10 @@ bool ui_item_get(int index)
 {
     const foil_store_item_t *item = foil_store_item(index);
     if (item && item->have && foil_play_state() == FOIL_PLAY_PAUSED && picked < foil_game_count && !strcasecmp(foil_games[picked].file, item->file)) foil_play_drop();
-    return foil_store_get(index);
+    if (foil_carry_percent() >= 0) return ui_fail("Wait for the app\nto be moved first"), true;
+    return foil_store_get_to(index, item && item->kind != FOIL_KIND_SONG ? put_at : 0);
 }
+int ui_item_place(void) { return put_at ? put_at : foil_store_to_card() ? 2 : 1; }
 
 bool ui_game_drop(int index, bool saves)
 {
@@ -908,6 +912,7 @@ static void settings(void)
         .room = words, .full = all ? (int) ((all - free_bytes) * 100 / all) : 0,
         .version = FOIL_VERSION, .newer = upd.available ? upd.version : "", .about = version_about(&upd), .key = version_key(&upd), .action = version_act(&upd), .progress = upd.progress,
         .light = lit(), .volume = foil_settings.volume, .light_by_itself = !foil_settings.brightness,
+        .place = foil_settings.place ? foil_settings.place : foil_store_to_card() ? 2 : 1,
     };
     ui_set_t with = s;
     for (int i = 0; i < FOIL_THEMES; i++) with.paper[i] = THEMES[i].card, with.mark[i] = ACCENTS[i];
@@ -1267,10 +1272,25 @@ static void hush(void)
     foil_net_rest(hushed);
 }
 
+static void carry(int index)
+{
+    if (index < 0 || index >= foil_game_count) return;
+    if (foil_store_getting() >= 0) return ui_fail("Wait for the download\nto finish first");
+    /* It lies open while it stands still. */
+    if (foil_play_state() != FOIL_PLAY_IDLE && picked == index) {
+        foil_play_stop();
+        foil_net_rest(false);
+    }
+    const char *why = foil_carry_start(&foil_games[index]);
+    if (why) return ui_fail(why);
+    ui_again();
+}
+
 static void start_game(int index)
 {
     const foil_game_t *g = &foil_games[index];
     char path[260];
+    if (foil_carry_is(g->file)) return ui_fail("Wait for the app\nto be moved first");
     foil_game_path(g, path, sizeof path);
     const foil_engine_t *e = foil_engine_of(path);
     foil_play_layout_t l;
@@ -1447,6 +1467,10 @@ void ui_do(void *action)
     case A_ERASE: {
         /* The low bit says whether the saves go with it. */
         if (n / 2 >= foil_game_count) break;
+        if (foil_carry_is(foil_games[n / 2].file)) {
+            ui_fail("Wait for the app\nto be moved first");
+            break;
+        }
         if (!ui_game_drop(n / 2, n & 1)) {
             ui_fail("Could not delete it");
             break;
@@ -1530,7 +1554,9 @@ void ui_do(void *action)
         else ui_shop_find(n);
         break;
     case A_PAGE: ui_shop_page(n); break;
-    case A_ITEM: ui_item_pick(n); go(S_ITEM, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
+    case A_CARRY: carry(n); break;
+    case A_PUT: put_at = n; ui_again(); break;
+    case A_ITEM: put_at = 0; ui_item_pick(n); go(S_ITEM, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
     case A_KEY: ui_keys_key(n); break;
     case A_CANCEL: ui_upgrade_stop(); foil_store_cancel(); ui_again(); break;
     case A_UPGRADE: ui_upgrade(n); break;
@@ -1542,10 +1568,7 @@ void ui_do(void *action)
         break;
     case A_CARD:
         /* A game that is being written or read holds the card. */
-        if (foil_store_getting() < 0 && foil_play_state() == FOIL_PLAY_IDLE && port_card() != PORT_CARD_LOOKING) {
-            if (port_home_card() != PORT_CARD_NO_SLOT) port_home_card_look();
-            else port_card_look();
-        }
+        if (foil_store_getting() < 0 && foil_carry_percent() < 0 && foil_play_state() == FOIL_PLAY_IDLE && port_card() != PORT_CARD_LOOKING) port_card_look();
         ui_again();
         break;
     case A_PLACE:
@@ -1559,11 +1582,13 @@ void ui_do(void *action)
         if (!ui_item_get(place_for)) ui_fail(foil_hub_error()[0] ? foil_hub_error() : "Cannot get it right now");
         break;
     case A_GET:
+#ifndef FOIL_TABLET /* which has the choice on the page itself */
         if (!foil_settings.place && port_card() == PORT_CARD_IN && !(foil_store_item(n) && foil_store_item(n)->newer)) {
             place_for = n;
             go(S_PLACE, LV_SCREEN_LOAD_ANIM_FADE_IN);
             break;
         }
+#endif
         if (!ui_item_get(n)) ui_fail(foil_hub_error()[0] ? foil_hub_error() : "Cannot get it right now");
         else ui_again();
         break;
@@ -1910,6 +1935,16 @@ void foil_ui_rescan(void)
     else if (now == S_HOME || now == S_DETAIL || now == S_STORAGE || now == S_SAVES || now == S_PICKS) ui_again();
 }
 
+/* An app that was moved is where it went, and the list says so. */
+static void carry_tick(void)
+{
+    const foil_carry_end_t end = foil_carry_end();
+    if (end == FOIL_CARRY_NONE) return;
+    foil_ui_rescan();
+    if (end == FOIL_CARRY_FAILED) ui_fail("The app could not be moved.\nIt is where it was");
+    else ui_again();
+}
+
 /* A card came, went or could not be read. */
 static void card_tick(void)
 {
@@ -1962,6 +1997,7 @@ static bool finger_first(void)
 void foil_ui_tick(void)
 {
     card_tick();
+    carry_tick();
     if (needs_network(now)) foil_net_use();
     if (now == S_PLAY && foil_play_state() == FOIL_PLAY_FAILED) {
         foil_net_rest(false);
@@ -2105,7 +2141,7 @@ static void format_tick(void)
     if (lv_tick_elaps(since) < 700) return;
     since = 0;
     lv_refr_now(NULL);
-    port_home_card_format(); /* comes back only when it did not work */
+    port_card_format(); /* comes back only when it did not work */
     formatting = NULL;
     ui_fail("The card could not\nbe formatted");
     ui_again();

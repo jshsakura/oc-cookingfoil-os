@@ -611,7 +611,7 @@ static void note_speed(const char *what, uint32_t size, int64_t all_us, int64_t 
 }
 
 /* An app that is here is brought up to date where it is; anything else goes where the owner wants it. */
-static bool on_card(const foil_store_item_t *item)
+static bool on_card(const foil_store_item_t *item, int place)
 {
     char path[340];
     struct stat st;
@@ -620,7 +620,17 @@ static bool on_card(const foil_store_item_t *item)
         snprintf(path, sizeof path, "%s/games/%s", home ? home : "/gone", item->file);
         if (stat(path, &st) == 0) return card != 0;
     }
+    return place ? place == 2 : foil_store_to_card();
+}
+
+bool foil_store_to_card(void)
+{
+#ifdef FOIL_TABLET
+    /* A card that is in is where things go until someone says otherwise, and without one the device takes them. */
+    return foil_settings.place != 1 && port_card_dir();
+#else
     return foil_settings.place == 2;
+#endif
 }
 
 /* The sum of an app as it came, so that a newer one is known by it. */
@@ -645,7 +655,7 @@ static bool stop_fetch(void *ctx)
 /* Without a network for this long it is given up. */
 #define FETCH_LATE_MS (40 * FETCH_PAUSE_MS)
 static struct {
-    bool on;
+    bool on, card;
     struct foil_entry e;
     fetch_t f;
     char etag[ETAG_MAX];
@@ -687,6 +697,7 @@ static void fetch(void)
         memset(&way, 0, sizeof way);
         lock();
         way.e = net.entries[net.getting];
+        way.card = net.to_card;
         unlock();
         way.f = (fetch_t) {.call = call_now(), .size = way.e.item.size};
         foil_sha256_begin(&way.f.sum);
@@ -698,7 +709,7 @@ static void fetch(void)
     const bool song = e.item.kind == FOIL_KIND_SONG, app = song || e.item.kind == FOIL_KIND_HOMEBREW;
     const char *const folder = song ? "music" : "games";
     snprintf(path, sizeof path, app ? "/api/homebrew/%s/download" : "/api/retro/games/%s/rom", e.item.id);
-    const bool card = on_card(&e.item);
+    const bool card = way.card;
     const char *home = foil_games_home(card);
     snprintf(game, sizeof game, "%s/%s", home ? home : "/gone", folder);
     if (song && home) mkdir(game, 0777);
@@ -1094,11 +1105,12 @@ const foil_store_item_t *foil_store_item(int index)
     return &out;
 }
 
-bool foil_store_get(int index)
+bool foil_store_get(int index) { return foil_store_get_to(index, 0); }
+bool foil_store_get_to(int index, int place)
 {
     uint64_t total = 0, free_bytes = 0;
     const foil_store_item_t *item = foil_store_item(index);
-    const bool card = item ? on_card(item) : foil_settings.place == 2, there = !card || port_card_dir();
+    const bool card = item && on_card(item, place), there = !card || port_card_dir();
     if (card) port_card_usage(&total, &free_bytes);
     else port_storage_usage(&total, &free_bytes);
     foil_net_use();
@@ -1117,6 +1129,7 @@ bool foil_store_get(int index)
         say("Not enough storage. Delete something and try again.");
     } else {
         net.getting = index;
+        net.to_card = card;
         net.cancel = false;
         net.progress = 0;
         net.error[0] = 0;

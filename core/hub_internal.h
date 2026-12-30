@@ -76,7 +76,7 @@ typedef struct {
     int newer_count, newer_total;
     int lists_sent, lists_same; /* answers to a question for a list: a new one, or "not changed" */
     int getting; /* index, -1 when nothing is being fetched */
-    bool cancel;
+    bool cancel, to_card; /* to_card: where that one goes, settled when it is asked for */
     int progress, arrivals;
     char arrived[112];
 } hub_net_t;

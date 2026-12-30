@@ -881,7 +881,17 @@ int main(int argc, char **argv)
     WAIT(foil_store_arrivals() == came + 4 && foil_store_getting() == -1);
     foil_library_scan();
     check(foil_game_count == all && file_size("games/small.gb") > 0, "fetched again it is inside the device");
-    came += 2;
+    card_in = true;
+    foil_store_get_to(small, 2);
+    foil_settings.place = 0; /* what is changed meanwhile is for the next one */
+    WAIT(foil_store_arrivals() == came + 5 && foil_store_getting() == -1);
+    check(file_holds_pattern("card/games/small.gb") && file_size("games/small.gb") == -1, "one can be sent to the card alone");
+    foil_settings.place = 2;
+    foil_store_get_to(small, 1);
+    WAIT(foil_store_arrivals() == came + 6 && foil_store_getting() == -1);
+    check(file_size("card/games/small.gb") == -1 && file_size("games/small.gb") > 0, "or be kept inside when all others go there");
+    card_in = false, foil_settings.place = 1;
+    came += 4;
 
     /* cancelled half way */
     check(foil_store_get(slow) && !foil_store_get(small), "one fetch at a time");
