@@ -132,17 +132,13 @@ pub fn face(kind: Kind) -> (Fixed, &'static CStr) {
 const fn colored(card: u32, down: u32, ink: u32, quiet: u32) -> theme_t {
     theme_t { paper: down, card, ink, quiet, line: down, pill: ink, pill_text: card, good: 0x1d6b43 }
 }
-static CREAM: theme_t = colored(0xf6f3ec, 0xe2ddd0, INK, 0x65625b);
-/// The cream one on light paper, where cream would not be seen.
-static NIGHT: theme_t = colored(0x212421, 0x313431, 0xf6f3ec, 0xb5b2ad);
 /// In the tone of the theme: made anew whenever one is asked for.
 static ACCENT: Kept<theme_t> = Kept::new(colored(GOLD, GOLD, INK, INK));
-static GREEN: theme_t = colored(0x1f6a58, 0x18574a, WHITE, 0xc9e3dc);
+/// The card of the theme with a breath of that tone.
+static TINT: Kept<theme_t> = Kept::new(colored(GOLD, GOLD, INK, INK));
 /// The colour a widget is a block of. Most are quiet, so that these few and the pictures stand out.
 pub fn block(kind: Kind) -> Option<*const theme_t> {
     Some(match kind {
-        Kind::Calc | Kind::Date | Kind::Flip if theme().paper >> 8 & 255 > 128 => &raw const NIGHT,
-        Kind::Calc | Kind::Date | Kind::Flip => &raw const CREAM,
         Kind::Games | Kind::Apps | Kind::Paint | Kind::Counter => {
             ACCENT.set(colored(accent(), accent_down(), INK, shade(accent(), 34)));
             ACCENT.at().cast_const()
@@ -151,7 +147,11 @@ pub fn block(kind: Kind) -> Option<*const theme_t> {
             ACCENT.set(colored(accent(), accent_down(), INK, shade(accent(), 34)));
             ACCENT.at().cast_const()
         }
-        Kind::Dice | Kind::Coin | Kind::Fortune => &raw const GREEN,
+        Kind::Dice | Kind::Coin | Kind::Fortune | Kind::Note => {
+            let t = theme();
+            TINT.set(colored(mix(t.card, accent(), 26), mix(t.card, accent(), 42), t.ink, mix(t.ink, t.card, 22)));
+            TINT.at().cast_const()
+        }
         _ => return None,
     })
 }
@@ -799,10 +799,8 @@ fn note(b: Obj, w: i32, h: i32) -> Action {
     if unsafe { *text } == 0 {
         return opener(b, w, h, Kind::Note);
     }
-    // A slip of yellow paper, whatever the theme.
-    b.ground(0xffe2a0);
     let left = 22 + key_room();
-    news::lines(b, text, bold(20), INK, (left, 18), w - left - 20, ((h - 30) / 27).max(1));
+    news::lines(b, text, bold(20), theme().ink, (left, 18), w - left - 20, ((h - 30) / 27).max(1));
     Do::Open.action(Kind::Note as i32)
 }
 

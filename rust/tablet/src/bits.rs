@@ -122,14 +122,14 @@ pub fn battery(b: Obj, w: i32, h: i32) -> Action {
         let (from, to) = (wide / 2.0 + 2.0, pw as f32 - wide / 2.0 - 12.0);
         p.line((pw as f32 - 6.0, mid - ph as f32 * 0.12), (pw as f32 - 6.0, mid + ph as f32 * 0.12), 6.0, t.quiet);
         p.line((from, mid), (to.max(from), mid), wide, t.line);
-        let color = if full < 20 && !charging { ALERT } else { 0x5fd39a };
+        let color = if full < 20 && !charging { ALERT } else { t.good };
         p.line((from, mid), (from + (to - from).max(0.0) * full as f32 / 100.0, mid), wide, color);
         o.align(LV_ALIGN_CENTER, 0, -13);
     }
     if percent >= 0 {
         big(b, Text::<8>::new().num(full, 1).add(b"%").as_ptr(), t.ink, (-5, -13), (pw - 30, ph));
     } else {
-        b.icon(fixed!(foil_icon_bolt), INK).align(LV_ALIGN_CENTER, -5, -13);
+        b.icon(fixed!(foil_icon_bolt), t.paper).align(LV_ALIGN_CENTER, -5, -13);
     }
     b.text(words, plain(), t.quiet).align(LV_ALIGN_BOTTOM_MID, 0, -10);
     go(S_SET)

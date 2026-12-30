@@ -153,8 +153,8 @@ pub fn gauges(b: Obj, w: i32, h: i32) -> Action {
     let day = (now.hour as i32 * 60 + now.minute as i32) * 100 / 1440;
     // A device that runs on the cable alone has no battery to tell of.
     let rings: [(&CStr, i32, u32); 3] = [
-        if battery >= 0 { (c"Battery", battery, 0x5fd39a) } else { (c"Plugged in", 100, 0x5fd39a) },
-        (c"Storage", full, 0xb9c8f0),
+        if battery >= 0 { (c"Battery", battery, t.good) } else { (c"Plugged in", 100, t.good) },
+        (c"Storage", full, t.quiet),
         (c"Today", day, accent()),
     ];
     let (pw, ph) = (w - 2 * IN, h - 2 * IN);

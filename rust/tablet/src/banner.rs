@@ -172,10 +172,10 @@ fn draw_ask(b: Obj, w: i32, h: i32, him: i32) {
     let wide = if w >= 300 { (w / 2 + 12).max(204) } else { w - 12 };
     let (x, y) = (if w >= 300 { 10 } else { 6 }, h - 8 - BUBBLE_H);
     let tip = him.clamp(x + 28, x + wide - 28);
-    unsafe { ui_tail(b.0, tip - 11, y - 11, 22, 13, t.ink) };
-    let bubble = b.plate(x, y, wide, BUBBLE_H, t.ink, 18);
-    if is_editing() { bubble.unflag(LV_OBJ_FLAG_CLICKABLE) } else { holds(bubble.press(t.quiet, Do::Ask.action(0))); bubble };
-    bubble.text(c"Ask the AI", plain(), t.paper).align(LV_ALIGN_LEFT_MID, 14, 0);
+    unsafe { ui_tail(b.0, tip - 11, y - 11, 22, 13, t.card) };
+    let bubble = b.plate(x, y, wide, BUBBLE_H, t.card, 18);
+    if is_editing() { bubble.unflag(LV_OBJ_FLAG_CLICKABLE) } else { holds(bubble.press(t.line, Do::Ask.action(0))); bubble };
+    bubble.text(c"Ask the AI", plain(), t.ink).align(LV_ALIGN_LEFT_MID, 14, 0);
     mic(bubble, 3);
 }
 

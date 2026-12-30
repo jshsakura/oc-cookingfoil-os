@@ -630,11 +630,11 @@ static bool repair(int system) { return system >= 0 && (!strcmp(SYSTEMS[system].
 
 static void small_button(lv_obj_t *in, bool on, const char *words, void *action)
 {
-    lv_obj_t *b = ui_box(in, 0, 0, 96, 40, on ? ui.T->pill : ui.T->card, R_PILL);
+    lv_obj_t *b = ui_box(in, 0, 0, 96, 40, on ? BUTTER : ui.T->card, R_PILL);
     lv_obj_set_width(b, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_hor(b, P(16), 0);
-    ui_press(b, BUTTER, action);
-    lv_obj_center(ui_text(b, words, &foil_text_20, on ? ui.T->pill_text : ui.T->ink));
+    ui_press(b, on ? BUTTER_DOWN : ui.T->line, action);
+    lv_obj_center(ui_text(b, words, &foil_text_20, on ? INK : ui.T->ink));
 }
 
 void ui_store_screen(void)

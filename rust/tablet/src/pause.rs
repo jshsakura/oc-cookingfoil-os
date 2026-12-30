@@ -39,7 +39,7 @@ unsafe extern "C" fn ui_tab_pause(picture: *const c_char, colors: *const c_char,
 
     // Where it stopped. A tap anywhere on it goes on.
     let (w, h) = if tall { (wide, high * 46 / 100) } else { (wide - GAP - SIDE, high) };
-    let card = root.plate(EDGE, TOP, w, h, 0x0b0b0e, CARD).press(0x0b0b0e, go(S_PLAY));
+    let card = root.plate(EDGE, TOP, w, h, t.card, CARD).press(t.card, go(S_PLAY));
     let (mut pw, mut ph) = (0, 0);
     let seen = foil_play_picture(&mut pw, &mut ph);
     if let (false, Some((_, px))) = (seen.is_null(), sheet(card, w, h)) {

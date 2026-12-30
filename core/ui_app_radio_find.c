@@ -114,9 +114,9 @@ static void kinds(lv_obj_t *list)
     lv_obj_set_style_bg_opa(band, LV_OPA_TRANSP, 0);
     for (int i = 0; i < FOIL_FIND_PICKS; i++) {
         const bool lit = i == v.kind;
-        lv_obj_t *chip = ui_chip(band, foil_radio_find_pick_name(i), lit ? ui.T->pill : ui.T->card, lit ? ui.T->pill_text : ui.T->ink);
+        lv_obj_t *chip = ui_chip(band, foil_radio_find_pick_name(i), lit ? BUTTER : ui.T->card, lit ? INK : ui.T->ink);
         lv_obj_set_style_pad_ver(chip, P(9), 0);
-        ui_press(chip, lit ? ui.T->pill : ui.T->line, ACT(A_TOOL, F_KIND + i));
+        ui_press(chip, lit ? BUTTER_DOWN : ui.T->line, ACT(A_TOOL, F_KIND + i));
     }
 }
 

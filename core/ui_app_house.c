@@ -279,7 +279,7 @@ static void knob_screen(void)
         lv_obj_set_style_arc_color(house.arc, C(part ? tone : ui.T->card), of);
         lv_obj_set_style_arc_rounded(house.arc, true, of);
     }
-    lv_obj_set_style_bg_color(house.arc, lv_color_white(), LV_PART_KNOB);
+    lv_obj_set_style_bg_color(house.arc, C(ui.T->ink), LV_PART_KNOB);
     lv_obj_set_style_bg_opa(house.arc, LV_OPA_COVER, LV_PART_KNOB);
     lv_obj_set_style_radius(house.arc, LV_RADIUS_CIRCLE, LV_PART_KNOB);
     lv_obj_set_style_pad_all(house.arc, P(3), LV_PART_KNOB);

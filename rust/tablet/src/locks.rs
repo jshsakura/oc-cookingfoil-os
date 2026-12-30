@@ -992,8 +992,8 @@ fn draw_panel(w: i32, y: i32, l: Look) {
     for (i, (which, name)) in TABS.into_iter().enumerate() {
         let is_it = which == tab || (which == Tab::Back && tab == Tab::Gifs);
         let own = unsafe { ui_text_width(word(name).as_ptr(), bold(20)) } + 30;
-        let k = strip.plate(x, 0, own, 48, if is_it { t.pill } else { 0x15151a }, 14).press(t.line, key(Key::Tab, i));
-        k.text(name, bold(20), if is_it { t.pill_text } else { t.quiet }).center();
+        let k = strip.plate(x, 0, own, 48, if is_it { accent() } else { t.card }, 14).press(t.line, key(Key::Tab, i));
+        k.text(name, bold(20), if is_it { INK } else { t.quiet }).center();
         if is_it {
             unsafe {
                 lv_obj_update_layout(strip.0);

@@ -657,10 +657,10 @@ fn corner_key(b: Obj, corner: lv_align_t, icon: Fixed, color: u32, ink: u32, act
 
 /// The key that gives a widget the stage, in the corner that is left.
 fn stage_key(b: Obj, i: usize) {
-    let k = b.plate(0, 0, 28, 28, INK, PILL).align(LV_ALIGN_BOTTOM_LEFT, 5, -5);
+    let k = b.plate(0, 0, 28, 28, theme().line, PILL).align(LV_ALIGN_BOTTOM_LEFT, 5, -5);
     k.press(accent(), Do::Stage.action(i as i32)).steady();
     unsafe { lv_obj_set_ext_click_area(k.0, 10) };
-    k.icon(fixed!(foil_icon_large), WHITE).scale(SCALE_ONE * 7 / 8).center();
+    k.icon(fixed!(foil_icon_large), theme().ink).scale(SCALE_ONE * 7 / 8).center();
 }
 
 /// `i` is its place among the others.
@@ -671,7 +671,7 @@ fn draw_widget(i: usize, it: &Item) -> Shown {
         return Shown { obj: b, stamp, size: (w, h), ..NOT_SHOWN };
     }
     let b = draw_still(BOARD_AT.get(), it.kind, pixels((it.w, it.h)), (x, y, w, h), LINE);
-    corner_key(b, LV_ALIGN_TOP_LEFT, fixed!(foil_icon_stop), INK, WHITE, Do::Drop.action(i as i32));
+    corner_key(b, LV_ALIGN_TOP_LEFT, fixed!(foil_icon_stop), theme().line, theme().ink, Do::Drop.action(i as i32));
     draw_handle(b, h, i);
     if it.kind.is_large() && h > 90 {
         stage_key(b, i);
@@ -695,11 +695,11 @@ fn draw_still(on: Obj, kind: Kind, full: (i32, i32), (x, y, w, h): (i32, i32, i3
 const HANDLE: i32 = 38;
 fn draw_handle(b: Obj, h: i32, i: usize) {
     let is_low = h < 2 * HANDLE + 10;
-    let k = b.plate(0, 0, HANDLE, HANDLE, INK, PILL).flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+    let k = b.plate(0, 0, HANDLE, HANDLE, theme().line, PILL).flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
     // Beside the corner it is drawn larger by, where there is no room above that.
     if is_low { k.align(LV_ALIGN_RIGHT_MID, -GRIP - 8, 0) } else { k.align(LV_ALIGN_TOP_RIGHT, -4, 4) };
     unsafe { lv_obj_set_ext_click_area(k.0, 10) };
-    k.icon(fixed!(foil_icon_move), WHITE).center();
+    k.icon(fixed!(foil_icon_move), theme().ink).center();
     for code in [LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST] {
         k.on(code, drag, i);
     }
@@ -933,8 +933,8 @@ pub fn draw_dock(lit: Option<usize>) {
         if i as i32 == count - 1 && unsafe { ui_newer() } {
             // An update waits behind the settings: an arrow up, in a ring of what it lies on.
             const MARK: i32 = 26;
-            let m = k.plate(LIGHT - MARK + 4, -4, MARK, MARK, if lit == Some(i) { t.pill } else { accent() }, PILL).outline(t.card, 3).unflag(LV_OBJ_FLAG_CLICKABLE);
-            m.icon_small(fixed!(foil_icon_up), if lit == Some(i) { t.pill_text } else { INK }, MARK / 2, 0).center();
+            let m = k.plate(LIGHT - MARK + 4, -4, MARK, MARK, if lit == Some(i) { INK } else { accent() }, PILL).outline(t.card, 3).unflag(LV_OBJ_FLAG_CLICKABLE);
+            m.icon_small(fixed!(foil_icon_up), if lit == Some(i) { accent() } else { INK }, MARK / 2, 0).center();
         }
         k.text(row.name, bold(15), if lit == Some(i) { INK } else { t.ink }).align(LV_ALIGN_BOTTOM_MID, 0, -7);
     }
