@@ -17,6 +17,9 @@ enum { ROOM = 64 * 1024, URL = 200, TOKEN = 400, NAME = 48, WAITING = 8 };
 #define WANTED_US (3 * SECOND_US)
 #define FRESH_US (5 * SECOND_US)
 #define AGAIN_US (15 * SECOND_US)
+#define SOON_US (2 * SECOND_US)
+#define KEPT_US (12 * SECOND_US) /* what was pressed while it did not answer still counts for so long */
+enum { MISSES = 2 }; /* one answer that does not come is not worth a word */
 #define SETTLES_US (3 * SECOND_US / 2)
 
 static struct {
@@ -29,8 +32,8 @@ static struct {
     int64_t wanted_at, next_at;
     foil_fetch_t *asks, *tells;
     /* What is still to be told, the first at the front. */
-    struct { char path[64], body[160]; } line[WAITING];
-    int waiting;
+    struct told { char path[64], body[160]; int64_t since; } line[WAITING], out; /* out: the one on its way */
+    int waiting, misses;
     char *answer;
 } ha;
 
@@ -81,7 +84,7 @@ static void begin_again(void)
 {
     drop(&ha.asks), drop(&ha.tells);
     ha.count = ha.rooms = 0;
-    ha.waiting = 0;
+    ha.waiting = ha.misses = 0;
     ha.next_at = 0;
     ha.state = FOIL_HA_UNSET;
     ha.seen++;
@@ -286,6 +289,32 @@ static foil_fetch_t *post(const char *path, const char *body)
 
 void foil_ha_want(void) { load(), ha.wanted_at = port_us(); }
 
+/* A little longer each time, and never long. */
+static int64_t pause(void)
+{
+    const int64_t us = SOON_US << (ha.misses < 4 ? ha.misses : 4);
+    return us < AGAIN_US ? us : AGAIN_US;
+}
+
+/* The place in the line of what is said to the same one in the same way, or -1. */
+static int same_as(const char *path, const char *name)
+{
+    int at = ha.waiting - 1;
+    while (at >= 0 && (strcmp(ha.line[at].path, path) || strncmp(ha.line[at].body, name, strlen(name)))) at--;
+    return at;
+}
+
+/* It did not get there: it is said again when the home is back, unless something newer was said meanwhile, or it would
+ * undo itself said twice. */
+static void keep_telling(void)
+{
+    char name[96];
+    snprintf(name, sizeof name, "%.*s", (int) strcspn(ha.out.body, ",}"), ha.out.body);
+    if (port_us() - ha.out.since > KEPT_US || strstr(ha.out.path, "play_pause") || ha.waiting == WAITING || same_as(ha.out.path, name) >= 0) return;
+    memmove(ha.line + 1, ha.line, sizeof *ha.line * (size_t) ha.waiting++);
+    ha.line[0] = ha.out;
+}
+
 static bool told(void)
 {
     if (ha.tells) {
@@ -293,15 +322,31 @@ static bool told(void)
         foil_widget_net()->look(ha.tells, &r, NULL, 0);
         if (r.state == FOIL_HTTP_PENDING) return false;
         drop(&ha.tells);
+        if (r.state != FOIL_HTTP_DONE || r.status >= 500) {
+            keep_telling();
+            ha.misses++;
+            ha.next_at = port_us() + pause();
+            return true;
+        }
+        ha.misses = 0;
         /* What came of it, once it had time to. */
         ha.next_at = port_us() + SETTLES_US;
     }
     if (!ha.waiting) return true;
+    if (ha.misses && port_us() < ha.next_at) return true;
     /* An answer that is on its way is from before. */
     drop(&ha.asks);
-    ha.tells = post(ha.line[0].path, ha.line[0].body);
+    ha.out = ha.line[0];
     memmove(ha.line, ha.line + 1, sizeof *ha.line * (size_t) --ha.waiting);
+    ha.tells = post(ha.out.path, ha.out.body);
     return false;
+}
+
+/* What was read stays to be seen, and it is asked again and again until it answers. */
+static void missed(void)
+{
+    ha.next_at = port_us() + pause();
+    if (++ha.misses >= MISSES) ha.state = FOIL_HA_AWAY;
 }
 
 void foil_ha_tick(void)
@@ -311,7 +356,7 @@ void foil_ha_tick(void)
     if (!ha.asks) {
         if (!ha.wanted_at || now - ha.wanted_at > WANTED_US || now < ha.next_at) return;
         ha.asks = post("/api/template", ASK);
-        ha.next_at = now + AGAIN_US;
+        if (!ha.asks) missed();
         return;
     }
     foil_http_res_t r;
@@ -321,12 +366,16 @@ void foil_ha_tick(void)
     foil_widget_net()->look(ha.asks, &r, ha.answer, ROOM - 1);
     drop(&ha.asks);
     const foil_ha_state_t was = ha.state;
-    if (r.state != FOIL_HTTP_DONE) ha.state = FOIL_HA_AWAY; /* what was read stays to be seen */
-    else if (r.status != 200) ha.state = r.status == 401 || r.status == 403 ? FOIL_HA_REFUSED : FOIL_HA_AWAY;
-    else {
+    if (r.state == FOIL_HTTP_DONE && (r.status == 401 || r.status == 403)) {
+        ha.state = FOIL_HA_REFUSED;
+        ha.next_at = now + AGAIN_US;
+    } else if (r.state != FOIL_HTTP_DONE || r.status != 200) {
+        missed();
+    } else {
         ha.answer[r.copied_len] = 0;
         foil_ha_read(ha.answer);
         ha.state = FOIL_HA_READY;
+        ha.misses = 0;
         ha.next_at = now + FRESH_US;
     }
     ha.seen += ha.state != was;
@@ -350,12 +399,12 @@ static void tell(const foil_ha_thing_t *t, const char *service, const char *more
     char path[sizeof ha.line->path], name[96];
     snprintf(path, sizeof path, "/api/services/%.*s/%s", (int) strcspn(t->id, "."), t->id, service);
     snprintf(name, sizeof name, "{\"entity_id\":\"%s\"", t->id);
-    int at = more[0] ? ha.waiting - 1 : -1;
-    while (at >= 0 && (strcmp(ha.line[at].path, path) || strncmp(ha.line[at].body, name, strlen(name)))) at--;
+    int at = more[0] ? same_as(path, name) : -1;
     if (at < 0 && ha.waiting == WAITING) return;
     if (at < 0) at = ha.waiting++;
     snprintf(ha.line[at].path, sizeof ha.line[at].path, "%s", path);
     snprintf(ha.line[at].body, sizeof ha.line[at].body, "%s%s}", name, more);
+    ha.line[at].since = port_us();
     ha.seen++;
 }
 

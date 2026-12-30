@@ -129,6 +129,32 @@ int main(int argc, char **argv)
     now += 2000000, turn(), turn();
     CHECK(net.count == before + 1 && foil_ha_thing(0)->on, "then what is so is shown again");
 
+    /* A network that comes and goes. */
+    net.state = FOIL_HTTP_FAILED, now += 6000000, turn(), turn();
+    CHECK(foil_ha_state() == FOIL_HA_READY, "one answer that did not come is not worth a word");
+    now += 5000000, turn(), turn();
+    CHECK(foil_ha_state() == FOIL_HA_AWAY && foil_ha_count() == 8, "two are, and what was read stays");
+    for (int i = 0; i < 8; i++) now += 15000000, turn(), turn();
+    const int tries = net.count;
+    now += 15000000, turn(), turn();
+    CHECK(net.count == tries + 1, "it never waits long to ask again");
+    net.state = FOIL_HTTP_DONE, now += 15000000, turn(), turn();
+    CHECK(foil_ha_state() == FOIL_HA_READY, "back on its own");
+
+    net.state = FOIL_HTTP_FAILED, foil_ha_press(find("light.b")), turn(), turn();
+    net.state = FOIL_HTTP_DONE, now += 5000000;
+    CHECK(sent("/api/services/light/turn_on", "{\"entity_id\":\"light.b\"}"), "what did not get there is said again");
+    turn();
+    net.state = FOIL_HTTP_FAILED, foil_ha_press(find("media_player.g")), turn(), turn();
+    const int played = net.count;
+    net.state = FOIL_HTTP_DONE, now += 5000000, turn();
+    CHECK(net.count == played + 1 && strstr(net.url, "/api/template"), "to play or to pause is not said twice");
+    turn();
+    net.state = FOIL_HTTP_FAILED, foil_ha_press(find("scene.f")), turn(), now += 20000000, turn();
+    net.state = FOIL_HTTP_DONE, now += 20000000, turn();
+    CHECK(strstr(net.url, "/api/template"), "what was pressed long ago is let go");
+    turn();
+
     net.status = 401, now += 20000000, turn(), turn();
     CHECK(foil_ha_state() == FOIL_HA_REFUSED && foil_ha_count() == 8, "a token that is no good");
     now += 60000000;

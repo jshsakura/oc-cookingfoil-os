@@ -15,6 +15,7 @@ typedef enum {
     FOIL_HA_LIGHT, FOIL_HA_CLIMATE, FOIL_HA_COVER, FOIL_HA_FAN, FOIL_HA_SWITCH, FOIL_HA_MEDIA, FOIL_HA_LOCK, FOIL_HA_VACUUM,
     FOIL_HA_SCENE, FOIL_HA_SENSOR, FOIL_HA_CONTACT, FOIL_HA_KINDS
 } foil_ha_kind_t;
+/* AWAY: it did not answer more than once. What was read stays, and it is asked again until it does. */
 typedef enum { FOIL_HA_UNSET, FOIL_HA_WAITING, FOIL_HA_READY, FOIL_HA_REFUSED, FOIL_HA_AWAY } foil_ha_state_t;
 
 typedef struct {
