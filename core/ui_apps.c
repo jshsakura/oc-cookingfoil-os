@@ -194,26 +194,25 @@ static const char *const ABOUT[PLACES] = {
 #endif
 };
 
-/* On the tablet every app has a card of its own: its picture large on it, its name under it. */
+/* On the tablet every app has a tile of its own: its picture on it, its name under it. */
 #ifdef FOIL_TABLET
-enum { WIDE_GAP = 14, WIDE_TOP = 14, NAMED = 48 /* the name under a card and the air under that */ };
-/* The card of the n-th app and its name; the picture is put on it by who calls. */
+enum { WIDE_TOP = 14, APP_SIDE = 92, APP_STEP = 146 /* four rows of them are on the glass, with their names */ };
+/* The tile of the n-th app and its name; the picture is put on it by who calls. */
 static lv_obj_t *app_card(lv_obj_t *shelf, int n, const char *name, void *action)
 {
-    /* Three rows fill the glass, or five of one that stands. */
-    const int across = ui_tall() ? 4 : 6, step = (ui.page_h - 2 * WIDE_TOP) / (ui_tall() ? 5 : 3), high = step - NAMED;
-    const int width = (ui.page_w - 40 - WIDE_GAP * (across - 1)) / across;
-    const int x = n % across * (width + WIDE_GAP), y = n / across * step;
+    const int across = ui_tall() ? 5 : 8, wide = (ui.page_w - 40) / across;
+    const int x = n % across * wide, y = 6 + n / across * APP_STEP;
     lv_obj_t *b = ui_box(shelf, 0, 0, 1, 1, ui.T->card, 0);
-    lv_obj_set_style_radius(b, 18, 0);
-    lv_obj_set_size(b, width, high);
-    lv_obj_set_pos(b, x, y);
+    lv_obj_set_style_radius(b, 22, 0);
+    lv_obj_set_size(b, APP_SIDE, APP_SIDE);
+    lv_obj_set_pos(b, x + (wide - APP_SIDE) / 2, y);
+    lv_obj_set_ext_click_area(b, (wide - APP_SIDE) / 2);
     ui_press(b, ui.T->line, action);
     lv_obj_t *t = ui_text(shelf, name, &foil_text_20, ui.T->ink);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_size(t, width, lv_font_get_line_height(&foil_text_20));
-    lv_obj_set_pos(t, x, y + high + 8);
+    lv_obj_set_size(t, wide - 6, lv_font_get_line_height(&foil_text_20));
+    lv_obj_set_pos(t, x + 3, y + APP_SIDE + 8);
     return b;
 }
 
@@ -238,17 +237,17 @@ static void apps_wide(void)
     for (int g = foil_plays(); g < foil_game_count; g++) {
         lv_obj_t *card;
         UI_AS_IS(card = app_card(shelf, n++, foil_games[g].name, ACT(A_PLAY, g)));
-        const int side = lv_obj_get_style_height(card, 0) / 2;
+        /* Its own picture is the whole tile. */
         lv_obj_t *tile = ui_tile(card, &foil_games[g], 0, 0, 1, 25);
-        lv_obj_set_size(tile, side, side);
-        lv_obj_set_style_radius(tile, side / 6, 0);
+        lv_obj_set_size(tile, APP_SIDE, APP_SIDE);
+        lv_obj_set_style_radius(tile, 22, 0);
         ui_tile_art(tile, foil_games[g].file);
         lv_obj_center(tile);
-        lv_obj_t *key = ui_box(card, 0, 0, 44, 44, ui.T->card, R_PILL);
-        lv_obj_set_style_bg_opa(key, LV_OPA_TRANSP, 0);
-        lv_obj_align(key, LV_ALIGN_TOP_RIGHT, -4, 4);
+        lv_obj_t *key = ui_box(card, 0, 0, 34, 34, ui.T->paper, R_PILL);
+        lv_obj_align(key, LV_ALIGN_TOP_RIGHT, 8, -6);
+        lv_obj_set_ext_click_area(key, 8);
         ui_press(key, ui.T->line, ACT(A_DETAIL, g));
-        lv_obj_center(ui_icon(key, &foil_icon_info, ui.T->quiet));
+        lv_obj_center(ui_icon(key, &foil_icon_info, ui.T->ink));
     }
     lv_obj_center(ui_icon(app_card(shelf, n++, "Get apps", ACT(A_APP, K_GET)), &foil_icon_store, ui.T->quiet));
 }
