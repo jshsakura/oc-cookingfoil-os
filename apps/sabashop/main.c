@@ -605,6 +605,7 @@ static void ask(void)
     else say(kind == WRITE ? named('s', want, "") : SAY[kind], kind == WRITE ? SAY[kind] : 0);
 }
 static unsigned char kinds[KINDS], line_up[GUESTS];
+static int place_of(int k) { return k <= COUNT ? 1 : k == THROW ? 2 : k == STONES ? 3 : 4; } /* in PLACE of open_ground() */
 static void next_guest(void)
 {
     /* Three at first; a shop that has been open for some days counts to ten. */
@@ -622,14 +623,22 @@ static void plan_day(void)                                    /* who comes, and 
     shuffle(kinds, KINDS), shuffle(line_up, GUESTS);
     /* The first day begins with what is easiest to understand. */
     if (!kept.days) for (int i = 1; i < KINDS; i++) if (kinds[i] == SERVE) kinds[i] = kinds[0], kinds[0] = SERVE;
+    if (coming) {
+        /* Whose picture is at hand comes first. */
+        for (int i = 1; i < GUESTS; i++) if (line_up[i] == coming_is) line_up[i] = line_up[0], line_up[0] = (unsigned char) coming_is;
+        for (int i = 1; i < KINDS && kinds[0] > THROW; i++) if (kinds[i] <= THROW) { const unsigned char k = kinds[0]; kinds[0] = kinds[i], kinds[i] = k; }
+    }
     expect(kinds[0] <= THROW ? line_up[0] : -1);
 }
 static void put_away(void) { later(&big_present, 0), later(&moni_dance, 0), later(&saba_dance, 0); }
 static void begin_day(void) { put_away(), guest_no = 0, next_guest(); }
 static void go_home(int greet)
 {
-    put_away(), call_guest(-1), plan_day(), enter(HOME);
+    put_away();
+    if (sheet && !coming) later(&coming, 0), coming = sheet, coming_is = who, sheet = 0;
+    call_guest(-1), plan_day(), enter(HOME), soon(grounds + place_of(kinds[0]));
     if (greet) say("hello", "open"); else say("open", 0);
+    speech.wait = ms + 800;                                   /* time to unpack what comes first */
 }
 
 /* ---- the present, and the dance */
@@ -731,7 +740,7 @@ static void paint(void)
 static void open_ground(void)                                 /* every scene has a place of its own */
 {
     static const char *const PLACE[][2] = {{"frontt", "frontw"}, {"tall", "wide"}, {"yardt", "yardw"}, {"pondt", "pondw"}, {"kitchent", "kitchenw"}, {"partyt", "partyw"}};
-    ground = ground_of(PLACE, LEN(PLACE), scene == HOME ? 0 : scene != PLAY_ ? 5 : kind <= COUNT ? 1 : kind == THROW ? 2 : kind == STONES ? 3 : 4);
+    ground = ground_of(PLACE, LEN(PLACE), scene == HOME ? 0 : scene != PLAY_ ? 5 : place_of(kind));
     static int way = -1;
     if (way != lies) way = lies, foil_picture_close(cloth), cloth = foil_picture_open(lies ? "clothw" : "clotht");
 }

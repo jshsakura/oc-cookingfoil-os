@@ -222,10 +222,20 @@ static int have(int *into)                                    /* it is needed no
     }
     return *into;
 }
+__attribute__((unused)) static void soon(int *into)           /* before all others that wait */
+{
+    for (int i = 0; i < waits; i++) if (waiting[i].into == into) {
+        char name[12];
+        memcpy(name, waiting[i].name, sizeof name), later(into, name);
+        return;
+    }
+}
 /* The place of a scene, standing and lying. All that belong to this way of holding the glass stay open, if there is room. */
+static int grounds[6];
 static int ground_of(const char *const (*place)[2], int count, int at)
 {
-    static int open[6], way = -1;
+    static int way = -1;
+    int *const open = grounds;
     if (way != lies) {
         way = lies;
         for (int i = 0; i < count; i++) later(open + i, place[i][lies]);
@@ -243,5 +253,7 @@ static void begin_update(void)
     if (at >= 0) fx = at & 0xffff, fy = at >> 16;
     if (tune.count && ms >= tune.next) foil_tone(*tune.notes++, tune.step + 50, 40, TONE_SOFT), tune.count--, tune.next += tune.step;
     talk();
-    if (waits && !down && !talking() && !tune.count && !burst_at && ms - opened_at > 120) have(waiting[waits - 1].into); /* what was asked for last is needed first */
+    /* Not while a voice sounds, nor right before one. */
+    const int quiet = !foil_sound_on(SOUND_VOICE) && (speech.at == speech.count || speech.wait - ms > 150);
+    if (waits && !down && quiet && !tune.count && !burst_at && ms - opened_at > 120) have(waiting[waits - 1].into); /* what was asked for last is needed first */
 }
