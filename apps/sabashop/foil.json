@@ -130,22 +130,6 @@
     190
    ]
   },
-  "lying": {
-   "file": "art/lying.png",
-   "colors": 63
-  },
-  "standing": {
-   "file": "art/standing.png",
-   "colors": 63
-  },
-  "guest": {
-   "file": "art/guest.png",
-   "cell": [
-    170,
-    170
-   ],
-   "colors": 255
-  },
   "food": {
    "file": "art/food.png",
    "cell": [
@@ -157,16 +141,16 @@
   "present": {
    "file": "art/present.png",
    "cell": [
-    70,
-    70
+    60,
+    58
    ],
    "colors": 255
   },
   "box": {
    "file": "art/box.png",
    "cell": [
-    150,
-    160
+    190,
+    188
    ]
   },
   "bell": {
@@ -263,6 +247,65 @@
     300,
     400
    ]
+  },
+  "yardw": {
+   "file": "art/yardw.png",
+   "colors": 255
+  },
+  "yardt": {
+   "file": "art/yardt.png",
+   "colors": 255
+  },
+  "pondw": {
+   "file": "art/pondw.png",
+   "colors": 255
+  },
+  "pondt": {
+   "file": "art/pondt.png",
+   "colors": 255
+  },
+  "kitchenw": {
+   "file": "art/kitchenw.png",
+   "colors": 255
+  },
+  "kitchent": {
+   "file": "art/kitchent.png",
+   "colors": 255
+  },
+  "frontw": {
+   "file": "art/frontw.png",
+   "colors": 255
+  },
+  "frontt": {
+   "file": "art/frontt.png",
+   "colors": 255
+  },
+  "partyw": {
+   "file": "art/partyw.png",
+   "colors": 255
+  },
+  "partyt": {
+   "file": "art/partyt.png",
+   "colors": 255
+  },
+  "fork": {
+   "file": "art/fork.png"
+  },
+  "crate": {
+   "file": "art/crate.png"
+  },
+  "stone": {
+   "file": "art/stone.png",
+   "cell": [
+    128,
+    100
+   ]
+  },
+  "clothw": {
+   "file": "art/clothw.png"
+  },
+  "clotht": {
+   "file": "art/clotht.png"
   }
  },
  "pieces": {

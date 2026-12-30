@@ -13,7 +13,7 @@ from scipy import ndimage
 SRC, OUT = Path(sys.argv[1]), Path(__file__).resolve().parents[1] / "art"
 INK = (28, 26, 28)
 GUESTS = ["bunny", "bear", "fox", "penguin", "dino", "unicorn"]
-W, H, SCALE, FEET = 300, 400, .56, 704
+W, H, SCALE = 300, 400, .56
 BIG = 2  # everything is turned and squeezed at twice the size
 
 
@@ -49,13 +49,14 @@ def guest(name):
     frames = ([("rest", 1, 0), ("rest", .992, 0), ("rest", .983, 0), ("rest", .976, 0), ("blink", .985, 0), ("wave", 1, -3), ("wave", .99, 0), ("wave", 1, 3), ("open", 1, 0), ("open", 1.02, 0),
                ("chew", 1, 0), ("chew", .975, -1.5), ("chew", .955, 0), ("chew", .975, 1.5), ("joy", .92, 0), ("joy", 1.03, -2.5), ("joy", 1.03, 2.5),
                ("rest", 1, -4), ("rest", .98, 0), ("rest", 1, 4), ("rest", .98, 0)])
+    feet = pose["rest"].getbbox()[3] + 2                      # and the others stand as it does
     sheet = Image.new("RGBA", (W * len(frames), H))
     for i, (p, tall, lean) in enumerate(frames):
         im = pose[p]
         k = SCALE * BIG
         im = im.resize((round(im.width * k / tall ** .7), round(im.height * k * tall)), Image.LANCZOS)
         cell = Image.new("RGBA", (W * BIG, H * BIG))
-        cell.paste(im, (W * BIG // 2 - im.width // 2, H * BIG - round(FEET * k * tall)))
+        cell.paste(im, (W * BIG // 2 - im.width // 2, H * BIG - round(feet * k * tall)))
         if lean:
             cell = cell.rotate(lean, Image.BICUBIC, center=(W * BIG // 2, H * BIG))
         sheet.paste(cell.resize((W, H), Image.LANCZOS), (W * i, 0))
@@ -63,7 +64,7 @@ def guest(name):
 
 
 def wood(w, h):
-    """The top of the counter, two planks seen at an angle, and a cloth where the snacks lie."""
+    """The top of the counter, two planks seen at an angle."""
     k = 3
     im = Image.new("RGB", (w * k, h * k), "#eeb877")
     d = ImageDraw.Draw(im)
@@ -74,21 +75,30 @@ def wood(w, h):
         x, y = (i * 271 % w) * k, (24 + i * 97 % (h - 40)) * k
         d.line((x, y, x + (60 + i * 37 % 90) * k, y), fill="#e2a763", width=3 * k)
     d.rectangle((0, 0, w * k, 5 * k), fill=INK)
-    x0, y0, x1, y1 = ((10, 18, 460, 194) if h < 300 else (18, 282, 582, 494))
-    x0, y0, x1, y1 = x0 * k, y0 * k, x1 * k, y1 * k
-    d.rounded_rectangle((x0, y0 + 6 * k, x1, y1 + 6 * k), 22 * k, fill="#d99c58")
-    d.rounded_rectangle((x0, y0, x1, y1), 22 * k, fill=INK)
-    m = Image.new("L", im.size)
-    ImageDraw.Draw(m).rounded_rectangle((x0 + 4 * k, y0 + 4 * k, x1 - 4 * k, y1 - 4 * k), 18 * k, fill=255)
-    cloth = Image.new("RGB", im.size, "#fff6e6")
-    c = ImageDraw.Draw(cloth)
-    s = 24 * k
+    return im.resize((w, h), Image.LANCZOS)
+
+
+def cloth(w, h, k=3):
+    """Where the snacks lie."""
+    im = Image.new("RGBA", (w * k, (h + 6) * k))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 6 * k, w * k - 1, (h + 6) * k - 1), 22 * k, fill="#d99c58")
+    d.rounded_rectangle((0, 0, w * k - 1, h * k - 1), 22 * k, fill=INK)
+    m, checks, s = Image.new("L", im.size), Image.new("RGBA", im.size, "#fff6e6"), 24 * k
+    ImageDraw.Draw(m).rounded_rectangle((4 * k, 4 * k, (w - 4) * k, (h - 4) * k), 18 * k, fill=255)
+    c = ImageDraw.Draw(checks)
     for i in range(im.width // s + 1):
         for j in range(im.height // s + 1):
             if i % 2 or j % 2:
                 c.rectangle((i * s, j * s, i * s + s - 1, j * s + s - 1), fill="#ffb3c8" if i % 2 and j % 2 else "#ffdbe4")
-    im.paste(cloth, (0, 0), m)
-    return im.resize((w, h), Image.LANCZOS)
+    im.paste(checks, (0, 0), m)
+    return im.resize((w, h + 6), Image.LANCZOS)
+
+
+def plain(im):
+    """The small stains of the model go, the lines stay."""
+    im = im.filter(ImageFilter.MedianFilter(3))
+    return im.quantize(200, method=Image.Quantize.MEDIANCUT, kmeans=2, dither=Image.Dither.NONE).convert("RGB")
 
 
 def grounds():
@@ -102,7 +112,11 @@ def grounds():
         x = max(0, min(wall.width - w, middle - w // 2))
         im = Image.new("RGB", (w, h))
         im.paste(wall.crop((x, 0, x + w, at)), (0, 0)), im.paste(wood(w, h - at), (0, at))
-        im.quantize(250, method=Image.Quantize.MEDIANCUT, kmeans=2, dither=Image.Dither.NONE).convert("RGB").save(OUT / f"{name}.png")
+        plain(im).save(OUT / f"{name}.png")
+    cloth(450, 176).save(OUT / "clothw.png"), cloth(564, 212).save(OUT / "clotht.png")
+    for name in ("yard", "pond", "kitchen", "front", "party"):
+        plain(Image.open(SRC / f"{name}-wide.png").convert("RGB").crop((0, 4, 1024, 604))).save(OUT / f"{name}w.png")
+        plain(Image.open(SRC / f"{name}-tall.png").convert("RGB").crop((4, 0, 604, 1024))).save(OUT / f"{name}t.png")
 
 
 def things(file, count):
@@ -146,6 +160,31 @@ few(row, 120).save(OUT / "food.png")
 _, bell, _ = things("props.png", 3)
 dish().save(OUT / "plate.png")
 few(fit(bell, 132, 124), 60).save(OUT / "bell.png")
+
+
+def sheet(cells, name, n):
+    im = Image.new("RGBA", (sum(c.width for c in cells), cells[0].height))
+    x = 0
+    for c in cells:
+        im.paste(c, (x, 0))
+        x += c.width
+    few(im, n).save(OUT / f"{name}.png")
+
+
+a = things("gifts1.png", 6)
+gifts = [a[i] for i in (0, 1, 2, 4, 3, 5)] + things("gifts2.png", 6)
+sheet([fit(g, 60, 58, 1) for g in gifts], "present", 200)
+for i, g in enumerate(gifts):
+    few(fit(g, 230, 224), 90).save(OUT / f"z{i}.png")
+sheet([fit(b, 190, 188, 1) for b in things("boxes.png", 3)], "box", 60)
+fork, crate, stone, lily = things("tools.png", 4)
+few(fit(fork, 130, 190, 1), 60).save(OUT / "fork.png")
+few(crate.resize((170, 112), Image.LANCZOS), 60).save(OUT / "crate.png")
+grey = fit(stone, 128, 100)
+gold = np.asarray(grey).astype(float)
+light = gold[..., :3].mean(axis=2, keepdims=True) / 128
+gold[..., :3] = np.where(light > .5, np.clip(np.array([255, 206, 70]) * np.clip(light, .8, 1.15), 0, 255), gold[..., :3])
+sheet([fit(lily, 128, 100), grey, Image.fromarray(gold.astype("uint8"), "RGBA")], "stone", 60)
 for i, g in enumerate(GUESTS):
     if (SRC / f"{g}-shy.png").exists() and (not sys.argv[2:] or g in sys.argv[2:]):
         guest(g).save(OUT / f"g{i}.png")

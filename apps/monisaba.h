@@ -145,22 +145,28 @@ static int draw_card(struct deck *d)
     return c;
 }
 static int burst_at, burst_x, burst_y;                        /* stars that fly out from there */
-static void burst(int x, int y) { if (burst_at) touch(burst_x - 130, burst_y - 130, 260, 260); burst_at = ms, burst_x = x, burst_y = y; }
+static void burst(int x, int y) { if (burst_at) touch(burst_x - 180, burst_y - 180, 360, 360); burst_at = ms, burst_x = x, burst_y = y; }
 static void burst_tick(void)
 {
     static int step;
     if (!burst_at || (ms - burst_at) / 66 == step) return;
     step = (ms - burst_at) / 66;
-    touch(burst_x - 130, burst_y - 130, 260, 260);
+    touch(burst_x - 180, burst_y - 180, 360, 360);
     if (ms - burst_at > 700) burst_at = 0;
 }
 static void paint_burst(void)
 {
     static const int COLORS[] = {PINK, YELLOW, BLUE, RGB(142, 211, 111), RGB(196, 155, 255), WALKED};
     if (!burst_at) return;
-    const float t = (float) (ms - burst_at) / 700, way = 30 + 82 * sinf(t * 1.5f);
-    const int r = (int) (16 * (1.15f - t));
-    if (r > 2) for (int i = 0; i < 8; i++) star(burst_x + (int) (sinf((float) i * .7854f) * way), burst_y - (int) (cosf((float) i * .7854f) * way), r, COLORS[i % 6]);
+    const float t = (float) (ms - burst_at) / 700, way = 40 + 116 * sinf(t * 1.5f);
+    const int r = (int) (22 * (1.12f - t));
+    /* Eight stars with an outline, and small dots between them, a little behind. */
+    if (r > 2) for (int i = 0; i < 8; i++) {
+        const float a = (float) i * .7854f + t * .5f, b = a + .3927f;
+        dot((float) burst_x + sinf(b) * way * .7f, (float) burst_y - cosf(b) * way * .7f, r / 2, COLORS[(i + 3) % 6]);
+        const int x = burst_x + (int) (sinf(a) * way), y = burst_y - (int) (cosf(a) * way);
+        star(x, y, r + 4, INK), star(x, y, r, COLORS[i % 6]);
+    }
 }
 
 
