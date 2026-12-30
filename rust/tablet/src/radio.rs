@@ -904,11 +904,11 @@ pub fn widget(b: Obj, w: i32, h: i32) -> Action {
     put_near(b, (w, h), (r + 16, h / 2), r);
     let (x, room) = (2 * r + 34, w - 2 * r - 34 - 18);
     let is_tall = h >= DRUM_H + 90;
-    let top = if is_tall { h - DRUM_H - 16 } else { h - DRUM_H + 24 };
+    let top = if is_tall { h - DRUM_H - 20 } else { h - DRUM_H + 24 };
     if is_tall {
         b.line(name, bold(22), INK, x, (top - 58) / 2, room);
         b.line(under.as_ptr(), plain(), shy, x, (top - 58) / 2 + 30, room);
-        b.plate(x - 4, top - 4, room + 8, DRUM_H + 8, 0x0b0b0e, 21).unflag(LV_OBJ_FLAG_CLICKABLE);
+        b.plate(x - 6, top - 6, room + 12, DRUM_H + 12, 0x0b0b0e, 20).unflag(LV_OBJ_FLAG_CLICKABLE);
         put_drum(b, x, top, room, 0x0b0b0e, !is_editing());
     } else {
         // No room for the dial: the name, and the keys to the next.
