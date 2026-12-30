@@ -16,6 +16,15 @@ void ui_storage_now(uint64_t *all, uint64_t *left)
     if (ui_frozen()) *all = 22u << 20, *left = 15u << 20;
 }
 
+bool ui_card_now(uint64_t *all, uint64_t *left)
+{
+    *all = *left = 0;
+    if (port_card() != PORT_CARD_IN) return false;
+    port_card_usage(all, left);
+    if (ui_frozen()) *all = 59ull << 30, *left = 58ull << 30;
+    return *all > 0;
+}
+
 /* What is left on the card, "" without one. */
 void ui_card_words(char *out, int size)
 {
