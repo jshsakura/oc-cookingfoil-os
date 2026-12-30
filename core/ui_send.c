@@ -38,7 +38,7 @@ void ui_send_drop(void)
     armed = false;
     if (foil_backdrop_find(foil_settings.gif) < 0) return;
     foil_backdrop_close();
-    snprintf(path, sizeof path, "%s/photos/%s", port_data_dir(), foil_settings.gif);
+    snprintf(path, sizeof path, "%s/photos/%s", port_bulk_dir(), foil_settings.gif);
     remove(path);
     foil_settings.gif[0] = 0;
     ui_send_next();

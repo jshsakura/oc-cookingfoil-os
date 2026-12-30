@@ -76,9 +76,13 @@ enum {
     A_NEWS, A_STAY,
     A_HOUSE, /* Home Assistant is connected, or let go */
     A_LISTEN, /* the radio or the song is played or stopped from the lock screen */
+    A_CARRY, /* an app of the library to the card, or back */
+    A_PUT, /* where the one in the store goes: 1 inside, 2 on the card */
     A_UPGRADE, /* an app of the library to the newest there is, or UI_ALL_APPS */
 };
 enum { UI_ALL_APPS = 9999 };
+/* The place of the app of the store that is looked at: 1 inside, 2 on the card. */
+int ui_item_place(void);
 #define ACT(a, n) ((void *) (intptr_t) ((a) + (n) * 256))
 
 typedef struct {
@@ -609,8 +613,8 @@ typedef struct {
 } ui_disk_part_t;
 typedef struct {
     uint64_t all, left, card_all, card_left, freed;
-    port_card_t card, home; /* home: the slot of a device that keeps everything on its card while one is in */
-    bool on_card; /* where games go */
+    port_card_t card;
+    bool on_card, formats; /* on_card: where games go; formats: the card can be made new here */
     int games, cores; /* cores: consoles that lie on the card and were not let in */
     ui_disk_part_t kind[UI_DISK_KINDS], clean[UI_DISK_WHATS]; /* a kind to clean with nothing in it is not shown */
 } ui_disk_t;
@@ -621,6 +625,7 @@ typedef struct {
     const char *about, *key; /* what there is to say about updating, and to press: NULL while it is under way */
     void *action; /* of that key */
     int progress; /* of an update that is coming in, or -1 */
+    int place; /* where new apps go: 1 inside, 2 on the card */
     int light, volume, full; /* percent; full: of the storage */
     int theme, turned; /* turned: quarters to the right */
     uint32_t paper[FOIL_THEMES], mark[FOIL_THEMES]; /* what each looks like */

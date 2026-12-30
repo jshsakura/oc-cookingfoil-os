@@ -29,10 +29,10 @@ const char *port_data_dir(void);
    out, and what gets one onto the Wi-Fi does not belong on it. */
 #if defined FOIL_TABLET && FOIL_TABLET == 2
 const char *port_home_dir(void);
-/* True while games are kept on a card. What is there was put there by someone, for other devices too, so it stays as it is. */
-bool port_on_card(void);
+/* Where pictures and recordings are kept, which take much room: on the card while one is in, else in the device. */
+const char *port_bulk_dir(void);
 #else
-static inline bool port_on_card(void) { return false; }
+static inline const char *port_bulk_dir(void) { return port_data_dir(); }
 static inline const char *port_home_dir(void) { return port_data_dir(); }
 #endif
 void port_storage_usage(uint64_t *total, uint64_t *free_bytes);
@@ -47,13 +47,11 @@ void port_card_usage(uint64_t *total, uint64_t *free_bytes);
 void port_card_look(void);
 /* Why there is none, as a number to read out to whoever looks into it. 0 for no reason known. */
 unsigned port_card_error(void);
-/* The slot of a device that keeps everything on its card while one is in, as the tablet does: PORT_CARD_NO_SLOT on every other. */
-port_card_t port_home_card(void);
-/* Looks into it again. The device starts anew when there is a card it can use. */
-void port_home_card_look(void);
+/* Whether this device can make a card new. */
+bool port_card_formats(void);
 /* Empties the card, whatever is on it, and starts the device anew. Up to 32 GB it becomes FAT32, above that exFAT, as cards are sold.
    Takes seconds. Comes back only when it did not work. */
-void port_home_card_format(void);
+void port_card_format(void);
 
 /* Updating the system itself. The size of the running one, 0 on a port that cannot. */
 uint32_t port_update_size(void);

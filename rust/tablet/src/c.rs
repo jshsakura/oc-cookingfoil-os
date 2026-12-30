@@ -835,7 +835,9 @@ pub const A_NEWS: _bindgen_ty_23 = 60;
 pub const A_STAY: _bindgen_ty_23 = 61;
 pub const A_HOUSE: _bindgen_ty_23 = 62;
 pub const A_LISTEN: _bindgen_ty_23 = 63;
-pub const A_UPGRADE: _bindgen_ty_23 = 64;
+pub const A_CARRY: _bindgen_ty_23 = 64;
+pub const A_PUT: _bindgen_ty_23 = 65;
+pub const A_UPGRADE: _bindgen_ty_23 = 66;
 pub type _bindgen_ty_23 = core::ffi::c_uint;
 pub const UI_ALL_APPS: _bindgen_ty_24 = 9999;
 pub type _bindgen_ty_24 = core::ffi::c_uint;
@@ -897,8 +899,8 @@ pub struct ui_disk_t {
     pub card_left: u64,
     pub freed: u64,
     pub card: port_card_t,
-    pub home: port_card_t,
     pub on_card: bool,
+    pub formats: bool,
     pub games: core::ffi::c_int,
     pub cores: core::ffi::c_int,
     pub kind: [ui_disk_part_t; 6usize],
@@ -917,6 +919,7 @@ pub struct ui_set_t {
     pub key: *const core::ffi::c_char,
     pub action: *mut core::ffi::c_void,
     pub progress: core::ffi::c_int,
+    pub place: core::ffi::c_int,
     pub light: core::ffi::c_int,
     pub volume: core::ffi::c_int,
     pub full: core::ffi::c_int,
@@ -1396,6 +1399,7 @@ unsafe extern "C" {
     pub fn foil_play_state() -> foil_play_state_t;
     pub fn foil_play_picture(w: *mut core::ffi::c_int, h: *mut core::ffi::c_int) -> *const u16;
     pub fn port_data_dir() -> *const core::ffi::c_char;
+    pub fn port_card() -> port_card_t;
     pub fn port_revealing() -> bool;
     pub fn port_glass_hold(x: core::ffi::c_int, y: core::ffi::c_int) -> *mut u16;
     pub fn port_glass_free(y: core::ffi::c_int, h: core::ffi::c_int);
@@ -1410,6 +1414,7 @@ unsafe extern "C" {
     pub fn ui_on_card();
     pub fn ui_at_place() -> bool;
     pub fn ui_newer() -> bool;
+    pub fn ui_item_place() -> core::ffi::c_int;
     pub static mut ui: ui_t;
     pub static foil_text_20: lv_font_t;
     pub static foil_word_20: lv_font_t;
@@ -1768,4 +1773,6 @@ unsafe extern "C" {
     ) -> bool;
     pub fn foil_widget_failed(n: core::ffi::c_int) -> bool;
     pub fn foil_widget_opens(file: *const core::ffi::c_char);
+    pub fn foil_carry_percent() -> core::ffi::c_int;
+    pub fn foil_carry_is(file: *const core::ffi::c_char) -> bool;
 }

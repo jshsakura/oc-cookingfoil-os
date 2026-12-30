@@ -69,7 +69,7 @@ int main(void)
         foil_source_close(f);
     }
     /* A second and a half without the file. */
-    const uint32_t size = 200000;
+    enum { size = 200000 };
     foil_source_t *f = wave(size);
     play(f, size, true, 0, want);
     foil_sounds_reset();
@@ -82,14 +82,14 @@ int main(void)
     CHECK(!memcmp(want, got, sizeof *want * 95), "and the sound goes on");
     /* All of it is brought in: it can be played anew, and nobody touches the file. */
     left = size;
-    foil_source_load(f);
+    foil_source_load(f, NULL, 0);
     CHECK(!f->memory, "not without memory to spare");
     left = 1u << 30;
-    foil_source_load(f);
+    foil_source_load(f, NULL, 0);
     play(f, size, true, 7, got);
     CHECK(!memcmp(want, got, sizeof want), "the same sound while it is brought in");
-    for (int i = 0; i < 1000 && !atomic_load(&f->is_whole); i++) usleep(2000);
-    CHECK(atomic_load(&f->is_whole), "it is brought in");
+    for (int i = 0; i < 1000 && !atomic_load(&f->is_in); i++) usleep(2000);
+    CHECK(atomic_load(&f->is_in), "it is brought in");
     fseek(f->file, 0, SEEK_SET);
     play(f, size, true, 7, got);
     CHECK(!memcmp(want, got, sizeof want) && ftell(f->file) == 0, "the same sound out of memory");
@@ -97,8 +97,35 @@ int main(void)
     CHECK(foil_source_drop(f) && !foil_source_drop(f), "it gives way");
     play(f, size, true, 0, got);
     CHECK(!memcmp(want, got, sizeof want), "and the file is read again");
-    foil_source_load(f); /* and closed in the middle of it */
+    foil_source_load(f, NULL, 0); /* and closed in the middle of it */
     foil_sounds_reset();
+    foil_source_close(f);
+    /* Too large for that: only the parts that were named, in any order and one of them twice. */
+    f = wave(size);
+    static uint8_t is[size + 48], out[size + 48];
+    CHECK(foil_source_read(f, 0, is, size + 48), "it is read");
+    const foil_part_t parts[] = {{.at = 150000, .size = 20000}, {.at = 40, .size = 9000}, {.at = 150000, .size = 20000}, {.at = 9040, .size = 1}};
+    left = 3 * 1024 * 1024 + 29000;
+    foil_source_load(f, parts, 4);
+    CHECK(!f->memory && !f->parts, "nor without the room for these");
+    left++;
+    foil_source_load(f, parts, 4);
+    CHECK(f->memory && f->count == 3, "each of them once");
+    for (int i = 0; i < 1000 && !atomic_load(&f->is_in); i++) usleep(2000);
+    CHECK(atomic_load(&f->is_in), "they are brought in");
+    static const struct { uint32_t at, size; bool held; } READS[] = {
+        {40, 9000, true}, {41, 8999, true}, {9039, 1, true}, {9040, 1, true}, {150000, 20000, true}, {169999, 1, true}, {160000, 300, true},
+        {39, 2, false}, {0, 40, false}, {9039, 3, false}, {9041, 5, false}, {149999, 2, false}, {169999, 2, false}, {170000, 1, false}, {0, size + 48, false}};
+    for (size_t i = 0; i < sizeof READS / sizeof *READS; i++) {
+        fseek(f->file, 7, SEEK_SET);
+        CHECK(foil_source_read(f, READS[i].at, out, READS[i].size) && !memcmp(out, is + READS[i].at, READS[i].size), "the same bytes");
+        CHECK((ftell(f->file) == 7) == READS[i].held, "out of the memory only what is there");
+    }
+    CHECK(!foil_source_read(f, size + 47, out, 2), "not past the end");
+    CHECK(foil_source_drop(f) && !f->parts && foil_source_read(f, 150000, out, 20000) && !memcmp(out, is + 150000, 20000), "and they give way too");
+    const foil_part_t past = {.at = size, .size = 49};
+    foil_source_load(f, &past, 1);
+    CHECK(!f->memory, "a part past the end is none");
     foil_source_close(f);
     remove(path);
     printf("%d checks, %d failures\n", checks, failures);

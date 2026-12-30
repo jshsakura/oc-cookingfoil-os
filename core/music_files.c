@@ -424,15 +424,7 @@ foil_song_t *music_scan(int *count)
     }
     snprintf(folder, sizeof folder, "%s/music", port_data_dir());
     look(&found, folder, 0);
-    if (port_on_card()) {
-        snprintf(folder, sizeof folder, "%s", port_data_dir());
-        char *last = strrchr(folder, '/');
-        if (last && last != folder) {
-            snprintf(last, sizeof folder - (size_t) (last - folder), "/music");
-            look(&found, folder, 0);
-        }
-    }
-    else if (port_card_dir()) {
+    if (port_card_dir()) {
         snprintf(folder, sizeof folder, "%s/music", port_card_dir());
         look(&found, folder, 0);
         snprintf(folder, sizeof folder, "%s", port_card_dir());

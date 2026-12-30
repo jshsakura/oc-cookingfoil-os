@@ -15,9 +15,8 @@ __attribute__((weak)) void port_card_usage(uint64_t *total, uint64_t *free_bytes
 __attribute__((weak)) void port_card_look(void) {}
 __attribute__((weak)) unsigned port_card_error(void) { return 0; }
 
-__attribute__((weak)) port_card_t port_home_card(void) { return PORT_CARD_NO_SLOT; }
-__attribute__((weak)) void port_home_card_look(void) {}
-__attribute__((weak)) void port_home_card_format(void) {}
+__attribute__((weak)) bool port_card_formats(void) { return false; }
+__attribute__((weak)) void port_card_format(void) {}
 
 const char *foil_games_home(bool card) { return card ? port_card_dir() : port_data_dir(); }
 

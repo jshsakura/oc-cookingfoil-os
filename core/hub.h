@@ -140,6 +140,10 @@ int foil_store_next_newer(int from);
 bool foil_store_app_newer(const char *file);
 /* Starts fetching a game into the library. False when there is no room or one is running. */
 bool foil_store_get(int index);
+/* The same with a place for this one alone: 1 inside, 2 on the card, 0 where games go. One that is here stays where it is. */
+bool foil_store_get_to(int index, int place);
+/* Whether games go to the card now, when nothing else is said. */
+bool foil_store_to_card(void);
 /* The item being fetched, or -1; and how far it is, 0 to 100. */
 int foil_store_getting(void);
 int foil_store_progress(void);

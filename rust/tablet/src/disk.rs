@@ -91,11 +91,9 @@ fn captioned(words: &CStr, x: i32, y: i32, wide: i32, high: i32) -> Obj {
 fn draw_places(d: &ui_disk_t, x: i32, top: i32, wide: i32) -> i32 {
     const TALL: i32 = 112;
     let t = theme();
-    // Where the whole of it goes with the card, there is nothing to choose: the card is told of instead.
-    let has_home = d.home != PORT_CARD_NO_SLOT;
-    let on = captioned(if has_home { c"Kept on" } else { c"Games go to" }, x, top, wide, CAPTION + TALL + PAD);
+    let on = captioned(c"Games go to", x, top, wide, CAPTION + TALL + PAD);
     let wide = wide - 2 * PAD;
-    let w = if !has_home && d.card == PORT_CARD_NO_SLOT { wide } else { (wide - GAP) / 2 };
+    let w = if d.card == PORT_CARD_NO_SLOT { wide } else { (wide - GAP) / 2 };
     let place = |i: i32, name: &CStr, words: *const c_char, full: Option<i32>, is_on: bool, action: Option<Action>| {
         let b = on.plate(PAD + i * (w + GAP), CAPTION, w, TALL, t.line, CARD);
         if let Some(a) = action {
@@ -112,20 +110,6 @@ fn draw_places(d: &ui_disk_t, x: i32, top: i32, wide: i32) -> i32 {
             bar.plate(0, 0, ((w - 40) * full / 100).max(10), 10, if full > 95 { ALERT } else { accent() }, PILL);
         }
     };
-    if has_home {
-        let is_in = d.home == PORT_CARD_IN;
-        place(0, if is_in { c"SD card" } else { c"Built-in" }, room(d.left).as_ptr(), Some(percent(d.all - d.left, d.all)), true, None);
-        match d.home {
-            PORT_CARD_IN if d.cores > 0 => {
-                let many = Text::<48>::new().form(word(c"%d new · tap to add"), Text::<8>::new().num(d.cores, 1).bytes());
-                place(1, c"Consoles on the card", many.as_ptr(), None, false, Some(act(A_CORES, 0)))
-            }
-            PORT_CARD_IN => place(1, c"Format SD card", c"Erases all of it".as_ptr(), None, false, Some(act(A_CLEAN, UI_DISK_WHATS as i32))),
-            PORT_CARD_UNREADABLE => place(1, c"Format SD card", c"This card cannot be read".as_ptr(), None, false, Some(act(A_CLEAN, UI_DISK_WHATS as i32))),
-            _ => place(1, c"SD card", c"None · tap to look".as_ptr(), None, false, Some(act(A_CARD, 0))),
-        }
-        return top + CAPTION + TALL + PAD + GAP;
-    }
     let is_in = d.card == PORT_CARD_IN;
     let on_card = d.on_card && is_in;
     place(0, c"Built-in", room(d.left).as_ptr(), Some(percent(d.all - d.left, d.all)), !on_card, is_in.then(|| act(A_PLACE, 1)));
@@ -133,6 +117,7 @@ fn draw_places(d: &ui_disk_t, x: i32, top: i32, wide: i32) -> i32 {
         PORT_CARD_IN => place(1, c"SD card", room(d.card_left).as_ptr(), Some(percent(d.card_all - d.card_left, d.card_all)), on_card, Some(act(A_PLACE, 2))),
         PORT_CARD_NO_SLOT => {}
         PORT_CARD_LOOKING => place(1, c"SD card", c"Looking".as_ptr(), None, false, None),
+        PORT_CARD_UNREADABLE if d.formats => place(1, c"Format SD card", c"This card cannot be read".as_ptr(), None, false, Some(act(A_CLEAN, UI_DISK_WHATS as i32))),
         PORT_CARD_UNREADABLE => place(1, c"SD card", c"Only exFAT and FAT32".as_ptr(), None, false, Some(act(A_CARD, 0))),
         _ => place(1, c"SD card", c"None · tap to look".as_ptr(), None, false, Some(act(A_CARD, 0))),
     }
@@ -148,7 +133,9 @@ fn draw_clean(d: &ui_disk_t, x: i32, y: i32, wide: i32) {
         on.text_at(words.as_ptr(), bold(18), t.good).align(LV_ALIGN_TOP_RIGHT, -20, 16);
     }
     // They share the room that is left, however many there are.
-    let count = (d.games > 0) as i32 + d.clean.iter().filter(|k| k.size > 0).count() as i32;
+    let is_in = d.card == PORT_CARD_IN;
+    let (formats, brings) = (d.formats && is_in, d.cores > 0 && is_in);
+    let count = (d.games > 0) as i32 + formats as i32 + brings as i32 + d.clean.iter().filter(|k| k.size > 0).count() as i32;
     let rows = (count + 1) / 2;
     if rows == 0 {
         on.text(c"Nothing to clean up", plain(), t.quiet).center();
@@ -169,8 +156,15 @@ fn draw_clean(d: &ui_disk_t, x: i32, y: i32, wide: i32) {
         let many = Text::<32>::new().form(word(c"%d"), Text::<8>::new().num(d.games, 1).bytes());
         tile(fixed!(foil_icon_check), c"Pick games", many.as_ptr(), go(S_PICKS));
     }
+    if brings {
+        let many = Text::<48>::new().form(word(c"%d new · tap to add"), Text::<8>::new().num(d.cores, 1).bytes());
+        tile(fixed!(foil_icon_down), c"Consoles on the card", many.as_ptr(), act(A_CORES, 0));
+    }
     for (i, k) in (0..).zip(&d.clean).filter(|(_, k)| k.size > 0) {
         tile(fixed!(foil_icon_trash), unsafe { CStr::from_ptr(k.name) }, size(k.size).as_ptr(), act(A_CLEAN, i));
+    }
+    if formats {
+        tile(fixed!(foil_icon_trash), c"Format SD card", c"Erases all of it".as_ptr(), act(A_CLEAN, UI_DISK_WHATS as i32));
     }
 }
 

@@ -237,15 +237,15 @@ static int offered(bool takes)
 {
     char from[340], to[340], half[346];
     int count = 0;
-    if (!port_on_card()) return 0;
-    snprintf(from, sizeof from, "%s/cores", port_data_dir());
+    if (!port_card_dir()) return 0;
+    snprintf(from, sizeof from, "%s/cores", port_card_dir());
     DIR *d = opendir(from);
     for (struct dirent *e; d && (e = readdir(d)) != NULL;) {
         const size_t n = strlen(e->d_name);
         struct stat st;
         head_t h;
         if (n <= 5 || n >= sizeof have.name[0] || strcasecmp(e->d_name + n - 5, ".core") || !strncmp(e->d_name, "._", 2)) continue;
-        snprintf(from, sizeof from, "%s/cores/%s", port_data_dir(), e->d_name);
+        snprintf(from, sizeof from, "%s/cores/%s", port_card_dir(), e->d_name);
         snprintf(to, sizeof to, "%s/%s", port_core_dir(), e->d_name);
         if (stat(to, &st) == 0) continue;
         FILE *in = fopen(from, "rb");

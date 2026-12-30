@@ -39,7 +39,7 @@ int foil_backdrop_count(bool look)
 {
     if (!look && names) return count;
     char dir[220];
-    snprintf(dir, sizeof dir, "%s/photos", port_data_dir());
+    snprintf(dir, sizeof dir, "%s/photos", port_bulk_dir());
     if (!names) names = foil_big_alloc(FILES * NAME);
     count = 0;
     DIR *d = names ? opendir(dir) : NULL;
@@ -157,7 +157,7 @@ static void *work(void *given)
 {
     show_t *s = given;
     char path[330];
-    snprintf(path, sizeof path, "%s/photos/%s", port_data_dir(), s->name);
+    snprintf(path, sizeof path, "%s/photos/%s", port_bulk_dir(), s->name);
     const size_t bytes = (size_t) s->side * (size_t) s->side * 2;
     s->px[0] = room(s, bytes);
     s->px[1] = s->px[0] ? room(s, bytes) : NULL;
