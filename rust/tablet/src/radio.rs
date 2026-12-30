@@ -194,7 +194,8 @@ struct Shown {
     is_page: bool,
     drum: Sheet,
     names: [Obj; MOST],
-    numbers: [Obj; NUMBERS],
+    /// Each with the number that is written on it.
+    numbers: [(Obj, i32); NUMBERS],
     /// What is written beside it, which changes under the hand, and for which place it was written.
     name: Obj,
     place: Obj,
@@ -209,7 +210,7 @@ const NOTHING: Shown = Shown {
     is_page: false,
     drum: Sheet::NONE,
     names: [Obj::NONE; MOST],
-    numbers: [Obj::NONE; NUMBERS],
+    numbers: [(Obj::NONE, -1); NUMBERS],
     name: Obj::NONE,
     place: Obj::NONE,
     told: -1,
@@ -353,7 +354,7 @@ fn put_drum(on: Obj, x: i32, y: i32, w: i32, ground: u32, touch: bool) {
         *name = tag(plain());
         name.words(station.maker);
     }
-    s.numbers = core::array::from_fn(|_| tag(bold(18)));
+    s.numbers = core::array::from_fn(|_| (tag(bold(18)), -1));
     // The needle hangs before all of it, and throws a shade.
     let middle = w / 2;
     for (x, y, wide, tall, rgb) in [(middle + 1, 8, 4, DRUM_H - 16, 0x08080a), (middle - 2, 6, 4, DRUM_H - 12, portable::NEEDLE), (middle - 7, 4, 14, 5, portable::NEEDLE)] {
@@ -370,7 +371,7 @@ const TAG: i32 = 64;
 fn dimmed(rgb: u32, much: f32) -> u32 {
     shade(rgb, (much.clamp(0.0, 1.0) * 100.0) as i32)
 }
-fn turn_drum(s: &Shown, look: &Look, spots: &Spots) {
+fn turn_drum(s: &mut Shown, look: &Look, spots: &Spots) {
     let w = s.drum.w as f32;
     let mut p = s.drum.paper();
     let mut k = SPARE.get();
@@ -394,9 +395,10 @@ fn turn_drum(s: &Shown, look: &Look, spots: &Spots) {
             Some((x, round)) => {
                 l.pos((x - half) as i32, y).ink(dimmed(rgb, round * round)).unflag(LV_OBJ_FLAG_HIDDEN);
             }
-            None => {
+            None if unsafe { !lv_obj_has_flag(l.0, LV_OBJ_FLAG_HIDDEN) } => {
                 l.flag(LV_OBJ_FLAG_HIDDEN);
             }
+            None => {}
         }
     };
     let bright = 0.62 + 0.38 * look.glow;
@@ -406,11 +408,15 @@ fn turn_drum(s: &Shown, look: &Look, spots: &Spots) {
         lay(l, portable::on_drum(w, look.at, at).filter(|&(x, _)| (x - w / 2.0).abs() > 24.0), 6, dimmed(color_of(station), bright.max(near)));
     }
     let first = (look.at / 10.0) as i32 - NUMBERS as i32 / 2 + 1;
-    for (i, &l) in s.numbers.iter().enumerate() {
-        let number = first + i as i32;
+    for number in first..first + NUMBERS as i32 {
+        // A number stays on its label while it goes by: to write one costs more than to move it.
+        let (l, written) = &mut s.numbers[number.rem_euclid(NUMBERS as i32) as usize];
+        if *written != number {
+            *written = number;
+            l.words(Text::<8>::new().num(number, 1).as_ptr());
+        }
         let is_there = (FOIL_DIAL_FROM as i32 / 10..=FOIL_DIAL_TO as i32 / 10).contains(&number);
-        lay(l, portable::on_drum(w, look.at, number as f32 * 10.0).filter(|_| is_there), 46, dimmed(0xf6f4ef, bright));
-        l.words(Text::<8>::new().num(number, 1).as_ptr());
+        lay(*l, portable::on_drum(w, look.at, number as f32 * 10.0).filter(|_| is_there), 46, dimmed(0xf6f4ef, bright));
     }
     unsafe { lv_obj_invalidate(s.drum.obj.0) };
 }
@@ -499,7 +505,7 @@ fn move_on() {
         SPARE.set(k);
         touched.into_iter().flatten().for_each(|a| show_again(s.body, a));
         if !s.drum.obj.is_none() && (h.look.at != was.at || h.look.glow != was.glow || s.fresh) {
-            turn_drum(&s, &h.look, &spots);
+            turn_drum(&mut s, &h.look, &spots);
         }
         s.fresh = false;
     }
