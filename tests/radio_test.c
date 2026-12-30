@@ -134,7 +134,7 @@ int main(int count, char **args)
     UNTIL(now().failed);
     refuse = 0;
 
-    /* One that was found stands behind the last and is played like the others; it is not what is kept. */
+    /* One that was found stands behind the last and is played like the others; its star is kept elsewhere. */
     assert(!foil_radio_play_found("x", "x", "ftp://no") && foil_station_count() == COUNT);
     assert(foil_radio_play_found("Radio Jazz", "FR", "https://d.example/jazz.mp3") && foil_station_count() == COUNT + 1);
     UNTIL(!strcmp(streamed, "https://d.example/jazz.mp3") && now().playing && !now().waiting);
@@ -144,6 +144,23 @@ int main(int count, char **args)
     foil_radio_step(1);
     assert(now().at == 0);
     foil_radio_quiet();
+
+    /* It is kept: after a restart it stands there again, and is the one tuned to when it was the last one heard. */
+    assert(foil_radio_play_found("Radio Jazz", "FR", "https://d.example/jazz.mp3"));
+    assert(foil_radio_play_found("Radio Soul", "", "https://e.example/soul.mp3"));
+    UNTIL(!strcmp(streamed, "https://e.example/soul.mp3") && now().playing && !now().waiting);
+    foil_radio_quiet();
+    r.loaded = false, r.at = 0;
+    memset(&guest, 0, sizeof guest);
+    assert(now().at == COUNT && !now().playing && foil_station_count() == COUNT + 1);
+    assert(!strcmp(foil_station(COUNT)->name, "Radio Soul") && !foil_station(COUNT)->maker[0]);
+    char kept[64];
+    assert(foil_radio_found(kept, sizeof kept) && !strcmp(kept, "https://e.example/soul.mp3") && !foil_radio_found(kept, 8));
+    foil_radio_tune(3);
+    r.loaded = false, r.at = 0;
+    memset(&guest, 0, sizeof guest);
+    assert(now().at == 3 && foil_station_count() == COUNT + 1 && !strcmp(foil_station(COUNT)->name, "Radio Soul"));
+    memset(&guest, 0, sizeof guest);
 
     /* What is kept is read again, and stations that are gone are passed over. */
     char path[200];

@@ -19,6 +19,7 @@ static struct {
     char on[FOIL_FIND_URL]; /* the one of ours the radio was given, "" for none */
     bool on_starred;        /* it was picked among those with a star */
     bool gave_up;           /* it could not be had, nor those behind it */
+    bool asked;             /* the radio was asked what it has kept */
     uint32_t seen;
 } v = {.kind = -1};
 static FOIL_FAR foil_found_t one, given; /* the one that is looked at, and the one the radio was given */
@@ -53,9 +54,24 @@ static void turn(void)
 static int count(void) { return v.starred ? foil_radio_find_stars() : foil_radio_find_count(); }
 static bool at(int index) { return v.starred ? foil_radio_find_star_at(index, &one) : foil_radio_find_at(index, &one); }
 
+/* After a restart the radio still has the one that was found: it is ours again. */
+static void adopt(void)
+{
+    if (v.asked) return;
+    v.asked = true;
+    const foil_station_t *s = foil_station(foil_station_count() - 1);
+    if (v.on[0] || !s || strcmp(s->key, "found") || !foil_radio_found(v.on, sizeof v.on)) return;
+    memset(&given, 0, sizeof given);
+    snprintf(given.name, sizeof given.name, "%s", s->name);
+    if (strlen(s->maker) == 2) memcpy(given.country, s->maker, 3);
+    snprintf(given.url, sizeof given.url, "%s", v.on);
+    v.on_starred = foil_radio_find_starred(&given);
+}
+
 /* Is the radio tuned to the one that was found elsewhere? */
 static bool tuned(const foil_radio_now_t *n)
 {
+    adopt();
     const foil_station_t *s = foil_station(n->at);
     return v.on[0] && s && !strcmp(s->key, "found");
 }
