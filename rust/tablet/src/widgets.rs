@@ -121,9 +121,9 @@ pub fn face(kind: Kind) -> (Fixed, &'static CStr) {
         Kind::Planets => (fixed!(foil_icon_globe), c"Planets today"),
         Kind::Photo => (fixed!(foil_icon_view), c"Photo frame"),
         Kind::Desk => (fixed!(foil_icon_cal), c"The day at a glance"),
-        Kind::House => (fixed!(foil_icon_house), c"A room"),
-        Kind::Lamp => (fixed!(foil_icon_lamp), c"A lamp"),
-        Kind::Scenes => (fixed!(foil_icon_scene), c"Scenes"),
+        Kind::House => (fixed!(foil_icon_house), c"Home Assistant room"),
+        Kind::Lamp => (fixed!(foil_icon_lamp), c"Home Assistant light"),
+        Kind::Scenes => (fixed!(foil_icon_scene), c"Home Assistant scenes"),
         _ => (fixed!(foil_icon_wifi), c"Network and storage"),
     }
 }

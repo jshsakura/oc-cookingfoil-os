@@ -77,7 +77,7 @@ fn room_name(r: i32) -> &'static CStr {
     } else if unsafe { foil_ha_rooms() } > 1 {
         word(c"Elsewhere")
     } else {
-        word(c"My home")
+        word(c"Home Assistant")
     }
 }
 fn tenths(v: f32) -> i32 {
@@ -260,8 +260,15 @@ fn bar(on: Obj, (x, y, w, h): (i32, i32, i32, i32), i: i32, percent: i32, track:
         for code in [LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST] {
             b.on(code, pulled, i as usize);
         }
+        if is_home() {
+            holds_still(b);
+        }
     }
     b
+}
+/// On the home a finger that rests on one of these arranges it.
+fn is_home() -> bool {
+    unsafe { ui_now() == S_MENU }
 }
 /// From the coldest to the warmest it can be set to.
 fn share(t: &Thing, value: i32) -> i32 {
@@ -356,7 +363,12 @@ fn stamp_of(what: i32, room: i32) -> u32 {
     thing(what).map_or(0, |t| Sum::NEW.thing(t).0)
 }
 
-fn draw_tile(on: Obj, what: i32, (x, y, w, h): (i32, i32, i32, i32), room: i32) -> Obj {
+/// What a room shows, the wide ones first: so the rows close.
+fn in_order(room: i32) -> impl Iterator<Item = (i32, &'static Thing)> {
+    let of = move |wide: bool| all().filter(move |(_, t)| t.room == room && t.kind != FOIL_HA_SCENE && is_wide(t) == wide);
+    of(true).chain(of(false))
+}
+fn draw_tile(on: Obj, what: i32, (x, y, w, h): (i32, i32, i32, i32), room: i32, key: fn(i32) -> Action) -> Obj {
     let t = theme();
     if what == SCENES {
         let b = on.plate(x, y, w, h, t.card, CARD);
@@ -378,7 +390,7 @@ fn draw_tile(on: Obj, what: i32, (x, y, w, h): (i32, i32, i32, i32), room: i32) 
     let (ground, ink, quiet) = if lit { (accent(), INK, shade(accent(), 34)) } else { (t.card, if it.there { t.ink } else { t.quiet }, t.quiet) };
     let b = on.plate(x, y, w, h, ground, CARD);
     let is_told = matches!(it.kind, FOIL_HA_SENSOR | FOIL_HA_CONTACT);
-    if it.there && !is_told {
+    if it.there && !is_told && !is_editing() {
         b.press(if lit { accent_down() } else { t.line }, key(K_THING + what));
     }
     let name = said(&it.name).as_ptr();
@@ -459,12 +471,7 @@ fn draw_rooms() {
     let state = unsafe { foil_ha_state() };
     let rooms = unsafe { foil_ha_rooms() };
     if count() == 0 {
-        parts::page(c"My home", None);
-        parts::on_card(|| {
-            let row = Obj::root().row(8);
-            parts::pill(row, Some(fixed!(foil_icon_link)), c"Connection", Look::Plain, key(K_LINK));
-            parts::corner(row, stage().page_w - EDGE, TOP);
-        });
+        parts::page(c"Home Assistant", None);
         let (head, words, again) = match state {
             FOIL_HA_REFUSED => (c"The token was refused", c"Make a new one and send it from a phone", true),
             FOIL_HA_AWAY => (c"No answer yet", c"It keeps trying by itself", false),
@@ -477,23 +484,26 @@ fn draw_rooms() {
     ROOM.set(room);
     let (t, page) = (theme(), stage());
 
-    // At the right how it is connected; the rooms have what is left.
+    // At the right only what is wrong; the rooms have what is left.
     let mut right = page.page_w - EDGE;
-    let link = Obj::root().plate(right - TABS, TOP, TABS, TABS, t.card, CARD).press(t.line, key(K_LINK));
-    right -= TABS + 10;
     let trouble = match state {
         FOIL_HA_AWAY => Some(c"Connecting again"),
         FOIL_HA_REFUSED => Some(c"The token was refused"),
         _ => None,
     };
-    match state {
-        FOIL_HA_AWAY => unsafe { ui_spin(link.icon(fixed!(foil_icon_again), t.quiet).center().0) },
-        _ => { link.icon(fixed!(foil_icon_link), if state == FOIL_HA_REFUSED { ALERT } else { t.ink }).center(); }
-    }
-    if let Some(words) = trouble.filter(|_| !is_tall()) {
-        let wide = unsafe { ui_text_width(word(words).as_ptr(), plain()) } + 4;
-        Obj::root().text(words, plain(), t.quiet).pos(right - wide, TOP + 13);
-        right -= wide + 14;
+    if let Some(words) = trouble {
+        let mark = Obj::root().plate(right - TABS, TOP, TABS, TABS, t.card, CARD).press(t.line, key(K_LINK));
+        right -= TABS + 10;
+        if state == FOIL_HA_AWAY {
+            unsafe { ui_spin(mark.icon(fixed!(foil_icon_again), t.quiet).center().0) };
+        } else {
+            mark.icon(fixed!(foil_icon_link), ALERT).center();
+        }
+        if !is_tall() {
+            let wide = unsafe { ui_text_width(word(words).as_ptr(), plain()) } + 4;
+            Obj::root().text(words, plain(), t.quiet).pos(right - wide, TOP + 13);
+            right -= wide + 14;
+        }
     }
     draw_tabs(room, rooms, right - EDGE);
 
@@ -514,10 +524,10 @@ fn draw_rooms() {
         let Some((x, y)) = shelf.place(w as usize, h as usize) else { return };
         let Some(to) = all_tiles.get_mut(*used) else { return };
         let at = (EDGE + x as i32 * (wide + GAP), y as i32 * (ROW + GAP), w * wide + (w - 1) * GAP, h * ROW + (h - 1) * GAP);
-        *to = Some(Tile { what, at, obj: draw_tile(board, what, at, room), stamp: stamp_of(what, room) });
+        *to = Some(Tile { what, at, obj: draw_tile(board, what, at, room, key), stamp: stamp_of(what, room) });
         *used += 1;
     };
-    for (i, it) in all().filter(|(_, t)| t.room == room && t.kind != FOIL_HA_SCENE) {
+    for (i, it) in in_order(room) {
         put(i, (1 + is_wide(it) as i32, 1));
     }
     let n = scenes(Some(room)).count() as i32;
@@ -572,6 +582,25 @@ struct Asked {
     looked: u32,
 }
 static ASKED: Kept<Asked> = Kept::new(Asked { is_open: false, since: 0, done_at: None, looked: 0 });
+
+/// Is it one of the places of the menu? How it is connected belongs to the settings.
+pub fn is_place() -> bool {
+    VIEW.get() == View::Rooms && unsafe { foil_ha_has_token() }
+}
+/// What the settings say about it, and what opens there.
+pub fn link_words() -> &'static CStr {
+    match unsafe { foil_ha_state() } {
+        FOIL_HA_UNSET => c"Not connected",
+        FOIL_HA_REFUSED => c"The token was refused",
+        FOIL_HA_AWAY => c"Connecting again",
+        _ => c"Connected",
+    }
+}
+pub fn to_link() -> Action {
+    Do::House.action(W_LINK)
+}
+/// It was opened from the settings: a step back leads there.
+static FROM_SET: Kept<bool> = Kept::new(false);
 
 fn ask() {
     VIEW.set(View::Ask);
@@ -668,6 +697,7 @@ fn hear() {
         if now.wrapping_sub(at) >= TOLD_MS {
             unsafe { foil_share_close() };
             VIEW.set(View::Rooms);
+            FROM_SET.set(false);
             ROOM.set(0);
             turn();
         }
@@ -808,6 +838,7 @@ extern "C" fn ui_tab_house_tick(showing: bool) {
                 unsafe { foil_share_close() };
             }
             VIEW.set(View::Rooms);
+            FROM_SET.set(false);
             ARMED.set(false);
         }
         return;
@@ -852,7 +883,7 @@ extern "C" fn ui_tab_house_tick(showing: bool) {
         unsafe {
             let place = lv_obj_get_index(tile.obj.0);
             lv_obj_delete(tile.obj.0);
-            tile.obj = draw_tile(board, tile.what, tile.at, ROOM.get());
+            tile.obj = draw_tile(board, tile.what, tile.at, ROOM.get(), key);
             lv_obj_move_to_index(tile.obj.0, place);
         }
         tile.stamp = stamp;
@@ -867,7 +898,7 @@ extern "C" fn ui_tab_house_back() -> bool {
     }
     ARMED.set(false);
     let was = VIEW.replace(View::Rooms);
-    if was == View::Rooms || !unsafe { foil_ha_has_token() } {
+    if FROM_SET.replace(false) || was == View::Rooms || !unsafe { foil_ha_has_token() } {
         return false;
     }
     turn();
@@ -927,7 +958,12 @@ fn pick(p: Picked) {
 }
 fn room_here() -> i32 {
     let p = picked();
-    (0..unsafe { foil_ha_rooms() }).find(|&r| unsafe { CStr::from_ptr(foil_ha_room(r)) }.to_bytes() == p.room.bytes()).unwrap_or(0)
+    (0..unsafe { foil_ha_rooms() }).find(|&r| kept_name(r).bytes() == p.room.bytes()).unwrap_or(0)
+}
+/// What is in no room is a room without a name; until one is picked nothing is kept at all.
+fn kept_name(r: i32) -> Text<48> {
+    let name = unsafe { CStr::from_ptr(foil_ha_room(r)) }.to_bytes();
+    Text::new().add(if name.is_empty() { b"-" } else { name })
 }
 fn lamp_here() -> Option<(i32, &'static Thing)> {
     let p = picked();
@@ -964,7 +1000,12 @@ static PICKS: Kept<u32> = Kept::new(0);
 const W_OPEN: i32 = 0;
 const W_NEXT_ROOM: i32 = 1;
 const W_NEXT_LAMP: i32 = 2;
-const W_THING: i32 = 10;
+const W_LINK: i32 = 3;
+/// And from here on the keys of the page itself.
+const W_KEY: i32 = 10;
+fn home_key(n: i32) -> Action {
+    Do::House.action(W_KEY + n)
+}
 pub fn open() {
     unsafe { ui_app_show(&raw const ui_app_house) }
 }
@@ -977,7 +1018,7 @@ pub fn widget_key(n: i32) {
         }
         W_NEXT_ROOM => {
             let to = (room_here() + 1) % unsafe { foil_ha_rooms() }.max(1);
-            pick(Picked { room: Text::new().add(unsafe { CStr::from_ptr(foil_ha_room(to)) }.to_bytes()), ..picked() });
+            pick(Picked { room: kept_name(to), ..picked() });
             PICKS.set(PICKS.get() + 1);
         }
         W_NEXT_LAMP => {
@@ -988,7 +1029,12 @@ pub fn widget_key(n: i32) {
                 PICKS.set(PICKS.get() + 1);
             }
         }
-        _ => unsafe { foil_ha_press(n - W_THING) },
+        W_LINK => {
+            VIEW.set(View::Link);
+            FROM_SET.set(true);
+            open();
+        }
+        _ => ui_tab_house_key(n - W_KEY),
     }
 }
 
@@ -999,7 +1045,7 @@ fn is_bare(b: Obj, image: Fixed) -> bool {
     }
     let t = theme();
     b.icon(image, t.ink).align(LV_ALIGN_CENTER, 0, -18);
-    let words = if !unsafe { foil_ha_has_token() } { c"Connect Home Assistant" } else { alert(unsafe { foil_ha_state() }).unwrap_or(c"Connecting") };
+    let words = if !unsafe { foil_ha_has_token() } { c"Connect Home Assistant\nin the settings" } else { alert(unsafe { foil_ha_state() }).unwrap_or(c"Connecting") };
     let l = b.text(words, plain(), t.quiet);
     unsafe { lv_obj_set_style_text_align(l.0, LV_TEXT_ALIGN_CENTER, 0) };
     l.align(LV_ALIGN_CENTER, 0, 26);
@@ -1036,12 +1082,18 @@ pub fn room_widget(b: Obj, w: i32, h: i32) -> Action {
     if n == 0 || high < 50 {
         return action;
     }
-    let across = ((wide + SPACE) / 106).clamp(2, 6);
-    let down = ((high + SPACE) / 100).max(1);
-    let n = n.min(across * down);
-    let across = across.min(n);
-    let down = (n + across - 1) / across;
-    let (kw, kh) = ((wide - (across - 1) * SPACE) / across, (high - (down - 1) * SPACE) / down);
+    if wide >= 380 && high >= 300 {
+        large_room(b, room, (14, HEAD, wide, high));
+        return action;
+    }
+    // As many as fit, in keys that are as nearly square as they get.
+    let n = n.min(((wide + SPACE) / 94) * ((high + SPACE) / 80).max(1)).max(1);
+    let size = |across: i32| {
+        let down = (n + across - 1) / across;
+        ((wide - (across - 1) * SPACE) / across, (high - (down - 1) * SPACE) / down)
+    };
+    let across = (1..=n).filter(|&a| size(a).0 >= 84).min_by_key(|&a| { let (w, h) = size(a); (w - h).abs() }).unwrap_or(1);
+    let (kw, kh) = size(across);
     for (at, (i, it)) in (0..n).zip(handy(room)) {
         let is_air = it.kind == FOIL_HA_CLIMATE;
         let lit = is_lit(it);
@@ -1060,11 +1112,48 @@ pub fn room_widget(b: Obj, w: i32, h: i32) -> Action {
         }
         if it.there && !is_editing() {
             // The climate is more than on and off: it opens.
-            k.press(if lit { accent_down() } else { t.paper }, if is_air { action } else { Do::House.action(W_THING + i) });
+            k.press(if lit { accent_down() } else { t.paper }, if is_air { action } else { home_key(K_THING + i) });
             holds(k);
         }
     }
     action
+}
+
+/// With room for it the widget is the page of the room itself, on two columns.
+fn large_room(b: Obj, room: i32, (x0, y0, wide, high): (i32, i32, i32, i32)) {
+    const SPACE: i32 = 10;
+    const LEAST: i32 = 138;
+    let was = stage();
+    let t = theme();
+    // Its tiles lie on a card, and so they are a step away from its colour.
+    static ON_CARD: Kept<theme_t> = Kept::new(theme_t { paper: 0, card: 0, ink: 0, quiet: 0, line: 0, pill: 0, pill_text: 0, good: 0 });
+    let is_dark = t.card & 255 < 128;
+    ON_CARD.set(theme_t { card: t.line, line: if is_dark { t.line + 0x161616 } else { shade(t.line, 88) }, paper: t.card, ..*t });
+    set_stage(ui_t { T: ON_CARD.at().cast_const(), ..was });
+    let rows = (high + SPACE) / (LEAST + SPACE);
+    let mut shelf = Shelf::new(2);
+    let mut some = [None; 12];
+    let mut used = 0;
+    // What only tells something is said under the name already.
+    for (i, it) in in_order(room).filter(|(_, t)| !matches!(t.kind, FOIL_HA_SENSOR | FOIL_HA_CONTACT)) {
+        let across = 1 + is_wide(it) as usize;
+        let Some(place) = shelf.place(across, 1).filter(|p| (p.1 as i32) < rows) else { break };
+        if let Some(to) = some.get_mut(used) {
+            *to = Some((i, place, across as i32));
+            used += 1;
+        }
+    }
+    // Fewer rows are higher, but not without end.
+    let down = some.iter().flatten().map(|s| s.1 .1 as i32 + 1).max().unwrap_or(1);
+    let (kw, kh) = ((wide - SPACE) / 2, ((high - (down - 1) * SPACE) / down).min(ROW));
+    for &(i, (x, y), across) in some.iter().flatten() {
+        let at = (x0 + x as i32 * (kw + SPACE), y0 + y as i32 * (kh + SPACE), across * kw + (across - 1) * SPACE, kh);
+        let k = draw_tile(b, i, at, room, home_key);
+        if !is_editing() {
+            holds(k);
+        }
+    }
+    set_stage(was);
 }
 
 /// It stands on the accent while the lamp is lit (widgets.rs, block).
@@ -1090,15 +1179,12 @@ pub fn lamp_widget(b: Obj, w: i32, h: i32) -> Action {
     let tall = if it.has_level && it.there { left.clamp(40, 60) } else { 0 };
     if tall > 0 {
         let (track, fill) = if is_lit(it) { (accent_down(), pale(accent())) } else { (t.line, accent()) };
-        let k = bar(b, (16, h - 16 - tall, w - 32, tall), i, it.level, track, fill);
-        if !is_editing() {
-            holds_still(k);
-        }
+        bar(b, (16, h - 16 - tall, w - 32, tall), i, it.level, track, fill);
     }
-    if left - tall > 44 {
+    if left - tall >= 34 {
         b.icon(fixed!(foil_icon_lamp), t.ink).align(LV_ALIGN_TOP_LEFT, IN, 74 + (left - tall - 34) / 2);
     }
-    Do::House.action(W_THING + i)
+    home_key(K_THING + i)
 }
 
 pub fn scenes_widget(b: Obj, w: i32, h: i32) -> Action {
@@ -1121,7 +1207,7 @@ pub fn scenes_widget(b: Obj, w: i32, h: i32) -> Action {
     let down = (n + across - 1) / across;
     let (kw, kh) = ((wide - (across - 1) * SPACE) / across, (high - (down - 1) * SPACE) / down);
     for (at, (i, s)) in (0..n).zip(scenes(None)) {
-        let k = scene_key(b, s, (14 + at % across * (kw + SPACE), 14 + at / across * (kh + SPACE), kw, kh), Do::House.action(W_THING + i));
+        let k = scene_key(b, s, (14 + at % across * (kw + SPACE), 14 + at / across * (kh + SPACE), kw, kh), home_key(K_THING + i));
         if !is_editing() {
             holds(k);
         }

@@ -58,7 +58,6 @@ static const struct {
     APP(pomo, tomato),
     APP(count, count),
     APP(weather, sky),
-    APP(house, house),
     APP(calc, calc),
     APP(news, news),
     APP(ftp, files),

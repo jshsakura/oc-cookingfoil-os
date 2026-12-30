@@ -44,14 +44,14 @@ const MUSIC: i32 = 8;
 const HOUSE_AT: i32 = 9;
 const HOME: Row = row(fixed!(foil_icon_home), c"Home", go(S_MENU));
 const TALK: Row = row(fixed!(foil_icon_chat), c"Talk", act(A_SHOW, 0));
-const HOUSE: Row = row(fixed!(foil_icon_house), c"My home", act(A_APP, HOUSE_AT));
+const HOUSE: Row = row(fixed!(foil_icon_house), c"HA", act(A_APP, HOUSE_AT));
 const SHOP: Row = row(fixed!(foil_icon_grid), c"Store", go(S_STORE));
 const GAMES: Row = row(fixed!(foil_icon_games), c"Games", go(S_HOME));
 const MEDIA: Row = row(fixed!(foil_icon_media), c"Media", act(A_APP, MUSIC));
 const APPS: Row = row(fixed!(foil_icon_apps), c"Apps", go(S_APPS));
 const SETTINGS: Row = row(fixed!(foil_icon_slide), c"Settings", go(S_SET));
 /// The home, the five of the round device's menu in the same pictures, and the media. The store stands between
-/// what it fills. The house of the owner is among them once it is connected.
+/// what it fills. The home of Home Assistant is among them once it was connected in the settings.
 static WITH_HOUSE: [Row; 8] = [HOME, TALK, HOUSE, APPS, SHOP, GAMES, MEDIA, SETTINGS];
 static WITHOUT: [Row; 7] = [HOME, TALK, APPS, SHOP, GAMES, MEDIA, SETTINGS];
 fn has_house() -> bool {
@@ -66,7 +66,7 @@ fn place_of(s: screen_t) -> Option<usize> {
     Some(match s {
         S_MENU => 0,
         S_APP if unsafe { ui_app_talking() } => 1,
-        S_APP if has_house() && unsafe { ui_app_housing() } => 2,
+        S_APP if unsafe { ui_app_housing() } => if crate::house::is_place() { 2 } else { 6 + further },
         S_STORE | S_SHOP | S_ITEM => 3 + further,
         S_HOME | S_DETAIL | S_SAVES | S_PAUSE => 4 + further,
         S_APP if unsafe { ui_app_playing() } => 5 + further,
@@ -94,7 +94,7 @@ fn framed(s: screen_t) -> bool {
 }
 /// One of the places the dock itself leads to: a step back from there is home.
 fn is_place(s: screen_t) -> bool {
-    matches!(s, S_STORE | S_HOME | S_APPS | S_SET) || (s == S_APP && unsafe { ui_app_talking() || ui_app_playing() || (has_house() && ui_app_housing()) })
+    matches!(s, S_STORE | S_HOME | S_APPS | S_SET) || (s == S_APP && unsafe { ui_app_talking() || ui_app_playing() || (ui_app_housing() && crate::house::is_place()) })
 }
 
 /// From here on a stage unit is a pixel.
