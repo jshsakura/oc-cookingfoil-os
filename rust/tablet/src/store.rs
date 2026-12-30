@@ -143,6 +143,11 @@ pub fn pick_system(at: i32) {
     CHOICE.set(Choice { system: (at as usize).min(SYSTEMS.len() - 1), page: 0, ..CHOICE.get() });
     ask();
 }
+/// The store as it is entered from the apps: on the shelf of those that are no games.
+#[no_mangle]
+extern "C" fn ui_store_tools() {
+    pick_system(SYSTEMS.iter().position(|s| s.id == TOOLS).unwrap_or(GAMES) as i32);
+}
 /// The store as it is entered from the player.
 pub fn open_music() {
     pick_system(0); // the songs come first
@@ -263,7 +268,7 @@ fn draw_card(slot: i32, at: i32, item: &foil_store_item_t) -> Card {
 
 /// A game of the hub, in the form the covers and the names of systems are asked with.
 pub fn as_game(item: &foil_store_item_t) -> foil_game_t {
-    foil_game_t { name: item.name, file: item.file, system: item.system, size: item.size, card: false }
+    foil_game_t { name: item.name, file: item.file, system: item.system, size: item.size, card: false, tool: false }
 }
 
 /// Where the head ends and a card may begin.

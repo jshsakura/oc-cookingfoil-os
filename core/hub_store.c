@@ -400,6 +400,23 @@ static int only(struct foil_entry *entries, int count, const char *words)
     return left;
 }
 
+/* Which of the homebrew are apps and no games, a file name a line: the games that are here are told apart by it. */
+static void keep_tools(const char *json)
+{
+    struct foil_entry *tools = calloc(STORE_MAX, sizeof *tools);
+    char path[200], *text = tools ? malloc(STORE_MAX * (sizeof tools->item.file + 1) + 1) : NULL;
+    int count = 0;
+    size_t n = 0;
+    if (text) {
+        add_apps(json, TOOLS, tools, &count);
+        for (int i = 0; i < count; i++) n += (size_t) sprintf(text + n, "%s\n", tools[i].item.file);
+        snprintf(path, sizeof path, "%s/config/tools.txt", port_home_dir());
+        foil_write_file(path, text, n);
+    }
+    free(text);
+    free(tools);
+}
+
 /* Asks for every app there is, or every song. One answer is all three of the lists, so all three are kept from it. */
 static int ask_apps(const call_t *c, const char *system, char etag[ETAG_MAX], struct foil_entry *entries, int *count, bool *understood, int lang)
 {
@@ -413,6 +430,7 @@ static int ask_apps(const call_t *c, const char *system, char etag[ETAG_MAX], st
         static int (*const ORDER[])(const void *, const void *) = {by_name, by_likes, by_day};
         char path[200];
         add_apps(a.text, system, entries, count);
+        keep_tools(a.text);
         scan_firmware(a.text, false);
         homebrew_path(path, sizeof path);
         foil_write_file(path, a.text, a.length);

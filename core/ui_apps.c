@@ -71,6 +71,9 @@ static const struct {
 #undef APP
 #endif
 static uint8_t used[PLACES]; /* the way each was used last */
+/* Behind the apps of the device stand those the store brought: the last place on the ring opens their list. */
+enum { K_GET = 90, K_MORE = 91, MORE_AT = APP_SLOTS };
+static bool more; /* that list is on the glass */
 
 static const ui_app_t *shown = &ui_app_note;
 enum { K_WAY = 2000 };
@@ -129,18 +132,45 @@ _Static_assert((int) APP_SLOTS == (int) FOIL_APPS, "the order is kept for as man
 static int at;
 
 /* What has to be set up first is not among them until it is (settings, network). */
-static bool is_out(int place) { return RING[foil_settings.apps[place]].way[0] == &ui_app_house && !foil_ha_has_token(); }
+static bool is_out(int place) { return place < APP_SLOTS && RING[foil_settings.apps[place]].way[0] == &ui_app_house && !foil_ha_has_token(); }
 
 void ui_apps_step(int by)
 {
     if (ui_arranging(NULL)) return;
-    do at = (at + by + APP_SLOTS) % APP_SLOTS; while (is_out(at));
+    do at = (at + by + APP_SLOTS + 1) % (APP_SLOTS + 1); while (is_out(at));
     ui_again();
+}
+
+/* To the shelf of the store that has the apps. */
+static void get(void)
+{
+#ifdef FOIL_TABLET
+    if (ui_wide()) {
+        ui_store_tools();
+        return ui_go(S_STORE);
+    }
+#endif
+    ui_shop_tools();
+    ui_go(S_SHOP);
+}
+
+bool ui_apps_back(void)
+{
+    if (!more) return false;
+    more = false;
+    ui_again();
+    return true;
 }
 
 /* True when the press picked one and there is nothing to open yet. */
 bool ui_apps_choose(int which)
 {
+    if (which == K_GET) return get(), true;
+    if (which == K_MORE) {
+        if (at == MORE_AT) more = true;
+        at = MORE_AT;
+        return ui_again(), true;
+    }
     if (ui_wide() || which == at || which < 0 || which >= APP_SLOTS) return false;
     at = which;
     ui_again();
@@ -203,21 +233,61 @@ static void apps_wide(void)
         lv_obj_center(ink);
         lv_obj_center(ui_icon(ink, WIDE[i].spot, BUTTER));
     }
+    /* Then those the store brought, each with a key for what can be done with it, and the way to more of them. */
+    for (int g = foil_plays(); g < foil_game_count; g++) {
+        lv_obj_t *card;
+        UI_AS_IS(card = app_card(shelf, n++, foil_games[g].name, ACT(A_PLAY, g)));
+        const int side = lv_obj_get_style_height(card, 0) / 2;
+        lv_obj_t *tile = ui_tile(card, &foil_games[g], 0, 0, 1, 25);
+        lv_obj_set_size(tile, side, side);
+        lv_obj_set_style_radius(tile, side / 6, 0);
+        ui_tile_art(tile, foil_games[g].file);
+        lv_obj_center(tile);
+        lv_obj_t *key = ui_box(card, 0, 0, 44, 44, ui.T->card, R_PILL);
+        lv_obj_set_style_bg_opa(key, LV_OPA_TRANSP, 0);
+        lv_obj_align(key, LV_ALIGN_TOP_RIGHT, -4, 4);
+        ui_press(key, ui.T->line, ACT(A_DETAIL, g));
+        lv_obj_center(ui_icon(key, &foil_icon_info, ui.T->quiet));
+    }
+    lv_obj_center(ui_icon(app_card(shelf, n++, "Get apps", ACT(A_APP, K_GET)), &foil_icon_store, ui.T->quiet));
 }
 #endif
+
+/* Those the store brought, on the round glass: a row plays it, the end of the row is what can be done with it. */
+static void apps_list(void)
+{
+    lv_obj_t *l = ui_list("More apps");
+    if (!foil_tool_count) ui_section(l, "Apps from the store\ngather here");
+    for (int g = foil_plays(); g < foil_game_count; g++) {
+        lv_obj_t *row;
+        ui_lead_game(&foil_games[g]);
+        UI_AS_IS(row = ui_row(l, foil_games[g].name, "      ", ACT(A_PLAY, g)));
+        lv_obj_t *key = ui_box(row, 0, 0, 74, 62, ui.T->card, R_LARGE);
+        lv_obj_add_flag(key, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_set_style_bg_opa(key, LV_OPA_TRANSP, 0);
+        lv_obj_align(key, LV_ALIGN_RIGHT_MID, 0, 0);
+        ui_press(key, ui.T->line, ACT(A_DETAIL, g));
+        lv_obj_center(ui_icon(key, &foil_icon_info, ui.T->quiet));
+    }
+    ui_lead(&foil_icon_store);
+    ui_row(l, "Get apps", "", ACT(A_APP, K_GET));
+}
 
 void ui_apps_screen(void)
 {
 #ifdef FOIL_TABLET
     if (ui_wide()) return apps_wide();
 #endif
+    if (more) return apps_list();
     int lifted;
     const bool arranging = ui_arranging(&lifted);
     if (is_out(at)) at = (at + 1) % APP_SLOTS;
     const int on = arranging ? lifted : at;
     for (int i = 0, hour = 0; i < APP_SLOTS; i++) if (!is_out(i)) ui_arrange_disc(ui_ring_disc(hour++, i == on, image_of(foil_settings.apps[i]), arranging ? ACT(A_ARRANGE, i) : ACT(A_APP, i)), i);
-    const int which = foil_settings.apps[on < 0 ? at : on];
+    if (!arranging) ui_ring_disc(APP_SLOTS, at == MORE_AT, &foil_icon_grid, ACT(A_APP, K_MORE));
+    const int which = foil_settings.apps[on < 0 || on >= APP_SLOTS ? (at < APP_SLOTS ? at : 0) : on];
     ui_ring_item_t it = {.image = image_of(which), .name = RING[which].name ? RING[which].name : RING[which].way[0]->name, .value = "", .hint = "Open", .about = ABOUT[which], .action = ACT(A_APP, at)};
+    if (!arranging && at == MORE_AT) it = (ui_ring_item_t) {.image = &foil_icon_grid, .name = "More apps", .value = "", .hint = "Open", .about = "Apps from\nthe store", .action = ACT(A_APP, K_MORE)};
     if (arranging) {
         it.hint = "Done";
         it.action = ACT(A_ARRANGE, UI_ARRANGED);

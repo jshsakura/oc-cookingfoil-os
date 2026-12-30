@@ -497,6 +497,11 @@ void ui_shop_pick(int system)
     foil_store_open(SYSTEMS[shop].id, "");
 }
 
+void ui_shop_tools(void)
+{
+    for (int i = 0; i < SYSTEM_COUNT; i++) if (!strcmp(SYSTEMS[i].id, "tools")) ui_shop_pick(i);
+}
+
 /* -1 is every system at once, which is what a search from the store's first screen asks. */
 static const char *shop_id(void) { return shop < 0 ? "*" : SYSTEMS[shop].id; }
 

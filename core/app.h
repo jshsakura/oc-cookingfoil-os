@@ -28,6 +28,7 @@ typedef struct {
     char system[8];  /* engine id */
     uint32_t size;
     bool card;       /* on the memory card */
+    bool tool;       /* an app, a reader or a radio, and no game: the hub says so of it, or it says so itself */
 } foil_game_t;
 
 enum { FOIL_LOOK = 10 };
@@ -75,6 +76,9 @@ extern foil_game_t foil_games[FOIL_MAX_GAMES];
 extern int foil_game_count;
 /* Another number each time the list was read. */
 extern int foil_library_turn;
+/* The apps among foil_games are its last ones, so the games are the first foil_game_count - foil_tool_count. */
+extern int foil_tool_count;
+static inline int foil_plays(void) { return foil_game_count - foil_tool_count; }
 void foil_library_scan(void);
 /* What was fetched along with it goes too; its saves only when asked. */
 bool foil_library_remove(int index, bool saves);

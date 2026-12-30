@@ -285,7 +285,7 @@ static void *menu_action(int place);
 static void step_game(int by)
 {
     const int next = picked + by;
-    if (now != S_HOME || next < 0 || next >= foil_game_count) return;
+    if (now != S_HOME || next < 0 || next >= foil_plays()) return;
     slide = by > 0 ? 1 : -1;
     picked = next;
     ui_again();
@@ -315,6 +315,7 @@ static void back(void)
 {
     if (ui_wide() && now == S_MENU && ui_tab_back()) return;
     if (now == S_APP && ui_app_back()) return;
+    if (now == S_APPS && ui_apps_back()) return;
 #ifdef FOIL_TABLET
     if (now == S_BLUE && ui_pad_back()) return ui_again();
 #endif
@@ -578,7 +579,7 @@ static void home(void)
 {
     status(24);
     wordmark(56);
-    if (foil_game_count == 0) {
+    if (foil_plays() == 0) {
         lv_obj_align(ui_icon(ui.root, &foil_icon_down, ui.T->quiet), LV_ALIGN_TOP_MID, 0, ui.y + P(132));
         ui_line(172, 340, "No games yet", &foil_bold_25, ui.T->ink);
         ui_words(214, 300, "Get one from the store\nor copy it over USB", ui.T->quiet);
@@ -586,10 +587,10 @@ static void home(void)
         ui_button(128, 300, 210, 60, "Open store", ACT(A_GO, S_STORE));
         return;
     }
-    if (picked >= foil_game_count) picked = foil_game_count - 1;
+    if (picked >= foil_plays()) picked = foil_plays() - 1;
     const foil_game_t *g = &foil_games[picked];
     /* The cover is the way in, as it is on the game's own page; what else there is to know sits behind the link. */
-    ui_shelf(foil_game_count, picked, library_game, &foil_icon_play, BUTTER, ACT(A_PLAY, picked));
+    ui_shelf(foil_plays(), picked, library_game, &foil_icon_play, BUTTER, ACT(A_PLAY, picked));
     ui_glide(game_chips(g, 346, false));
     ui_lead(&foil_icon_info);
     ui_link(392, "Info", ACT(A_DETAIL, picked));

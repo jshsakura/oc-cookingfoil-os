@@ -34,7 +34,7 @@ fn key((x, y, w, h): (i32, i32, i32, i32), icon: Fixed, words: &CStr, is_main: b
 #[no_mangle]
 unsafe extern "C" fn ui_tab_pause(picture: *const c_char, colors: *const c_char, next_color: i32, is_program: bool) {
     page_stage();
-    let Some(g) = games::all().find(Game::was_last) else { return ui_go(S_HOME) };
+    let Some(g) = games::every().find(Game::was_last) else { return ui_go(S_HOME) };
     let (t, root, page, tall) = (theme(), Obj::root(), stage(), is_tall());
     let (wide, high) = (page.page_w - 2 * EDGE, page.page_h - 2 * TOP);
 

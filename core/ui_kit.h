@@ -729,6 +729,10 @@ void ui_app_screen(void);
 void ui_apps_pick(int which);
 void ui_apps_step(int by);
 bool ui_apps_choose(int which);
+bool ui_apps_back(void);
+/* The shelf of the store that has the apps is the one that is open: on the round glass, and on the tablet. */
+void ui_shop_tools(void);
+void ui_store_tools(void);
 /* One of them. Its keys come back through A_TOOL with a number of its own choosing. */
 typedef struct ui_app {
     const lv_image_dsc_t *image;

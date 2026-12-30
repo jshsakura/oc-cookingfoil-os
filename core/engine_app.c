@@ -567,6 +567,8 @@ bool foil_app_about(const char *path, foil_about_app_t *out)
             out->api = (int) foil_json_number(foil_json_member(text, "api"));
             foil_json_string(foil_json_member(text, "kind"), word, sizeof word);
             out->widget = !strcmp(word, "widget");
+            foil_json_string(foil_json_member(text, "category"), word, sizeof word);
+            out->tool = !strcmp(word, "app");
             out->compact = lists(foil_json_member(text, "views"), "compact");
             out->rect = lists(foil_json_member(text, "shapes"), "rect");
             const long long every = foil_json_number(foil_json_member(text, "refresh_sec"));

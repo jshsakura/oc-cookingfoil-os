@@ -252,7 +252,7 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
     page_stage();
     let mut shown = unsafe { Shown { about: foil_about_seen(), art: foil_art_arrivals(), item, ..NOTHING } };
     if index >= 0 {
-        let Some(own) = games::all().nth(index as usize) else { return unsafe { ui_go(S_HOME) } };
+        let Some(own) = games::every().nth(index as usize) else { return unsafe { ui_go(S_HOME) } };
         let (about, is_waiting) = read_about(own.at, c"".as_ptr());
         draw_name(own.at);
         draw_left(own.at, about, Some(own.at.card));
@@ -281,7 +281,7 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
         return SHOWN.set(shown);
     }
     fill_from_list(about, it);
-    let own: Option<Game> = games::all().find(|own| is_same(&own.at.file, &g.file));
+    let own: Option<Game> = games::every().find(|own| is_same(&own.at.file, &g.file));
     let is_saved = own.is_some_and(|own| own.has_save());
     unsafe {
         if !foil_art_has(g.file.as_ptr()) {
