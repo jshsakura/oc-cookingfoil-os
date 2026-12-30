@@ -3,6 +3,11 @@
  * For the tablet alone, and for a child that cannot read yet: everything is said, nothing is lost, and there
  * is no wrong end. Two scenes: the village (all 24 letters) and the road (one of them). Only what changed is
  * drawn: touch(x, y, w, h) asks for a part of the glass, and draw() paints the scene through that hole. */
+#ifdef PILOT                                                  /* plays by itself: make/play_test.py */
+#include "foil.h"
+static int pilot_touch(void);
+#define foil_touch pilot_touch
+#endif
 #include "../monisaba.h"
 
 #define LETTERS 24
@@ -30,16 +35,17 @@ static const char *const WORD[LETTERS] = {"가방", "나비", "다람쥐", "라�
 static struct { int magic, fish, last; unsigned char walked[LETTERS]; } kept;
 #define MAGIC 0x4d4f4e31
 static int moni_dance, saba_dance;
-static int back, buttons, moni, monibig, saba, fish, word_picture;
+static int ground, buttons, moni, monibig, saba, fish, big_fish, cloth, word_picture, under_picture;
 static int text_mid, text_word, text_tile, text_huge;
 enum { VILLAGE, WALK, PLAY, DONE } scene;
 static int letter, scene_at;
 
 /* ---- where things stand */
-static struct { int x, y, side; } board;                      /* the paper with the road */
-static struct { int x, y; } card, friend_, home, voice, next, again, basket;
+static struct { int x, y, side; } board;                      /* where the road lies */
+static struct { int x, y; } card, friend_, home, voice, next, again, basket, stars;
 static int tile, tiles_x, tiles_y;
 #define CARD 250
+#define CARD_H 294
 #define BUTTON 96
 #define SABA_W 184
 #define SABA_H 223
@@ -47,15 +53,16 @@ static void arrange(void)
 {
     foil_slot_info(&glass, sizeof glass);
     W = glass.width, H = glass.height, lies = W > H;
-    board.side = lies ? 540 : 560;
-    board.x = lies ? 104 : 20, board.y = lies ? 30 : 100;
-    card.x = lies ? 672 : 30, card.y = lies ? 116 : 690;
-    friend_.x = lies ? 836 : 400, friend_.y = lies ? 368 : 796;
+    board.side = lies ? 500 : 460;
+    board.x = lies ? 196 : 70, board.y = lies ? 50 : 160;
+    card.x = lies ? 744 : 56, card.y = lies ? 74 : 640;
+    friend_.x = lies ? 836 : 398, friend_.y = lies ? 372 : 790;
     home.x = lies ? 4 : 488, home.y = lies ? 96 : 2;
     voice.x = lies ? 4 : 380, voice.y = lies ? 206 : 2;
-    again.x = lies ? 656 : 322, again.y = lies ? 470 : 690;
-    next.x = lies ? 750 : 452, next.y = again.y;
-    basket.x = lies ? 700 : 96, basket.y = lies ? 28 : 16;
+    again.x = lies ? 812 : 190, again.y = lies ? 480 : 908;
+    next.x = lies ? 914 : 314, next.y = again.y;
+    basket.x = lies ? 878 : 96, basket.y = lies ? 10 : 24;
+    stars.x = lies ? 512 : 140, stars.y = lies ? 34 : 128;
     tile = lies ? 88 : 80;
     tiles_x = lies ? 380 : 20, tiles_y = lies ? 100 : 100;
 }
@@ -105,7 +112,7 @@ static void lay_road(void)
 }
 
 /* ---- pieces of the picture */
-static void enter(int to);
+static void enter(int to), open_ground(void);
 /* A straight piece with round ends: one box, or a leaning one with a disc at each end. */
 static void piece(int a, int b, int r, int color)
 {
@@ -238,7 +245,7 @@ static void paint_letter(void)
     road(all, ROAD_R + 5, guided ? ROAD_RIM : DIM);
     road(all, ROAD_R, guided ? ROAD : RGB(243, 237, 220));
     /* White steps show the way of this stroke. The second time there is only the letter. */
-    if (guided) for (int i = done + 10; i < first[stroke + 1] - 6; i += 9) dot(rx[i], ry[i], 5, WHITE);
+    if (guided) for (int i = first[stroke] + (done - first[stroke]) / 9 * 9; i < first[stroke + 1] - 6; i += 9) dot(rx[i], ry[i], 5, WHITE);
     road(done, ROAD_R - 6, WALKED);
     const int end = first[stroke + 1] - 1, r = calm % 2 ? 15 : 19;
     star((int) rx[end], (int) ry[end], r + 5, INK), star((int) rx[end], (int) ry[end], r, YELLOW);
@@ -260,24 +267,33 @@ static int fall_x, fall_y, fall_was;
 #define BX board.x
 #define BY board.y
 #define SIDE_ board.side
-#define CELL (460 / CELLS + 1)
+#define RUBBED (lies ? 460 : 430)                              /* what the paint covers */
+#define CELL (RUBBED / CELLS + 1)
 #define COVER_X (BX + (SIDE_ - CELL * CELLS) / 2)
 #define COVER_Y (BY + (SIDE_ - CELL * CELLS) / 2)
-#define SPOT_X(i) (BX + SIDE_ / 6 + (i) % 3 * SIDE_ / 3)
-#define SPOT_Y(i) (BY + SIDE_ / 6 + (i) / 3 * SIDE_ / 3)
-#define EATER_X (BX + SIDE_ - SABA_W - 30)
-#define EATER_Y (BY + (SIDE_ - SABA_H) / 2)
-#define BIG_FISH 96
+#define SPOT_X(i) (lies ? 196 + (i) % 3 * 216 : 104 + (i) % 3 * 196)
+#define SPOT_Y(i) (lies ? 134 + (i) / 3 * 168 : 230 + (i) / 3 * 164)
+#define EATER_X (lies ? 556 : 210)
+#define EATER_Y (lies ? 190 : 170)
+#define CLOTH_X (lies ? 104 : 75)
+#define CLOTH_Y (lies ? 252 : 420)
+#define FISH_W 108
+#define FISH_H 96
+#define LEFT (lies ? 110 : 8)
+#define RIGHT (lies ? 736 : 592)
+#define FLOOR (lies ? 566 : 632)                              /* where Moni catches */
 
-static void tally(int goal)
+static int goal(void) { return scene != PLAY || kind == RUB ? 0 : kind == POP_UP ? 3 : FISH; }
+static void tally(void)                                       /* as many stars as there are to win */
 {
-    /* As many stars as there are to win, along the top of the paper. */
-    for (int i = 0; i < goal; i++) {
-        const int x = BX + SIDE_ / 2 + (i * 2 - goal + 1) * 24, y = BY + 28;
-        star(x, y, 18, INK), star(x, y, 14, i < got ? YELLOW : WHITE);
+    if (!goal()) return;
+    plate(stars.x - 124, stars.y - 24, 248, 48, 24, WHITE);
+    for (int i = 0; i < goal(); i++) {
+        const int x = stars.x + (i * 2 - goal() + 1) * 24;
+        star(x, stars.y, 18, INK), star(x, stars.y, 14, i < got ? YELLOW : WHITE);
     }
 }
-#define TALLY() touch(BX + SIDE_ / 2 - 130, BY + 6, 260, 46)
+#define TALLY() touch(stars.x - 130, stars.y - 30, 260, 66)
 static int bubble_size(int i)
 {
     const int age = ms - spot[i].since;
@@ -287,41 +303,36 @@ static int bubble_size(int i)
 static void paint_play(void)
 {
     if (kind == RUB) {
-        foil_picture(word_picture, 0, BX + (SIDE_ - 460) / 2, BY + (SIDE_ - 460) / 2, 2, 0, -1);
+        show(under_picture, 0, BX + (SIDE_ - 380) / 2, BY + (SIDE_ - 380) / 2, 0);
         for (int y = 0; y < CELLS; y++) for (int x = 0; x < CELLS; x++) {
             const int px = COVER_X + x * CELL, py = COVER_Y + y * CELL;
-            if (cover[y][x] && seen(px - 5, py - 5, CELL + 10, CELL + 10)) foil_box(px - 5, py - 5, CELL + 10, CELL + 10, 18, (x + y) % 2 ? BLUE : RGB(140, 206, 244), 255);
+            if (cover[y][x] && seen(px - 5, py - 5, CELL + 10, CELL + 10)) foil_box(px - 5, py - 5, CELL + 10, CELL + 10, 18, (x + y) % 2 ? PINK : RGB(255, 160, 192), 255);
         }
     } else if (kind == POP_UP) {
         for (int i = 0; i < SPOTS; i++) {
             const int x = SPOT_X(i), y = SPOT_Y(i) + 14, r = spot[i].letter < 0 ? 0 : bubble_size(i);
             if (!seen(x - 80, y - 80, 160, 160)) continue;
-            foil_box(x - 46, y + 48, 92, 16, 8, DIM, 255);
             if (!r) continue;
             static const int TINT[] = {PINK, YELLOW, BLUE, RGB(142, 211, 111), RGB(196, 155, 255)};
             dot((float) x, (float) y, r, INK), dot((float) x, (float) y, r - 5, TINT[spot[i].letter % 5]);
-            if (r == 66) words(text_huge, GLYPH[spot[i].letter], x, y - foil_letters_height(text_huge) / 2, INK);
+            if (r == 66) foil_box(x - 40, y - 48, 34, 20, 10, WHITE, 170), words(text_huge, GLYPH[spot[i].letter], x, y - foil_letters_height(text_huge) / 2, INK);
         }
-        tally(3);
     } else if (kind == FEED) {
-        show(saba, saba_frame, EATER_X, EATER_Y, 0);
-        for (int i = 0; i < FISH; i++) if (!food[i].eaten && i != taken && seen(food[i].x, food[i].y, BIG_FISH, BIG_FISH)) foil_picture(fish, 0, food[i].x, food[i].y, 2, 0, -1);
-        tally(FISH);
-        if (taken >= 0) foil_picture(fish, 0, food[taken].x, food[taken].y, 2, 0, -1);
+        show(cloth, 0, CLOTH_X, CLOTH_Y, 0), show(saba, saba_frame, EATER_X, EATER_Y, 0);
+        for (int i = 0; i < FISH; i++) if (!food[i].eaten && i != taken) show(big_fish, 0, food[i].x, food[i].y, 0);
+        if (taken >= 0) show(big_fish, 0, food[taken].x, food[taken].y, 0);
     } else {
-        foil_box(BX + 24, BY + SIDE_ - 34, SIDE_ - 48, 14, 7, GRASS, 255);
         show(moni, moni_frame, moni_x, moni_y, moni_flip);
-        if (!won_at && seen(fall_x, fall_y, BIG_FISH, BIG_FISH)) foil_picture(fish, 0, fall_x, fall_y, 2, 0, -1);
-        tally(FISH);
+        if (!won_at) show(big_fish, 0, fall_x, fall_y, 0);
     }
 }
 static void new_fish(void)
 {
     /* Never far from where Moni is, so that a small hand gets there. */
     int x = moni_x + MONI_W / 2 + foil_random() % 320 - 160;
-    if (x < BX + 60) x = BX + 60 + foil_random() % 80;
-    if (x > BX + SIDE_ - 60) x = BX + SIDE_ - 60 - foil_random() % 80;
-    fall_x = x - BIG_FISH / 2, fall_y = BY + 56, fall_was = ms;
+    if (x < LEFT + 60) x = LEFT + 60 + foil_random() % 80;
+    if (x > RIGHT - 60) x = RIGHT - 60 - foil_random() % 80;
+    fall_x = x - FISH_W / 2, fall_y = lies ? 64 : 166, fall_was = ms;
 }
 static void begin_play(void)
 {
@@ -330,9 +341,9 @@ static void begin_play(void)
     memset(cover, 1, sizeof cover), covered = CELLS * CELLS;
     for (int i = 0; i < SPOTS; i++) spot[i].letter = -1, spot[i].gone = 0;
     spot_next = ms + 900;
-    for (int i = 0; i < FISH; i++) food[i].x = BX + 36 + i % 2 * 110, food[i].y = BY + 76 + i * 84, food[i].eaten = 0;
+    for (int i = 0; i < FISH; i++) food[i].x = CLOTH_X + 22 + (i < 3 ? i * 146 : 74 + (i - 3) * 146), food[i].y = CLOTH_Y - 8 + i / 3 * 86, food[i].eaten = 0;
     enter(PLAY);
-    if (kind == CATCH) moni_x = -999, put_moni(BX + SIDE_ / 2 - MONI_W / 2, BY + SIDE_ - 34 - MONI_H + 6, F_STAND, 0), new_fish();
+    if (kind == CATCH) moni_x = -999, put_moni((LEFT + RIGHT) / 2 - MONI_W / 2, FLOOR - MONI_H, F_STAND, 0), new_fish();
     say(SAY[kind], 0);
 }
 static void won(void)
@@ -388,18 +399,18 @@ static void pop_tick(void)
 }
 static void feed_tick(void)
 {
-    if (tapped && !won_at) for (int i = 0; i < FISH; i++) if (!food[i].eaten && in(food[i].x - 14, food[i].y - 4, BIG_FISH + 28, BIG_FISH + 8)) { taken = i, foil_tone(700, 60, 24, TONE_SOFT); break; }
+    if (tapped && !won_at) for (int i = 0; i < FISH; i++) if (!food[i].eaten && in(food[i].x - 14, food[i].y - 4, FISH_W + 24, FISH_H + 8)) { taken = i, foil_tone(700, 60, 24, TONE_SOFT); break; }
     if (taken < 0) return;
     if (down) {
-        const int x = fx - BIG_FISH / 2, y = fy - BIG_FISH / 2;
+        const int x = fx - FISH_W / 2, y = fy - FISH_H / 2;
         if (x == food[taken].x && y == food[taken].y) return;
-        touch(food[taken].x, food[taken].y, BIG_FISH, BIG_FISH), food[taken].x = x, food[taken].y = y, touch(x, y, BIG_FISH, BIG_FISH);
+        touch(food[taken].x, food[taken].y, FISH_W, FISH_H), food[taken].x = x, food[taken].y = y, touch(x, y, FISH_W, FISH_H);
         asleep_at = ms;
     }
     /* She eats what comes near, whether it is let go or not. */
-    const int cx_ = food[taken].x + BIG_FISH / 2, cy_ = food[taken].y + BIG_FISH / 2;
+    const int cx_ = food[taken].x + FISH_W / 2, cy_ = food[taken].y + FISH_H / 2;
     if (cx_ > EATER_X + 10 && cx_ < EATER_X + SABA_W && cy_ > EATER_Y - 20 && cy_ < EATER_Y + SABA_H) {
-        food[taken].eaten = 1, touch(food[taken].x, food[taken].y, BIG_FISH, BIG_FISH), taken = -1, got++, TALLY(), burst(EATER_X + SABA_W / 2, EATER_Y + 70);
+        food[taken].eaten = 1, touch(food[taken].x, food[taken].y, FISH_W, FISH_H), taken = -1, got++, TALLY(), burst(EATER_X + SABA_W / 2, EATER_Y + 70);
         say(named('c', got, ""), got == FISH ? "yum" : 0);
         cheer_at = ms;
         if (got == FISH) won(); else PLAY(POP, 60);
@@ -410,75 +421,79 @@ static void catch_tick(void)
     int frame = F_STAND + ms / CALM % 6, x = moni_x, flip = moni_flip;
     if (down && !won_at) {
         int to = fx - MONI_W / 2;
-        if (to < BX + 12) to = BX + 12;
-        if (to > BX + SIDE_ - MONI_W - 12) to = BX + SIDE_ - MONI_W - 12;
+        if (to < LEFT) to = LEFT;
+        if (to > RIGHT - MONI_W) to = RIGHT - MONI_W;
         const int way = to - x;
         if (way > 3 || way < -3) x += way > 26 ? 26 : way < -26 ? -26 : way, flip = way < 0, frame = F_WALK + ms / 66 % 10, asleep_at = ms;
     }
     put_moni(x, moni_y, frame, flip);
     if (won_at) return;
-    touch(fall_x, fall_y, BIG_FISH, BIG_FISH);
-    fall_y += 5 + got / 2;
-    const int middle = fall_x + BIG_FISH / 2 - moni_x - MONI_W / 2;
+    touch(fall_x, fall_y, FISH_W, FISH_H);
+    fall_y += 6 + got / 2;
+    const int middle = fall_x + FISH_W / 2 - moni_x - MONI_W / 2;
     if (fall_y + 60 > moni_y && middle > -78 && middle < 78) {
         got++, TALLY(), burst(moni_x + MONI_W / 2, moni_y + 20), say(named('c', got, ""), got == 3 ? cheer() : 0);
         if (got == FISH) { won(); return; }
         PLAY(POP, 60), new_fish();
-    } else if (fall_y > BY + SIDE_ - 100) new_fish();
-    touch(fall_x, fall_y, BIG_FISH, BIG_FISH);
+    } else if (fall_y > FLOOR - 70) new_fish();
+    touch(fall_x, fall_y, FISH_W, FISH_H);
 }
 
 /* ---- what is round the paper, and the end of it all */
 #define DANCES 4
 #define DANCE_STEPS 15
+#define STAGE (lies ? 584 : 886)
+#define SHOWN_X (lies ? 526 : 318)                            /* the picture, beside its letter */
+#define SHOWN_Y (lies ? 92 : 216)
+#define GLYPH_X (lies ? 262 : 40)
+#define GLYPH_Y (lies ? 82 : 204)
 static int dance_step;
 static int dance_x(int who, int *w, int *h)
 {
     const int size = foil_picture_size(who ? saba_dance : moni_dance);
     *w = size & 0xffff, *h = size >> 16;
-    return BX + SIDE_ / 4 + (who ? SIDE_ / 2 : 0) - *w / 2;
+    return W / 2 + (who ? 1 : -1) * (lies ? 196 : 146) - *w / 2;
 }
 static void paint_done(void)
 {
-    show(word_picture, 0, BX + (SIDE_ - 230) / 2, BY + 24, 0);
+    plate(GLYPH_X, GLYPH_Y, 230, 230, 36, WHITE);
+    if (seen(GLYPH_X, GLYPH_Y, 230, 230)) foil_text(text_huge, GLYPH[letter], GLYPH_X + 115 - foil_letters_width(text_huge, GLYPH[letter], 2) / 2, GLYPH_Y + 115 - foil_letters_height(text_huge), 2, WALKED);
+    show(word_picture, 0, SHOWN_X, SHOWN_Y - (dance_step % 8 < 4 ? 8 : 0), 0);
+    words(text_word, WORD[letter], lies ? W / 2 : 431, lies ? 322 : 452, INK);
     /* To and fro, and Saba half a turn behind: they never do the same. */
     for (int who = 0; who < 2; who++) {
         int w, h, i = (dance_step + who * 7) % (DANCE_STEPS * 2 - 2);
         const int x = dance_x(who, &w, &h);
-        show(who ? saba_dance : moni_dance, i < DANCE_STEPS ? i : DANCE_STEPS * 2 - 2 - i, x, BY + SIDE_ - 24 - h, 0);
+        show(who ? saba_dance : moni_dance, i < DANCE_STEPS ? i : DANCE_STEPS * 2 - 2 - i, x, STAGE - h, 0);
     }
 }
 static void paint_road(void)
 {
-    plate(BX, BY, SIDE_, SIDE_, 36, PAPER);
-    if (seen(BX, BY, SIDE_, SIDE_)) {
-        if (scene == WALK) paint_letter(), show(moni, moni_frame, moni_x, moni_y, moni_flip);
-        else if (scene == PLAY) paint_play();
-        else paint_done();
-    }
-    if (seen(card.x - 5, card.y - 5, CARD + 10, CARD + 80)) {
-        plate(card.x, card.y, CARD, CARD, 36, WHITE);
+    if (scene == WALK) paint_letter(), show(moni, moni_frame, moni_x, moni_y, moni_flip);
+    else if (scene == PLAY) paint_play();
+    else paint_done();
+    if (scene != DONE && seen(card.x - 5, card.y - 5, CARD + 10, CARD_H + 16)) {
+        plate(card.x, card.y, CARD, CARD_H, 36, WHITE);
         /* What hides under the paint is not told beforehand. */
         const int hidden = scene == PLAY && kind == RUB && !won_at;
-        if (hidden || scene == DONE) foil_text(text_huge, GLYPH[letter], card.x + CARD / 2 - foil_letters_width(text_huge, GLYPH[letter], 2) / 2, card.y + CARD / 2 - foil_letters_height(text_huge), 2, WALKED);
-        else show(word_picture, 0, card.x + 10, card.y + 2, 0);
-        if (!hidden) words(text_word, WORD[letter], card.x + (lies ? 84 : CARD / 2), card.y + CARD + 14, INK);
+        if (hidden) foil_text(text_huge, GLYPH[letter], card.x + CARD / 2 - foil_letters_width(text_huge, GLYPH[letter], 2) / 2, card.y + CARD_H / 2 - foil_letters_height(text_huge), 2, WALKED);
+        else show(word_picture, 0, card.x + 12, card.y + 4, 0), words(text_word, WORD[letter], card.x + CARD / 2, card.y + 234, INK);
     }
     if (scene != DONE && !(scene == PLAY && kind == FEED)) show(saba, saba_frame, friend_.x, friend_.y, 0);
     press_here(0, home.x, home.y), press_here(1, voice.x, voice.y);
     if (scene == DONE) press_here(3, again.x, again.y), press_here(2, next.x, next.y - (dance_step % 6 < 3 ? 8 : 0));
-    number_of_fish();
+    tally(), number_of_fish();
     paint_burst();
 }
 
 static void enter(int to)
 {
-    scene = to, scene_at = ms, burst_at = cheer_at = 0;
+    scene = to, scene_at = ms, burst_at = cheer_at = 0, open_ground();
     touch_all();
 }
 static void go_village(int greet)
 {
-    foil_picture_close(word_picture), word_picture = 0;
+    foil_picture_close(word_picture), foil_picture_close(under_picture), word_picture = under_picture = 0;
     enter(VILLAGE);
     if (greet) say("hello", "choose"); else say("choose", 0);
 }
@@ -486,8 +501,8 @@ static void go_letter(int which)
 {
     letter = which, kept.last = which;
     foil_sound_stop(SOUND_VOICE);
-    foil_picture_close(word_picture), foil_picture_close(moni_dance), foil_picture_close(saba_dance);
-    word_picture = foil_picture_open(named('w', which, ""));
+    foil_picture_close(word_picture), foil_picture_close(under_picture), foil_picture_close(moni_dance), foil_picture_close(saba_dance);
+    word_picture = foil_picture_open(named('w', which, "")), under_picture = foil_picture_open(named('x', which, ""));
     /* Opened now, while nobody speaks: unpacking takes a moment. Two dances that were not together last time. */
     static char m[] = "md0", s[] = "sd0";
     m[2] = (char) ('0' + kept.fish % DANCES), s[2] = (char) ('0' + (kept.fish + kept.fish / DANCES) % DANCES);
@@ -563,15 +578,21 @@ static void walk(void)
 }
 
 /* ---- what the system calls */
-static void open_ground(void) { foil_picture_close(back), back = foil_picture_open(lies ? "lying" : "standing"); }
+static void open_ground(void)                                 /* every scene has a place of its own */
+{
+    static const char *const PLACE[][2] = {{"roadt", "roadw"}, {"meadowt", "meadoww"}, {"rivert", "riverw"}, {"staget", "stagew"}};
+    static const char *now;
+    const char *const name = PLACE[scene == VILLAGE || (scene == PLAY && kind == CATCH) ? 0 : scene == DONE ? 3 : scene == PLAY && kind == POP_UP ? 2 : 1][lies];
+    if (name != now) foil_picture_close(ground), ground = foil_picture_open(now = name);
+}
 FOIL_OUT(start)
 {
     foil_kept(&kept, sizeof kept);
     if (kept.magic != MAGIC) memset(&kept, 0, sizeof kept), kept.magic = MAGIC;
     if (kept.last < 0 || kept.last >= LETTERS) kept.last = 0;
     text_mid = foil_letters_open("mid"), text_word = foil_letters_open("word"), text_tile = foil_letters_open("tile"), text_huge = foil_letters_open("huge");
-    buttons = foil_picture_open("button"), moni = foil_picture_open("moni"), monibig = foil_picture_open("monibig"), saba = foil_picture_open("saba"), fish = foil_picture_open("fish");
-    arrange(), open_ground();
+    buttons = foil_picture_open("button"), moni = foil_picture_open("moni"), monibig = foil_picture_open("monibig"), saba = foil_picture_open("saba"), fish = foil_picture_open("fish"), big_fish = foil_picture_open("bigfish"), cloth = foil_picture_open("cloth");
+    arrange();
     ms = foil_ms();
     go_village(1);
 }
@@ -608,7 +629,7 @@ static void road_tick(void)
 {
     if (tapped && in(home.x, home.y, BUTTON, 100)) { walked_at = 0, PLAY(POP, 70), go_village(0); return; }
     if (tapped && in(voice.x, voice.y, BUTTON, 100)) say(named('n', letter, ""), named('w', letter, "v"));
-    else if (tapped && scene != DONE && in(card.x, card.y, CARD, CARD)) say(scene == PLAY && kind == RUB ? named('n', letter, "") : named('w', letter, "v"), 0);
+    else if (tapped && scene != DONE && in(card.x, card.y, CARD, CARD_H)) say(scene == PLAY && kind == RUB ? named('n', letter, "") : named('w', letter, "v"), 0);
     /* Cats at rest and the star change their picture together, three times a second, and not while a finger is
      * at work: a glass that is sent out for every little thing leaves no time for the rest. */
     if (ms / CALM != calm && !down && !cheer_at) {
@@ -616,7 +637,7 @@ static void road_tick(void)
         saba_frame = calm % 6;
         if (scene == PLAY && kind == FEED) touch(EATER_X, EATER_Y, SABA_W, SABA_H);
         else if (scene != DONE) touch(friend_.x, friend_.y, SABA_W, SABA_H);
-        if (scene == WALK && !walked_at) {
+        if (scene == WALK) {
             const int end = first[stroke + 1] - 1;
             touch((int) rx[end] - 26, (int) ry[end] - 26, 52, 52);
         }
@@ -656,17 +677,18 @@ static void road_tick(void)
         const int step = (ms - scene_at) / 100;
         if (step != dance_step) {
             if (step % 3 == 0) touch(next.x, next.y - 10, BUTTON, 112);
+            if (step % 4 == 0) touch(SHOWN_X, SHOWN_Y - 8, 226, 234);
             dance_step = step;
             /* While they dance she calls out now and then, and then lets it be. */
             if (step > 40 && step < 190 && step % 30 == 0 && !talking()) {
                 int w, h;
                 const int x = dance_x(1, &w, &h);
-                say(joke(), 0), burst(x + w / 2, BY + SIDE_ - 24 - h + 60);
+                say(joke(), 0), burst(x + w / 2, STAGE - h + 60);
             }
             for (int who = 0; who < 2; who++) {
                 int w, h;
                 const int x = dance_x(who, &w, &h);
-                touch(x, BY + SIDE_ - 24 - h, w, h);
+                touch(x, STAGE - h, w, h);
             }
         }
     }
@@ -678,8 +700,10 @@ FOIL_OUT(update)
 }
 static void paint(void)
 {
-    /* On the paper nothing of the meadow is seen. */
-    if (scene == VILLAGE || hole_x < board.x + 12 || hole_y < board.y + 12 || hole_x + hole_w > board.x + board.side - 12 || hole_y + hole_h > board.y + board.side - 12) foil_picture(back, 0, 0, 0, 1, 0, -1);
+    foil_picture(ground, 0, 0, 0, 1, 0, -1);
     if (scene == VILLAGE) paint_village(); else paint_road();
 }
 FOIL_OUT(draw) { paint_parts(paint); }
+#ifdef PILOT
+#include "make/pilot.h"
+#endif

@@ -145,7 +145,7 @@ static int draw_card(struct deck *d)
     return c;
 }
 static int burst_at, burst_x, burst_y;                        /* stars that fly out from there */
-static void burst(int x, int y) { if (burst_at) touch(burst_x - 180, burst_y - 180, 360, 360); burst_at = ms, burst_x = x, burst_y = y; }
+static void burst(int x, int y) { if (burst_at) touch(burst_x - 180, burst_y - 180, 360, 360); burst_at = ms, burst_x = x, burst_y = y, touch(x - 180, y - 180, 360, 360); }
 static void burst_tick(void)
 {
     static int step;

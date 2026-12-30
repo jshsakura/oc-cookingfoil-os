@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
-"""Makes every picture of apps/monipath:  art.py <folder of the 3D cat pages> <chromium headless shell>
+"""Makes the cats and the buttons of apps/monipath:  art.py <folder of the 3D cat pages> <chromium headless shell>
 
   uv run --with playwright --with pillow apps/monipath/make/art.py ...
 
-Moni and Saba are taken from their own 3D models; the pages are only read. The words are Noto Color Emoji
-(SIL Open Font License) with the outline of the cats. The meadow and the buttons are drawn here.
+Moni and Saba are taken from their own 3D models; the pages are only read. The buttons are drawn here. What the
+picture model has painted is cut out by counter.py.
 """
-import base64, functools, http.server, io, math, random, sys, threading
+import base64, functools, http.server, io, math, sys, threading
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageFilter, ImageStat
+from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import sync_playwright
 
 OUT = Path(__file__).resolve().parents[1] / "art"
 INK = "#1c1a1c"
-WORDS = "🎒🦋🐿️📻🧢🍌🦁🥛🚗🧀🐘🐰🍇🦛🍦⚾🍢🦊🦆🪀☂️🦄🎵🦷"
 
 CATS = '''<!doctype html><script type="importmap">{"imports":{"three":"./vendor/three-0.187.0/build/three.module.js",
 "three/addons/":"./vendor/three-0.187.0/examples/jsm/"}}</script><script type="module">
@@ -126,38 +125,6 @@ def cats(browser, pages, only):
         print(f'"{name}": {{"file": "art/{name}.png", "cell": [{w}, {h}]}}')
 
 
-def flower(x, y, c, s=1.0):
-    dots = "".join(f'<circle cx="{x + 7 * s * math.cos(a):.1f}" cy="{y + 7 * s * math.sin(a):.1f}" r="{5.4 * s:.1f}" fill="{c}"/>' for a in [i * 1.2566 for i in range(5)])
-    return f'<path d="M{x} {y}v{24 * s}" stroke="#4f9a48" stroke-width="4"/>{dots}<circle cx="{x}" cy="{y}" r="{4.6 * s}" fill="#ffd23e"/>'
-
-
-def tree(x, y, s):
-    return (f'<g transform="translate({x} {y}) scale({s})" stroke="{INK}" stroke-width="6" stroke-linejoin="round">'
-            '<path d="M-13 0L-9 -70H9L13 0Z" fill="#a8703f"/>'
-            '<path d="M0 -190C40 -196 62 -166 56 -140C84 -122 76 -76 40 -70C22 -52 -22 -52 -40 -70C-76 -76 -84 -122 -56 -140C-62 -166 -40 -196 0 -190Z" fill="#69b95a"/></g>'
-            f'<g transform="translate({x} {y}) scale({s})"><path d="M-34 -152C-28 -170 -12 -176 2 -174" stroke="#9bd980" stroke-width="10" fill="none" stroke-linecap="round"/></g>')
-
-
-def cloud(x, y, s):
-    return f'<path transform="translate({x} {y}) scale({s})" d="M-70 20C-100 20 -100 -16 -68 -18C-64 -50 -14 -58 0 -30C22 -48 60 -34 56 -8C90 -8 90 20 62 20Z" fill="#fff"/>'
-
-
-def meadow(w, h):
-    random.seed(7)
-    far, close = h * 0.52, h * 0.70
-    s = f'<rect width="{w}" height="{h}" fill="#bfe8f7"/><rect y="{h * .30}" width="{w}" height="{h}" fill="#d3f0f8"/>'
-    s += cloud(w * .30, h * .13, 1) + cloud(w * .86, h * .10, 1.15) + cloud(w * .60, h * .24, .7)
-    s += f'<path d="M0 {far}C{w * .2} {far - 90} {w * .36} {far - 60} {w * .52} {far}C{w * .7} {far - 80} {w * .9} {far - 70} {w} {far - 10}V{h}H0Z" fill="#aede8c"/>'
-    s += tree(w * .06, far + 26, .8) + tree(w * .95, far + 30, .95) + tree(w * .62, far + 12, .55)
-    s += f'<path d="M0 {close}C{w * .3} {close - 50} {w * .7} {close + 30} {w} {close - 26}V{h}H0Z" fill="#8fd071"/>'
-    for _ in range(int(w * h / 17000)):
-        x, y = random.randint(10, w - 10), random.randint(int(close + 30), h - 16)
-        s += f'<path d="M{x} {y}l-6 -13M{x} {y}l0 -17M{x} {y}l6 -13" stroke="#6db653" stroke-width="4" stroke-linecap="round"/>'
-    for c in ("#ff8fb4", "#ffffff", "#ff9d5c", "#ffffff", "#ff8fb4", "#c49bff", "#ff9d5c", "#ffffff"):
-        s += flower(random.randint(20, w - 20), random.randint(int(close + 40), h - 40), c, 1.2)
-    return f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" style="display:block">{s}</svg>'
-
-
 def button(shape, fill):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="96" height="100"><circle cx="48" cy="54" r="42" fill="{INK}"/>'
             f'<circle cx="48" cy="48" r="42" fill="{fill}" stroke="{INK}" stroke-width="6"/>'
@@ -178,47 +145,12 @@ def shot(page, html, w, h):
     return Image.open(io.BytesIO(page.screenshot(omit_background=True))).convert("RGBA")
 
 
-def outlined(im, thick):
-    """The dark line that the cats have, round any picture."""
-    alpha = im.getchannel("A").point(lambda v: 255 if v > 90 else 0)
-    for _ in range(thick):
-        alpha = alpha.filter(ImageFilter.MaxFilter(3)) if _ % 2 else alpha.filter(ImageFilter.GaussianBlur(1.2)).point(lambda v: 255 if v > 24 else 0)
-    line = Image.new("RGBA", im.size, INK)
-    line.putalpha(alpha.filter(ImageFilter.GaussianBlur(0.8)))
-    return Image.alpha_composite(line, im)
-
-
-def emoji(page, c, size, box, thick):
-    im = shot(page, f'<div style="width:{box * 2}px;height:{box * 2}px;display:grid;place-items:center;font:{size}px/1 Noto Color Emoji">{c}</div>', box * 2, box * 2)
-    im = im.crop(im.getbbox())
-    im.thumbnail((box - thick * 2 - 4,) * 2, Image.LANCZOS)
-    out = Image.new("RGBA", (box, box))
-    out.paste(im, ((box - im.width) // 2, (box - im.height) // 2))
-    return outlined(out, thick)
-
-
-def words():
-    out, i = [], 0
-    while i < len(WORDS):
-        n = 2 if WORDS[i + 1:i + 2] == "\ufe0f" else 1
-        out.append(WORDS[i:i + n])
-        i += n
-    return out
-
-
 def drawn(browser):
     page = browser.new_page()
-    for name, w, h in (("lying", 1024, 600), ("standing", 600, 1024)):
-        shot(page, meadow(w, h), w, h).save(OUT / f"{name}.png")
     sheet = Image.new("RGBA", (96 * len(BUTTONS), 100))
     for i, b in enumerate(BUTTONS):
         sheet.paste(shot(page, b, 96, 100), (96 * i, 0))
     sheet.save(OUT / "button.png")
-    list_ = words()
-    assert len(list_) == 24, len(list_)
-    for i, c in enumerate(list_):
-        emoji(page, c, 260, 230, 5).save(OUT / f"w{i}.png")
-    emoji(page, "🐟", 60, 48, 3).save(OUT / "fish.png")
 
 
 def main():

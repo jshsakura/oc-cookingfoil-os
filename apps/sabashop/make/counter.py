@@ -6,42 +6,17 @@
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
-from scipy import ndimage
+
+from cut import INK, cloth, cut, few, fit, plain
+from cut import things as parts
 
 SRC, OUT = Path(sys.argv[1]), Path(__file__).resolve().parents[1] / "art"
-INK = (28, 26, 28)
 GUESTS = ["bunny", "bear", "fox", "penguin", "dino", "unicorn"]
 W, H, SCALE = 300, 400, .56
 BIG = 2  # everything is turned and squeezed at twice the size
-
-
-def cut(im, far=95):
-    """Without its plain ground; the rim that is mixed with the ground becomes ink, as the outline is."""
-    a = np.asarray(im.convert("RGB")).astype(int)
-    ground = np.median(np.concatenate([a[:8].reshape(-1, 3), a[-8:].reshape(-1, 3)]), axis=0)
-    off = np.abs(a - ground).sum(axis=2) > far
-    parts, n = ndimage.label(off)
-    size = ndimage.sum(off, parts, range(1, n + 1))
-    keep = np.isin(parts, [i + 1 for i, s in enumerate(size) if s > 400])
-    # Mixed with the ground: near it, and of its hue rather than dark or light.
-    rim = keep & ndimage.binary_dilation(~keep, iterations=4)
-    lean = (a - a.mean(axis=2, keepdims=True)) @ (ground - ground.mean()) / (np.linalg.norm(ground - ground.mean()) + 1)
-    b = a.copy()
-    b[rim & (lean > 12)] = INK
-    return Image.fromarray(np.dstack([b, keep * 255]).astype("uint8"), "RGBA")
-
-
-def few(im, n):
-    """At most n colours, chosen by a better hand than the packer's, and a rim of ink in five steps."""
-    a = im.getchannel("A").point(lambda v: min(255, round(v / 51) * 51))
-    q = im.convert("RGB").quantize(n, method=Image.Quantize.MEDIANCUT, kmeans=2, dither=Image.Dither.NONE).convert("RGB")
-    ink = Image.new("RGB", im.size, INK)
-    q = Image.composite(q, ink, a.point(lambda v: 255 if v == 255 else 0))
-    q.putalpha(a)
-    clear = Image.new("RGBA", im.size, (0, 0, 0, 0))
-    return Image.composite(q, clear, a.point(lambda v: 255 if v else 0))
 
 
 def guest(name):
@@ -78,27 +53,8 @@ def wood(w, h):
     return im.resize((w, h), Image.LANCZOS)
 
 
-def cloth(w, h, k=3):
-    """Where the snacks lie."""
-    im = Image.new("RGBA", (w * k, (h + 6) * k))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle((0, 6 * k, w * k - 1, (h + 6) * k - 1), 22 * k, fill="#d99c58")
-    d.rounded_rectangle((0, 0, w * k - 1, h * k - 1), 22 * k, fill=INK)
-    m, checks, s = Image.new("L", im.size), Image.new("RGBA", im.size, "#fff6e6"), 24 * k
-    ImageDraw.Draw(m).rounded_rectangle((4 * k, 4 * k, (w - 4) * k, (h - 4) * k), 18 * k, fill=255)
-    c = ImageDraw.Draw(checks)
-    for i in range(im.width // s + 1):
-        for j in range(im.height // s + 1):
-            if i % 2 or j % 2:
-                c.rectangle((i * s, j * s, i * s + s - 1, j * s + s - 1), fill="#ffb3c8" if i % 2 and j % 2 else "#ffdbe4")
-    im.paste(checks, (0, 0), m)
-    return im.resize((w, h + 6), Image.LANCZOS)
-
-
-def plain(im):
-    """The small stains of the model go, the lines stay."""
-    im = im.filter(ImageFilter.MedianFilter(3))
-    return im.quantize(200, method=Image.Quantize.MEDIANCUT, kmeans=2, dither=Image.Dither.NONE).convert("RGB")
+def things(file, count):
+    return parts(Image.open(SRC / file), count)
 
 
 def grounds():
@@ -119,31 +75,12 @@ def grounds():
         plain(Image.open(SRC / f"{name}-tall.png").convert("RGB").crop((4, 0, 604, 1024))).save(OUT / f"{name}t.png")
 
 
-def things(file, count):
-    """The separate things on a sheet, from left to right, row by row."""
-    im = cut(Image.open(SRC / file))
-    solid = ndimage.binary_dilation(np.asarray(im)[..., 3] > 0, iterations=6)
-    parts, n = ndimage.label(solid)
-    boxes = sorted(ndimage.find_objects(parts), key=lambda b: -(b[0].stop - b[0].start) * (b[1].stop - b[1].start))[:count]
-    boxes.sort(key=lambda b: (round((b[0].start + b[0].stop) / 2 / im.height * 2 - .5), b[1].start))
-    return [im.crop((b[1].start + 5, b[0].start + 5, b[1].stop - 5, b[0].stop - 5)) for b in boxes]
-
-
 def dish(w=372, h=172, k=4):
     im = Image.new("RGBA", (w * k, h * k))
     d = ImageDraw.Draw(im)
     for x0, y0, x1, y1, c in ((0, 14, 0, 0, INK), (5, 19, 5, 5, "#e58aa6"), (0, 0, 0, 14, INK), (5, 5, 5, 19, "#ff9dba"), (18, 13, 18, 28, "#fffdf8"), (54, 30, 54, 44, "#e9dfe2"), (58, 36, 58, 45, "#f8f2f0")):
         d.ellipse((x0 * k, y0 * k, (w - x1) * k - 1, (h - y1) * k - 1), fill=c)
     return few(im.resize((w, h), Image.LANCZOS), 40)
-
-
-def fit(im, w, h, n=None):
-    im = im.copy()
-    k = min(w / im.width, h / im.height)
-    im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
-    cell = Image.new("RGBA", (w, h))
-    cell.paste(im, ((w - im.width) // 2, h - im.height if n else (h - im.height) // 2))
-    return cell
 
 
 if not sys.argv[2:] or "grounds" in sys.argv:

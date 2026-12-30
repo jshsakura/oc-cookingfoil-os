@@ -1,7 +1,7 @@
 {
  "api": 2,
  "id": "monipath",
- "version": "0.4.1",
+ "version": "0.5.0",
  "name": {
   "ko": "모니의 글자 길",
   "en": "Moni's Letter Road"
@@ -47,14 +47,6 @@
   }
  },
  "pictures": {
-  "lying": {
-   "file": "art/lying.png",
-   "colors": 63
-  },
-  "standing": {
-   "file": "art/standing.png",
-   "colors": 63
-  },
   "moni": {
    "file": "art/moni.png",
    "cell": [
@@ -213,6 +205,116 @@
     168,
     190
    ]
+  },
+  "meadoww": {
+   "file": "art/meadoww.png",
+   "colors": 255
+  },
+  "meadowt": {
+   "file": "art/meadowt.png",
+   "colors": 255
+  },
+  "riverw": {
+   "file": "art/riverw.png",
+   "colors": 255
+  },
+  "rivert": {
+   "file": "art/rivert.png",
+   "colors": 255
+  },
+  "roadw": {
+   "file": "art/roadw.png",
+   "colors": 255
+  },
+  "roadt": {
+   "file": "art/roadt.png",
+   "colors": 255
+  },
+  "stagew": {
+   "file": "art/stagew.png",
+   "colors": 255
+  },
+  "staget": {
+   "file": "art/staget.png",
+   "colors": 255
+  },
+  "bigfish": {
+   "file": "art/bigfish.png"
+  },
+  "cloth": {
+   "file": "../sabashop/art/clothw.png"
+  },
+  "x0": {
+   "file": "art/x0.png"
+  },
+  "x1": {
+   "file": "art/x1.png"
+  },
+  "x2": {
+   "file": "art/x2.png"
+  },
+  "x3": {
+   "file": "art/x3.png"
+  },
+  "x4": {
+   "file": "art/x4.png"
+  },
+  "x5": {
+   "file": "art/x5.png"
+  },
+  "x6": {
+   "file": "art/x6.png"
+  },
+  "x7": {
+   "file": "art/x7.png"
+  },
+  "x8": {
+   "file": "art/x8.png"
+  },
+  "x9": {
+   "file": "art/x9.png"
+  },
+  "x10": {
+   "file": "art/x10.png"
+  },
+  "x11": {
+   "file": "art/x11.png"
+  },
+  "x12": {
+   "file": "art/x12.png"
+  },
+  "x13": {
+   "file": "art/x13.png"
+  },
+  "x14": {
+   "file": "art/x14.png"
+  },
+  "x15": {
+   "file": "art/x15.png"
+  },
+  "x16": {
+   "file": "art/x16.png"
+  },
+  "x17": {
+   "file": "art/x17.png"
+  },
+  "x18": {
+   "file": "art/x18.png"
+  },
+  "x19": {
+   "file": "art/x19.png"
+  },
+  "x20": {
+   "file": "art/x20.png"
+  },
+  "x21": {
+   "file": "art/x21.png"
+  },
+  "x22": {
+   "file": "art/x22.png"
+  },
+  "x23": {
+   "file": "art/x23.png"
   }
  },
  "pieces": {
