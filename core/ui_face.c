@@ -12,6 +12,7 @@
 #include "cat_picture.h"
 #include "hub.h"
 #include "hub_blue.h"
+#include "radio.h"
 #include "ui_face_art.h"
 #include "ui_kit.h"
 #include "weather.h"
@@ -40,6 +41,9 @@ static struct {
     lv_obj_t *bead[4], *bit[14];
     int far, beads, bits, fall;
     uint32_t began;
+    /* The radio's key, and what it was drawn from. */
+    lv_obj_t *radio;
+    foil_radio_now_t heard;
 } f;
 
 const char *ui_face_name(int which) { return which >= 0 && which < FOIL_LOCKS ? NAMES[which] : "No clock"; }
@@ -571,6 +575,57 @@ static void date_words(const struct tm *tm, char *out, size_t size)
     else snprintf(out, size, "%d월 %d일 %s요일", tm->tm_mon + 1, tm->tm_mday, ui_word(DAYS[tm->tm_wday]));
 }
 
+/* The faces with nothing at their foot. The others carry the date or the battery there. */
+static bool foot_is_free(int kind)
+{
+    switch (kind) {
+    case F_DIGITS: return !ui_waiting_game();
+    case F_OWN: case F_ART + ART_CORE: case F_ART + ART_CELLS: case F_ART + ART_SONAR: case F_ART + ART_GLOW: case F_ART + ART_STONE:
+    case F_ART + ART_RECORD: case F_ART + ART_SKY: return true;
+    }
+    return false;
+}
+
+/* The station that was heard last, a press away: a key while it is silent, and where there is room its name beside it
+ * while it plays. */
+static void radio_key(void)
+{
+    if (f.radio) lv_obj_delete(f.radio);
+    f.radio = NULL;
+    foil_radio_now(&f.heard);
+    const foil_station_t *s = foil_station(f.heard.at);
+    if (!s || !foil_radio_known()) return;
+    const bool on = f.heard.playing, roomy = foot_is_free(f.kind);
+    f.radio = ui_box(f.all, 0, 0, 48, 48, on ? BUTTER : KEY, R_PILL);
+    ui_press(f.radio, on ? BUTTER_DOWN : KEY_DOWN, ACT(A_LISTEN, 0));
+    lv_obj_set_ext_click_area(f.radio, P(10));
+    if (!on) lv_obj_align(ui_icon(f.radio, &foil_icon_play, f.heard.failed ? ALERT : PALE), LV_ALIGN_CENTER, P(2), 0);
+    else if (!roomy) lv_obj_center(ui_box(f.radio, 0, 0, 16, 16, INK, 3));
+    else {
+        lv_obj_t *row = ui_group(f.radio, 10);
+        ui_box(row, 0, 0, 16, 16, INK, 3);
+        lv_obj_t *name = ui_text(row, ui_word(f.heard.waiting ? "Connecting" : s->name), &foil_text_20, INK);
+        lv_obj_set_style_max_width(name, P(150), 0);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(name, lv_font_get_line_height(&foil_text_20));
+        lv_obj_update_layout(row);
+        lv_obj_set_width(f.radio, lv_obj_get_width(row) + P(36));
+        lv_obj_center(row);
+    }
+    if (roomy || f.kind == F_AIR) at(f.radio, 0, 174);
+    else if (f.kind == F_TOWER) at(f.radio, 160, 128);
+    else if (f.kind == F_ORBIT) at(f.radio, 138, 92);
+    else at(f.radio, 140, 140);
+}
+
+static void radio_tick(void)
+{
+    if (!f.all || f.resting) return;
+    foil_radio_now_t n;
+    foil_radio_now(&n);
+    if (n.at != f.heard.at || n.playing != f.heard.playing || n.waiting != f.heard.waiting || n.failed != f.heard.failed) radio_key();
+}
+
 void ui_face_tick(void)
 {
 #ifdef FOIL_TABLET
@@ -581,6 +636,7 @@ void ui_face_tick(void)
         f.sky = foil_weather_seen();
         return ui_again();
     }
+    if (f.radio) radio_tick();
     const struct tm tm = ui_time();
     if (tm.tm_min == f.shown) return;
     f.shown = tm.tm_min;
@@ -728,6 +784,9 @@ void ui_face_screen(bool resting, bool choosing, void *action)
     else lv_obj_add_event_cb(ui.root, ui_on_action, LV_EVENT_CLICKED, action);
     live();
     if (choosing) chooser(f.kind);
-    else handle();
+    else {
+        handle();
+        if (!resting) radio_key();
+    }
     ui_face_tick();
 }

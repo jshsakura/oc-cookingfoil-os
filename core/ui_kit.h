@@ -75,6 +75,7 @@ enum {
     A_OWN, /* the picture of the own lock screen: 0 the next one, 1 the page that takes them from a phone, 2 it goes */
     A_NEWS, A_STAY,
     A_HOUSE, /* Home Assistant is connected, or let go */
+    A_LISTEN, /* the radio is played or stopped from the lock screen */
     A_UPGRADE, /* an app of the library to the newest there is, or UI_ALL_APPS */
 };
 enum { UI_ALL_APPS = 9999 };

@@ -31,6 +31,9 @@ typedef struct {
 } foil_radio_now_t;
 void foil_radio_now(foil_radio_now_t *out);
 
+/* Somebody has tuned it before: only then is it offered away from its own page. */
+bool foil_radio_known(void);
+
 /* Tunes to it and plays. Whatever else was heard is silent from then on. */
 void foil_radio_play(int index);
 /* One that is not in the list: it takes the place behind the last, instead of the one that was there, until the device

@@ -73,6 +73,7 @@ int main(int count, char **args)
     if (count < 2) return 2;
     home = args[1];
     assert(foil_station_count() == 17 && !foil_station(17) && !foil_station(-1));
+    assert(!foil_radio_known()); /* nobody has tuned it yet */
     for (int i = 0; i < COUNT; i++) {
         assert(called(KNOWN[i].is.key) == i && foil_guard_url(KNOWN[i].url));
         assert(!KNOWN[i].is.mhz || (KNOWN[i].is.mhz >= FOIL_DIAL_FROM && KNOWN[i].is.mhz <= FOIL_DIAL_TO));
@@ -91,6 +92,7 @@ int main(int count, char **args)
     /* KBS says it in JSON, with its signs escaped. */
     answer = "{\"channel_item\":[{\"service_url\" : \"https:\\/\\/a.example\\/x.m3u8?a=1\\u0026b=2\"},{\"service_url\":\"https://b.example\"}]}";
     foil_radio_play(3);
+    assert(foil_radio_known());
     UNTIL(now().playing && !now().waiting && now().level > 30);
     assert(strstr(asked, "/24") && !strcmp(streamed, "https://a.example/x.m3u8?a=1&b=2") && speaker && music_quiet);
 

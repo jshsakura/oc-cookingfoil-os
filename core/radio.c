@@ -67,7 +67,7 @@ enum {
 static struct {
     pthread_mutex_t lock;
     pthread_cond_t moved;
-    bool up, loaded;
+    bool up, loaded, known;
     int at;
     uint32_t stars;
     bool want, heard, failed;
@@ -378,6 +378,7 @@ static void load(void)
     lines[size] = 0;
     foil_big_free(text);
     if (strncmp(lines, HEAD, sizeof HEAD - 1)) return;
+    r.known = true;
     char *more = NULL;
     for (char *line = strtok_r(lines + sizeof HEAD - 1, "\n", &more); line; line = strtok_r(NULL, "\n", &more)) {
         char *key = strchr(line, ' ');
@@ -396,6 +397,7 @@ static void save(void)
     hold();
     const int at = r.at;
     const uint32_t stars = r.stars;
+    r.known = true;
     let();
     int n = snprintf(text, sizeof text, "%sat %s\n", HEAD, KNOWN[at < COUNT ? at : 0].is.key);
     for (int i = 0; i < COUNT; i++) if (stars >> i & 1) n += snprintf(text + n, sizeof text - (size_t) n, "star %s\n", KNOWN[i].is.key);
@@ -411,6 +413,15 @@ void foil_radio_now(foil_radio_now_t *out)
     load();
     *out = (foil_radio_now_t) {.at = r.at, .playing = r.want, .waiting = r.want && !r.heard, .failed = r.failed, .level = r.level, .stars = r.stars};
     let();
+}
+
+bool foil_radio_known(void)
+{
+    hold();
+    load();
+    const bool known = r.known;
+    let();
+    return known;
 }
 
 void foil_radio_quiet(void)
@@ -445,6 +456,7 @@ void foil_radio_play(int index)
     r.off = 0;
     r.epoch++;
     r.since = port_us();
+    r.known = true;
     pthread_cond_broadcast(&r.moved);
     let();
     if (other) save();
