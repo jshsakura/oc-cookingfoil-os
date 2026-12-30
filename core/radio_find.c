@@ -196,9 +196,9 @@ void foil_find_group(foil_found_t *all, int count)
 
 /* ------------------------------------------------------------------ asking */
 
-static struct {
-    pthread_mutex_t lock;
-    pthread_cond_t moved;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t moved = PTHREAD_COND_INITIALIZER;
+static FOIL_FAR struct {
     bool up, loaded;
     int epoch, answered; /* the wish that is the newest, and the one that has its answer */
     char ask[2][ASK];
@@ -213,10 +213,10 @@ static struct {
     bool top;      /* what is asked is the first kind, which is kept in a file */
     long top_day;  /* the day it was last answered, 0 for not since the device started */
     int blocked; /* one after the other */
-} f = {.lock = PTHREAD_MUTEX_INITIALIZER, .moved = PTHREAD_COND_INITIALIZER};
+} f;
 
-static void hold(void) { pthread_mutex_lock(&f.lock); }
-static void let(void) { pthread_mutex_unlock(&f.lock); }
+static void hold(void) { pthread_mutex_lock(&lock); }
+static void let(void) { pthread_mutex_unlock(&lock); }
 
 /* What is kept, a file for each: those with a star, those that were listened to, and the first kind as it was last. */
 #define STARS_FILE "radio_found"
@@ -262,10 +262,10 @@ static bool ask(job_t *j, const char *what)
 static void *work(void *unused)
 {
     (void) unused;
-    static job_t j;
+    static FOIL_FAR job_t j;
     for (;;) {
         hold();
-        while (f.answered == f.epoch) pthread_cond_wait(&f.moved, &f.lock);
+        while (f.answered == f.epoch) pthread_cond_wait(&moved, &lock);
         j.epoch = f.epoch;
         char asks[2][ASK];
         const int count = f.asks;
@@ -310,7 +310,7 @@ static void begin(bool top)
     const bool asks = f.up && !(f.count && f.top_day == today());
     f.state = f.count ? FOIL_FIND_DONE : asks ? FOIL_FIND_ASKING : FOIL_FIND_FAILED;
     if (!asks) f.answered = f.epoch;
-    pthread_cond_broadcast(&f.moved);
+    pthread_cond_broadcast(&moved);
 }
 
 void foil_radio_find_pick(int pick)

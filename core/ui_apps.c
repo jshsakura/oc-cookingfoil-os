@@ -35,7 +35,7 @@ static const struct {
     {.way = {&ui_app_ftp}},
     {.way = {&ui_app_term}},
     {.way = {&ui_app_utils}},
-    {"Music", &foil_icon_music, {&ui_app_music, &ui_app_radio}},
+    {"Music and radio", &foil_icon_music, {&ui_app_music, &ui_app_radio}},
     {.way = {&ui_app_house}},
 #ifdef FOIL_TABLET
     {.way = {&ui_app_news}},
@@ -187,7 +187,7 @@ static const char *const ABOUT[PLACES] = {
     "Transfer files over\nWi-Fi FTP",
     "Sign in to\nanother computer",
     "Dice and flashlight",
-    "Plays the songs\non the device",
+    "Your songs, and\nradio stations",
     "Lights and climate\nof your home",
 #ifdef FOIL_TABLET
     "Reads what is new\nin your RSS feeds",

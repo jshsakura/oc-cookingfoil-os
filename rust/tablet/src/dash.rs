@@ -264,9 +264,10 @@ pub struct Dash {
 const NOTHING: Item = item(Resume, 0, 0, 0, 0);
 
 /// What stands there before anybody arranged it.
-static START: [Item; 9] = [
-    item(Clock, 0, 0, 4, 2), item(Music, 0, 2, 2, 3), item(Bright, 2, 2, 1, 3), item(Sound, 3, 2, 1, 3), item(Todo, 0, 5, 4, 2),
-    item(Resume, 0, 7, 2, 3), item(Fresh, 2, 7, 2, 3), item(Status, 0, 10, 4, 1), item(Weather, 0, 11, 4, 3),
+static START: [Item; 10] = [
+    item(Clock, 0, 0, 4, 2), item(Music, 0, 2, 2, 3), item(Radio, 2, 2, 2, 3), item(Todo, 0, 5, 4, 2),
+    item(Resume, 0, 7, 2, 3), item(Fresh, 2, 7, 2, 3), item(Status, 0, 10, 4, 1), item(Weather, 0, 11, 2, 3),
+    item(Bright, 2, 11, 1, 3), item(Sound, 3, 11, 1, 3),
 ];
 
 impl Dash {
