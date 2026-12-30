@@ -241,7 +241,11 @@ static void find_home(char *buf, char *out, size_t size)
         for (int turns = 0; open && !out[0] && turns < AT_ONCE; turns++) {
             FD_ZERO(&set);
             most = -1;
-            for (int i = 0; i < AT_ONCE; i++) if (door[i] >= 0) FD_SET(door[i], &set), most = door[i] > most ? door[i] : most;
+            for (int i = 0; i < AT_ONCE; i++) {
+                if (door[i] < 0) continue;
+                FD_SET(door[i], &set);
+                if (door[i] > most) most = door[i];
+            }
             bad = set;
             if (select(most + 1, NULL, &set, &bad, &wait) <= 0) break;
             for (int i = 0; i < AT_ONCE && !out[0]; i++) {
