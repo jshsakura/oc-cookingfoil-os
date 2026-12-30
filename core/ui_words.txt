@@ -554,6 +554,8 @@
 "Look for SD card" "SD카드 찾기"
 "Games go to" "게임 저장 위치"
 "Save it where?" "어디에 저장할까요?"
+"Kept on" "저장된 곳"
+"Size" "크기"
 "New apps go to" "새 앱 저장 위치"
 "Move to SD card" "SD카드로 이동"
 "Move to built-in" "내장으로 이동"
