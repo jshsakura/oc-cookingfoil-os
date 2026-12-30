@@ -39,12 +39,21 @@ static const char *full(const char *name)
     strncpy(s, GAME[now].before, sizeof s - 1), strncat(s, name, sizeof s - 1 - strlen(s));
     return s;
 }
+static void close_stage(void);
+static int stage;
+static int open_or_make_room(const char *name)                /* the stage behind the game makes way when there is no room */
+{
+    const int got = foil_picture_open(name);
+    if (got || !stage) return got;
+    close_stage();
+    return foil_picture_open(name);
+}
 int part_picture_open(const char *name)
 {
     struct sheet *const s = sheet[now];
     for (int i = 0; i < LEN(sheet[0]); i++) if (!s[i].name[0]) {
         strcpy(s[i].name, full(name)), s[i].is = 0;
-        if (!gathers && !(s[i].is = foil_picture_open(s[i].name))) { s[i].name[0] = 0; return 0; }
+        if (!gathers && !(s[i].is = open_or_make_room(s[i].name))) { s[i].name[0] = 0; return 0; }
         return i + 1;
     }
     return 0;
@@ -53,7 +62,7 @@ static int is(int picture)
 {
     if (picture < 1 || picture > LEN(sheet[0]) || !sheet[now][picture - 1].name[0]) return 0;
     struct sheet *const s = &sheet[now][picture - 1];
-    if (!s->is && !(s->is = foil_picture_open(s->name))) s->is = -1;
+    if (!s->is && !(s->is = open_or_make_room(s->name))) s->is = -1;
     return s->is > 0 ? s->is : 0;
 }
 void part_picture_close(int picture)
@@ -90,32 +99,41 @@ int part_kept(void *to, uint32_t max)
     return (int) n;
 }
 void part_close(void) { closing = 1; }
-int part_tired(void) { return foil_ms() - clock_[now].been > 45000; }
+int part_tired(void) { return foil_ms() - clock_[now].been > 60000; }
 
 /* ---- the stage, where a game is chosen */
-static int stage, moni_dance, saba_dance, card[GAMES], text_mid, text_word, dance, dance_step, played;
+static int moni_dance, saba_dance, card[GAMES], text_mid, text_word, dance, dance_step, played;
 static int CARD_W, CARD_H;
-static int card_x(int i) { return lies ? 72 + i * 304 : 48; }
-static int card_y(int i) { return lies ? 28 : 40 + i * 240; }
+static int card_x(int i) { return lies ? 84 + i * 292 : 48; }
+static int card_y(int i) { return lies ? 28 : 88 + i * 228; }          /* below the key of the system in the corner */
 static void arrange(void)
 {
     foil_slot_info(&glass, sizeof glass);
     W = glass.width, H = glass.height, lies = W > H;
     CARD_W = lies ? 272 : 504, CARD_H = lies ? 318 : 208;
 }
-static void open_stage(void)
+static void shut(int *picture) { if (*picture) foil_picture_close(*picture), *picture = 0; }
+static void new_dances(void)
 {
     char m[] = "md0", s[] = "sd0";
     m[2] = (char) ('0' + dance % 4), s[2] = (char) ('0' + (dance + 1 + dance / 4) % 4), dance++;
-    stage = foil_picture_open(lies ? "stagew" : "staget"), moni_dance = foil_picture_open(m), saba_dance = foil_picture_open(s);
-    for (int i = 0; i < GAMES; i++) if (!card[i]) card[i] = foil_picture_open(named('g', i, lies ? "" : "s"));
-    touch_all();
+    shut(&moni_dance), shut(&saba_dance);
+    moni_dance = foil_picture_open(m), saba_dance = foil_picture_open(s);
 }
-static void shut(int *picture) { if (*picture) foil_picture_close(*picture), *picture = 0; }
-static void close_stage(int but)                              /* but the card of the game that comes */
+/* The stage stays open behind a game, so that the way back is short: what is there already is not opened again. */
+static int stage_lies = -1;
+static void close_stage(void)
 {
     shut(&stage), shut(&moni_dance), shut(&saba_dance);
-    for (int i = 0; i < GAMES; i++) if (i != but) shut(&card[i]);
+    for (int i = 0; i < GAMES; i++) shut(&card[i]);
+}
+static void open_stage(void)
+{
+    if (stage_lies != lies) close_stage(), stage_lies = lies;
+    if (!stage) stage = foil_picture_open(lies ? "stagew" : "staget");
+    if (!moni_dance || !saba_dance) new_dances();
+    for (int i = 0; i < GAMES; i++) if (!card[i]) card[i] = foil_picture_open(named('g', i, lies ? "" : "s"));
+    touch_all();
 }
 static int dancer_x(int cat, int *w, int *h)
 {
@@ -142,7 +160,7 @@ static void paint_stage(void)
 }
 
 /* ---- from one to the other */
-static int curtain, dots;                                     /* the curtain is on the glass, so that a picture may take its time */
+static int curtain, dots, danced;                                   /* the curtain is on the glass, so that a picture may take its time */
 static void paint_curtain(void)
 {
     foil_box(0, 0, W, H, 0, GAME[now].color, 255);
@@ -153,8 +171,7 @@ static void paint_curtain(void)
 static void begin_game(int which)
 {
     foil_sound_stop(SOUND_VOICE), speech.count = speech.at = 0;
-    close_stage(which);
-    now = which, opening = 1, closing = curtain = dots = 0, gathers = 1;
+    now = which, opening = 1, closing = curtain = dots = danced = 0, gathers = 1;
     if (!clock_[now].since) clock_[now].since = foil_ms() + 1; /* it stands still until all is there */
     if (played >> now & 1) GAME[now].resized(), GAME[now].again(); else GAME[now].start();
     gathers = 0, played |= 1 << now;
@@ -165,11 +182,13 @@ static void open_next(void)
     if (!curtain) return;
     int left = 0, all = 0, one = -1;
     for (int i = 0; i < LEN(sheet[0]); i++) if (sheet[now][i].name[0]) { all++; if (!sheet[now][i].is) left++, one = one < 0 ? i : one; }
-    if (one >= 0) is(one + 1), left--;
+    /* Three at a time: a single one is often ready long before the next picture of the glass is due. */
+    for (int i = one, n = 0; i >= 0 && i < LEN(sheet[0]) && n < 3; i++) if (sheet[now][i].name[0] && !sheet[now][i].is) is(i + 1), left--, n++;
     const int full_ = all ? 5 * (all - left) / all : 5;
     if (full_ != dots) dots = full_, touch(W / 2 - 110, H / 2 + 120, 220, 40);
     if (left) return;
-    opening = 0, part_count = 0, shut(&card[now]);
+    if (!danced++ && stage) { new_dances(); return; }                /* others than last time, for the way back */
+    opening = 0, part_count = 0;
     clock_[now].away += foil_ms() - clock_[now].since, clock_[now].since = 0, clock_[now].been = foil_ms();
 }
 static void end_game(void)
@@ -195,8 +214,9 @@ FOIL_OUT(start)
 FOIL_OUT(resized)
 {
     arrange();
-    if (now < 0) { close_stage(-1), open_stage(); return; }
-    if (opening) shut(&card[now]), card[now] = foil_picture_open(named('g', now, lies ? "" : "s")), gathers = 1;
+    if (now < 0 || opening) open_stage();
+    if (now < 0) return;
+    gathers = opening;
     GAME[now].resized();
     gathers = 0, touch_all();
 }

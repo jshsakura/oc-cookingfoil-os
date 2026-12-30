@@ -15,4 +15,4 @@ for game in range(3) if len(data) >= 208 else ():
     done.append((first, second))
     at += 68
 print("letters, words, days:", done)
-sys.exit(code or len(done) < 3 or (count >= 5500 and not all(d[0] for d in done)))
+sys.exit(code or len(done) < 3 or (count >= 6500 and not all(d[0] for d in done)))
