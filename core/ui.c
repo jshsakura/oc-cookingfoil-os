@@ -12,6 +12,7 @@
 #include "chime.h"
 #include "art.h"
 #include "card.h"
+#include "clean.h"
 #include "port_pad.h"
 #include "ha.h"
 #include "hub_blue.h"
@@ -2239,6 +2240,9 @@ void foil_ui_start(void)
         lv_indev_set_gesture_min_distance(in, (uint8_t) P(SWIPE_DISTANCE));
     }
     ui_kit_start();
+    /* Before anything is read, the arrangement of the tablet's home among it. */
+    const int mended = foil_clean_mend();
+    if (mended) printf("MENDED %d\n", mended);
     if (ui_wide()) {
         ui_tab_start();
         foil_art_cut_budget(1024 * 1024);

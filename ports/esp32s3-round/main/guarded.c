@@ -40,7 +40,6 @@ static bool log_erase(uint32_t page) { return esp_flash_erase_region(NULL, LOG_A
 static const foil_guard_flash_t GUARDED = {volume_read, volume_write, log_read, log_write, log_erase, volume_erase, volume_fill};
 static foil_guard_t guard;
 static SemaphoreHandle_t turn; /* one writes or erases at a time */
-static _Atomic uint32_t used_at; /* the tick of the last read or write */
 static _Atomic bool is_more;
 
 static bool is_gap_free(void)
@@ -56,7 +55,6 @@ static bool is_gap_free(void)
 static DSTATUS disk_ready(BYTE drive) { return 0; }
 static DRESULT disk_read_sectors(BYTE drive, BYTE *to, DWORD sector, UINT count)
 {
-    used_at = xTaskGetTickCount();
     return wl_read(wear, sector * FOIL_GUARD_SECTOR, to, count * FOIL_GUARD_SECTOR) == ESP_OK ? RES_OK : RES_ERROR;
 }
 static DRESULT disk_write_sectors(BYTE drive, const BYTE *from, DWORD sector, UINT count)
@@ -65,7 +63,6 @@ static DRESULT disk_write_sectors(BYTE drive, const BYTE *from, DWORD sector, UI
     xSemaphoreTake(turn, portMAX_DELAY);
     for (; good && count; count--, sector++, from += FOIL_GUARD_SECTOR) good = foil_guard_write(&guard, sector, from);
     xSemaphoreGive(turn);
-    used_at = xTaskGetTickCount();
     is_more = true;
     return good ? RES_OK : RES_ERROR;
 }
@@ -73,22 +70,6 @@ static DRESULT disk_write_sectors(BYTE drive, const BYTE *from, DWORD sector, UI
 void guarded_hold(void) { if (turn) xSemaphoreTake(turn, portMAX_DELAY); }
 void guarded_go(void) { if (turn) xSemaphoreGive(turn); }
 
-/* A write waits for one erase here at the most, a twentieth of a second. */
-static void ahead(void *unused)
-{
-    (void) unused;
-    for (;;) {
-        const bool is_quiet = xTaskGetTickCount() - used_at > pdMS_TO_TICKS(1500);
-        if (!is_more || !is_quiet) {
-            vTaskDelay(pdMS_TO_TICKS(500));
-            continue;
-        }
-        xSemaphoreTake(turn, portMAX_DELAY);
-        is_more = foil_guard_step(&guard);
-        xSemaphoreGive(turn);
-        vTaskDelay(pdMS_TO_TICKS(20));
-    }
-}
 static DRESULT disk_control(BYTE drive, BYTE what, void *to)
 {
     if (what == CTRL_SYNC) return RES_OK;
@@ -116,7 +97,8 @@ void guarded_mount(const char *place, wl_handle_t *handle)
     if (sector && foil_guard_start(&guard, &GUARDED, sector, &mended) && (turn = xSemaphoreCreateMutex())) {
         ff_diskio_register(ff_diskio_get_pdrv_wl(wear), &DISK);
         is_more = foil_guard_prepare(&guard);
-        if (is_more) xTaskCreatePinnedToCore(ahead, "ahead", 3072, NULL, 1, NULL, 0);
+        /* What is_more stands for is erased by the write that comes there. Erasing it before, in a task of its own, made
+         * the watchdog start the device again soon after it came on: 4 times of 8, and never of 20 without it. */
     }
     *handle = wear;
 }
