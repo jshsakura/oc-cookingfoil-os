@@ -567,15 +567,25 @@ static void homebrew(void)
     check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 1, "and is searched on the device");
     foil_store_open("w4", "");
     check(foil_store_count() == 4 && asked(&same) == before, "none of which asks the hub");
-    /* The store shows it as two: what the hub calls an app, and the games, which is every other. */
-    foil_store_open("tools", "");
-    WAIT(foil_store_state() == FOIL_STORE_READY);
-    check(foil_store_count() == 1 && find("Bad sum") == 0 && foil_store_item(0)->kind == FOIL_KIND_HOMEBREW, "the apps of it are a list of their own");
+    /* The store shows it as the cartridges, which are games whatever is said of them, and the apps, which are every .foil,
+       each on the shelf of what it is for. What a tool was called before is still read. */
     foil_store_open("brew", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
-    check(foil_store_count() == 3 && find("Bad sum") < 0 && find("Snake") >= 0 && find("Whole glass") >= 0, "and so are its games");
+    check(foil_store_count() == 3 && find("Whole glass") < 0 && find("Snake") >= 0 && find("Bad sum") >= 0, "the cartridges are a list of their own");
+    foil_store_open("atool", "");
+    WAIT(foil_store_state() == FOIL_STORE_READY);
+    check(foil_store_count() == 1 && find("Whole glass") == 0 && foil_store_item(0)->kind == FOIL_KIND_HOMEBREW, "an app is on the shelf of what it is for");
+    foil_store_open("aplay", "");
+    WAIT(foil_store_state() == FOIL_STORE_READY || foil_store_state() == FOIL_STORE_FAILED);
+    check(foil_store_count() == 0, "and on no other");
     foil_store_open("w4", "");
     check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 4, "while all of it stays one list for what looks for a newer one");
+    char shelves[300];
+    snprintf(shelves, sizeof shelves, "%s/config/apps.txt", port_home_dir());
+    size_t kept = 0;
+    uint8_t *lines = foil_read_file(shelves, 4096, &kept);
+    check(lines && kept > 8 && !memcmp(lines + kept - 3, "\t2\n", 3) && memchr(lines, '\n', kept) == lines + kept - 1, "what each app is for is written down for those that are here");
+    foil_big_free(lines);
 
     foil_change_t news[FOIL_CHANGES];
     int count;

@@ -211,6 +211,8 @@ LV_IMAGE_DECLARE(foil_sys_nes);
 LV_IMAGE_DECLARE(foil_sys_w4);
 LV_IMAGE_DECLARE(foil_sys_music);
 LV_IMAGE_DECLARE(foil_sys_tools);
+LV_IMAGE_DECLARE(foil_sys_fun);
+LV_IMAGE_DECLARE(foil_sys_learn);
 /* On the tablet alone. */
 LV_IMAGE_DECLARE(foil_sys_gba);
 LV_IMAGE_DECLARE(foil_sys_snes);

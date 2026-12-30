@@ -1,7 +1,7 @@
 {
   "api": 2,
   "id": "mood",
-  "category": "app",
+  "category": "tool",
   "version": "1.0.2",
   "name": {
     "ko": "내마음 톡톡",

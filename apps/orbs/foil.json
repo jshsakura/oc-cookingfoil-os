@@ -1,6 +1,7 @@
 {
   "api": 2,
   "id": "orbs",
+  "category": "play",
   "version": "1.1.0",
   "name": {
     "ko": "구슬 레이더",

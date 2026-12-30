@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <string.h>
+
 #include "engine.h"
 
 #define FOIL_VERSION "0.2.62" /* every release moves the last number by one; the others move only when the owner says so */
@@ -22,13 +24,23 @@
 #define FOIL_LOCKS 25
 enum { FOIL_MENU = 5, FOIL_APPS = 10 }; /* the places on the round menu and on the ring of the apps */
 
+/* What an app is for. "category" in the hub's list and in app.json: play, learn, tool; app is what tool was called
+ * before, and one that says game or nothing is for playing. */
+typedef enum { FOIL_SHELF_FUN, FOIL_SHELF_LEARN, FOIL_SHELF_TOOL, FOIL_SHELVES } foil_shelf_t;
+static inline int foil_shelf_of(const char *word)
+{
+    return !strcmp(word, "learn") ? FOIL_SHELF_LEARN : !strcmp(word, "tool") || !strcmp(word, "app") ? FOIL_SHELF_TOOL : FOIL_SHELF_FUN;
+}
+static inline const char *foil_shelf_name(int shelf) { return shelf == FOIL_SHELF_LEARN ? "Learn" : shelf == FOIL_SHELF_TOOL ? "Tools" : "Fun"; }
+
 typedef struct {
     char name[72];   /* shown to the person */
     char file[112];  /* inside <data>/games */
     char system[8];  /* engine id */
     uint32_t size;
     bool card;       /* on the memory card */
-    bool tool;       /* an app, a reader or a radio, and no game: the hub says so of it, or it says so itself */
+    bool tool;       /* an app, which is every .foil: it stands with the apps and not with the games */
+    uint8_t shelf;   /* of an app: foil_shelf_t, as the hub says of it or it says itself */
 } foil_game_t;
 
 enum { FOIL_LOOK = 10 };

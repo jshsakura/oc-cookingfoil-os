@@ -67,7 +67,8 @@ impl Game {
 
 /// The one to go on with: played last, else the first there is.
 pub fn last() -> Option<Game> {
-    all().find(Game::was_last).or_else(|| all().next())
+    // An app that was the last thing open is still what goes on from here, though it is no game.
+    every().find(Game::was_last).or_else(|| all().next())
 }
 
 /// Which system is looked at, by its place in the store's list; 0 is all of them.

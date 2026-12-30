@@ -159,7 +159,7 @@ static int by_name(const void *a, const void *b)
 {
     const foil_game_t *x = a, *y = b;
     /* The games, then the apps: a list of games is the head of it. */
-    return x->tool != y->tool ? x->tool - y->tool : strcmp(x->name, y->name);
+    return x->tool != y->tool ? x->tool - y->tool : x->shelf != y->shelf ? x->shelf - y->shelf : strcmp(x->name, y->name);
 }
 
 static bool listed(const char *file)
@@ -170,19 +170,22 @@ static bool listed(const char *file)
     return false;
 }
 
-/* What the hub calls an app, as core/hub_store.c wrote it down: a file name a line. */
-static uint8_t *tools;
-static size_t tools_size;
-static bool is_tool(const char *file)
+/* What each app is for, as core/hub_store.c wrote it down: a file name, a tab and its shelf a line. -1: not in it. */
+static uint8_t *shelves;
+static size_t shelves_size;
+static int shelf_of(const char *file)
 {
     const size_t size = strlen(file);
-    for (size_t at = 0; tools && at < tools_size;) {
-        const uint8_t *end = memchr(tools + at, '\n', tools_size - at);
-        const size_t line = end ? (size_t) (end - tools) - at : tools_size - at;
-        if (line == size && !strncasecmp((const char *) tools + at, file, size)) return true;
+    for (size_t at = 0; shelves && at < shelves_size;) {
+        const uint8_t *end = memchr(shelves + at, '\n', shelves_size - at);
+        const size_t line = end ? (size_t) (end - shelves) - at : shelves_size - at;
+        if (line == size + 2 && shelves[at + size] == '\t' && !strncasecmp((const char *) shelves + at, file, size)) {
+            const int shelf = shelves[at + size + 1] - '0';
+            return shelf >= 0 && shelf < FOIL_SHELVES ? shelf : 0;
+        }
         at += line + 1;
     }
-    return false;
+    return -1;
 }
 
 static void scan(bool card)
@@ -221,11 +224,13 @@ static void scan(bool card)
         const char *tail = strrchr(e->d_name, '.');
         foil_about_app_t about;
         const bool foil = tail && !strcasecmp(tail, ".foil");
-        g->tool = foil && is_tool(e->d_name);
-        /* It is asked itself when it has no name, or when the hub's list of the apps was never here. */
-        if (foil && (!g->name[0] || !tools) && foil_app_about(path, &about)) {
+        const int listed = foil ? shelf_of(e->d_name) : -1;
+        g->tool = foil;
+        g->shelf = (uint8_t) (listed < 0 ? 0 : listed);
+        /* It is asked itself when it has no name, or when the hub's list does not have it. */
+        if (foil && (!g->name[0] || listed < 0) && foil_app_about(path, &about)) {
             if (!g->name[0]) snprintf(g->name, sizeof g->name, "%s", about.name[foil_settings.lang != 0]);
-            g->tool = g->tool || about.tool;
+            if (listed < 0) g->shelf = (uint8_t) about.shelf;
         }
         if (!g->name[0]) {
             snprintf(g->name, sizeof g->name, "%s", e->d_name);
@@ -244,13 +249,13 @@ void foil_library_scan(void)
 {
     foil_core_files_look();
     char path[200];
-    snprintf(path, sizeof path, "%s/config/tools.txt", port_home_dir());
-    tools = foil_read_file(path, 64 * 1024, &tools_size);
+    snprintf(path, sizeof path, "%s/config/apps.txt", port_home_dir());
+    shelves = foil_read_file(path, 64 * 1024, &shelves_size);
     foil_game_count = 0;
     scan(false);
     scan(true);
-    foil_big_free(tools);
-    tools = NULL;
+    foil_big_free(shelves);
+    shelves = NULL;
     qsort(foil_games, (size_t) foil_game_count, sizeof *foil_games, by_name);
     foil_tool_count = 0;
     for (int i = 0; i < foil_game_count; i++) foil_tool_count += foil_games[i].tool;

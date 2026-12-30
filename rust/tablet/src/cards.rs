@@ -72,7 +72,7 @@ fn leaf(n: i32) -> Option<Game> {
     games::all().filter(|g| g.index != first.index).nth(n as usize - 1)
 }
 fn count() -> i32 {
-    games::count().min(LEAVES)
+    (games::count() + games::last().is_some_and(|g| g.at.tool) as i32).min(LEAVES)
 }
 
 /// The painted leaf `n`, painted now if it is not yet.
