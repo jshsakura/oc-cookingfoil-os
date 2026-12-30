@@ -31,7 +31,7 @@ static bool v_write(uint32_t s, const void *from) { return clear(volume[s]), fil
 static bool l_read(uint32_t at, void *to, size_t size) { return memcpy(to, pages[0] + at, size); }
 static bool l_write(uint32_t at, const void *from, size_t size) { return fill(pages[0] + at, from, size), true; }
 static bool l_erase(uint32_t page) { return clear(pages[page]), true; }
-static const foil_guard_flash_t FLASH = {v_read, v_write, l_read, l_write, l_erase};
+static const foil_guard_flash_t FLASH = {v_read, v_write, l_read, l_write, l_erase, NULL, NULL};
 
 static void half(uint8_t *p, unsigned v) { p[0] = v, p[1] = v >> 8; }
 static void link_to(int cluster, unsigned next)

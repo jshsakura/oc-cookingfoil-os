@@ -301,7 +301,6 @@ fn speaker(pen: &mut Pen, tone: Tone, look: Look) {
     /// Where the cone is pressed into a step, from the cap to the rubber.
     const STEPS: [f32; 3] = [0.3, 0.56, 0.82];
     let beat = look.beat.clamp(-1.0, 1.0);
-    let glow = look.glow.clamp(0.0, 1.0);
     let body = split(tone.body);
     let scale = pen.at.scale;
     let (ring, cap) = (55.0 + 1.6 * beat, 18.5 + 1.8 * beat);
@@ -322,7 +321,7 @@ fn speaker(pen: &mut Pen, tone: Tone, look: Look) {
             let high = 4.0 * t * (1.0 - t);
             let turn = 2.0 * t - 1.0;
             let lit = (to_lamp * turn).max(0.0);
-            let v = 9.0 + high * (15.0 + 7.0 * beat) + (34.0 + 10.0 * beat) * lit * high + 16.0 * lit * lit * high * high;
+            let v = 9.0 + high * 15.0 + 34.0 * lit * high + 16.0 * lit * lit * high * high;
             lay(&mut c, grey(v), much);
         }
         let much = within(ring);
@@ -342,15 +341,15 @@ fn speaker(pen: &mut Pen, tone: Tone, look: Look) {
             }
             // The cap stands before it and throws a shade.
             v *= 1.0 - 0.5 * (1.0 - ((r - cap) / 7.0).clamp(0.0, 1.0));
-            lay(&mut c, grey(v * (1.0 + 0.22 * beat)), much);
+            lay(&mut c, grey(v), much);
         }
         let much = within(cap);
         if much > 0.0 {
-            // A drop of the body's colour, clean as the label of a record, brighter when it is heard.
+            // A drop of the body's colour, clean as the label of a record. What is heard moves it and never changes its colour.
             let d = r / cap;
             let (hx, hy) = (x / cap + 0.36, y / cap + 0.44);
             let far = root(hx * hx + hy * hy);
-            let light = 0.86 + 0.10 * glow + 0.08 * beat + 0.20 * to_lamp * d - 0.20 * d * d * d;
+            let light = 0.94 + 0.20 * to_lamp * d - 0.20 * d * d * d;
             let spot = soft(1.0 - far / 0.52) * 0.42 + soft(1.0 - far / 0.2) * 0.34;
             let drop = body.map(|c| { let c = (c * light).min(255.0); c + (255.0 - c) * spot });
             lay(&mut c, drop, much);

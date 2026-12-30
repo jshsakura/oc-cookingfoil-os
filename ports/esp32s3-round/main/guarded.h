@@ -4,3 +4,11 @@
 
 /* One that cannot be read is made anew. */
 void guarded_mount(const char *place, wl_handle_t *handle);
+
+/* Free room is erased ahead while nobody reads or writes, so that what is saved next does not wait for it.
+ * Between hold and go nothing is, and no write is under way: for the chip going to sleep. */
+void guarded_hold(void);
+void guarded_go(void);
+
+/* Tells on the console how fast files under `folder` are read and written. Its own files, which it takes away again. */
+void guarded_speed(const char *folder);

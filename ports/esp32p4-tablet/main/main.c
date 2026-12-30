@@ -38,6 +38,7 @@
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
 #include "engine.h"
+#include "guarded.h"
 #include "sdkconfig.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_crc.h"
@@ -239,6 +240,8 @@ static void command(const char *line)
     else if (!strcmp(line, "stat")) print_stat();
     else if (!strcmp(line, "clock")) ui_go(S_CLOCK); /* its whole picture, to time it */
     else if (!strcmp(line, "bench")) bench();
+    else if (!strcmp(line, "speed")) guarded_speed(port_data_dir());
+    else if (!strcmp(line, "speed card") && port_card_dir()) guarded_speed(port_card_dir());
     else if (!strcmp(line, "touch")) board_touch_print();
     else if (!strcmp(line, "reach")) xTaskCreate(reach_task, "reach", 6144, NULL, 2, NULL);
     else if (!strcmp(line, "pads")) pad_tell();

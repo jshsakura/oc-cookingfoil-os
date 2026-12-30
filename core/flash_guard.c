@@ -78,6 +78,20 @@ static bool mark_done(foil_guard_t *g, uint32_t page, uint32_t row)
     return g->flash->log_write(row_at(page, row) + offsetof(row_t, done), &none, sizeof none);
 }
 
+static unsigned link_in(const foil_guard_t *g, const uint8_t *table, unsigned cluster)
+{
+    if (!g->is_small) return half(table + cluster * 2);
+    const unsigned two = half(table + cluster * 3 / 2), next = cluster & 1 ? two >> 4 : two & 0xfff;
+    return next >= 0xff7 ? next | 0xf000 : next;
+}
+
+static bool bit(const uint8_t *map, unsigned c) { return map[c / 8] >> c % 8 & 1; }
+static void set(uint8_t *map, unsigned c, bool on)
+{
+    if (on) map[c / 8] |= 1 << c % 8;
+    else map[c / 8] &= ~(1 << c % 8);
+}
+
 /* The last entry is the only one that can be unfinished. */
 static bool read_log(foil_guard_t *g, foil_guard_mended_t *mended)
 {
@@ -111,6 +125,12 @@ bool foil_guard_start(foil_guard_t *g, const foil_guard_flash_t *flash, void *ol
     return g->has_log && g->is_fat;
 }
 
+/* `old` is only looked at before this, so it can be used here. */
+static bool is_page_blank(foil_guard_t *g, uint32_t page)
+{
+    return g->flash->log_read(page * SIZE, g->old, SIZE) && is_all(g->old, 0xff, SIZE);
+}
+
 static bool write_logged(foil_guard_t *g, uint32_t sector, const void *from)
 {
     const foil_guard_flash_t *f = g->flash;
@@ -125,7 +145,7 @@ static bool write_logged(foil_guard_t *g, uint32_t sector, const void *from)
     row_t r = {.magic = MAGIC, .seq = g->seq + 1, .sector = sector, .sum = sum_of(from, SIZE), .done = UNDONE, .pad = {UNDONE, UNDONE}};
     r.check = sum_of(&r, offsetof(row_t, check));
     const uint32_t at = copy_at(r.seq), row = g->row;
-    if (!f->log_erase(at / SIZE) || !f->log_write(at, from, SIZE)) return f->write(sector, from);
+    if (!(is_page_blank(g, at / SIZE) || f->log_erase(at / SIZE)) || !f->log_write(at, from, SIZE)) return f->write(sector, from);
     g->row++;
     g->seq = r.seq;
     const bool is_kept = f->log_write(row_at(g->page, row), &r, sizeof r);
@@ -135,10 +155,96 @@ static bool write_logged(foil_guard_t *g, uint32_t sector, const void *from)
     return good;
 }
 
+/* The table on flash is FatFs's own word at the moment it writes it: it keeps one sector of it in memory and gives a
+ * cluster to a file there before it writes into the cluster. */
+static void hear_table(foil_guard_t *g, uint32_t s, const uint8_t *from)
+{
+    memcpy(g->table + s * SIZE, from, SIZE);
+    const uint32_t at = s * SIZE;
+    unsigned c = g->is_small ? (at * 2 + 2) / 3 : at / 2;
+    for (; c < g->clusters + 2 && (g->is_small ? c * 3 / 2 : c * 2) + 1 < at + SIZE; c++) set(g->held, c, false);
+    g->next = 2;
+    g->is_late = true;
+    g->late = 0;
+}
+
+static bool write_ready(foil_guard_t *g, uint32_t sector, const void *from)
+{
+    const foil_guard_flash_t *f = g->flash;
+    if (!f->read(sector, g->old) || !is_all(g->old, 0xff, SIZE)) return false;
+    /* A cell that was erased only half can read as blank. */
+    return f->fill(sector, from) && f->read(sector, g->old) && !memcmp(g->old, from, SIZE);
+}
+
 bool foil_guard_write(foil_guard_t *g, uint32_t sector, const void *from)
 {
-    if (g->is_fat && (sector < g->data_from || is_folder(g, from))) return write_logged(g, sector, from);
+    if (g->is_fat && sector >= g->data_from && g->table) {
+        const unsigned c = sector - g->data_from + 2;
+        if (c < g->clusters + 2) {
+            const bool was_blank = bit(g->blank, c);
+            set(g->held, c, true);
+            set(g->blank, c, false);
+            /* A folder whose place was blank loses nothing when it is cut: it is not named anywhere yet. */
+            if (was_blank && write_ready(g, sector, from)) return true;
+        }
+    }
+    if (g->is_fat && (sector < g->data_from || is_folder(g, from))) {
+        const uint32_t s = sector - g->fat_from;
+        if (g->table && sector >= g->fat_from && s < g->fats * g->fat_size) {
+            if (s >= g->fat_size) return g->is_late = true, g->late = 0, true;
+            hear_table(g, s, from);
+        }
+        return write_logged(g, sector, from);
+    }
     return g->flash->write(sector, from);
+}
+
+bool foil_guard_prepare(foil_guard_t *g)
+{
+    if (!g->is_fat || !g->has_log || !g->flash->erase || !g->flash->fill) return false;
+    const size_t map = (g->clusters + 2) / 8 + 1;
+    uint8_t *table = malloc(g->fat_size * SIZE), *maps = calloc(2, map);
+    bool good = table && maps;
+    for (uint32_t s = 0; good && s < g->fat_size; s++) good = g->flash->read(g->fat_from + s, table + s * SIZE);
+    if (!good) return free(table), free(maps), false;
+    g->table = table, g->held = maps, g->blank = maps + map;
+    g->next = 2;
+    g->is_late = g->fats > 1;
+    g->late = 0;
+    return true;
+}
+
+bool foil_guard_step(foil_guard_t *g)
+{
+    const foil_guard_flash_t *f = g->flash;
+    if (!g->table || !g->has_log) return false;
+    /* The copy of the last entry stays; those before it have been done with. */
+    for (uint32_t i = 1; i < FOIL_GUARD_COPIES; i++) {
+        const uint32_t page = copy_at(g->seq + i) / SIZE;
+        if (!is_page_blank(g, page)) return f->log_erase(page);
+    }
+    enum { LOOK = 16 };
+    for (int looked = 0; g->next < g->clusters + 2; g->next++) {
+        const unsigned c = g->next;
+        const uint32_t sector = g->data_from + c - 2;
+        if (link_in(g, g->table, c) || bit(g->held, c) || bit(g->blank, c)) continue;
+        if (looked++ == LOOK) return true;
+        if (!f->read(sector, g->old)) return false;
+        const bool was_blank = is_all(g->old, 0xff, SIZE);
+        if (!was_blank && !f->erase(sector)) return false;
+        set(g->blank, c, true);
+        if (!was_blank) return true;
+    }
+    if (g->is_late && g->fats > 1) {
+        for (; g->late < g->fat_size; g->late++) {
+            const uint32_t sector = g->fat_from + g->fat_size + g->late;
+            const uint8_t *now = g->table + g->late * SIZE;
+            if (!f->read(sector, g->old)) return false;
+            if (memcmp(g->old, now, SIZE)) return f->write(sector, now);
+        }
+    }
+    g->is_late = false;
+    return false;
 }
 
 typedef struct {
@@ -150,12 +256,7 @@ typedef struct {
     bool is_sure; /* every file was seen, so what none of them owns is free */
 } walk_t;
 
-static unsigned next_of(const walk_t *w, unsigned cluster)
-{
-    if (!w->g->is_small) return half(w->table + cluster * 2);
-    const unsigned two = half(w->table + cluster * 3 / 2), next = cluster & 1 ? two >> 4 : two & 0xfff;
-    return next >= 0xff7 ? next | 0xf000 : next;
-}
+static unsigned next_of(const walk_t *w, unsigned cluster) { return link_in(w->g, w->table, cluster); }
 /* The sectors of the table it was in are put down in `changed`. */
 static void set_free(walk_t *w, unsigned cluster, uint8_t *changed)
 {
@@ -166,10 +267,10 @@ static void set_free(walk_t *w, unsigned cluster, uint8_t *changed)
     else e[0] = 0, e[1] &= 0xf0;
     changed[at / SIZE] = changed[(at + 1) / SIZE] = 1;
 }
-static bool is_owned(const walk_t *w, unsigned c) { return w->owned[c / 8] >> c % 8 & 1; }
+static bool is_owned(const walk_t *w, unsigned c) { return bit(w->owned, c); }
 static bool is_cluster(const walk_t *w, unsigned c) { return c >= 2 && c < w->g->clusters + 2; }
 
-static void own(walk_t *w, unsigned c) { w->owned[c / 8] |= 1 << c % 8; }
+static void own(walk_t *w, unsigned c) { set(w->owned, c, true); }
 
 /* How much of the file is left when its chain ends before it does, or its size. A piece of the table left empty reads as
  * if every file in it ended at once. What followed lies anywhere on the flash, and a guess would pass for the file. */
