@@ -119,6 +119,10 @@ fn is_lit(t: &Thing) -> bool {
 fn air_tone(t: &Thing) -> u32 {
     if said(&t.state).to_bytes() == b"cool" { COOLS } else { HEATS }
 }
+/// Under the degrees, which are written in the ink of the theme.
+fn air_fill(t: &Thing) -> u32 {
+    if theme().ink & 255 > 128 { shade(air_tone(t), 62) } else { air_tone(t) }
+}
 /// How it is, in words. `level` as it is under the finger.
 fn how(t: &Thing, level: i32) -> Text<64> {
     let say = |w: &'static CStr| Text::new().add(word(w).to_bytes());
@@ -442,7 +446,7 @@ fn air_bar(b: Obj, it: &Thing, i: i32, (x, y, w, h): (i32, i32, i32, i32), to: f
         }
     }
     let want = tenths(it.want);
-    let r = bar(b, (x + h + 10, y, w - 2 * (h + 10), h), i, share(it, want), t.line, if it.on { shade(air_tone(it), 62) } else { t.line });
+    let r = bar(b, (x + h + 10, y, w - 2 * (h + 10), h), i, share(it, want), t.line, if it.on { air_fill(it) } else { t.line });
     r.own_text(degrees(want).as_ptr(), bold(32), t.ink).center();
 }
 fn scene_key(b: Obj, s: &Thing, (x, y, w, h): (i32, i32, i32, i32), action: Action) -> Obj {
@@ -891,6 +895,12 @@ extern "C" fn ui_tab_house_tick(showing: bool) {
     set_stage(kept);
 }
 
+/// How it is connected, wherever that was asked for.
+#[no_mangle]
+extern "C" fn ui_tab_house_link() {
+    widget_key(W_LINK);
+}
+
 #[no_mangle]
 extern "C" fn ui_tab_house_back() -> bool {
     if VIEW.get() == View::Ask {
@@ -1044,11 +1054,17 @@ fn is_bare(b: Obj, image: Fixed) -> bool {
         return false;
     }
     let t = theme();
-    b.icon(image, t.ink).align(LV_ALIGN_CENTER, 0, -18);
     let words = if !unsafe { foil_ha_has_token() } { c"Connect Home Assistant\nin the settings" } else { alert(unsafe { foil_ha_state() }).unwrap_or(c"Connecting") };
     let l = b.text(words, plain(), t.quiet);
-    unsafe { lv_obj_set_style_text_align(l.0, LV_TEXT_ALIGN_CENTER, 0) };
-    l.align(LV_ALIGN_CENTER, 0, 26);
+    let tall = unsafe {
+        lv_obj_set_style_text_align(l.0, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_update_layout(b.0);
+        lv_obj_set_width(l.0, lv_obj_get_width(b.0) - 24);
+        lv_obj_update_layout(l.0);
+        lv_obj_get_height(l.0)
+    };
+    l.align(LV_ALIGN_CENTER, 0, 19);
+    b.icon(image, t.ink).align(LV_ALIGN_CENTER, 0, -(tall + 8) / 2);
     true
 }
 /// The key at the corner to the next of several.

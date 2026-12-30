@@ -28,7 +28,7 @@ FOIL_OUT(update)
         if (x < 0) kept.count++;
         x = at & 0xffff, y = at >> 16;
         shown = -1;
-    } else if (x >= 0) x = -1, shown = -1;
+    } else if (x >= 0) x = -1, shown = -1, foil_keep(&kept, sizeof kept);
 }
 
 static void middle(int font, const char *text, int cy, int color)

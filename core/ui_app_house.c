@@ -13,7 +13,7 @@
 #include "share.h"
 #include "ui_kit.h"
 
-enum { K_TURN = 1, K_LINK, K_AGAIN, K_FORGET, K_THING = 100 };
+enum { K_TURN = 1, K_AGAIN, K_FORGET, K_THING = 100 };
 enum { A_PAGE_OF = 5, PAGES = 48, DIAL = 364, THICK = 26 };
 #define ASKS_MS (10 * 60000) /* a token is not made in a moment: for so long the glass is lit and the page open */
 #define HEATS 0xff8a5c
@@ -156,9 +156,8 @@ static void rooms_screen(void)
 {
     char words[120] = "";
     lay_out();
-    ui_rim_tab(false, &foil_icon_link, ACT(A_TOOL, K_LINK));
     if (!sheets) {
-        ui_head("My home");
+        UI_AS_IS(ui_head("Home Assistant"));
         if (house.state == FOIL_HA_WAITING || house.state == FOIL_HA_AWAY) {
             ui_spinner(203, 176, 60);
             ui_words(262, 300, house.state == FOIL_HA_WAITING ? "Connecting" : "No answer yet.\nIt keeps trying.", ui.T->quiet);
@@ -173,7 +172,7 @@ static void rooms_screen(void)
     const int room = sheet[house.page].room, count = sheet[house.page].count;
     const char *name = foil_ha_room(room);
     if (name[0]) UI_AS_IS(ui_head(name));
-    else ui_head("My home");
+    else UI_AS_IS(ui_head("Home Assistant"));
     if (count) discs(sheet[house.page].first, count);
     else lv_obj_align(ui_icon_duo(ui.root, &foil_icon_house), LV_ALIGN_CENTER, 0, P(-30));
     if (house.state == FOIL_HA_AWAY) {
@@ -358,6 +357,17 @@ static void link_screen(void)
     ui_app_trash(K_FORGET);
 }
 
+/* From the settings, which is the only way to it before there is a home. */
+void ui_house_link(void)
+{
+#ifdef FOIL_TABLET
+    if (ui_wide()) return ui_tab_house_link();
+#endif
+    if (foil_ha_has_token()) house.view = LINK;
+    else ask();
+    ui_app_show(&ui_app_house);
+}
+
 static void look(void)
 {
     house.seen = foil_ha_seen();
@@ -395,8 +405,6 @@ static void house_key(int n)
         }
     } else if (n == K_TURN) {
         foil_ha_press(chosen());
-    } else if (n == K_LINK) {
-        house.view = LINK;
     } else if (n == K_AGAIN) {
         ask();
     } else if (n == K_FORGET) {
@@ -467,7 +475,12 @@ static bool house_back(void)
     if (ui_wide()) return ui_tab_house_back();
 #endif
     if (house.view == ASK) foil_share_close();
-    if (house.view == ROOMS || (house.view == ASK && !foil_ha_has_token())) return house.view = ROOMS, false;
+    if (house.view != KNOB && !(house.view == ASK && foil_ha_has_token())) return house.view = ROOMS, false;
+    if (house.view == ASK) {
+        house.view = LINK;
+        ui_again();
+        return true;
+    }
     house.view = ROOMS;
     ui_again();
     return true;
@@ -500,4 +513,4 @@ bool ui_house_swipe(int by)
     return true;
 }
 
-const ui_app_t ui_app_house = {&foil_icon_house, "My home", house_screen, house_key, house_tick, NULL, house_back, house_turn};
+const ui_app_t ui_app_house = {&foil_icon_house, "Home Assistant", house_screen, house_key, house_tick, NULL, house_back, house_turn};

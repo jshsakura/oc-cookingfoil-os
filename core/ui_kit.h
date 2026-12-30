@@ -73,6 +73,7 @@ enum {
     A_SPOT, A_SPOT_USE, A_SPOT_DROP, A_EFFECTS, A_NOTICE, A_CHARGE, A_CORES, A_SONG, A_ARRANGE,
     A_OWN, /* the picture of the own lock screen: 0 the next one, 1 the page that takes them from a phone, 2 it goes */
     A_NEWS, A_STAY,
+    A_HOUSE, /* Home Assistant is connected, or let go */
     A_UPGRADE, /* an app of the library to the newest there is, or UI_ALL_APPS */
 };
 enum { UI_ALL_APPS = 9999 };
@@ -653,6 +654,7 @@ void ui_item_song(int what); /* a press on the page of a song: 1 plays it, 0 del
 /* The home of Home Assistant (ui_app_house.c). */
 void ui_tab_house(void);
 void ui_tab_house_key(int n);
+void ui_tab_house_link(void); /* how it is connected, from the settings */
 void ui_tab_house_tick(bool showing);
 bool ui_tab_house_back(void);
 bool ui_tab_house_swipe(int by);
@@ -716,6 +718,7 @@ bool ui_app_back(void);
 bool ui_app_turn(int by);
 bool ui_app_swipe(int by);
 bool ui_house_swipe(int by);
+void ui_house_link(void);
 bool ui_house_asks(void); /* the page for a phone is open, waiting for the token */
 extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils, ui_app_music, ui_app_news, ui_app_paint, ui_app_piano, ui_app_own, ui_app_house;
 #ifdef FOIL_TABLET

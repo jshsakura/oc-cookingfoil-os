@@ -11,6 +11,7 @@
 #include <string.h>
 #include <time.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <unistd.h>
 
 #include "canvas.h"
@@ -579,7 +580,60 @@ static bool begin(app_t *a, const char *path)
 
 /* ------------------------------------------------------------------------ the glass */
 
-static void app_close(void) { shut(&front), foil_engine_rows = NULL; }
+/* What a program keeps while it is played goes to the disk beside it: flash can take a second, and
+ * the pictures would wait for it. One at a time, and of the game's thread alone but for the writing. */
+enum { APART_STACK = 6 * 1024 };
+static struct {
+    pthread_t thread;
+    bool up, good;
+    _Atomic bool over;
+    char path[280];
+    uint8_t *data;
+    uint32_t size;
+} apart;
+
+static void *write_apart(void *ctx)
+{
+    apart.good = foil_write_file(apart.path, apart.data, apart.size);
+    atomic_store(&apart.over, true);
+    return ctx;
+}
+
+/* Nothing is being written any more. False when the last one failed. */
+static bool settle(void)
+{
+    if (!apart.up) return true;
+    pthread_join(apart.thread, NULL);
+    apart.up = false;
+    foil_big_free(apart.data);
+    apart.data = NULL;
+    return apart.good;
+}
+
+/* False when it could not begin, or the last one is still at it. */
+static bool store_apart(const app_t *a)
+{
+    if (apart.up && !atomic_load(&apart.over)) return false;
+    settle();
+    if (!(apart.data = foil_big_alloc(a->kept_size ? a->kept_size : 1))) return false;
+    memcpy(apart.data, a->kept, a->kept_size);
+    apart.size = a->kept_size;
+    snprintf(apart.path, sizeof apart.path, "%s", a->kept_path);
+    atomic_store(&apart.over, false);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+#ifdef ESP_PLATFORM
+    pthread_attr_setstacksize(&attr, APART_STACK);
+#endif
+    apart.up = pthread_create(&apart.thread, &attr, write_apart, NULL) == 0;
+    pthread_attr_destroy(&attr);
+    if (apart.up) return true;
+    foil_big_free(apart.data);
+    apart.data = NULL;
+    return false;
+}
+
+static void app_close(void) { settle(), shut(&front), foil_engine_rows = NULL; }
 
 static bool fail(void)
 {
@@ -611,8 +665,6 @@ static bool app_open(const char *path, const char *save)
     return open_front(path, save);
 }
 
-static bool app_store(bool spot);
-
 static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
 {
     app_t *a = &front;
@@ -632,7 +684,8 @@ static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
         if (!good) return fail(), -1;
         foil_engine_rows = a->slot.height <= FOIL_ROWS_MAX ? &rows : NULL;
     }
-    if (a->kept_dirty && a->ticks % KEEP_EVERY == 0) app_store(false);
+    if (apart.up && atomic_load(&apart.over) && !settle()) a->kept_dirty = true;
+    if (a->kept_dirty && a->ticks % KEEP_EVERY == 0 && store_apart(a)) a->kept_dirty = false;
     /* 32000 / 30 is not whole. */
     const int frames = a->ticks % 3 ? 1067 : 1066;
     foil_sounds_mix(audio, frames);
@@ -645,6 +698,7 @@ static bool app_store(bool spot)
     app_t *a = &front;
     if (!a->instance) return false;
     if (spot && !run(a, export(a, "leave"))) return fail();
+    if (!settle()) a->kept_dirty = true;
     if (!a->kept_dirty) return true;
     if (!foil_write_file(a->kept_path, a->kept, a->kept_size)) return false;
     a->kept_dirty = false;

@@ -31,6 +31,7 @@ impl Shelf {
     }
 
     /// How many rows are used.
+    #[cfg(test)]
     pub fn tall(&self) -> usize {
         self.rows.iter().rposition(|&r| r != 0).map_or(0, |y| y + 1)
     }

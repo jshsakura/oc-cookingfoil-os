@@ -87,7 +87,7 @@ P.update({
 P['mic'] = P['talk']
 # What a home has in it.
 P.update({
- 'house': P['home'],
+ 'house': '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M8.400 13.600a5.200 5.200 0 0 1 7.200 0M12 17.300h.01"/>',
  'lamp': '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.800 10.600c.7.6 1.300 1.500 1.300 2.400h5c0-.9.6-1.800 1.300-2.400A6 6 0 0 0 12 3z"/>',
  'cool': '<rect x="2.500" y="5" width="19" height="8" rx="2"/><path d="M6.500 9.500h11M7.500 16.500v2.500M12 16.500v3.500M16.500 16.500v2.500"/>',
  'blind': '<path d="M3 4h18M5 4v13h14V4M5 8.300h14M5 12.600h14M12 17v3.500"/>',
@@ -104,7 +104,7 @@ SIZES = {'house': [30], 'lamp': [34], 'cool': [34], 'blind': [34], 'plug': [34],
 
 # The butter half of a two-tone icon: laid over the ink one, part for part, a hair wider so no ink shows at its edge.
 SPOTS = {
- 'house': '<path stroke-width="2.4" d="M9 20.500v-6h6v6"/>',
+ 'house': '<path stroke-width="2.4" d="M8.400 13.600a5.200 5.200 0 0 1 7.200 0"/><path stroke-width="3.6" d="M12 17.300h.01"/>',
  'home': '<path stroke-width="2.4" d="M9 20.500v-6h6v6"/>',
  'shop': '<path stroke-width="2.4" d="M8.500 10.500V7a3.500 3.500 0 0 1 7 0v3.500"/>',
  'paint': '<path stroke-width="3.4" d="M7.5 12h.01M10 7.5h.01M15 7.5h.01"/>',
