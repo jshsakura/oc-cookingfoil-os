@@ -80,6 +80,8 @@ bool foil_pad_learn(foil_pad_t *pad, uint8_t map, const uint8_t *words, size_t s
         case 0x14: g.low = s; continue;
         /* 255 in one byte is meant as 255 when nothing here is below zero. */
         case 0x24: g.high = s < g.low ? (int32_t) v : s; continue;
+        /* Physical bounds and units: they say nothing here, but what was named before them still goes for the field after. */
+        case 0x34: case 0x44: case 0x54: case 0x64: continue;
         case 0x74: g.bits = v; continue;
         case 0x84: g.id = v & 0xff; continue;
         case 0x94: g.count = v; continue;

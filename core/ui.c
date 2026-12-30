@@ -272,7 +272,7 @@ static struct { lv_area_t box; uint32_t at; bool any; } pressed;
 static bool leaving; /* a step back */
 #ifdef FOIL_TABLET
 static bool turning; /* the same screen with something else on it */
-static lv_area_t came_from[S_PLACE + 1];
+static lv_area_t came_from[SCREENS];
 #endif
 
 /* Where the finger was, for what is not a button. */
@@ -1080,7 +1080,7 @@ static void open_over(screen_t s, bool had, int was_x, bool turned)
         if (finger) lv_indev_get_point(finger, &at);
         from = (lv_area_t) {.x1 = at.x - 30, .y1 = at.y - 30, .x2 = at.x + 30, .y2 = at.y + 30};
     }
-    if (leaving && now <= S_PLACE && came_from[now].x2) from = came_from[now];
+    if (leaving && came_from[now].x2) from = came_from[now];
     else if (!turning) came_from[s] = from;
     /* The other way up all of it is new, from the middle. */
     if (turned) from = (lv_area_t) {.x1 = w / 2 - 30, .y1 = h / 2 - 30, .x2 = w / 2 + 30, .y2 = h / 2 + 30};

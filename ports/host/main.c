@@ -5,7 +5,10 @@
  *
  * It walks through the interface with real presses, checks that every press lands on the
  * screen it should, and writes a picture of each step. A wrong screen fails the run.
+ * With --commands it does what it reads: `go N` and `app N` open a screen or an app, `heap` and `work` say what is
+ * held and what drawing has cost.
  */
+#include <malloc.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -249,9 +252,12 @@ int64_t port_us(void)
 }
 
 static uint32_t tick(void) { return (uint32_t) (port_us() / 1000); }
+static unsigned flushes;
+static uint64_t flushed; /* places */
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
-    (void) a, (void) px;
+    (void) px;
+    flushes++, flushed += (uint64_t) lv_area_get_size(a);
     if (come.state == COME_DRAWING && lv_display_flush_is_last(d)) come.state = COME_MOVING, come.began = port_us();
     lv_display_flush_ready(d);
 }
@@ -473,7 +479,23 @@ static int follow_commands(void)
         else if (sscanf(line, "freeze %d %d %d %d", &x, &y, &battery, &charging) == 4) foil_ui_freeze(x, y, battery, charging != 0);
         else if (sscanf(line, "charge %d", &x) == 1) charge = x;
         else if (sscanf(line, "go %d", &x) == 1) ui_go((screen_t) x);
+        else if (sscanf(line, "app %d", &x) == 1) ui_apps_pick(x), ui_go(S_APP);
         else if (sscanf(line, "wait %d", &x) == 1) run(x);
+        else if (!strcmp(line, "work")) {
+            /* what has been drawn and worked since it was last asked: a screen that stands still should ask for little */
+            static struct timespec before;
+            struct timespec at;
+            clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &at);
+            printf("WORK ms=%ld flushes=%u pixels=%llu screen=%s\n", (at.tv_sec - before.tv_sec) * 1000 + (at.tv_nsec - before.tv_nsec) / 1000000, flushes, (unsigned long long) flushed, foil_ui_screen());
+            fflush(stdout);
+            before = at, flushes = 0, flushed = 0;
+        }
+        else if (!strcmp(line, "heap")) {
+            /* what is asked for and not given back: a number that grows with every visit to a screen is a leak */
+            const struct mallinfo2 m = mallinfo2();
+            printf("HEAP %zu screen=%s\n", m.uordblks + m.hblkhd, foil_ui_screen());
+            fflush(stdout);
+        }
         else if (!strcmp(line, "pad")) printf("pad %03x\n", (unsigned) foil_play_pressed()); /* the FOIL_PAD_* the game was last given */
         else if (sscanf(line, "save %299s", name) == 1) {
             FILE *f = fopen(name, "wb");
