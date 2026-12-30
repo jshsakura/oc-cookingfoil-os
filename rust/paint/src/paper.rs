@@ -28,15 +28,19 @@ impl Paper<'_> {
     }
     #[inline(always)]
     fn lay_rows(&mut self, (x0, x1): (f32, f32), (top, foot): (usize, usize), rgb: u32, much: f32, off: impl Fn(f32, f32) -> f32) {
-        let c = plain(rgb);
         let (from, to) = ((x0 - 1.0).max(0.0) as usize, ((x1 + 2.0).max(0.0) as usize).min(self.w));
         for y in top..foot.min(self.h) {
-            let Some(row) = self.px.get_mut(y * self.w + from.min(self.w)..y * self.w + to.max(from.min(self.w))) else { return };
-            for (i, cell) in row.iter_mut().enumerate() {
-                let part = (0.5 - off((from + i) as f32 + 0.5, y as f32 + 0.5)).clamp(0.0, 1.0);
-                if part > 0.0 {
-                    *cell = mix(*cell, c, (part * much * 32.0) as u32);
-                }
+            self.lay_dots((from, to), y, plain(rgb), much, &off);
+        }
+    }
+    #[inline(always)]
+    fn lay_dots(&mut self, (from, to): (usize, usize), y: usize, c: u16, much: f32, off: &impl Fn(f32, f32) -> f32) {
+        let from = from.min(self.w);
+        let Some(row) = self.px.get_mut(y * self.w + from..y * self.w + to.max(from)) else { return };
+        for (i, cell) in row.iter_mut().enumerate() {
+            let part = (0.5 - off((from + i) as f32 + 0.5, y as f32 + 0.5)).clamp(0.0, 1.0);
+            if part > 0.0 {
+                *cell = mix(*cell, c, (part * much * 32.0) as u32);
             }
         }
     }
@@ -69,6 +73,26 @@ impl Paper<'_> {
     pub fn tile(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, turned: f32, rgb: u32) {
         let (c, s) = (cos(turned), sin(turned));
         let (hw, hh) = (w / 2.0, h / 2.0);
+        if turned == 0.0 && w > 24.0 {
+            // Most of it is neither edge nor corner.
+            let off = |px: f32, py: f32| {
+                let (u, v) = ((px - x).abs() - hw + r, (py - y).abs() - hh + r);
+                root(u.max(0.0) * u.max(0.0) + v.max(0.0) * v.max(0.0)) + u.max(v).min(0.0) - r
+            };
+            for row in (y - hh - 1.0).max(0.0) as usize..((y + hh + 2.0).max(0.0) as usize).min(self.h) {
+                let down = (row as f32 + 0.5 - y).abs();
+                let clear = if down <= hh - r.max(1.0) { hw - 1.0 } else if down <= hh - 1.0 { hw - r - 1.0 } else { 0.0 };
+                let (a, b) = ((x - clear).max(0.0) as usize + 1, ((x + clear).max(0.0) as usize).min(self.w));
+                if a >= b {
+                    self.lay_rows((x - hw, x + hw), (row, row + 1), rgb, 1.0, off);
+                    continue;
+                }
+                self.px[row * self.w + a..row * self.w + b].fill(plain(rgb));
+                self.lay_dots(((x - hw - 1.0).max(0.0) as usize, a), row, plain(rgb), 1.0, &off);
+                self.lay_dots((b, ((x + hw + 2.0).max(0.0) as usize).min(self.w)), row, plain(rgb), 1.0, &off);
+            }
+            return;
+        }
         let (ox, oy) = (hw * c.abs() + hh * s.abs(), hw * s.abs() + hh * c.abs());
         self.lay((x - ox, y - oy, x + ox, y + oy), rgb, 1.0, |px, py| {
             let (dx, dy) = (px - x, py - y);
@@ -306,6 +330,19 @@ mod tests {
                 });
                 assert!(one == two, "{a:?} {b:?} {wide}");
             }
+        }
+    }
+
+    #[test]
+    fn a_box_is_the_same_as_dot_by_dot() {
+        for (x, y, w, h, r) in [(40.0, 30.0, 60.0, 40.0, 12.0), (39.7, 30.3, 61.5, 20.2, 10.1), (10.0, 10.0, 70.0, 50.0, 0.0), (70.0, 55.0, 40.4, 30.0, 15.0), (40.0, 30.0, 200.0, 200.0, 9.0), (40.2, 30.0, 30.0, 6.0, 3.0), (40.0, 30.0, 26.0, 50.0, 13.0)] {
+            let (mut one, mut two) = (vec![0x1234; 80 * 60], vec![0x1234; 80 * 60]);
+            Paper { px: &mut one, w: 80, h: 60 }.tile(x, y, w, h, r, 0.0, 0xffc23d);
+            Paper { px: &mut two, w: 80, h: 60 }.lay((-9.0, -9.0, 99.0, 99.0), 0xffc23d, 1.0, |px, py| {
+                let (u, v) = ((px - x).abs() - w / 2.0 + r, (py - y).abs() - h / 2.0 + r);
+                root(u.max(0.0) * u.max(0.0) + v.max(0.0) * v.max(0.0)) + u.max(v).min(0.0) - r
+            });
+            assert!(one == two, "{x} {y} {w} {h} {r}");
         }
     }
 

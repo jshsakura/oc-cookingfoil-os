@@ -300,7 +300,6 @@ fn put(on: Obj, (x, y): (i32, i32), (w, h): (i32, i32), ground: u32, is_page: bo
     let (at, tone) = (Place::within(0.0, 0.0, w as f32, h as f32), tone_on(ground));
     let mut p = body.paper();
     p.fill(ground);
-    portable::draw(&mut p, at, tone, hand.look, &Spots::read().marks());
     if is_page || !is_editing() {
         touches(obj);
         if !is_page {
@@ -312,7 +311,7 @@ fn put(on: Obj, (x, y): (i32, i32), (w, h): (i32, i32), ground: u32, is_page: bo
     if !k.room.take(Stock::room(at)) || k.at != at {
         (k.at, k.stock) = (at, Stock::NEW);
     }
-    k.stock.is_new();
+    k.stock.draw(&mut p, at, tone, hand.look, &Spots::read().marks(), k.room.dots());
     k.seen = unsafe { lv_tick_get() };
     SPARE.set(k);
 }
@@ -361,13 +360,15 @@ fn turn_drum(s: &Shown, look: &Look, spots: &Spots) {
     let w = s.drum.w as f32;
     let mut p = s.drum.paper();
     let mut k = SPARE.get();
-    let (was_there, light) = (k.bed.take(s.drum.w * s.drum.h), (s.tone, s.drum.w, look.glow));
+    // While the light comes on or goes out, in steps: the lines and the letters over it do the rest.
+    let glow = (look.glow * 8.0 + 0.5) as i32 as f32 / 8.0;
+    let (was_there, light) = (k.bed.take(s.drum.w * s.drum.h), (s.tone, s.drum.w, glow));
     if k.bed.len == 0 {
         portable::drum_bed(&mut p, s.tone, look.glow);
     } else {
         if !was_there || k.lit != light {
             k.lit = light;
-            portable::drum_bed(&mut Paper { px: k.bed.dots(), w: s.drum.w, h: s.drum.h }, s.tone, look.glow);
+            portable::drum_bed(&mut Paper { px: k.bed.dots(), w: s.drum.w, h: s.drum.h }, s.tone, glow);
         }
         p.px.copy_from_slice(k.bed.dots());
     }

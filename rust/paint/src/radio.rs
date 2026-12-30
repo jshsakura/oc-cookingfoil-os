@@ -187,6 +187,11 @@ impl Pen<'_, '_> {
 
 /// All of it.
 pub fn draw(p: &mut Paper, at: Place, tone: Tone, look: Look, marks: &[Mark]) {
+    still(p, at, tone, look);
+    live(p, at, tone, look, marks);
+}
+/// What does not move, and the antenna.
+fn still(p: &mut Paper, at: Place, tone: Tone, look: Look) {
     let foot = if tone.is_dark { 0x4c4c57 } else { DARK };
     rod(p, at, tone, look.sway);
     let mut pen = Pen { p, at };
@@ -219,7 +224,6 @@ pub fn draw(p: &mut Paper, at: Place, tone: Tone, look: Look, marks: &[Mark]) {
         pen.tile((x, KEY.0 + 2.5), KEY.1 + 3.0, KEY.2, 10.0, lip);
         pen.tile((x, KEY.0), KEY.1 + 3.0, KEY.2 + 2.0, 10.0, DARK);
     }
-    live(p, at, tone, look, marks);
 }
 
 /// The antenna swings on its own: only the rows above the body are drawn again, so many of them.
@@ -512,9 +516,12 @@ pub struct Stock {
 impl Stock {
     pub const NEW: Stock = Stock { tone: Tone { ground: 0, body: 0, is_dark: false }, glow: -1, have: 0, has_knob: false, shown: usize::MAX };
 
-    /// The sheet was drawn as a whole: what is on it is none of its stills.
-    pub fn is_new(&mut self) {
+    /// All of it on a new sheet, as draw() does.
+    pub fn draw(&mut self, p: &mut Paper, at: Place, tone: Tone, look: Look, marks: &[Mark], room: &mut [u16]) {
+        still(p, at, tone, look);
         self.shown = usize::MAX;
+        let nowhere = Look { at: -1.0, glow: -1.0, keys: [-1.0; 2], ..look };
+        self.turn(p, at, tone, (nowhere, look), marks, room, false);
     }
 
     fn side(r: f32, at: Place) -> usize {
@@ -719,7 +726,7 @@ mod tests {
             let mut room = vec![0; Stock::room(at)];
             let mut stock = Stock::NEW;
             let mut was = Look { at: 890.0, ..Look::REST };
-            draw(&mut Paper { px: &mut px, w, h }, at, TONE, was, &MARKS);
+            stock.draw(&mut Paper { px: &mut px, w, h }, at, TONE, was, &MARKS, &mut room);
             for (i, (to, glow, beat, key)) in [(890.0, 0.0, 0.0, 0.0), (931.0, 1.0, 0.4, 1.0), (973.0, 1.0, 1.0, 0.0), (1004.7, 0.5, -1.0, 0.0), (1100.0, 1.0, 0.0, 0.4), (890.0, 0.0, 0.7, 0.0)].into_iter().enumerate() {
                 let tone = Tone { body: if i > 3 { 0x9fd3c7 } else { TONE.body }, ..TONE };
                 let look = Look { at: to, glow, beat, sway: 0.0, keys: [key, 0.0] };
