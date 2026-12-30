@@ -64,6 +64,7 @@ typedef enum {
     S_WIFI, S_HUB, S_TOUCH, S_APPS, S_APP, S_SHOP, S_KEYS, S_ITEM, S_PICKS, S_CLEAN, S_BLUE, S_VERSION, S_PLACE,
     S_SPOTS, S_SPOT, S_GROUP, S_SEND,
 } screen_t;
+enum { SCREENS = S_SEND + 1 }; /* how many there are: goes by the last one */
 
 /* What a press asks for, packed with a number into the pointer LVGL hands back. */
 enum {
