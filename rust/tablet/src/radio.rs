@@ -320,6 +320,33 @@ fn put(on: Obj, (x, y): (i32, i32), (w, h): (i32, i32), ground: u32, is_page: bo
     SPARE.set(k);
 }
 
+/// The portable from so near that the card is its body and only the speaker is seen: put() with another place.
+fn put_near(on: Obj, w: i32, h: i32) {
+    const RIM: i32 = 6;
+    let hand = ready();
+    // The body goes on to the rim of the card, in its own colour.
+    on.plate(0, 0, w, h, accent(), CARD).unflag(LV_OBJ_FLAG_CLICKABLE);
+    let side = w.min(h) - 2 * RIM;
+    let Some((obj, px)) = sheet(on, side, side) else { return };
+    obj.pos((w - side) / 2, (h - side) / 2).on(LV_EVENT_DELETE, gone, 0);
+    let body = Sheet { obj, px: px.as_mut_ptr(), w: side as usize, h: side as usize };
+    let (at, tone) = (Place::near_speaker(side as f32), tone_on(accent()));
+    let mut p = body.paper();
+    p.fill(tone.ground);
+    if !is_editing() {
+        touches(obj);
+        holds_still(obj);
+    }
+    SHOWN.set(Shown { body, at, tone, fresh: true, ..NOTHING });
+    let mut k = SPARE.get();
+    if !k.room.take(Stock::room(at)) || k.at != at {
+        (k.at, k.stock) = (at, Stock::NEW);
+    }
+    k.stock.draw(&mut p, at, tone, hand.look, &Spots::read().marks(), k.room.dots());
+    k.seen = unsafe { lv_tick_get() };
+    SPARE.set(k);
+}
+
 const DRUM_H: i32 = 104;
 /// The fine dial. It belongs to the portable that was put there before.
 fn put_drum(on: Obj, x: i32, y: i32, w: i32, ground: u32, touch: bool) {
@@ -640,7 +667,7 @@ fn draw_toggle(key: Obj, playing: bool, side: i32) {
     if playing {
         key.plate(0, 0, side, side, INK, 5).unflag(LV_OBJ_FLAG_CLICKABLE).center();
     } else {
-        key.icon(fixed!(foil_icon_play), INK).align(LV_ALIGN_CENTER, 2, 0);
+        key.icon(fixed!(foil_icon_play), INK).center();
     }
 }
 
@@ -871,30 +898,22 @@ pub fn widget(b: Obj, w: i32, h: i32) -> Action {
         keys_of(b, &n, w / 2, h - 54);
         return action;
     }
-    if w > 330 {
-        let tall = h - 32;
-        let wide = (tall * 440 / 316).min(w / 2 - 10);
-        put(b, (18, 16), (wide, tall), ground, false);
-        let x = 18 + wide + 22;
-        let room = w - x - 18;
-        let top = h / 2 - 72;
-        b.line(name, bold(22), t.ink, x, top, room);
-        b.line(under.as_ptr(), plain(), ink, x, top + 32, room);
-        keys_of(b, &n, x + (room / 2).clamp(104, 112), top + 106);
+    // The card is the portable itself, from so near that only its speaker is seen. A tap on it plays and stops.
+    // The dial wants room: where there is little, the card is all speaker.
+    let can = if w - h < 200 { w } else { h };
+    put_near(b, can, h);
+    if can == w {
         return action;
     }
-    if h < 200 {
-        // Beside each other: the key is what one looks for.
-        put(b, (12, 12), (w - 24, h - 24 - 44), ground, false);
-        b.line(name, bold(18), t.ink, 14, h - 44, w - 28 - 44);
-        draw_toggle(key_on(b, w - 32, h - 32, 40, accent(), accent_down(), 0), n.playing, 14);
-        return action;
+    // Beside it: what is tuned in, and the fine dial to turn to another.
+    let (x, room) = (can + 16, w - can - 30);
+    if h >= DRUM_H + 96 {
+        b.line(name, bold(22), t.ink, x, 16, room);
+        b.line(under.as_ptr(), plain(), ink, x, 46, room);
+    } else {
+        b.line(name, bold(18), t.ink, x, 3, room);
     }
-    put(b, (12, 14), (w - 24, h - 24 - 70), ground, false);
-    let room = w - 32 - 56;
-    b.line(name, bold(18), t.ink, 16, h - 66, room);
-    b.line(under.as_ptr(), plain(), ink, 16, h - 40, room);
-    draw_toggle(key_on(b, w - 40, h - 40, 48, accent(), accent_down(), 0), n.playing, 16);
+    put_drum(b, x - 6, h - DRUM_H - if h >= DRUM_H + 96 { 12 } else { 2 }, room + 12, ground, !is_editing());
     action
 }
 pub fn widget_key(n: i32) {

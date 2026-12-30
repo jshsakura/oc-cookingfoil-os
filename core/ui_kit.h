@@ -439,6 +439,8 @@ void ui_storage_screen(void);
 void ui_place_screen(void);
 void ui_card_words(char *out, int size);
 void ui_storage_now(uint64_t *all, uint64_t *left);
+/* The same of the card. False without one. */
+bool ui_card_now(uint64_t *all, uint64_t *left);
 /* The lock screens (ui_face.c). Resting, one keeps still as much as it can and drifts a little. */
 void ui_face_screen(bool resting, bool choosing, void *action);
 void ui_face_tick(void);
