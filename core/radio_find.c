@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "engine.h"
@@ -207,11 +208,23 @@ static struct {
     int count;
     foil_found_t star[FOIL_FIND_STARS];
     int stars;
+    foil_found_t past[FOIL_FIND_PASTS]; /* those that were listened to, the last one first */
+    int pasts;
+    bool top;      /* what is asked is the first kind, which is kept in a file */
+    long top_day;  /* the day it was last answered, 0 for not since the device started */
     int blocked; /* one after the other */
 } f = {.lock = PTHREAD_MUTEX_INITIALIZER, .moved = PTHREAD_COND_INITIALIZER};
 
 static void hold(void) { pthread_mutex_lock(&f.lock); }
 static void let(void) { pthread_mutex_unlock(&f.lock); }
+
+/* What is kept, a file for each: those with a star, those that were listened to, and the first kind as it was last. */
+#define STARS_FILE "radio_found"
+#define PASTS_FILE "radio_heard"
+#define TOP_FILE "radio_top"
+static int read_list(const char *name, foil_found_t *out, int most);
+static bool write_list(const char *name, const foil_found_t *list, int count);
+static long today(void) { return (long) (time(NULL) / 86400) + 1; }
 
 typedef struct {
     int epoch;
@@ -258,6 +271,7 @@ static void *work(void *unused)
         const int count = f.asks;
         memcpy(asks, f.ask, sizeof asks);
         foil_found_t *fresh = f.found + FOIL_FIND_MOST;
+        const bool top = f.top;
         let();
         int answers = 0;
         for (int try = 0; try < TRIES && !answers && !gone(&j); try++) {
@@ -267,27 +281,35 @@ static void *work(void *unused)
             for (int i = 0; i < count && !gone(&j); i++) answers += ask(&j, asks[i]);
         }
         foil_find_group(fresh, j.read.count);
+        /* The first kind is there at once the next time, also without the list. */
+        if (top && j.read.count && !gone(&j)) write_list(TOP_FILE, fresh, j.read.count);
         hold();
         if (j.epoch == f.epoch) {
             f.answered = j.epoch;
-            f.count = j.read.count;
-            memcpy(f.found, fresh, sizeof *fresh * (size_t) f.count);
+            /* What was kept of it stays on the glass when the list does not answer. */
+            if (!(top && !answers && f.count)) {
+                f.count = j.read.count;
+                memcpy(f.found, fresh, sizeof *fresh * (size_t) f.count);
+            }
             f.state = f.count ? FOIL_FIND_DONE : answers ? FOIL_FIND_NONE : FOIL_FIND_FAILED;
+            if (top && answers) f.top_day = today();
         }
         let();
     }
     return NULL;
 }
 
-/* Under the lock. */
-static void begin(void)
+/* Under the lock. The first kind is shown as it was kept, and asked for anew once a day. */
+static void begin(bool top)
 {
     if (!f.found) f.found = foil_big_alloc(sizeof *f.found * FOIL_FIND_MOST * 2);
     if (f.found && !f.up) f.up = port_net_spawn(work);
     f.epoch++;
-    f.count = 0;
-    f.state = f.up ? FOIL_FIND_ASKING : FOIL_FIND_FAILED;
-    if (!f.up) f.answered = f.epoch;
+    f.top = top;
+    f.count = top && f.found ? read_list(TOP_FILE, f.found, FOIL_FIND_MOST) : 0;
+    const bool asks = f.up && !(f.count && f.top_day == today());
+    f.state = f.count ? FOIL_FIND_DONE : asks ? FOIL_FIND_ASKING : FOIL_FIND_FAILED;
+    if (!asks) f.answered = f.epoch;
     pthread_cond_broadcast(&f.moved);
 }
 
@@ -297,7 +319,7 @@ void foil_radio_find_pick(int pick)
     hold();
     snprintf(f.ask[0], ASK, "%s", PICKS[pick].ask);
     f.asks = 1;
-    begin();
+    begin(pick == 0);
     let();
 }
 
@@ -328,7 +350,7 @@ void foil_radio_find_text(const char *typed)
     written("name", typed, size, false, f.ask[0]);
     written("tag", typed, size, true, f.ask[1]);
     f.asks = 2;
-    begin();
+    begin(false);
     let();
 }
 
@@ -357,29 +379,27 @@ bool foil_radio_find_at(int index, foil_found_t *out)
     return is;
 }
 
-/* ------------------------------------------------------------------ those with a star */
+/* ------------------------------------------------------------------ what is kept */
 
 static const char HEAD[] = "found 1\n";
-enum { FILE_MOST = FOIL_FIND_STARS * (sizeof(foil_found_t) + 8) + sizeof HEAD };
+enum { LINE = sizeof(foil_found_t) + 8 };
 
-static void path_of(char path[200]) { snprintf(path, 200, "%s/radio_found", port_data_dir()); }
-
-/* Under the lock. Once. A line that is not whole, or names what cannot be played any more, is left out. */
-static void load(void)
+/* Stations out of a file of the device, a line for each. One that is not whole, or names what cannot be played any
+ * more, is left out. */
+static int read_list(const char *name, foil_found_t *out, int most)
 {
-    if (f.loaded) return;
-    f.loaded = true;
     char path[200];
-    path_of(path);
+    snprintf(path, sizeof path, "%s/%s", port_data_dir(), name);
     size_t size = 0;
-    char *text = (char *) foil_read_file(path, FILE_MOST, &size);
-    if (!text) return;
+    char *text = (char *) foil_read_file(path, (size_t) most * LINE + sizeof HEAD, &size);
+    if (!text) return 0;
+    int count = 0;
     if (size >= sizeof HEAD - 1 && !memcmp(text, HEAD, sizeof HEAD - 1)) {
         const char *at = text + sizeof HEAD - 1, *end = text + size;
-        while (at < end && f.stars < FOIL_FIND_STARS) {
+        while (at < end && count < most) {
             const char *stop = memchr(at, '\n', (size_t) (end - at));
             if (!stop) break;
-            char line[sizeof(foil_found_t) + 8], *part[5];
+            char line[LINE], *part[5];
             const size_t n = (size_t) (stop - at);
             if (n < sizeof line) {
                 memcpy(line, at, n);
@@ -390,7 +410,7 @@ static void load(void)
                     p = parts < 4 ? strchr(p, '\t') : NULL;
                     if (p) *p++ = 0;
                 }
-                foil_found_t *s = &f.star[f.stars];
+                foil_found_t *s = &out[count];
                 memset(s, 0, sizeof *s);
                 if (parts == 5 && strlen(part[3]) < sizeof s->url && is_playable(part[3]) && part[4][0]) {
                     if (is_number(part[0])) memcpy(s->id, part[0], 37);
@@ -398,31 +418,44 @@ static void load(void)
                     s->hls = part[2][0] == '1';
                     strcpy(s->url, part[3]);
                     name_of(part[4], s->name);
-                    f.stars++;
+                    count++;
                 }
             }
             at = stop + 1;
         }
     }
     foil_big_free(text);
+    return count;
 }
 
-/* Under the lock. */
-static bool save(void)
+static bool write_list(const char *name, const foil_found_t *list, int count)
 {
-    char *text = foil_big_alloc(FILE_MOST);
+    const size_t room = (size_t) (count ? count : 1) * LINE + sizeof HEAD;
+    char *text = foil_big_alloc(room);
     if (!text) return false;
-    size_t n = (size_t) snprintf(text, FILE_MOST, "%s", HEAD);
-    for (int i = 0; i < f.stars; i++) {
-        const foil_found_t *s = &f.star[i];
-        n += (size_t) snprintf(text + n, FILE_MOST - n, "%s\t%s\t%d\t%s\t%s\n", s->id[0] ? s->id : "-", s->country[0] ? s->country : "-", s->hls, s->url, s->name);
+    size_t n = (size_t) snprintf(text, room, "%s", HEAD);
+    for (int i = 0; i < count; i++) {
+        const foil_found_t *s = &list[i];
+        n += (size_t) snprintf(text + n, room - n, "%s\t%s\t%d\t%s\t%s\n", s->id[0] ? s->id : "-", s->country[0] ? s->country : "-", s->hls, s->url, s->name);
     }
     char path[200];
-    path_of(path);
+    snprintf(path, sizeof path, "%s/%s", port_data_dir(), name);
     const bool good = foil_write_file(path, text, n);
     foil_big_free(text);
     return good;
 }
+
+/* Under the lock. Once. */
+static void load(void)
+{
+    if (f.loaded) return;
+    f.loaded = true;
+    f.stars = read_list(STARS_FILE, f.star, FOIL_FIND_STARS);
+    f.pasts = read_list(PASTS_FILE, f.past, FOIL_FIND_PASTS);
+}
+
+/* Under the lock. */
+static bool save(void) { return write_list(STARS_FILE, f.star, f.stars); }
 
 /* Under the lock. */
 static int star_of(const foil_found_t *station)
@@ -502,4 +535,66 @@ void foil_radio_find_heard(void)
     hold();
     f.blocked = 0;
     let();
+}
+
+/* ------------------------------------------------------------------ those that were listened to */
+
+int foil_radio_find_pasts(void)
+{
+    hold();
+    load();
+    const int count = f.pasts;
+    let();
+    return count;
+}
+
+bool foil_radio_find_past_at(int index, foil_found_t *out)
+{
+    hold();
+    load();
+    const bool is = index >= 0 && index < f.pasts;
+    if (is) *out = f.past[index];
+    let();
+    return is;
+}
+
+void foil_radio_find_listened(const foil_found_t *station)
+{
+    if (!station->name[0] || !is_playable(station->url)) return;
+    hold();
+    load();
+    int at = 0;
+    while (at < f.pasts && strcmp(f.past[at].url, station->url)) at++;
+    if (at || !f.pasts) {
+        /* It comes to the front; the one that was listened to longest ago makes room. */
+        if (at == FOIL_FIND_PASTS) at--;
+        else if (at == f.pasts) f.pasts++;
+        memmove(&f.past[1], &f.past[0], sizeof *f.past * (size_t) at);
+        f.past[0] = *station;
+        name_of(station->name, f.past[0].name);
+        write_list(PASTS_FILE, f.past, f.pasts);
+    }
+    let();
+}
+
+/* ------------------------------------------------------------------ an address somebody knows */
+
+bool foil_radio_find_address(const char *typed, foil_found_t *out)
+{
+    memset(out, 0, sizeof *out);
+    typed = typed ? typed : "";
+    while (*typed && (unsigned char) *typed <= ' ') typed++;
+    size_t size = strlen(typed);
+    while (size && (unsigned char) typed[size - 1] <= ' ') size--;
+    /* Without saying how, it is meant the safe way. */
+    const char *how = strstr(typed, "://") ? "" : "https://";
+    if (!size || strlen(how) + size >= sizeof out->url) return false;
+    snprintf(out->url, sizeof out->url, "%s%.*s", how, (int) size, typed);
+    if (!is_playable(out->url)) return false;
+    /* It is called as the place it comes from. */
+    const char *host = strstr(out->url, "://") + 3;
+    snprintf(out->name, sizeof out->name, "%.*s", (int) strcspn(host, "/?#:"), host);
+    const char *end = out->url + strcspn(out->url, "?#");
+    out->hls = end - out->url > 5 && !strncasecmp(end - 5, ".m3u8", 5);
+    return out->name[0] != 0;
 }

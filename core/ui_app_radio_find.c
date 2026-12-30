@@ -10,7 +10,7 @@
 #include "radio_find.h"
 #include "ui_kit.h"
 
-enum { F_KIND, F_TYPE = 8, F_VIEW, F_PLAY = 100, F_STAR = 200 };
+enum { F_KIND, F_TYPE = 8, F_VIEW, F_ADDRESS, F_PLAY = 100, F_STAR = 200, PAST = 50 }; /* PAST: where those listened to begin among the rows */
 
 static struct {
     bool open, starred; /* the page is shown; and on it those with a star */
@@ -18,6 +18,8 @@ static struct {
     char typed[64];
     char on[FOIL_FIND_URL]; /* the one of ours the radio was given, "" for none */
     bool on_starred;        /* it was picked among those with a star */
+    bool on_alone;          /* it has none behind it: one that was listened to, or an address */
+    bool noted;             /* it is among those listened to */
     bool gave_up;           /* it could not be had, nor those behind it */
     bool asked;             /* the radio was asked what it has kept */
     uint32_t seen;
@@ -52,7 +54,11 @@ static void turn(void)
 }
 
 static int count(void) { return v.starred ? foil_radio_find_stars() : foil_radio_find_count(); }
-static bool at(int index) { return v.starred ? foil_radio_find_star_at(index, &one) : foil_radio_find_at(index, &one); }
+static bool at(int index)
+{
+    if (v.starred && index >= PAST) return foil_radio_find_past_at(index - PAST, &one);
+    return v.starred ? foil_radio_find_star_at(index, &one) : foil_radio_find_at(index, &one);
+}
 
 /* After a restart the radio still has the one that was found: it is ours again. */
 static void adopt(void)
@@ -80,17 +86,18 @@ static uint32_t stamp(void)
 {
     foil_radio_now_t n;
     foil_radio_now(&n);
-    return (uint32_t) foil_radio_find_state() | (uint32_t) foil_radio_find_count() << 4 | (uint32_t) foil_radio_find_stars() << 12
+    return (uint32_t) foil_radio_find_state() | (uint32_t) foil_radio_find_count() << 4 | (uint32_t) foil_radio_find_stars() << 12 | (uint32_t) foil_radio_find_pasts() << 25
         | (uint32_t) (tuned(&n) << 20 | n.playing << 21 | n.waiting << 22 | n.failed << 23 | v.gave_up << 24);
 }
 
-static void give(void)
+static void give(bool alone)
 {
-    v.gave_up = false;
+    v.gave_up = v.noted = false;
     if (!foil_radio_play_found(one.name, one.country, one.url)) return ui_fail("Could not play it");
     snprintf(v.on, sizeof v.on, "%s", one.url);
     given = one;
-    v.on_starred = v.starred;
+    v.on_starred = v.starred && !alone;
+    v.on_alone = alone;
 }
 
 /* ------------------------------------------------------------------ the page */
@@ -128,7 +135,7 @@ static void station(lv_obj_t *list, int index, const foil_radio_now_t *n)
     if (ui_wide()) lv_obj_align(key, LV_ALIGN_TOP_RIGHT, 10, -10); /* a card, with the name at its foot */
     else lv_obj_align(key, LV_ALIGN_RIGHT_MID, 0, 0);
     ui_press(key, ui.T->line, ACT(A_TOOL, F_STAR + index));
-    if (!doing[0] || ui_wide()) lv_obj_center(ui_icon(key, &foil_icon_star, v.starred || foil_radio_find_starred(&one) ? GOLD : ui.T->quiet));
+    if (!doing[0] || ui_wide()) lv_obj_center(ui_icon(key, &foil_icon_star, (v.starred && index < PAST) || foil_radio_find_starred(&one) ? GOLD : ui.T->quiet));
 }
 
 void ui_radio_find_screen(void)
@@ -146,8 +153,10 @@ void ui_radio_find_screen(void)
         if (state == FOIL_FIND_ASKING) ui_section(l, "Looking for stations");
         else if (state == FOIL_FIND_NONE) ui_section(l, "No station found");
         else if (state == FOIL_FIND_FAILED) ui_section(l, "The station list did not answer.\nTry again in a moment");
-    } else if (!count()) {
-        ui_section(l, "Tap the star of a station\nand it gathers here");
+    } else {
+        ui_lead(&foil_icon_link);
+        ui_row(l, "Listen to an address", "", ACT(A_TOOL, F_ADDRESS));
+        if (!count()) ui_section(l, "Tap the star of a station\nand it gathers here");
     }
     char group[3] = "?";
     for (int i = 0; i < count() && at(i); i++) {
@@ -157,6 +166,8 @@ void ui_radio_find_screen(void)
         }
         station(l, i, &n);
     }
+    if (v.starred && foil_radio_find_pasts()) ui_section(l, "Listened to");
+    for (int i = 0; v.starred && at(PAST + i); i++) station(l, PAST + i, &n);
     ui_rim_tab(false, v.starred ? &foil_icon_search : &foil_icon_star, ACT(A_TOOL, F_VIEW));
 }
 
@@ -166,6 +177,14 @@ static void typed(const char *text)
     snprintf(v.typed, sizeof v.typed, "%s", text ? text : "");
     v.kind = v.typed[0] ? -1 : 0;
     foil_radio_find_text(v.typed);
+}
+
+static void address(const char *text)
+{
+    ui_back();
+    if (!text || !text[0]) return;
+    if (!foil_radio_find_address(text, &one)) return ui_fail("That address cannot be played");
+    give(true);
 }
 
 /* ------------------------------------------------------------------ its keys */
@@ -193,6 +212,10 @@ void ui_radio_find_key(int key)
         ui_keys_begin("Search by name", v.typed, typed);
         return ui_go(S_KEYS);
     }
+    if (key == F_ADDRESS) {
+        ui_keys_begin("Listen to an address", "", address);
+        return ui_go(S_KEYS);
+    }
     if (key == F_VIEW) {
         v.starred = !v.starred;
         return turn();
@@ -207,7 +230,7 @@ void ui_radio_find_key(int key)
         foil_radio_now(&n);
         /* The one that plays, once more: silence. */
         if (tuned(&n) && !strcmp(v.on, one.url) && !n.failed && !v.gave_up) foil_radio_toggle();
-        else give();
+        else give(v.starred && key - F_PLAY >= PAST);
     }
     ui_again();
 }
@@ -239,11 +262,13 @@ void ui_radio_find_tick(bool showing)
         if (n.failed) {
             const bool starred = v.starred;
             v.starred = v.on_starred;
-            if (foil_radio_find_blocked(v.on, v.on_starred, &one)) give();
+            if (!v.on_alone && foil_radio_find_blocked(v.on, v.on_starred, &one)) give(false);
             else v.gave_up = true;
             v.starred = starred;
         } else if (n.playing && !n.waiting) {
             foil_radio_find_heard();
+            if (!v.noted) foil_radio_find_listened(&given);
+            v.noted = true;
         }
     }
     if (showing && v.open && stamp() != v.seen) ui_again();

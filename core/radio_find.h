@@ -34,7 +34,8 @@ typedef enum {
     FOIL_FIND_FAILED, /* the list did not answer, or not with a list */
 } foil_find_state_t;
 
-/* Both begin anew and return at once; what was asked before is given up. Nothing typed is the first kind. */
+/* Both begin anew and return at once; what was asked before is given up. Nothing typed is the first kind. The first
+ * kind is kept in a file: it is there at once, also without the list, and is asked for anew once a day. */
 void foil_radio_find_pick(int pick);
 /* Those whose name it is come first, those whose kind it is after them. */
 void foil_radio_find_text(const char *typed);
@@ -51,6 +52,16 @@ bool foil_radio_find_star_at(int index, foil_found_t *out);
 bool foil_radio_find_starred(const foil_found_t *station);
 /* Gives it a star or takes it away. False when all the stars are given. */
 bool foil_radio_find_star(const foil_found_t *station);
+
+/* Those that were listened to, the last one first. foil_radio_find_listened() puts one in front of them. */
+enum { FOIL_FIND_PASTS = 6 };
+int foil_radio_find_pasts(void);
+bool foil_radio_find_past_at(int index, foil_found_t *out);
+void foil_radio_find_listened(const foil_found_t *station);
+
+/* A station from the address somebody typed, called as the place it comes from; without "http" in front it is meant
+ * over https. False when it is none that may be asked. */
+bool foil_radio_find_address(const char *typed, foil_found_t *out);
 
 /* The station that was asked for cannot be had: the one behind it in what was found, or among those with a star, is
  * to be tried instead. False after four in a row, and when there is no other. */

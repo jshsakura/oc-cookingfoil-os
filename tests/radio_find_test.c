@@ -77,7 +77,8 @@ static void play(const answer_t *answers, int count)
 
 static foil_find_state_t wait_for_it(void)
 {
-    for (int i = 0; i < 5000 && foil_radio_find_state() == FOIL_FIND_ASKING; i++) usleep(1000);
+    /* Also the asking that goes on behind a list that was kept. */
+    for (int i = 0; i < 5000 && (foil_radio_find_state() == FOIL_FIND_ASKING || f.answered != f.epoch); i++) usleep(1000);
     return foil_radio_find_state();
 }
 
@@ -154,9 +155,11 @@ int main(int argc, char **argv)
     CHECK(strstr(asked[0], "?name=K-Pop%20%EC%9E%AC%EC%A6%88%26x%3D1&hidebroken"));
     CHECK(strstr(asked[1], "?tag=k-pop%20%EC%9E%AC%EC%A6%88%26x%3D1&hidebroken"));
     CHECK(foil_radio_find_count() == 2 && !strcmp(name_at(0), "Named") && !strcmp(name_at(1), "Of the kind"));
+    f.top_day = 0;
     play(kind, 1);
     foil_radio_find_text(" \t ");
     CHECK(wait_for_it() == FOIL_FIND_DONE && strstr(asked[0], "?countrycode=KR&"));
+    f.top_day = 0;
     play(kind, 1);
     foil_radio_find_text(NULL);
     CHECK(wait_for_it() == FOIL_FIND_DONE && strstr(asked[0], "?countrycode=KR&"));
@@ -281,7 +284,7 @@ int main(int argc, char **argv)
     CHECK(foil_radio_find_stars() == FOIL_FIND_STARS && foil_radio_find_star_at(FOIL_FIND_STARS - 1, &s) && !strcmp(s.name, "Two lines of it") && !strcmp(s.url, odd.url));
     /* A file that is not ours, or broken in the middle. */
     char path[200];
-    path_of(path);
+    snprintf(path, sizeof path, "%s/radio_found", home);
     FILE *file = fopen(path, "wb");
     fputs("found 1\n-\tUS\t0\thttps://kept.example/a\tKept\ngarbage without tabs\n-\tUS\t0\thttp://192.168.1.1/a\tAt home\n-\tKR\t1\thttps://also.example/a\tAlso kept\n-\tUS\t0\thttps://cut.exam", file);
     fclose(file);
@@ -292,6 +295,81 @@ int main(int argc, char **argv)
     fclose(file);
     f.loaded = false, f.stars = 0;
     CHECK(foil_radio_find_stars() == 0);
+
+    /* ---- those that were listened to: the last one first, each once, no more than there is room for, kept in a file */
+    CHECK(foil_radio_find_pasts() == 0);
+    foil_found_t heard = {.name = "Heard 0", .country = "FR", .hls = true};
+    for (int i = 0; i < FOIL_FIND_PASTS + 2; i++) {
+        snprintf(heard.name, sizeof heard.name, "Heard %d", i);
+        snprintf(heard.url, sizeof heard.url, "https://heard%d.example/a", i);
+        foil_radio_find_listened(&heard);
+    }
+    CHECK(foil_radio_find_pasts() == FOIL_FIND_PASTS && foil_radio_find_past_at(0, &s) && !strcmp(s.name, "Heard 7"));
+    CHECK(foil_radio_find_past_at(FOIL_FIND_PASTS - 1, &s) && !strcmp(s.name, "Heard 2") && !foil_radio_find_past_at(FOIL_FIND_PASTS, &s));
+    snprintf(heard.url, sizeof heard.url, "https://heard4.example/a");
+    snprintf(heard.name, sizeof heard.name, "Heard 4 again");
+    foil_radio_find_listened(&heard);
+    CHECK(foil_radio_find_pasts() == FOIL_FIND_PASTS && foil_radio_find_past_at(0, &s) && !strcmp(s.name, "Heard 4 again"));
+    CHECK(foil_radio_find_past_at(1, &s) && !strcmp(s.name, "Heard 7") && foil_radio_find_past_at(FOIL_FIND_PASTS - 1, &s) && !strcmp(s.name, "Heard 2"));
+    foil_radio_find_listened(&heard); /* the one in front once more: nothing moves */
+    CHECK(foil_radio_find_past_at(1, &s) && !strcmp(s.name, "Heard 7"));
+    snprintf(heard.url, sizeof heard.url, "http://192.168.0.9/a");
+    foil_radio_find_listened(&heard);
+    CHECK(foil_radio_find_past_at(0, &s) && !strcmp(s.name, "Heard 4 again"));
+    f.loaded = false, f.stars = f.pasts = 0;
+    CHECK(foil_radio_find_pasts() == FOIL_FIND_PASTS && foil_radio_find_past_at(0, &s) && !strcmp(s.name, "Heard 4 again") && s.hls && !strcmp(s.country, "FR"));
+
+    /* ---- an address somebody typed */
+    CHECK(foil_radio_find_address("  http://Stream.Example:8000/live.mp3?x=1 \n", &s) && !strcmp(s.url, "http://Stream.Example:8000/live.mp3?x=1") && !strcmp(s.name, "Stream.Example") && !s.hls);
+    CHECK(foil_radio_find_address("radio.example/hls/list.M3U8?a=b", &s) && !strcmp(s.url, "https://radio.example/hls/list.M3U8?a=b") && s.hls);
+    CHECK(!foil_radio_find_address("", &s) && !foil_radio_find_address(NULL, &s) && !foil_radio_find_address("   ", &s));
+    CHECK(!foil_radio_find_address("ftp://radio.example/a", &s) && !foil_radio_find_address("http://192.168.0.5/a", &s) && !foil_radio_find_address("https://ice1.somafm.com/a", &s));
+    CHECK(!foil_radio_find_address("https://a.example/x?token=1", &s) && !foil_radio_find_address("https://me:key@a.example/x", &s) && !foil_radio_find_address("two words", &s));
+    memset(longer, 'a', sizeof longer - 1);
+    CHECK(!foil_radio_find_address(longer, &s));
+    static char very[700];
+    memset(very, 'a', sizeof very - 1);
+    CHECK(!foil_radio_find_address(very, &s));
+
+    /* ---- the first kind is kept: it is there at once the next time, and stays when the list does not answer */
+    play(kind, 1);
+    foil_radio_find_pick(1);
+    CHECK(wait_for_it() == FOIL_FIND_DONE);
+    f.top_day = 0;
+    char top[200];
+    snprintf(top, sizeof top, "%s/radio_top", home);
+    remove(top);
+    play(kind, 1);
+    foil_radio_find_pick(0);
+    CHECK(foil_radio_find_state() == FOIL_FIND_ASKING && foil_radio_find_count() == 0);
+    CHECK(wait_for_it() == FOIL_FIND_DONE && calls == 1 && foil_radio_find_count() == 5);
+    /* The same day: it is not asked again. */
+    play(silent, 1);
+    foil_radio_find_pick(2);
+    CHECK(wait_for_it() == FOIL_FIND_FAILED && foil_radio_find_count() == 0);
+    play(silent, 1);
+    foil_radio_find_pick(0);
+    CHECK(foil_radio_find_state() == FOIL_FIND_DONE && foil_radio_find_count() == 5 && !strcmp(name_at(0), "Seoul Wave"));
+    usleep(50000);
+    CHECK(calls == 0);
+    /* After the device started again: there at once, asked anew, and what was kept stays when nobody answers. */
+    f.top_day = 0;
+    play(silent, 1);
+    foil_radio_find_pick(0);
+    CHECK(foil_radio_find_state() == FOIL_FIND_DONE && foil_radio_find_count() == 5);
+    for (int i = 0; i < 3000 && calls < TRIES; i++) usleep(1000);
+    usleep(50000);
+    CHECK(calls == TRIES && foil_radio_find_state() == FOIL_FIND_DONE && foil_radio_find_count() == 5);
+    /* It answers with others: they take the place of those that were kept, also in the file. */
+    play(typed, 1);
+    foil_radio_find_pick(0);
+    for (int i = 0; i < 3000 && foil_radio_find_count() != 1; i++) usleep(1000);
+    CHECK(foil_radio_find_state() == FOIL_FIND_DONE && foil_radio_find_count() == 1 && !strcmp(name_at(0), "Named"));
+    f.top_day = 0;
+    play(silent, 1);
+    foil_radio_find_pick(0);
+    CHECK(foil_radio_find_count() == 1 && !strcmp(name_at(0), "Named"));
+    for (int i = 0; i < 3000 && calls < TRIES; i++) usleep(1000);
 
     printf(bad ? "%d failed\n" : "radio_find_test: all good\n", bad);
     return bad != 0;
