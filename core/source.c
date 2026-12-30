@@ -8,6 +8,11 @@
 
 enum {
     SPARE = 3 * 1024 * 1024, /* what a program may still ask for */
+#ifdef FOIL_TABLET
+    SPARE_WHOLE = 6 * 1024 * 1024, /* a stage as large as that glass takes more than four */
+#else
+    SPARE_WHOLE = SPARE,
+#endif
     BITE = 8 * 1024,
     BREATH_US = 4000,        /* between two, for the game and its own reading */
     STACK = 4 * 1024,
@@ -60,7 +65,7 @@ static int by_place(const void *a, const void *b)
 }
 
 /* Lays them one behind the other. How much memory they take, or 0 when there is no room. */
-static uint32_t lay(foil_source_t *s, const foil_part_t *parts, int count)
+static uint32_t lay(foil_source_t *s, const foil_part_t *parts, int count, uint32_t spare)
 {
     if (count <= 0 || !(s->parts = foil_big_alloc((size_t) count * sizeof *parts))) return 0;
     memcpy(s->parts, parts, (size_t) count * sizeof *parts);
@@ -74,7 +79,7 @@ static uint32_t lay(foil_source_t *s, const foil_part_t *parts, int count)
         p.to = all, all += p.size;
         s->parts[s->count++] = p;
     }
-    return foil_big_left() < (size_t) all + SPARE ? 0 : all;
+    return foil_big_left() < (size_t) all + spare ? 0 : all;
 }
 
 #endif
@@ -84,8 +89,8 @@ void foil_source_load(foil_source_t *s, const foil_part_t *parts, int count)
 #ifndef __EMSCRIPTEN__
     if (!s->file || s->up || s->memory || !s->size) return;
     const foil_part_t whole = {.size = s->size};
-    uint32_t room = lay(s, &whole, 1);
-    if (!room) forget(s), room = lay(s, parts, count);
+    uint32_t room = lay(s, &whole, 1, SPARE_WHOLE);
+    if (!room) forget(s), room = lay(s, parts, count, SPARE);
     if (!room || !(s->memory = foil_big_alloc(room))) return forget(s);
     pthread_attr_t attr;
     pthread_attr_init(&attr);
