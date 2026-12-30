@@ -845,7 +845,10 @@ pub struct ui_moment_t {
 pub const UI_PAD_POWER: _bindgen_ty_24 = 0;
 pub const UI_PAD_SEARCH: _bindgen_ty_24 = 1;
 pub const UI_PAD_FORGET: _bindgen_ty_24 = 2;
-pub const UI_PAD_PICK: _bindgen_ty_24 = 3;
+pub const UI_PAD_KEYS: _bindgen_ty_24 = 3;
+pub const UI_PAD_KEYS_BACK: _bindgen_ty_24 = 4;
+pub const UI_PAD_PICK: _bindgen_ty_24 = 5;
+pub const UI_PAD_KEY: _bindgen_ty_24 = 64;
 pub type _bindgen_ty_24 = core::ffi::c_uint;
 pub const BLUE_PAIR: _bindgen_ty_25 = 0;
 pub const BLUE_ASK: _bindgen_ty_25 = 1;
@@ -1333,6 +1336,9 @@ unsafe extern "C" {
     pub fn port_pad_forget();
     pub fn port_pad_battery() -> core::ffi::c_int;
     pub fn port_pad_held() -> u32;
+    pub fn port_pad_says(code: *mut u16) -> u32;
+    pub fn port_pad_assign(code: u16, held: u32);
+    pub fn port_pad_assigned(held: u32) -> u16;
     pub fn foil_share_open() -> bool;
     pub fn foil_share_close();
     pub fn foil_share_is_open() -> bool;
@@ -1561,6 +1567,10 @@ unsafe extern "C" {
     pub fn ui_keys_english();
     pub fn ui_wifi_screen(head: *const core::ffi::c_char);
     pub fn ui_hub_screen();
+    pub fn ui_pad_on_keys() -> bool;
+    pub fn ui_pad_waits() -> core::ffi::c_int;
+    pub fn ui_pad_key(n: core::ffi::c_int) -> *const core::ffi::c_char;
+    pub fn ui_pad_key_now(n: core::ffi::c_int) -> *const core::ffi::c_char;
     pub fn ui_slide(
         o: *mut lv_obj_t,
         from: core::ffi::c_int,

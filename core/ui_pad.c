@@ -30,6 +30,19 @@ typedef struct { lv_obj_t *obj; lv_area_t at; } spot_t;
 static spot_t spot[MOST];
 static int spots;
 
+/* The page of the keys. */
+enum { ANSWER_MS = 10000 };
+static struct {
+    bool on;
+    int waits;        /* which of KEYS wants to be pressed, or -1 */
+    uint32_t since, says;
+} keys = {.waits = -1};
+static const struct { const char *name; uint32_t held; } KEYS[] = {
+    {"Up", FOIL_HOLD_UP}, {"Down", FOIL_HOLD_DOWN}, {"Left", FOIL_HOLD_LEFT}, {"Right", FOIL_HOLD_RIGHT},
+    {"A", FOIL_HOLD_EAST}, {"B", FOIL_HOLD_SOUTH}, {"X", FOIL_HOLD_NORTH}, {"Y", FOIL_HOLD_WEST},
+    {"L", FOIL_HOLD_L}, {"R", FOIL_HOLD_R}, {"Select", FOIL_HOLD_SELECT}, {"Start", FOIL_HOLD_START}, {"Home", FOIL_HOLD_HOME}};
+enum { KEY_COUNT = sizeof KEYS / sizeof *KEYS };
+
 static int across(const lv_area_t *a) { return (a->x1 + a->x2) / 2; }
 static int along(const lv_area_t *a) { return (a->y1 + a->y2) / 2; }
 
@@ -265,6 +278,21 @@ void ui_pad_tick(screen_t now)
     const uint32_t mine = held & ~my.deaf, fresh = mine & ~my.was;
     my.was = mine;
     if (held) lv_display_trigger_activity(NULL);
+    if (keys.on && (now != S_BLUE || port_pad_state() != PORT_PAD_ON)) keys.on = false, keys.waits = -1;
+    if (keys.waits >= 0) {
+        /* Whatever is pressed now is the answer, and nothing else. */
+        uint16_t code;
+        const uint32_t says = port_pad_says(&code);
+        if (says != keys.says) {
+            port_pad_assign(code, KEYS[keys.waits].held);
+            keys.waits = -1;
+            foil_chime(CHIME_ON);
+        } else if (lv_tick_elaps(keys.since) > ANSWER_MS) {
+            keys.waits = -1;
+        }
+        my.deaf = port_pad_held(), my.was = 0;
+        return;
+    }
     port_point_t p;
     if (!my.is_down && my.is_shown && (port_touch(&p, 1) > 0 || lv_tick_elaps(my.moved) > REST_MS)) hide();
     if (now == S_NONE) return lift();
@@ -314,7 +342,7 @@ int ui_pad_stamp(void)
 {
     int n = 0;
     while (port_pad_found(n)) n++;
-    return (int) port_pad_state() | n << 4 | (port_pad_battery() + 1) << 8 | (port_pad_name()[0] != 0) << 16;
+    return (keys.on ? 1 << 17 | (keys.waits + 1) << 18 : 0) | (int) port_pad_state() | n << 4 | (port_pad_battery() + 1) << 8 | (port_pad_name()[0] != 0) << 16;
 }
 
 const char *ui_pad_word(void)
@@ -328,9 +356,43 @@ const char *ui_pad_word(void)
     }
 }
 
+bool ui_pad_on_keys(void) { return keys.on; }
+int ui_pad_waits(void) { return keys.waits; }
+const char *ui_pad_key(int n) { return n >= 0 && n < KEY_COUNT ? KEYS[n].name : NULL; }
+const char *ui_pad_key_now(int n)
+{
+    static char name[24];
+    const uint16_t code = n >= 0 && n < KEY_COUNT ? port_pad_assigned(KEYS[n].held) : 0;
+    name[0] = 0;
+    if (code) foil_pad_key_name(code, name, sizeof name);
+    return name;
+}
+bool ui_pad_back(void)
+{
+    const bool was = keys.on;
+    keys.on = false, keys.waits = -1;
+    return was;
+}
+
 void ui_pad_act(int n)
 {
-    if (n >= UI_PAD_PICK) {
+    if (n >= UI_PAD_KEY) {
+        n -= UI_PAD_KEY;
+        if (n >= KEY_COUNT) return;
+        /* Pressed again while it waits, it is once more what the pad has it for. */
+        if (keys.waits == n) {
+            port_pad_assign(0, KEYS[n].held);
+            keys.waits = -1;
+            return;
+        }
+        uint16_t code;
+        keys.says = port_pad_says(&code);
+        keys.since = lv_tick_get();
+        keys.waits = n;
+    } else if (n == UI_PAD_KEYS || n == UI_PAD_KEYS_BACK) {
+        keys.on = n == UI_PAD_KEYS;
+        keys.waits = -1;
+    } else if (n >= UI_PAD_PICK) {
         port_pad_pick(n - UI_PAD_PICK);
     } else if (n == UI_PAD_FORGET) {
         port_pad_forget();

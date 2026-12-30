@@ -10,7 +10,7 @@
 #include "engine.h"
 
 /* The newest interface this system speaks: "api" in app.json. */
-#define FOIL_API 2
+#define FOIL_API 3
 #define FOIL_ABOUT_MAX (16 * 1024)
 
 enum { FOIL_SHAPE_ROUND, FOIL_SHAPE_RECT };
@@ -56,6 +56,7 @@ bool foil_app_card(const char *path, const char *save, int w, int h, uint16_t *p
 
 /* ---- the network, for a program that may use it */
 enum { FOIL_HTTP_PENDING = 0, FOIL_HTTP_DONE = 1, FOIL_HTTP_ERROR = -1, FOIL_HTTP_DENIED = -2 };
+enum { FOIL_STREAM_OFF = 0, FOIL_STREAM_WAITS = 1, FOIL_STREAM_PLAYS = 2, FOIL_STREAM_ERROR = -1, FOIL_STREAM_DENIED = -2 };
 /* The same as in tools/foil/foil.h. */
 typedef struct {
     int32_t state, status;
@@ -71,6 +72,12 @@ typedef struct {
     /* Also in the middle: nobody hears the answer any more. */
     void (*end)(foil_fetch_t *f);
     bool (*wake)(const uint8_t mac[6]);
+    /* Sound from the network, core/stream.c. `hosts` are the names it may go on to, each with its NUL and one more behind
+     * the last, or NULL when the owner named the address: then see foil_guard_goes_on(). False without room. */
+    bool (*tune)(const char *url, const char *hosts);
+    void (*tune_off)(void);
+    int (*tune_state)(void);
+    void (*tune_mix)(int16_t *stereo, int frames); /* adds it, at 32 kHz */
 } foil_app_net_t;
 /* Said once, before anything is opened. Without it nothing goes out. */
 void foil_app_net(const foil_app_net_t *net);

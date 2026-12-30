@@ -299,6 +299,26 @@ static bool header_of(const foil_conf_t *c, const char *q, const char *value, ch
     return snprintf(line, size, "%.*s%s%s", (int) (hole - form), form, value, hole + sizeof HOLE - 1) < (int) size;
 }
 
+bool foil_conf_owns(const foil_conf_t *c, const char *url)
+{
+    if (!foil_conf_permits(c, "net.local")) return false;
+    for (int i = 0; i < c->count; i++) if (of_type(question(c, c->said[i].key), "url") && foil_guard_same(url, c->said[i].value)) return true;
+    return false;
+}
+
+char *foil_conf_hosts(const foil_conf_t *c)
+{
+    const char *all = foil_json_member(c->about, "allowed_hosts");
+    char *out = foil_big_alloc(foil_json_size(all) + 2), *at = out;
+    if (!out) return NULL;
+    for (const char *h = foil_json_first(all); h; h = foil_json_next(h)) {
+        char host[254];
+        if (foil_json_string(h, host, sizeof host) && host[0]) at += sprintf(at, "%s", host) + 1;
+    }
+    *at = 0;
+    return out;
+}
+
 bool foil_conf_may(const foil_conf_t *c, const char *url, const char *auth, const char *headers, char *line, size_t size)
 {
     char name[48] = "", bound[KEY_MAX];
@@ -320,9 +340,7 @@ bool foil_conf_may(const foil_conf_t *c, const char *url, const char *auth, cons
         char spare[256];
         if (of_type(q, "secret") && header_of(c, q, "", name, sizeof name, spare, sizeof spare) && !foil_guard_headers(headers, name)) return false;
     }
-    if (foil_conf_permits(c, "net.local")) {
-        for (int i = 0; i < c->count; i++) if (of_type(question(c, c->said[i].key), "url") && foil_guard_same(url, c->said[i].value)) return true;
-    }
+    if (foil_conf_owns(c, url)) return true;
     for (const char *h = foil_json_first(foil_json_member(c->about, "allowed_hosts")); h; h = foil_json_next(h)) {
         char host[254];
         if (foil_json_string(h, host, sizeof host) && foil_guard_public(url, host)) return true;

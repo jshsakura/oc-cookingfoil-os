@@ -51,7 +51,7 @@ add_link_options(-Wl,--gc-sections)
 include(${ROOT}/ports/cores.cmake)
 foil_cores(CORES)
 add_library(engines STATIC ${ROOT}/core/engine.c ${ROOT}/core/core_engine.c ${ROOT}/core/core_file.c ${ROOT}/core/keep.c ${ROOT}/core/engine_gb.c ${ROOT}/core/engine_w4.c
-  ${ROOT}/core/engine_nes.c ${ROOT}/core/engine_app.c ${ROOT}/core/hub_json.c ${ROOT}/core/changes.c ${ROOT}/core/widget_conf.c ${ROOT}/core/sha256.c ${ROOT}/core/wasm_host.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/squeeze.c ${ROOT}/core/rom.c ${GB} ${W4} ${NES} ${CORES})
+  ${ROOT}/core/engine_nes.c ${ROOT}/core/engine_app.c ${ROOT}/core/hub_json.c ${ROOT}/core/changes.c ${ROOT}/core/widget_conf.c ${ROOT}/core/sha256.c ${ROOT}/core/wasm_host.c ${ROOT}/core/canvas.c ${ROOT}/core/sounds.c ${ROOT}/core/music_thread.c ${ROOT}/core/squeeze.c ${ROOT}/core/rom.c ${GB} ${W4} ${NES} ${CORES})
 target_include_directories(engines PUBLIC ${ROOT}/core
   PRIVATE ${ROOT}/core/shim ${ROOT}/third_party/gnuboy ${ROOT}/third_party/wasm4)
 target_compile_definitions(engines PRIVATE RETRO_GO=1 SAMPLE_RATE=32000 FOIL_CORES=1)
@@ -154,7 +154,7 @@ file(GLOB ASSETS ${ROOT}/ui/assets/*.c)
 file(GLOB UI ${ROOT}/core/ui*.c)
 list(APPEND UI ${ROOT}/core/fingers.c ${ROOT}/core/own.c ${ROOT}/core/ha.c ${ROOT}/core/photo.c ${ROOT}/core/gif.c ${ROOT}/core/backdrop.c ${ROOT}/core/share.c ${ROOT}/core/chats.c ${ROOT}/core/hangul.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/zones.c)
 # FOIL_EXTRA adds sources from outside the tree, such as a stand-in for the network.
-set(NET ${ROOT}/core/hub.c ${ROOT}/core/behind.c ${ROOT}/core/widget_net.c ${ROOT}/core/hub_store.c ${ROOT}/core/hub_art.c ${ROOT}/core/hub_chat.c ${ROOT}/core/hub_voice.c ${ROOT}/core/hub_speak.c ${ROOT}/core/hub_about.c ${ROOT}/core/hub_weather.c ${ROOT}/core/hub_blue.c ${ROOT}/core/weather.c ${ROOT}/core/net_console.c net.c)
+set(NET ${ROOT}/core/hub.c ${ROOT}/core/behind.c ${ROOT}/core/widget_net.c ${ROOT}/core/stream.c ${ROOT}/core/hub_store.c ${ROOT}/core/hub_art.c ${ROOT}/core/hub_chat.c ${ROOT}/core/hub_voice.c ${ROOT}/core/hub_speak.c ${ROOT}/core/hub_about.c ${ROOT}/core/hub_weather.c ${ROOT}/core/hub_blue.c ${ROOT}/core/weather.c ${ROOT}/core/net_console.c net.c)
 find_package(CURL REQUIRED)
 add_executable(hub_test ${ROOT}/tests/hub_test.c ${ROOT}/core/recorder.c ${ROOT}/core/chime.c ${ROOT}/core/hangul.c ${ROOT}/core/library.c ${NET})
 target_compile_definitions(hub_test PRIVATE UPDATE_PAUSE_MS=200 FETCH_PAUSE_MS=100 UPDATE_LATE_MS=1500 FOIL_NET_IDLE_MS=400 FOIL_PAIR_POLL_MS=100 FOIL_TESTS="${ROOT}/tests")
@@ -170,6 +170,14 @@ add_executable(widget_test ${ROOT}/tests/widget_test.c ${ROOT}/core/recorder.c $
 target_compile_definitions(widget_test PRIVATE FOIL_TESTS="${ROOT}/tests")
 target_compile_options(widget_test PRIVATE -Wall -Wextra)
 target_link_libraries(widget_test engines art CURL::libcurl pthread m)
+
+add_executable(sounds_test ${ROOT}/tests/sounds_test.c ${ROOT}/core/sounds.c)
+target_include_directories(sounds_test PRIVATE ${ROOT}/core)
+target_compile_options(sounds_test PRIVATE -Wall -Wextra)
+
+add_executable(stream_test ${ROOT}/tests/stream_test.c ${ROOT}/core/recorder.c ${ROOT}/core/hangul.c ${ROOT}/core/chime.c ${ROOT}/core/library.c ${NET})
+target_compile_options(stream_test PRIVATE -Wall -Wextra)
+target_link_libraries(stream_test engines art CURL::libcurl pthread m)
 
 # The music on the device, with a speaker that counts.
 add_executable(music_test ${ROOT}/tests/music_test.c ${ROOT}/core/chime.c ${ROOT}/core/music.c ${ROOT}/core/music_play.c ${ROOT}/core/music_files.c ${ROOT}/core/music_opus.c ${OPUS_SRC} net.c)

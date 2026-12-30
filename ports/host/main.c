@@ -22,6 +22,7 @@
 #include "pad.h"
 #include "port.h"
 #include "port_net.h"
+#include "pad.h"
 #include "port_pad.h"
 
 static int W = 466, H = 466;
@@ -67,6 +68,13 @@ const char *port_pad_name(void) { return pad_name; }
 void port_pad_forget(void) { pad_name[0] = 0, pad_state = PORT_PAD_WAITING; }
 int port_pad_battery(void) { return pad_state == PORT_PAD_ON ? 80 : -1; }
 uint32_t port_pad_held(void) { return pad_held; }
+static foil_pad_key_t pad_keys[FOIL_PAD_KEYS];
+static int pad_key_count;
+static uint32_t pad_says;
+static uint16_t pad_said;
+uint32_t port_pad_says(uint16_t *code) { return *code = pad_said, pad_says; }
+void port_pad_assign(uint16_t code, uint32_t held) { foil_pad_assign(pad_keys, &pad_key_count, code, held); }
+uint16_t port_pad_assigned(uint32_t held) { return foil_pad_assigned(pad_keys, pad_key_count, held); }
 uint32_t port_update_size(void) { return 0; } /* a PC and a page have nothing to update */
 bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int percent)) { (void) path, (void) sum, (void) progress; return false; }
 uint64_t port_update_room(void) { return 0; }
@@ -459,6 +467,7 @@ static int follow_commands(void)
             pad_held = 0;
             run(60);
         } else if (sscanf(line, "pads %d %d", &x, &y) == 2) pad_state = (port_pad_state_t) x, pad_near = y;
+        else if (sscanf(line, "padkey %x", (unsigned *) &x) == 1) pad_said = (uint16_t) x, pad_says++, run(60);
         else if (sscanf(line, "busy %d %d", &x, &y) == 2) tap_busy(x, y);
         else if (sscanf(line, "down %d %d", &x, &y) == 2) touch(x, y, true);
         else if (sscanf(line, "freeze %d %d %d %d", &x, &y, &battery, &charging) == 4) foil_ui_freeze(x, y, battery, charging != 0);

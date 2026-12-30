@@ -14,6 +14,8 @@ void foil_sounds_tone(int hertz, int ms, int volume, int shape);
    open. It is read piece by piece. False when it is some other kind of file. */
 bool foil_sounds_play(int which, FILE *f, uint32_t at, uint32_t size, int volume, bool again);
 void foil_sounds_stop(int which);
+/* Reads what plays in the next two seconds, so that the file can be left alone while something else is written. */
+void foil_sounds_ahead(void);
 bool foil_sounds_playing(int which);
 /* Writes `frames` stereo frames at 32 kHz. */
 void foil_sounds_mix(int16_t *stereo, int frames);

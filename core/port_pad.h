@@ -26,6 +26,11 @@ const char *port_pad_name(void);
 void port_pad_forget(void);
 int port_pad_battery(void); /* percent, or -1 */
 uint32_t port_pad_held(void); /* FOIL_HOLD_*, see pad.h */
+/* Goes up with every key that goes down, also one that means nothing here; `code` is the last (FOIL_KEY_*). */
+uint32_t port_pad_says(uint16_t *code);
+/* From now on, and the next time this pad comes, that key is this one. 0 takes it back: then the pad's own is. */
+void port_pad_assign(uint16_t code, uint32_t held);
+uint16_t port_pad_assigned(uint32_t held); /* 0 when it is as it came */
 
 /* Puts a finger on the glass, or takes it off again, as if it were a real one. */
 void port_touch_as(int x, int y, bool down);

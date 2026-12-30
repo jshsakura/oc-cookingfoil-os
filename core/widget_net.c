@@ -11,6 +11,7 @@
 #include "foil_app.h"
 #include "hub.h"
 #include "port_net.h"
+#include "stream.h"
 
 #define ANSWER_MAX (64 * 1024)
 #define FIRST_ROOM (4 * 1024)
@@ -219,6 +220,6 @@ static bool wake(const uint8_t mac[6])
     return foil_wifi_state() == FOIL_WIFI_UP && port_wake(mac);
 }
 
-static const foil_app_net_t NET = {start, look, end, wake};
+static const foil_app_net_t NET = {start, look, end, wake, foil_stream_start, foil_stream_stop, foil_stream_state, foil_stream_mix};
 const foil_app_net_t *foil_widget_net(void) { return &NET; }
 void foil_widget_net_start(void) { foil_app_net(&NET); }

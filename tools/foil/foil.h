@@ -112,5 +112,18 @@ FOIL_IN(http_start) int foil_http_start(const char *method, const char *url, con
 /* foil_http_poll(handle, &res, sizeof res, body, sizeof body). Returns the state. */
 FOIL_IN(http_poll) int foil_http_poll(int handle, void *res, uint32_t res_size, void *body, uint32_t max);
 FOIL_IN(http_close) void foil_http_close(int handle);
+/* ---- since "api": 3 in foil.json */
+
+/* A radio station, with "net.stream" in "permissions": MP3 or AAC-LC as it is, or HLS with either in it. It may be an
+ * address the owner answered, one that stands in a list which foil_http_start() brought from there, or over https one of
+ * "allowed_hosts". The system connects, unpacks and plays it with the rest of the sound; one at a time, a new one ends
+ * the other. Returns 0 when it is under way, else FOIL_STREAM_DENIED, or FOIL_STREAM_ERROR when there is no room or
+ * no network. It ends with the program, and when the program is paused: then the state is FOIL_STREAM_OFF. */
+enum { FOIL_STREAM_OFF = 0, FOIL_STREAM_WAITS = 1, FOIL_STREAM_PLAYS = 2, FOIL_STREAM_ERROR = -1, FOIL_STREAM_DENIED = -2 };
+FOIL_IN(stream_start) int foil_stream_start(const char *url);
+FOIL_IN(stream_stop) void foil_stream_stop(void);
+/* WAITS while it connects and whenever too little has come; ERROR after several attempts, or for what cannot be played. */
+FOIL_IN(stream_state) int foil_stream_state(void);
+
 /* Wakes a computer: "AA:BB:CC:DD:EE:FF". Needs "net.wol". */
 FOIL_IN(wol) int foil_wol(const char *mac);

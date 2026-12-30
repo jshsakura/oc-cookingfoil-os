@@ -312,6 +312,9 @@ static void back(void)
 {
     if (ui_wide() && now == S_MENU && ui_tab_back()) return;
     if (now == S_APP && ui_app_back()) return;
+#ifdef FOIL_TABLET
+    if (now == S_BLUE && ui_pad_back()) return ui_again();
+#endif
     if (arrange.on) return arrange_press(UI_ARRANGED);
     stop_setup();
     if (now == S_SEND) {

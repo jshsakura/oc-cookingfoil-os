@@ -27,6 +27,10 @@ bool foil_conf_missing(const foil_conf_t *c, char *key, size_t size);
 
 /* May the program ask for this? `auth` names a token or is "". `line` gets the header that carries it, or "". */
 bool foil_conf_may(const foil_conf_t *c, const char *url, const char *auth, const char *headers, char *line, size_t size);
+/* It goes to an address the owner answered with. */
+bool foil_conf_owns(const foil_conf_t *c, const char *url);
+/* "allowed_hosts", each with its NUL and one more behind the last; for foil_big_free(). NULL without memory. */
+char *foil_conf_hosts(const foil_conf_t *c);
 /* "permissions" of app.json has it. */
 bool foil_conf_permits(const foil_conf_t *c, const char *what);
 

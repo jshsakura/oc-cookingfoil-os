@@ -79,6 +79,29 @@ pub fn to_public(url: &[u8], host: &[u8]) -> bool {
     public(host) && matches!(origin(url), Some(o) if o.https && o.port == 443 && same(o.host, host))
 }
 
+/// Four numbers that name a computer of the outside world.
+fn outside_number(host: &[u8]) -> bool {
+    let (mut n, mut count) = ([0u32; 4], 0);
+    for part in host.split(|&c| c == b'.') {
+        if count == 4 || part.is_empty() || part.len() > 3 || !part.iter().all(u8::is_ascii_digit) || (part.len() > 1 && part[0] == b'0') {
+            return false;
+        }
+        n[count] = part.iter().fold(0, |v, c| v * 10 + u32::from(c - b'0'));
+        count += 1;
+    }
+    count == 4
+        && n.iter().all(|&v| v < 256)
+        && !matches!((n[0], n[1]), (0 | 10 | 127, _) | (100, 64..=127) | (169, 254) | (172, 16..=31) | (192, 168) | (198, 18 | 19) | (224.., _))
+        && (n[0], n[1], n[2]) != (192, 0, 0)
+}
+
+/// A sound that was asked for at `from` says that it goes on at `to`: at the same server, or out in the world, but never
+/// from out there into the home, nor from a safe line to one that anybody can listen to.
+pub fn goes_on(from: &[u8], to: &[u8]) -> bool {
+    let (Some(a), Some(b)) = (origin(from), origin(to)) else { return false };
+    (b.https || !a.https) && (same(a.host, b.host) || public(b.host) || outside_number(b.host))
+}
+
 /// Header lines, one per LF. `taken` is the name of the one the system adds itself, or empty.
 pub fn headers(lines: &[u8], taken: &[u8]) -> bool {
     const OURS: [&[u8]; 9] = [b"authorization", b"proxy-authorization", b"host", b"cookie", b"content-length", b"transfer-encoding", b"connection", b"upgrade", b"expect"];
@@ -131,6 +154,13 @@ pub unsafe extern "C" fn foil_guard_headers(lines: *const u8, taken: *const u8) 
     headers(text(lines), text(taken))
 }
 
+/// # Safety
+/// See foil_guard_url.
+#[no_mangle]
+pub unsafe extern "C" fn foil_guard_goes_on(from: *const u8, to: *const u8) -> bool {
+    goes_on(text(from), text(to))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,6 +198,21 @@ mod tests {
             let url = std::format!("https://{host}/");
             assert!(!to_public(url.as_bytes(), host.as_bytes()), "{host}");
         }
+    }
+
+    #[test]
+    fn a_sound_may_lead_out_but_not_in() {
+        let ok = |a: &str, b: &str| goes_on(a.as_bytes(), b.as_bytes());
+        assert!(ok("https://radio.example/a", "https://cdn.example:8443/b?t=1"));
+        assert!(ok("http://radio.example/a", "https://radio.example/a"));
+        assert!(ok("http://192.168.0.9:8000/a", "http://192.168.0.9:9000/b"));
+        assert!(ok("http://192.168.0.9:8000/a", "http://radio.example/b"));
+        assert!(ok("http://radio.example/a", "http://203.1.113.5:8000/b"));
+        assert!(!ok("https://radio.example/a", "http://radio.example/b"));
+        for host in ["192.168.0.1", "10.0.0.1", "127.0.0.1", "172.20.0.1", "169.254.1.1", "100.100.1.1", "0.0.0.0", "nas.local", "router", "localhost", "0300.0250.0.1", "3232235521", "1.2.3", "1.2.3.4.5", "224.0.0.1", "192.168.0.256"] {
+            assert!(!ok("http://radio.example/a", &std::format!("http://{host}/b")), "{host}");
+        }
+        assert!(!ok("http://radio.example/a", "file:///etc"));
     }
 
     #[test]
