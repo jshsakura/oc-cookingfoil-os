@@ -578,6 +578,10 @@ static void homebrew(void)
     foil_store_open("apet", "");
     WAIT(foil_store_state() == FOIL_STORE_READY || foil_store_state() == FOIL_STORE_FAILED);
     check(foil_store_count() == 0, "and on no other");
+    const int empty = asked(&same);
+    foil_store_open("apet", "");
+    WAIT(foil_store_state() == FOIL_STORE_READY);
+    check(asked(&same) > empty, "a shelf that had nothing is asked for again");
     foil_store_open("w4", "");
     check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 4, "while all of it stays one list for what looks for a newer one");
     char shelves[300];

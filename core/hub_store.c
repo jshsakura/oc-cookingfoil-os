@@ -887,6 +887,8 @@ static void open_list(const char *system, const char *query, foil_order_t order)
     const char *words = query ? query : "";
     const bool apps = of_apps(system);
     struct foil_entry *kept = free_now && (apps || !words[0]) ? kept_list(system, order, &head) : NULL;
+    /* That there was nothing is not kept to: what was put in the hub since would stay unseen for as long. */
+    if (kept && !head.count) free(kept), kept = NULL;
     if (kept && words[0]) head.total = head.count = only(kept, head.count, words);
     /* A shelf that is not here waits for the network with nothing changed. */
     if (!kept && order != FOIL_BY_NAME && foil_wifi_state() != FOIL_WIFI_UP) return;
