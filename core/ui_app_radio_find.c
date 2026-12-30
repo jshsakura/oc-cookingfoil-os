@@ -21,7 +21,7 @@ static struct {
     bool gave_up;           /* it could not be had, nor those behind it */
     uint32_t seen;
 } v = {.kind = -1};
-static FOIL_FAR foil_found_t one;
+static FOIL_FAR foil_found_t one, given; /* the one that is looked at, and the one the radio was given */
 
 static const struct {
     const char *code, *name;
@@ -73,6 +73,7 @@ static void give(void)
     v.gave_up = false;
     if (!foil_radio_play_found(one.name, one.country, one.url)) return ui_fail("Could not play it");
     snprintf(v.on, sizeof v.on, "%s", one.url);
+    given = one;
     v.on_starred = v.starred;
 }
 
@@ -193,6 +194,15 @@ void ui_radio_find_key(int key)
         else give();
     }
     ui_again();
+}
+
+bool ui_radio_find_now(foil_found_t *out)
+{
+    foil_radio_now_t n;
+    foil_radio_now(&n);
+    if (!tuned(&n)) return false;
+    *out = given;
+    return true;
 }
 
 /* A notch of the rim rolls the list by a row. */

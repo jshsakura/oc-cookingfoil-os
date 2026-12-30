@@ -694,6 +694,9 @@ void ui_radio_find_screen(void);
 void ui_radio_find_key(int n);
 void ui_radio_find_turn(int by);
 void ui_radio_find_tick(bool showing);
+/* The found station the radio is tuned to; false when it is tuned to one of its own. For its star: foil_radio_find_star(). */
+struct foil_found;
+bool ui_radio_find_now(struct foil_found *out);
 /* Is the app that is open the talk? It has a row of its own in the tablet's menu. */
 bool ui_app_talking(void);
 bool ui_app_housing(void); /* or the home of Home Assistant? */

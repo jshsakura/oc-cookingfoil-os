@@ -14,7 +14,7 @@ enum {
     FOIL_FIND_URL = 512,  /* a longer address is one with a pass in it */
 };
 
-typedef struct {
+typedef struct foil_found {
     char id[40];      /* the list's own number for it, or "" for one it has no number for */
     char name[64];
     char country[3];  /* two capitals, or "" when the list does not know */
