@@ -104,6 +104,71 @@ static void others(void)
     check(foil_pad_game(FOIL_HOLD_SOUTH | FOIL_HOLD_NORTH | FOIL_HOLD_WEST | FOIL_HOLD_LEFT) == (FOIL_PAD_B | FOIL_PAD_X | FOIL_PAD_Y | FOIL_PAD_LEFT), "and the lower one B");
 }
 
+/* A pad that speaks as a keyboard with a bit for each key, and as a remote with its volume. */
+static void given(void)
+{
+    static const uint8_t ROW[] = {0x05, 0x01, 0x09, 0x06, 0xa1, 0x01, 0x85, 0x01, 0x05, 0x07, 0x19, 0x04, 0x29, 0x73, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x70, 0x81, 0x02, 0xc0,
+                                  0x05, 0x0c, 0x09, 0x01, 0xa1, 0x01, 0x85, 0x02, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x02, 0x09, 0xe9, 0x09, 0xea, 0x81, 0x02, 0x95, 0x06, 0x81, 0x03, 0xc0};
+    foil_pad_t p = {0};
+    uint8_t keys[14] = {0}, remote[1] = {0};
+    char name[24];
+    check(foil_pad_learn(&p, 0, ROW, sizeof ROW) && p.count <= 3, "a hundred keys are one field");
+    keys[(0x06 - 4) / 8] = 1 << (0x06 - 4) % 8; /* C */
+    check(foil_pad_hear(&p, 0, 1, keys, 14) == 0 && p.said == (FOIL_KEY_BOARD | 0x06) && p.says == 1, "a key that means nothing is told by its number");
+    foil_pad_hear(&p, 0, 1, keys, 14);
+    check(p.says == 1, "and once, however often it is reported");
+    remote[0] = 1;
+    check(foil_pad_hear(&p, 0, 2, remote, 1) == 0 && p.said == (FOIL_KEY_REMOTE | 0xe9) && p.says == 2 && p.downs == 2, "another key while it is held");
+    check(foil_pad_assign(p.key, &p.keys, FOIL_KEY_BOARD | 0x06, FOIL_HOLD_EAST) && foil_pad_assign(p.key, &p.keys, FOIL_KEY_REMOTE | 0xe9, FOIL_HOLD_NORTH), "both are given a meaning");
+    foil_pad_hear(&p, 0, 1, keys, 14);
+    check(foil_pad_hear(&p, 0, 2, remote, 1) == (FOIL_HOLD_EAST | FOIL_HOLD_NORTH), "and have it");
+    memset(keys, 0, sizeof keys);
+    check(foil_pad_hear(&p, 0, 1, keys, 14) == FOIL_HOLD_NORTH && p.downs == 1, "one is let go");
+    remote[0] = 0;
+    check(foil_pad_hear(&p, 0, 2, remote, 1) == 0 && p.downs == 0, "and the other");
+    keys[(0x52 - 4) / 8] = 1 << (0x52 - 4) % 8;
+    check(foil_pad_hear(&p, 0, 1, keys, 14) == FOIL_HOLD_UP, "the arrows mean what they did");
+    foil_pad_assign(p.key, &p.keys, FOIL_KEY_BOARD | 0x52, FOIL_HOLD_EAST);
+    check(foil_pad_hear(&p, 0, 1, keys, 14) == FOIL_HOLD_EAST && p.keys == 2 && foil_pad_assigned(p.key, p.keys, FOIL_HOLD_EAST) == (FOIL_KEY_BOARD | 0x52), "until one is given another meaning, which its last key loses");
+    foil_pad_assign(p.key, &p.keys, 0, FOIL_HOLD_EAST);
+    check(foil_pad_hear(&p, 0, 1, keys, 14) == FOIL_HOLD_UP && p.keys == 1, "taken back, it is as it came");
+    foil_pad_key_name(FOIL_KEY_REMOTE | 0xe9, name, sizeof name);
+    check(!strcmp(name, "Volume up"), "its name");
+    foil_pad_key_name(FOIL_KEY_BOARD | 0x06, name, sizeof name);
+    check(!strcmp(name, "C"), "a letter");
+    foil_pad_key_name(FOIL_KEY_BUTTON | 3, name, sizeof name);
+    check(!strcmp(name, "Button 3"), "a button");
+
+    /* A button of a real pad can be moved as well. */
+    foil_pad_forget(&p);
+    uint8_t r[16] = {0, 0x80, 0, 0x80, 0, 0x80, 0, 0x80};
+    foil_pad_learn(&p, 0, WIDE, sizeof WIDE);
+    r[13] = 0x04;
+    check(foil_pad_hear(&p, 0, 1, r, 16) == 0 && p.said == (FOIL_KEY_BUTTON | 3), "a button nobody knows");
+    foil_pad_assign(p.key, &p.keys, FOIL_KEY_BUTTON | 3, FOIL_HOLD_L2);
+    check(foil_pad_hear(&p, 0, 1, r, 16) == FOIL_HOLD_L2, "is now known");
+    for (int i = 0; i < 40; i++) foil_pad_assign(p.key, &p.keys, (uint16_t) (FOIL_KEY_BUTTON | (i + 1)), 1u << (i % 32) | (uint32_t) i << 20);
+    check(p.keys <= FOIL_PAD_KEYS, "there is an end to it");
+}
+
+/* What a ShanWan Q36 Pro says of itself, as it was heard: three zeros behind it. */
+static void air(void)
+{
+    static const uint8_t Q36[31] = {0x02, 0x01, 0x06, 0x03, 0x02, 0x12, 0x18, 0x03, 0x19, 0xc3, 0x03, 0x10, 0x09, 'S', 'h', 'a', 'n', 'W', 'a', 'n', ' ', 'Q', '3', '6', ' ', 'P', 'r', 'o'};
+    uint8_t other[31];
+    check(foil_pad_air(Q36, 31) == 28, "zeros at the end are left out");
+    check(foil_pad_air(Q36, 28) == 28, "without them it is whole");
+    check(foil_pad_air(Q36, 27) == 0, "a part cut short");
+    memcpy(other, Q36, 31), other[30] = 7;
+    check(foil_pad_air(other, 31) == 0, "zeros with something behind them");
+    memcpy(other, Q36, 31), other[4] = 0;
+    check(foil_pad_air(other, 31) == 28, "a zero inside a part stays");
+    memset(other, 0, 31);
+    check(foil_pad_air(other, 31) == 0 && foil_pad_air(other, 0) == 0, "nothing at all");
+    memset(other, 0xff, 31);
+    check(foil_pad_air(other, 31) == 0, "a part longer than all of it");
+}
+
 /* Whatever comes over the air: nothing is read or written past an end (built with the sanitizers). */
 static void noise(void)
 {
@@ -130,6 +195,8 @@ int main(void)
     wide();
     close_ones();
     others();
+    given();
+    air();
     noise();
     printf("pad: %d failures\n", failures);
     return failures != 0;

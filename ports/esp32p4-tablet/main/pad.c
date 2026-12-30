@@ -60,6 +60,9 @@ static int nears;
 static uint8_t order[NEAR]; /* those that are listed, as they were found */
 static atomic_int listed;
 static foil_pad_t words;
+static foil_pad_key_t given[FOIL_PAD_KEYS]; /* by the owner, to the keys of the pad that is known; with words_lock */
+static int givens;
+static atomic_bool was_given;
 static portMUX_TYPE words_lock = portMUX_INITIALIZER_UNLOCKED;
 
 void ble_store_config_init(void);
@@ -70,6 +73,35 @@ port_pad_state_t port_pad_state(void) { return (port_pad_state_t) atomic_load(&s
 const char *port_pad_name(void) { return mine.name; }
 int port_pad_battery(void) { return atomic_load(&battery); }
 uint32_t port_pad_held(void) { return atomic_load(&held); }
+uint32_t port_pad_says(uint16_t *code)
+{
+    portENTER_CRITICAL(&words_lock);
+    *code = words.said;
+    const uint32_t n = words.says;
+    portEXIT_CRITICAL(&words_lock);
+    return n;
+}
+/* With the lock held. */
+static void hand_over(void)
+{
+    memcpy(words.key, given, sizeof words.key);
+    words.keys = givens;
+}
+void port_pad_assign(uint16_t code, uint32_t held_down)
+{
+    portENTER_CRITICAL(&words_lock);
+    foil_pad_assign(given, &givens, code, held_down);
+    hand_over();
+    portEXIT_CRITICAL(&words_lock);
+    atomic_store(&was_given, true);
+}
+uint16_t port_pad_assigned(uint32_t held_down)
+{
+    portENTER_CRITICAL(&words_lock);
+    const uint16_t code = foil_pad_assigned(given, givens, held_down);
+    portEXIT_CRITICAL(&words_lock);
+    return code;
+}
 const char *port_pad_found(int i) { return port_pad_state() == PORT_PAD_SEARCHING && i >= 0 && i < atomic_load(&listed) ? near_by[order[i]].is.name : NULL; }
 void port_pad_pick(int i) { atomic_store(&picked, i), atomic_store(&changed, true); }
 void port_pad_forget(void) { atomic_store(&forgetting, true), atomic_store(&changed, true); }
@@ -90,6 +122,42 @@ static void keep(void)
     else nvs_erase_key(h, "mine");
     nvs_commit(h);
     nvs_close(h);
+}
+/* What the owner made of its keys, beside it. */
+static void keep_given(void)
+{
+    static foil_pad_key_t now[FOIL_PAD_KEYS];
+    nvs_handle_t h;
+    portENTER_CRITICAL(&words_lock);
+    const int n = givens;
+    memcpy(now, given, sizeof now);
+    portEXIT_CRITICAL(&words_lock);
+    if (nvs_open("pad", NVS_READWRITE, &h) != ESP_OK) return;
+    if (n) nvs_set_blob(h, "keys", now, (size_t) n * sizeof *now);
+    else nvs_erase_key(h, "keys");
+    nvs_commit(h);
+    nvs_close(h);
+}
+static void recall_given(void)
+{
+    static foil_pad_key_t then[FOIL_PAD_KEYS];
+    size_t size = sizeof then;
+    nvs_handle_t h;
+    if (nvs_open("pad", NVS_READONLY, &h) != ESP_OK) return;
+    const bool good = nvs_get_blob(h, "keys", then, &size) == ESP_OK && size % sizeof *then == 0;
+    nvs_close(h);
+    if (!good) return;
+    portENTER_CRITICAL(&words_lock);
+    memcpy(given, then, size);
+    givens = (int) (size / sizeof *then);
+    portEXIT_CRITICAL(&words_lock);
+}
+static void forget_given(void)
+{
+    portENTER_CRITICAL(&words_lock);
+    givens = 0;
+    portEXIT_CRITICAL(&words_lock);
+    keep_given();
 }
 static void recall(void)
 {
@@ -138,7 +206,9 @@ static int on_air(struct ble_gap_event *e, void *unused)
     }
     if (atomic_load(&state) != PORT_PAD_SEARCHING) return 0;
     struct ble_hs_adv_fields f;
-    if (ble_hs_adv_parse_fields(&f, d->data, d->length_data)) return 0;
+    /* Some fill up what they say with zeros (ShanWan Q36 Pro), and that alone would keep them off the list. */
+    const size_t said = foil_pad_air(d->data, d->length_data);
+    if (!said || ble_hs_adv_parse_fields(&f, d->data, (uint8_t) said)) return 0;
     bool plays = f.appearance_is_present && f.appearance >> 6 == HUMAN_INPUT && f.appearance != MOUSE;
     for (int i = 0; i < f.num_uuids16; i++) plays |= ble_uuid_u16(&f.uuids16[i].u) == HID_SERVICE && !(f.appearance_is_present && f.appearance == MOUSE);
     int i = 0;
@@ -388,6 +458,7 @@ static bool learn(void)
     }
     portENTER_CRITICAL(&words_lock);
     words = learned;
+    hand_over();
     portEXIT_CRITICAL(&words_lock);
     printf("PAD reports=%d keys=%d buttons=%d\n", pad.reports, learned.count, learned.buttons);
     if (!learned.count || !pad.reports) return false;
@@ -515,6 +586,7 @@ static void pad_task(void *unused)
             atomic_store(&state, PORT_PAD_WAITING);
             listen(false);
         }
+        if (atomic_exchange(&was_given, false)) keep_given();
         if (atomic_exchange(&changed, false)) {
             if (!atomic_load(&on)) {
                 leave();
@@ -535,6 +607,7 @@ static void pad_task(void *unused)
                 ble_store_util_delete_peer(&mine.addr);
                 memset(&mine, 0, sizeof mine);
                 keep();
+                forget_given();
                 atomic_store(&state, PORT_PAD_WAITING);
             }
             const int which = atomic_exchange(&picked, -1);
@@ -546,7 +619,18 @@ static void pad_task(void *unused)
                 /* It is asked to pair anew, so what was agreed on before is of no use to either. */
                 ble_store_util_delete_peer(&who.addr);
                 mine = who;
-                if (join(&who)) keep(), atomic_store(&state, PORT_PAD_ON);
+                if (join(&who)) {
+                    /* Another pad has other keys. */
+                    static known_t before;
+                    before = mine;
+                    recall();
+                    if (ble_addr_cmp(&mine.addr, &before.addr) || strcmp(mine.name, before.name)) forget_given();
+                    mine = before;
+                    portENTER_CRITICAL(&words_lock);
+                    hand_over();
+                    portEXIT_CRITICAL(&words_lock);
+                    keep(), atomic_store(&state, PORT_PAD_ON);
+                }
                 else recall(), listen(false), atomic_store(&state, PORT_PAD_FAILED);
                 continue;
             }
@@ -585,7 +669,7 @@ void port_pad_power(bool go)
         if (!go) return;
         has_task = true;
         nvs_flash_init();
-        recall();
+        recall(), recall_given();
         atomic_store(&state, PORT_PAD_WAITING);
         xTaskCreatePinnedToCore(pad_task, "pad", 6144, NULL, 6, NULL, 0);
     }

@@ -488,7 +488,14 @@ void ui_hub_screen(void);
 void ui_hub_type(void); /* asks for the address of the hub on the keyboard */
 void ui_blue_screen(void);
 /* The tablet's Bluetooth is for a game pad: ui_pad.c, and its page in rust/tablet/src/pad.rs. */
-enum { UI_PAD_POWER, UI_PAD_SEARCH, UI_PAD_FORGET, UI_PAD_PICK };
+enum { UI_PAD_POWER, UI_PAD_SEARCH, UI_PAD_FORGET, UI_PAD_KEYS, UI_PAD_KEYS_BACK, UI_PAD_PICK, UI_PAD_KEY = 64 };
+/* The page where a key of the pad is given another meaning: which one waits for its key, or -1. */
+bool ui_pad_on_keys(void);
+int ui_pad_waits(void);
+/* The n-th thing a key can be, NULL after the last, and what is that now; "" when it is as the pad has it. */
+const char *ui_pad_key(int n);
+const char *ui_pad_key_now(int n);
+bool ui_pad_back(void); /* there was a page in front of the page */
 void ui_tab_pad(void);
 /* What is marked so takes the arrows to its sides for itself, through ui_tab_turn(); a bar is taken by its last child. */
 #define UI_TURNS LV_OBJ_FLAG_USER_3
