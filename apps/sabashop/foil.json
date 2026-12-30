@@ -1,0 +1,394 @@
+{
+ "api": 2,
+ "id": "sabashop",
+ "version": "0.1.0",
+ "name": {
+  "ko": "사바의 간식 가게",
+  "en": "Saba's Snack Shop"
+ },
+ "summary": {
+  "ko": "손님이 말한 만큼 간식을 세어 담으며 숫자를 배웁니다",
+  "en": "Count snacks for the guests and learn the numbers"
+ },
+ "shapes": [
+  "rect"
+ ],
+ "sources": [
+  "main.c"
+ ],
+ "flags": [
+  "-lm"
+ ],
+ "letters": {
+  "mid": {
+   "size": 30,
+   "font": "../monipath/art/Pretendard-SemiBold.otf",
+   "fine": true,
+   "tight": 1
+  },
+  "word": {
+   "size": 46,
+   "font": "../monipath/art/Pretendard-SemiBold.otf",
+   "fine": true,
+   "tight": 1
+  },
+  "tile": {
+   "size": 48,
+   "font": "../monipath/art/Pretendard-SemiBold.otf",
+   "fine": true,
+   "tight": 0
+  },
+  "huge": {
+   "size": 84,
+   "font": "../monipath/art/Pretendard-SemiBold.otf",
+   "fine": true,
+   "tight": 0
+  }
+ },
+ "pictures": {
+  "moni": {
+   "file": "../monipath/art/moni.png",
+   "cell": [
+    92,
+    142
+   ]
+  },
+  "monibig": {
+   "file": "../monipath/art/monibig.png",
+   "cell": [
+    174,
+    276
+   ]
+  },
+  "saba": {
+   "file": "../monipath/art/saba.png",
+   "cell": [
+    184,
+    223
+   ]
+  },
+  "button": {
+   "file": "../monipath/art/button.png",
+   "cell": [
+    96,
+    100
+   ]
+  },
+  "md0": {
+   "file": "../monipath/art/md0.png",
+   "cell": [
+    162,
+    211
+   ]
+  },
+  "md1": {
+   "file": "../monipath/art/md1.png",
+   "cell": [
+    164,
+    208
+   ]
+  },
+  "md2": {
+   "file": "../monipath/art/md2.png",
+   "cell": [
+    160,
+    210
+   ]
+  },
+  "md3": {
+   "file": "../monipath/art/md3.png",
+   "cell": [
+    154,
+    215
+   ]
+  },
+  "sd0": {
+   "file": "../monipath/art/sd0.png",
+   "cell": [
+    146,
+    192
+   ]
+  },
+  "sd1": {
+   "file": "../monipath/art/sd1.png",
+   "cell": [
+    146,
+    189
+   ]
+  },
+  "sd2": {
+   "file": "../monipath/art/sd2.png",
+   "cell": [
+    160,
+    191
+   ]
+  },
+  "sd3": {
+   "file": "../monipath/art/sd3.png",
+   "cell": [
+    168,
+    190
+   ]
+  },
+  "lying": {
+   "file": "art/lying.png",
+   "colors": 63
+  },
+  "standing": {
+   "file": "art/standing.png",
+   "colors": 63
+  },
+  "guest": {
+   "file": "art/guest.png",
+   "cell": [
+    170,
+    170
+   ],
+   "colors": 255
+  },
+  "food": {
+   "file": "art/food.png",
+   "cell": [
+    72,
+    72
+   ],
+   "colors": 127
+  },
+  "present": {
+   "file": "art/present.png",
+   "cell": [
+    70,
+    70
+   ],
+   "colors": 255
+  },
+  "box": {
+   "file": "art/box.png",
+   "cell": [
+    150,
+    160
+   ]
+  },
+  "bell": {
+   "file": "art/bell.png"
+  },
+  "z0": {
+   "file": "art/z0.png"
+  },
+  "z1": {
+   "file": "art/z1.png"
+  },
+  "z2": {
+   "file": "art/z2.png"
+  },
+  "z3": {
+   "file": "art/z3.png"
+  },
+  "z4": {
+   "file": "art/z4.png"
+  },
+  "z5": {
+   "file": "art/z5.png"
+  },
+  "z6": {
+   "file": "art/z6.png"
+  },
+  "z7": {
+   "file": "art/z7.png"
+  },
+  "z8": {
+   "file": "art/z8.png"
+  },
+  "z9": {
+   "file": "art/z9.png"
+  },
+  "z10": {
+   "file": "art/z10.png"
+  },
+  "z11": {
+   "file": "art/z11.png"
+  },
+  "door": {
+   "file": "art/door.png"
+  }
+ },
+ "pieces": {
+  "hello": "voice/hello.wav",
+  "open": "voice/open.wav",
+  "serve": "voice/serve.wav",
+  "less": "voice/less.wav",
+  "more": "voice/more.wav",
+  "count": "voice/count.wav",
+  "howmany": "voice/howmany.wav",
+  "throw": "voice/throw.wav",
+  "miss": "voice/miss.wav",
+  "stones": "voice/stones.wav",
+  "write": "voice/write.wav",
+  "again": "voice/again.wav",
+  "gift": "voice/gift.wav",
+  "got": "voice/got.wav",
+  "shelf": "voice/shelf.wav",
+  "c1": "voice/c1.wav",
+  "c2": "voice/c2.wav",
+  "c3": "voice/c3.wav",
+  "c4": "voice/c4.wav",
+  "c5": "voice/c5.wav",
+  "c6": "voice/c6.wav",
+  "c7": "voice/c7.wav",
+  "c8": "voice/c8.wav",
+  "c9": "voice/c9.wav",
+  "c10": "voice/c10.wav",
+  "s1": "voice/s1.wav",
+  "s2": "voice/s2.wav",
+  "s3": "voice/s3.wav",
+  "s4": "voice/s4.wav",
+  "s5": "voice/s5.wav",
+  "s6": "voice/s6.wav",
+  "s7": "voice/s7.wav",
+  "s8": "voice/s8.wav",
+  "s9": "voice/s9.wav",
+  "s10": "voice/s10.wav",
+  "o0": "voice/o0.wav",
+  "o1": "voice/o1.wav",
+  "o2": "voice/o2.wav",
+  "o3": "voice/o3.wav",
+  "o4": "voice/o4.wav",
+  "o5": "voice/o5.wav",
+  "o6": "voice/o6.wav",
+  "o7": "voice/o7.wav",
+  "o8": "voice/o8.wav",
+  "o9": "voice/o9.wav",
+  "t0": "voice/t0.wav",
+  "t1": "voice/t1.wav",
+  "t2": "voice/t2.wav",
+  "o10": "voice/o10.wav",
+  "o11": "voice/o11.wav",
+  "o12": "voice/o12.wav",
+  "o13": "voice/o13.wav",
+  "o14": "voice/o14.wav",
+  "o15": "voice/o15.wav",
+  "o16": "voice/o16.wav",
+  "o17": "voice/o17.wav",
+  "o18": "voice/o18.wav",
+  "o19": "voice/o19.wav",
+  "t3": "voice/t3.wav",
+  "t4": "voice/t4.wav",
+  "t5": "voice/t5.wav",
+  "o20": "voice/o20.wav",
+  "o21": "voice/o21.wav",
+  "o22": "voice/o22.wav",
+  "o23": "voice/o23.wav",
+  "o24": "voice/o24.wav",
+  "o25": "voice/o25.wav",
+  "o26": "voice/o26.wav",
+  "o27": "voice/o27.wav",
+  "o28": "voice/o28.wav",
+  "o29": "voice/o29.wav",
+  "t6": "voice/t6.wav",
+  "t7": "voice/t7.wav",
+  "t8": "voice/t8.wav",
+  "o30": "voice/o30.wav",
+  "o31": "voice/o31.wav",
+  "o32": "voice/o32.wav",
+  "o33": "voice/o33.wav",
+  "o34": "voice/o34.wav",
+  "o35": "voice/o35.wav",
+  "o36": "voice/o36.wav",
+  "o37": "voice/o37.wav",
+  "o38": "voice/o38.wav",
+  "o39": "voice/o39.wav",
+  "t9": "voice/t9.wav",
+  "t10": "voice/t10.wav",
+  "t11": "voice/t11.wav",
+  "o40": "voice/o40.wav",
+  "o41": "voice/o41.wav",
+  "o42": "voice/o42.wav",
+  "o43": "voice/o43.wav",
+  "o44": "voice/o44.wav",
+  "o45": "voice/o45.wav",
+  "o46": "voice/o46.wav",
+  "o47": "voice/o47.wav",
+  "o48": "voice/o48.wav",
+  "o49": "voice/o49.wav",
+  "t12": "voice/t12.wav",
+  "t13": "voice/t13.wav",
+  "t14": "voice/t14.wav",
+  "o50": "voice/o50.wav",
+  "o51": "voice/o51.wav",
+  "o52": "voice/o52.wav",
+  "o53": "voice/o53.wav",
+  "o54": "voice/o54.wav",
+  "o55": "voice/o55.wav",
+  "o56": "voice/o56.wav",
+  "o57": "voice/o57.wav",
+  "o58": "voice/o58.wav",
+  "o59": "voice/o59.wav",
+  "t15": "voice/t15.wav",
+  "t16": "voice/t16.wav",
+  "t17": "voice/t17.wav",
+  "j0": "voice/j0.wav",
+  "j1": "voice/j1.wav",
+  "j2": "voice/j2.wav",
+  "j3": "voice/j3.wav",
+  "j4": "voice/j4.wav",
+  "j5": "voice/j5.wav",
+  "j6": "voice/j6.wav",
+  "j7": "voice/j7.wav",
+  "j8": "voice/j8.wav",
+  "j9": "voice/j9.wav",
+  "j10": "voice/j10.wav",
+  "j11": "voice/j11.wav",
+  "j12": "voice/j12.wav",
+  "j13": "voice/j13.wav",
+  "k0": "voice/k0.wav",
+  "k1": "voice/k1.wav",
+  "k2": "voice/k2.wav",
+  "k3": "voice/k3.wav",
+  "k4": "voice/k4.wav",
+  "k5": "voice/k5.wav",
+  "k6": "voice/k6.wav",
+  "k7": "voice/k7.wav",
+  "k8": "voice/k8.wav",
+  "k9": "voice/k9.wav",
+  "h0": "../monipath/voice/h0.wav",
+  "h1": "../monipath/voice/h1.wav",
+  "h2": "../monipath/voice/h2.wav",
+  "h3": "../monipath/voice/h3.wav",
+  "h4": "../monipath/voice/h4.wav",
+  "h5": "../monipath/voice/h5.wav",
+  "h6": "../monipath/voice/h6.wav",
+  "h7": "../monipath/voice/h7.wav",
+  "h8": "../monipath/voice/h8.wav",
+  "h9": "../monipath/voice/h9.wav",
+  "h10": "../monipath/voice/h10.wav",
+  "h11": "../monipath/voice/h11.wav",
+  "h12": "../monipath/voice/h12.wav",
+  "h13": "../monipath/voice/h13.wav",
+  "h14": "../monipath/voice/h14.wav",
+  "h15": "../monipath/voice/h15.wav",
+  "h16": "../monipath/voice/h16.wav",
+  "h17": "../monipath/voice/h17.wav",
+  "h18": "../monipath/voice/h18.wav",
+  "h19": "../monipath/voice/h19.wav",
+  "h20": "../monipath/voice/h20.wav",
+  "h21": "../monipath/voice/h21.wav",
+  "h22": "../monipath/voice/h22.wav",
+  "h23": "../monipath/voice/h23.wav",
+  "h24": "../monipath/voice/h24.wav",
+  "h25": "../monipath/voice/h25.wav",
+  "h26": "../monipath/voice/h26.wav",
+  "h27": "../monipath/voice/h27.wav",
+  "h28": "../monipath/voice/h28.wav",
+  "h29": "../monipath/voice/h29.wav",
+  "h30": "../monipath/voice/h30.wav",
+  "h31": "../monipath/voice/h31.wav",
+  "h32": "../monipath/voice/h32.wav",
+  "h33": "../monipath/voice/h33.wav",
+  "h34": "../monipath/voice/h34.wav",
+  "h35": "../monipath/voice/h35.wav",
+  "h36": "../monipath/voice/h36.wav",
+  "h37": "../monipath/voice/h37.wav",
+  "h38": "../monipath/voice/h38.wav",
+  "h39": "../monipath/voice/h39.wav"
+ }
+}
