@@ -1,7 +1,7 @@
 {
   "api": 2,
   "id": "mood",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": {
     "ko": "무드 클리커",
     "en": "Mood Clicker"

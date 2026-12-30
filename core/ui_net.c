@@ -35,7 +35,7 @@ static int stamp(void)
 bool ui_net_busy(void)
 {
     const screen_t s = ui_now();
-    if (foil_store_getting() >= 0 || ui_send_busy()) return true;
+    if (foil_store_getting() >= 0 || ui_send_busy() || ui_house_asks()) return true;
     /* A list on its way ends with the network, and that goes to sleep with the glass. It fails by itself in the end. */
     if ((s == S_STORE || s == S_SHOP) && foil_store_state() == FOIL_STORE_LOADING) return true;
     if (s == S_SET || s == S_VERSION) {
@@ -889,6 +889,18 @@ void ui_net_tick(void)
         if (ui_now() == S_HOME) ui_again();
     }
     const screen_t s = ui_now();
+    /* A list that did not come is asked for again as soon as there is somebody to ask, and then a little less often. */
+    static uint32_t failed_at;
+    static int fails;
+    if (foil_store_state() == FOIL_STORE_READY) fails = 0;
+    if ((s == S_STORE || s == S_SHOP) && foil_store_state() == FOIL_STORE_FAILED) {
+        if (!failed_at) failed_at = lv_tick_get() | 1;
+        const uint32_t after = 3000u << (fails < 4 ? fails : 4);
+        if (foil_wifi_state() == FOIL_WIFI_UP && foil_hub_state() == FOIL_HUB_READY && lv_tick_elaps(failed_at) > after) {
+            fails++, failed_at = 0;
+            foil_store_refresh();
+        }
+    } else failed_at = 0;
     if (s != S_STORE && s != S_SHOP && s != S_ITEM && s != S_WIFI && s != S_SPOTS && s != S_SPOT && s != S_HUB && s != S_BLUE && s != S_GROUP) {
         stamp_shown = stamp();
         return;

@@ -34,6 +34,8 @@ bool ui_news_shut(void)
     return true;
 }
 
+bool ui_news_is_open(void) { return veil != NULL; }
+
 bool ui_news_any(void)
 {
     foil_change_t list[FOIL_CHANGES];
