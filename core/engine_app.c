@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -18,7 +19,9 @@
 #include "engine.h"
 #include "port.h"
 #include "foil_app.h"
+#include "guard.h"
 #include "hub_json.h"
+#include "sha256.h"
 #include "sounds.h"
 #include "squeeze.h"
 #include "wasm_host.h"
@@ -49,6 +52,8 @@
 #define URL_MAX 1024
 #define LINES_MAX 1024
 #define BODY_MAX (16 * 1024)
+/* Addresses of streams that were read in the owner's own lists. */
+#define HEARD_MOST 2048
 
 typedef struct {
     char name[20];
@@ -84,6 +89,10 @@ typedef struct {
     char name[128];    /* of its file */
     foil_conf_t *conf; /* once it asked for something of it */
     foil_fetch_t *fetches[FETCHES];
+    bool owned[FETCHES];    /* it went to an address the owner named */
+    int32_t looked[FETCHES]; /* so much of the answer was looked through for addresses */
+    uint64_t *heard;        /* of each address its sum: there may be a token in it */
+    int heards, heard_room;
     char why[160];
 } app_t;
 
@@ -368,6 +377,65 @@ static int n_config_has_auth(wasm_exec_env_t e, const char *key)
     return c && foil_conf_has_auth(c, key);
 }
 
+/* ---- a radio station: what plays is the network's (core/stream.c) */
+
+static uint64_t sum_of(const char *text, size_t size)
+{
+    foil_sha256_t sha;
+    uint8_t sum[32];
+    uint64_t v;
+    foil_sha256_begin(&sha);
+    foil_sha256_add(&sha, (const uint8_t *) text, size);
+    foil_sha256_end(&sha, sum);
+    memcpy(&v, sum, sizeof v);
+    return v;
+}
+static bool was_heard(const app_t *a, uint64_t sum)
+{
+    for (int i = 0; i < a->heards; i++) if (a->heard[i] == sum) return true;
+    return false;
+}
+
+/* Every address in a list of the owner's may be listened to, whoever has it. One that is cut off at the end is none. */
+static void hear(app_t *a, const char *text, size_t size, bool whole)
+{
+    for (size_t at = 0; at + 8 < size; at++) {
+        if ((text[at] | 32) != 'h' || (strncasecmp(text + at, "http://", 7) && strncasecmp(text + at, "https://", 8))) continue;
+        size_t n = 0;
+        while (at + n < size && (unsigned char) text[at + n] > ' ' && !strchr("\"<>\\", text[at + n])) n++;
+        if (n > URL_MAX || (at + n == size && !whole)) return;
+        const uint64_t sum = sum_of(text + at, n);
+        at += n - 1;
+        if (was_heard(a, sum)) continue;
+        if (a->heards == a->heard_room) {
+            const int room = a->heard_room ? a->heard_room * 2 : 64;
+            uint64_t *more = room <= HEARD_MOST ? foil_big_alloc((size_t) room * sizeof *more) : NULL;
+            if (!more) return;
+            if (a->heards) memcpy(more, a->heard, (size_t) a->heards * sizeof *more);
+            foil_big_free(a->heard);
+            a->heard = more, a->heard_room = room;
+        }
+        a->heard[a->heards++] = sum;
+    }
+}
+
+static int n_stream_start(wasm_exec_env_t e, const char *url)
+{
+    app_t *a = of(e);
+    const foil_conf_t *c = conf_of(a);
+    char line[8], *hosts = NULL;
+    if (a->is_card || !c || !foil_conf_permits(c, "net.stream") || strlen(url) > URL_MAX || !foil_guard_url(url)) return FOIL_STREAM_DENIED;
+    if (!was_heard(a, sum_of(url, strlen(url))) && !foil_conf_owns(c, url)) {
+        if (!foil_conf_may(c, url, "", "", line, sizeof line)) return FOIL_STREAM_DENIED;
+        if (!(hosts = foil_conf_hosts(c))) return FOIL_STREAM_ERROR;
+    }
+    const bool good = net && net->tune && net->tune(url, hosts);
+    foil_big_free(hosts);
+    return good ? 0 : FOIL_STREAM_ERROR;
+}
+static void n_stream_stop(wasm_exec_env_t e) { if (!of(e)->is_card && net && net->tune) net->tune_off(); }
+static int n_stream_state(wasm_exec_env_t e) { return !of(e)->is_card && net && net->tune ? net->tune_state() : FOIL_STREAM_OFF; }
+
 static int n_http_start(wasm_exec_env_t e, const char *method, const char *url, const char *auth, const char *lines, const uint8_t *body, uint32_t size)
 {
     static const char *const METHODS[] = {"GET", "POST", "PUT", "PATCH", "DELETE"};
@@ -379,15 +447,21 @@ static int n_http_start(wasm_exec_env_t e, const char *method, const char *url, 
     if (!c || !known || strlen(url) > URL_MAX || strlen(lines) > LINES_MAX || size > BODY_MAX || !foil_conf_may(c, url, auth, lines, line, sizeof line)) return FOIL_HTTP_DENIED;
     int h = 0;
     for (int i = 0; net && i < FETCHES && !h; i++) if (!a->fetches[i] && (a->fetches[i] = net->start(method, url, lines, line, body, size))) h = i + 1;
+    if (h) a->owned[h - 1] = foil_conf_owns(c, url) && foil_conf_permits(c, "net.stream"), a->looked[h - 1] = 0;
     memset(line, 0, sizeof line);
     return h;
 }
 static foil_fetch_t *fetch(const app_t *a, int h) { return h >= 1 && h <= FETCHES ? a->fetches[h - 1] : NULL; }
 static int n_http_poll(wasm_exec_env_t e, int h, uint8_t *res, uint32_t res_size, uint8_t *body, uint32_t max)
 {
-    foil_fetch_t *f = fetch(of(e), h);
+    app_t *a = of(e);
+    foil_fetch_t *f = fetch(a, h);
     foil_http_res_t out = {.state = FOIL_HTTP_ERROR};
     if (f) net->look(f, &out, body, max);
+    if (f && a->owned[h - 1] && out.copied_len > a->looked[h - 1]) {
+        a->looked[h - 1] = out.copied_len;
+        hear(a, (const char *) body, (size_t) out.copied_len, out.copied_len == out.total_len);
+    }
     memcpy(res, &out, res_size < sizeof out ? res_size : sizeof out);
     return out.state;
 }
@@ -452,6 +526,9 @@ static NativeSymbol natives[] = {
     NATIVE("http_poll", n_http_poll, "(i*~*~)i"),
     NATIVE("http_close", n_http_close, "(i)"),
     NATIVE("wol", n_wol, "($)i"),
+    NATIVE("stream_start", n_stream_start, "($)i"),
+    NATIVE("stream_stop", n_stream_stop, "()"),
+    NATIVE("stream_state", n_stream_state, "()i"),
 };
 
 /* ----------------------------------------------------------------------- app.json */
@@ -512,6 +589,8 @@ static void shut(app_t *a)
     if (a->module) wasm_runtime_unload(a->module);
     /* It reads from the file that is closed here. */
     if (!a->is_card) foil_sounds_reset();
+    if (!a->is_card && net && net->tune) net->tune_off();
+    foil_big_free(a->heard);
     for (int i = 0; i < PICTURES; i++) foil_picture_close(a->pictures[i]);
     for (int i = 0; i < LETTERS; i++) foil_letters_close(a->letters[i]);
     foil_big_free(a->program);
@@ -614,6 +693,7 @@ static bool settle(void)
 static bool store_apart(const app_t *a)
 {
     if (apart.up && !atomic_load(&apart.over)) return false;
+    foil_sounds_ahead();
     settle();
     if (!(apart.data = foil_big_alloc(a->kept_size ? a->kept_size : 1))) return false;
     memcpy(apart.data, a->kept, a->kept_size);
@@ -689,6 +769,7 @@ static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
     /* 32000 / 30 is not whole. */
     const int frames = a->ticks % 3 ? 1067 : 1066;
     foil_sounds_mix(audio, frames);
+    if (net && net->tune) net->tune_mix(audio, frames);
     return frames;
 }
 

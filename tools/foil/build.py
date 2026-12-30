@@ -170,7 +170,7 @@ def pictures(folder, spec):
 
 ABOUT = ("api", "id", "kind", "version", "name", "summary", "views", "shapes", "refresh_sec", "permissions", "allowed_hosts", "config_schema")
 ABOUT_MAX = 16 * 1024
-API = 2
+API = 3
 
 
 def about(spec):
@@ -182,6 +182,8 @@ def about(spec):
         sys.exit(f"api {said['api']}: this builder knows up to {API}")
     if said.get("api", 1) < 2 and {"views", "shapes", "refresh_sec"} & said.keys():
         sys.exit('views, shapes and refresh_sec need "api": 2')
+    if said.get("api", 1) < 3 and "net.stream" in said.get("permissions", []):
+        sys.exit('net.stream needs "api": 3')
     for key, known in (("views", {"compact", "full"}), ("shapes", {"round", "rect"})):
         if not set(said.get(key, [])) <= known:
             sys.exit(f"{key}: only {', '.join(sorted(known))}")

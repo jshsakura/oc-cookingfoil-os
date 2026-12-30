@@ -86,6 +86,9 @@ typedef struct {
 #ifdef FOIL_TABLET
     char location[300]; /* where it says to ask instead, "" when it does not or that is longer than this */
 #endif
+    char *moved;   /* the same for whoever has room for a longer one: set before asking, with the size of it */
+    size_t moved_size;
+    int64_t size;  /* the Content-Length header, 0 when it did not say; set before the first of it comes */
     bool lines;    /* the answer is written line by line, and each piece goes to the sink the moment it comes */
 } port_http_response_t;
 
