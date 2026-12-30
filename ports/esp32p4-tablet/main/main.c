@@ -168,10 +168,10 @@ static void print_stat(void)
     board_live_stat(&frames, &mean, &slowest);
     foil_play_stats(&fps, &drawn, &work);
     const int battery = port_battery(&charging);
-    printf("STAT screen=%s picked=%d game=%s fps=%d drawn=%d work_us=%d engine_us=%d push_us=%d ui_ms=%d ui_flush_ms=%d ui_worst_ms=%d ram=%u psram=%u battery=%d card=%d refreshes=%u games=%d store=%d reveal=%d/%dus live=%d/%d/%dus\n",
+    printf("STAT screen=%s picked=%d game=%s fps=%d drawn=%d work_us=%d engine_us=%d push_us=%d ui_ms=%d ui_flush_ms=%d ui_worst_ms=%d ram=%u psram=%u battery=%d card=%s refreshes=%u games=%d store=%d reveal=%d/%dus live=%d/%d/%dus\n",
            foil_ui_screen(), foil_ui_picked(), foil_settings.last, fps, drawn, work, foil_play_engine_us(), board_present_us(), board_render_ms(false), board_flush_ms(), board_render_ms(true),
            (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-           battery, port_card_dir() != NULL, board_refreshes(), foil_game_count, (int) foil_store_state(), steps, worst, frames, mean, slowest);
+           battery, port_card_dir() ? "in" : port_card() == PORT_CARD_UNREADABLE ? "unreadable" : "none", board_refreshes(), foil_game_count, (int) foil_store_state(), steps, worst, frames, mean, slowest);
 }
 
 /* How fast the chip itself runs, apart from any game: a plain loop, then memory far away. */

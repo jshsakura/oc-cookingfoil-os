@@ -115,7 +115,7 @@ bool store_card_mount(void) { return mount_card(false); }
 void store_card_print(void)
 {
     if (!card) {
-        puts("CARD none");
+        puts(found == PORT_CARD_UNREADABLE ? "CARD unreadable: it answers, but holds no file system that can be used" : "CARD none");
         return;
     }
     uint64_t total = 0, free_bytes = 0;
