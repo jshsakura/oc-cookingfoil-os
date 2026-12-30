@@ -1397,6 +1397,7 @@ unsafe extern "C" {
     pub static mut foil_games: [foil_game_t; 96usize];
     pub static mut foil_game_count: core::ffi::c_int;
     pub static mut foil_tool_count: core::ffi::c_int;
+    pub fn ui_detail_tool() -> bool;
     pub fn foil_game_has_save(game: *const foil_game_t) -> bool;
     pub fn foil_play_state() -> foil_play_state_t;
     pub fn foil_play_picture(w: *mut core::ffi::c_int, h: *mut core::ffi::c_int) -> *const u16;

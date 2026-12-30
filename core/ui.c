@@ -311,6 +311,10 @@ static void stop_setup(void)
 }
 
 /* One step back along the way in. The side key, a drag to the right and the arrow all end here. */
+/* The page of one that is here is of an app: the way back from it is to the apps and not to the games. */
+static bool shown_tool;
+bool ui_detail_tool(void) { return shown_tool; }
+
 static void back(void)
 {
     if (ui_wide() && now == S_MENU && ui_tab_back()) return;
@@ -1355,7 +1359,7 @@ static void up(void)
     if (now == S_KEYS || now == S_PICKS || now == S_CLEAN || now == S_PLACE || (now == S_APP && ui_app_loose())) return back();
     stop_setup();
     leaving = true;
-    go(now == S_APP ? S_APPS : now == S_ITEM || now == S_SHOP ? S_STORE : now == S_DETAIL || now == S_SAVES || now == S_PAUSE ? S_HOME : S_SET, LV_SCREEN_LOAD_ANIM_FADE_IN);
+    go(now == S_APP ? S_APPS : now == S_ITEM || now == S_SHOP ? S_STORE : now == S_DETAIL && shown_tool ? S_APPS : now == S_DETAIL || now == S_SAVES || now == S_PAUSE ? S_HOME : S_SET, LV_SCREEN_LOAD_ANIM_FADE_IN);
 }
 #endif
 
@@ -1461,7 +1465,7 @@ void ui_do(void *action)
         wanted = S_HOME;
         anew = true;
         break;
-    case A_DETAIL: shown = n; wanted = S_DETAIL; break;
+    case A_DETAIL: shown = n; shown_tool = n >= 0 && n < foil_game_count && foil_games[n].tool; wanted = S_DETAIL; break;
     case A_PLAY: start_game(n); break;
     case A_DELETE:
         armed = armed == n ? -1 : n;
@@ -1826,7 +1830,7 @@ static screen_t behind(screen_t s)
     case S_PICKS: case S_CLEAN: return S_STORAGE;
     case S_SPOTS: return S_WIFI;
     case S_SPOT: return ui_wide() ? S_WIFI : S_SPOTS; /* the tablet has them on the one page */
-    case S_DETAIL: return S_HOME;
+    case S_DETAIL: return shown_tool ? S_APPS : S_HOME;
     case S_APP: return S_APPS;
     case S_SHOP: return S_STORE;
     case S_KEYS: return keys_from;
@@ -1938,7 +1942,7 @@ void foil_ui_rescan(void)
         if (!strcmp(foil_games[i].file, at[1])) shown = i, there = true;
     }
     armed = -1;
-    if (now == S_DETAIL && !there) wanted = S_HOME;
+    if (now == S_DETAIL && !there) wanted = shown_tool ? S_APPS : S_HOME;
     else if (now == S_HOME || now == S_DETAIL || now == S_STORAGE || now == S_SAVES || now == S_PICKS) ui_again();
 }
 

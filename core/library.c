@@ -222,8 +222,9 @@ static void scan(bool card)
         foil_about_app_t about;
         const bool foil = tail && !strcasecmp(tail, ".foil");
         g->tool = foil && is_tool(e->d_name);
-        if (!g->name[0] && foil && foil_app_about(path, &about)) {
-            snprintf(g->name, sizeof g->name, "%s", about.name[foil_settings.lang != 0]);
+        /* It is asked itself when it has no name, or when the hub's list of the apps was never here. */
+        if (foil && (!g->name[0] || !tools) && foil_app_about(path, &about)) {
+            if (!g->name[0]) snprintf(g->name, sizeof g->name, "%s", about.name[foil_settings.lang != 0]);
             g->tool = g->tool || about.tool;
         }
         if (!g->name[0]) {
