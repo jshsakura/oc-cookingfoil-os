@@ -16,7 +16,7 @@ static struct {
 } tones[TONES];
 
 static struct {
-    FILE *f;
+    foil_source_t *f;
     uint32_t from, size, at; /* the samples in the file, and how far they were played */
     uint32_t fed;            /* and read: what lies between is in `ahead`, or nowhere without the memory for it */
     int held, taken;
@@ -58,20 +58,20 @@ static uint32_t le(const uint8_t *p, int n)
     return v;
 }
 
-bool foil_sounds_play(int which, FILE *f, uint32_t at, uint32_t size, int volume, bool again)
+bool foil_sounds_play(int which, foil_source_t *f, uint32_t at, uint32_t size, int volume, bool again)
 {
     if (which < 0 || which >= FOIL_SOUNDS) return false;
     foil_sounds_stop(which);
     uint8_t head[12], chunk[28];
-    if (size < 12 || fseek(f, (long) at, SEEK_SET) || fread(head, 1, 12, f) != 12 || memcmp(head, "RIFF", 4) || memcmp(head + 8, "WAVE", 4)) return false;
+    if (size < 12 || !foil_source_read(f, at, head, 12) || memcmp(head, "RIFF", 4) || memcmp(head + 8, "WAVE", 4)) return false;
     int block = 0, rate = 0;
     for (uint32_t pos = 12; size - pos >= 8;) {
-        if (fseek(f, (long) (at + pos), SEEK_SET) || fread(chunk, 1, 8, f) != 8) return false;
+        if (!foil_source_read(f, at + pos, chunk, 8)) return false;
         uint32_t n = le(chunk + 4, 4);
         pos += 8;
         if (n > size - pos) n = size - pos;
         if (!memcmp(chunk, "fmt ", 4)) {
-            if (n < 16 || fread(chunk, 1, 16, f) != 16 || le(chunk, 2) != 0x11 || le(chunk + 2, 2) != 1 || le(chunk + 14, 2) != 4) return false;
+            if (n < 16 || !foil_source_read(f, at + pos, chunk, 16) || le(chunk, 2) != 0x11 || le(chunk + 2, 2) != 1 || le(chunk + 14, 2) != 4) return false;
             rate = (int) le(chunk + 4, 4), block = (int) le(chunk + 12, 2);
         } else if (!memcmp(chunk, "data", 4)) {
             if (block < 8 || block > BLOCK_MAX || rate < 4000 || rate > FOIL_RATE || n < 8) return false;
@@ -111,7 +111,7 @@ static bool feed(int which, int much)
         }
         uint32_t n = waves[which].size - waves[which].fed;
         if (n > (uint32_t) (much - waves[which].held)) n = (uint32_t) (much - waves[which].held);
-        if (fseek(waves[which].f, (long) (waves[which].from + waves[which].fed), SEEK_SET) || fread(ahead[which] + waves[which].held, 1, n, waves[which].f) != n) return false;
+        if (!foil_source_read(waves[which].f, waves[which].from + waves[which].fed, ahead[which] + waves[which].held, n)) return false;
         waves[which].held += (int) n;
         waves[which].fed += n;
     }
@@ -127,7 +127,7 @@ void foil_sounds_ahead(void)
 static bool take(int which, uint8_t *out, uint32_t n)
 {
     if (waves[which].held - waves[which].taken < (int) n && !feed(which, SIP) && !ahead[which])
-        return !fseek(waves[which].f, (long) (waves[which].from + waves[which].at), SEEK_SET) && fread(out, 1, n, waves[which].f) == n;
+        return foil_source_read(waves[which].f, waves[which].from + waves[which].at, out, n);
     if (waves[which].held - waves[which].taken < (int) n) return false;
     memcpy(out, ahead[which] + waves[which].taken, n);
     waves[which].taken += (int) n;

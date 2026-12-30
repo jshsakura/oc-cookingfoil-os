@@ -61,7 +61,7 @@ typedef struct {
 } piece_t;
 
 typedef struct {
-    FILE *file;
+    foil_source_t file;
     piece_t *pieces;
     int piece_count;
     uint8_t *program;
@@ -123,12 +123,12 @@ static const piece_t *find(const app_t *a, const char *name)
 }
 
 /* The whole piece, unpacked, in large memory. */
-static uint8_t *take(const app_t *a, const piece_t *p)
+static uint8_t *take_once(foil_source_t *from, const piece_t *p)
 {
     uint8_t *out = p ? foil_big_alloc(p->size) : NULL, *in = out;
     if (!out) return NULL;
     if (p->packed != p->size) in = foil_big_alloc(p->packed);
-    bool good = in && !fseek(a->file, (long) p->at, SEEK_SET) && fread(in, 1, p->packed, a->file) == p->packed;
+    bool good = in && foil_source_read(from, p->at, in, p->packed);
     if (in != out) {
         good = good && foil_inflate(in, p->packed, out, p->size) == p->size;
         foil_big_free(in);
@@ -138,19 +138,25 @@ static uint8_t *take(const app_t *a, const piece_t *p)
     return NULL;
 }
 
+/* What was brought in to read faster makes way when there is no room. */
+static uint8_t *take(app_t *a, const piece_t *p)
+{
+    uint8_t *out = take_once(&a->file, p);
+    return out || !p || !foil_source_drop(&a->file) ? out : take_once(&a->file, p);
+}
+
 static bool open_pack(app_t *a, const char *path)
 {
     uint8_t head[12];
     uint16_t count;
-    a->file = fopen(path, "rb");
-    if (!a->file || fseek(a->file, 0, SEEK_END)) return false;
-    const long size = ftell(a->file);
-    if (size < 12 || fseek(a->file, 0, SEEK_SET) || fread(head, 1, 12, a->file) != 12 || memcmp(head, "FOILAPP1", 8)) return false;
+    if (!foil_source_open(&a->file, path)) return false;
+    const uint32_t size = a->file.size;
+    if (!foil_source_read(&a->file, 0, head, 12) || memcmp(head, "FOILAPP1", 8)) return false;
     memcpy(&count, head + 8, 2);
-    if (!count || count > PIECES_MAX || !(a->pieces = foil_big_alloc(count * sizeof *a->pieces)) || fread(a->pieces, sizeof *a->pieces, count, a->file) != count) return false;
+    if (!count || count > PIECES_MAX || !(a->pieces = foil_big_alloc(count * sizeof *a->pieces)) || !foil_source_read(&a->file, 12, a->pieces, count * sizeof *a->pieces)) return false;
     for (int i = 0; i < count; i++) {
         const piece_t *p = &a->pieces[i];
-        if (!p->size || p->size > PIECE_MAX * (p->packed == p->size ? 16 : 1) || p->packed > p->size || p->at > (uint32_t) size || p->packed > (uint32_t) size - p->at) return false;
+        if (!p->size || p->size > PIECE_MAX * (p->packed == p->size ? 16 : 1) || p->packed > p->size || p->at > size || p->packed > size - p->at) return false;
     }
     a->piece_count = count;
     return true;
@@ -283,7 +289,7 @@ static int n_sound(wasm_exec_env_t e, int which, const char *name, int volume, i
 {
     app_t *a = of(e);
     const piece_t *p = find(a, name);
-    return p && !a->is_card && p->packed == p->size && foil_sounds_play(which, a->file, p->at, p->size, volume, again != 0);
+    return p && !a->is_card && p->packed == p->size && foil_sounds_play(which, &a->file, p->at, p->size, volume, again != 0);
 }
 static void n_sound_stop(wasm_exec_env_t e, int which) { if (!of(e)->is_card) foil_sounds_stop(which); }
 static int n_sound_on(wasm_exec_env_t e, int which) { return !of(e)->is_card && foil_sounds_playing(which); }
@@ -553,8 +559,8 @@ bool foil_app_about(const char *path, foil_about_app_t *out)
     for (int i = 0; i < count && i < ABOUT_AMONG && fread(&p, sizeof p, 1, f) == 1; i++) {
         if (strncmp(p.name, "app.json", sizeof p.name)) continue;
         if (!p.size || p.size > FOIL_ABOUT_MAX || p.packed > p.size) break;
-        const app_t a = {.file = f};
-        uint8_t *data = take(&a, &p);
+        foil_source_t from = {.file = f, .size = UINT32_MAX};
+        uint8_t *data = take_once(&from, &p);
         char *text = foil_big_alloc(p.size + 1), word[16] = "";
         if (data && text) {
             memcpy(text, data, p.size);
@@ -598,7 +604,7 @@ static void shut(app_t *a)
     foil_big_free(a->kept);
     for (int i = 0; i < FETCHES; i++) if (a->fetches[i]) net->end(a->fetches[i]);
     foil_conf_close(a->conf);
-    if (a->file) fclose(a->file);
+    foil_source_close(&a->file);
     const foil_slot_t slot = a->slot;
     memset(a, 0, sizeof *a);
     a->slot = slot;
@@ -733,7 +739,7 @@ static bool open_front(const char *path, const char *save)
         front.kept_size = (uint32_t) size;
     }
     foil_big_free(saved);
-    if (begin(&front, path)) return true;
+    if (begin(&front, path)) return foil_source_load(&front.file), true;
     fail();
     app_close();
     return false;
