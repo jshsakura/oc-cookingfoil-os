@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "chime.h"
+#include "ha.h"
 #include "recorder.h"
 #include "ui_kit.h"
 #include "music.h"
@@ -123,10 +124,13 @@ _Static_assert((int) APP_SLOTS == (int) FOIL_APPS, "the order is kept for as man
  */
 static int at;
 
+/* What has to be set up first is not among them until it is (settings, network). */
+static bool is_out(int place) { return RING[foil_settings.apps[place]].way[0] == &ui_app_house && !foil_ha_has_token(); }
+
 void ui_apps_step(int by)
 {
     if (ui_arranging(NULL)) return;
-    at = (at + by + APP_SLOTS) % APP_SLOTS;
+    do at = (at + by + APP_SLOTS) % APP_SLOTS; while (is_out(at));
     ui_again();
 }
 
@@ -150,7 +154,7 @@ static const char *const ABOUT[PLACES] = {
     "Sign in to\nanother computer",
     "Dice and flashlight",
     "Plays the songs\non the device",
-    "Lights and climate\nof Home Assistant",
+    "Lights and climate\nof your home",
 #ifdef FOIL_TABLET
     "Reads what is new\nin your RSS feeds",
 #endif
@@ -205,8 +209,9 @@ void ui_apps_screen(void)
 #endif
     int lifted;
     const bool arranging = ui_arranging(&lifted);
+    if (is_out(at)) at = (at + 1) % APP_SLOTS;
     const int on = arranging ? lifted : at;
-    for (int i = 0; i < APP_SLOTS; i++) ui_arrange_disc(ui_ring_disc(i, i == on, image_of(foil_settings.apps[i]), arranging ? ACT(A_ARRANGE, i) : ACT(A_APP, i)), i);
+    for (int i = 0, hour = 0; i < APP_SLOTS; i++) if (!is_out(i)) ui_arrange_disc(ui_ring_disc(hour++, i == on, image_of(foil_settings.apps[i]), arranging ? ACT(A_ARRANGE, i) : ACT(A_APP, i)), i);
     const int which = foil_settings.apps[on < 0 ? at : on];
     ui_ring_item_t it = {.image = image_of(which), .name = RING[which].name ? RING[which].name : RING[which].way[0]->name, .value = "", .hint = "Open", .about = ABOUT[which], .action = ACT(A_APP, at)};
     if (arranging) {

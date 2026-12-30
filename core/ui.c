@@ -12,6 +12,7 @@
 #include "art.h"
 #include "card.h"
 #include "port_pad.h"
+#include "ha.h"
 #include "hub_blue.h"
 #include "music.h"
 #include "hub_chat.h"
@@ -858,6 +859,8 @@ static void group_screen(void)
         ui_row(l, "Bluetooth", ui_blue_word(), ACT(A_GO, S_BLUE));
         ui_lead(&foil_icon_link);
         ui_row(l, "Hub", foil_hub_state() == FOIL_HUB_READY ? "Connected" : "Not connected", ACT(A_GO, S_HUB));
+        ui_lead(&foil_icon_house);
+        ui_row(l, "Home Assistant", foil_ha_has_token() ? "Connected" : "Off", ACT(A_HOUSE, 0));
     }
 }
 
@@ -1419,6 +1422,7 @@ void ui_do(void *action)
 #ifdef FOIL_TABLET
     case A_CLOCK: ui_clock_ask(); break;
 #endif
+    case A_HOUSE: ui_house_link(); break;
     case A_SHOW:
         /* From inside a conversation the tablet's menu leads to the list of them. */
         if (ui_wide() && now == S_APP && ui_app_talking()) ui_app_back();
