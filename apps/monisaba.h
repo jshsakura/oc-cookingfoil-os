@@ -158,7 +158,8 @@ static void paint_burst(void)
 {
     static const int COLORS[] = {PINK, YELLOW, BLUE, RGB(142, 211, 111), RGB(196, 155, 255), WALKED};
     if (!burst_at) return;
-    const float t = (float) (ms - burst_at) / 700, way = 40 + 116 * sinf(t * 1.5f);
+    /* By the steps of burst_tick(), so that a part painted between two of them fits the rest. */
+    const float t = (float) ((ms - burst_at) / 66 * 66) / 700, way = 40 + 116 * sinf(t * 1.5f);
     const int r = (int) (22 * (1.12f - t));
     /* Eight stars with an outline, and small dots between them, a little behind. */
     if (r > 2) for (int i = 0; i < 8; i++) {
@@ -172,6 +173,9 @@ static void paint_burst(void)
 
 static void paint_parts(void (*paint)(void))
 {
+#ifdef WHOLE                                                  /* to compare: what the parts leave must be what a whole picture is */
+    touch_all();
+#endif
     for (int i = 0; i < part_count; i++) {
         hole_x = parts[i].x < 0 ? 0 : parts[i].x, hole_y = parts[i].y < 0 ? 0 : parts[i].y;
         hole_w = (parts[i].x + parts[i].w > W ? W : parts[i].x + parts[i].w) - hole_x, hole_h = (parts[i].y + parts[i].h > H ? H : parts[i].y + parts[i].h) - hole_y;

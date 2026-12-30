@@ -132,7 +132,10 @@ static void acts(int a) { act = a, act_at = ms; }
 static void feed(void) { acts(EATS), eaten = 0, bite_x = -999, touch_bubble(); }
 static void call_guest(int i) { foil_picture_close(sheet), sheet = i < 0 ? 0 : foil_picture_open(named('g', i, "")); }
 #define MOUTH_AT (feet - 212)
-static void touch_guest(void) { touch(guest_x, guest_y, GUEST_W, (guest_y + GUEST_H < edge ? guest_y + GUEST_H : edge) - guest_y); }
+/* Only as wide as it is: the arms are out when it waves and when it cheers. */
+#define SIDE_AIR (guest_frame >= 5 && guest_frame <= 7 ? 0 : guest_frame >= 14 && guest_frame <= 16 ? 0 : 24)
+#define HEAD_AIR 16
+static void touch_guest(void) { touch(guest_x + SIDE_AIR, guest_y + HEAD_AIR, GUEST_W - 2 * SIDE_AIR, (guest_y + GUEST_H < edge ? guest_y + GUEST_H : edge) - guest_y - HEAD_AIR); }
 static int bubble_on(void) { return !has_guest() || (!won_at && act != COMES && act != GOES); }
 #define SPOT(x, y) (to_x = (x), to_feet = (y))
 /* What the plate, the bell and a flying snack need. */
@@ -161,6 +164,9 @@ static void lay(int i, int into)                              /* a snack to its 
 static int mouth_open(void);
 static void guest_tick(void)
 {
+    /* Fifteen times a second is enough for so large a figure; what flies to its mouth goes at every picture. */
+    static int turn;
+    turn++;
     const int t = ms - act_at, beat = ms / 130;
     int x = 0, y = 0, f;
     /* To its new place with quick small steps. */
@@ -207,6 +213,7 @@ static void guest_tick(void)
         }
     } else y = -abs((int) (sinf((float) t * .0078f) * 34)), f = y > -6 ? 14 : 15 + beat % 2;
     x += gx - GUEST_W / 2, y += feet - GUEST_H;
+    if (turn & 1) return;
     if (x == guest_x && y == guest_y && f == guest_frame) return;
     touch_guest(), guest_x = x, guest_y = y, guest_frame = f, touch_guest();
 }
@@ -402,7 +409,7 @@ static void paint_throw(void)
     if (held_) show(foods, who, fx_ - FOOD / 2, fy_ - FOOD / 2, 0);
     show(forked, 0, SLING_X - 65, SLING_Y - 34, 0);
     if (near && held_) band(SLING_X - 40, SLING_Y, fx_, fy_);
-    if (taken >= 0) {
+    if (taken >= 0 && hypotf(fly_vx, fly_vy) > 5) {
         float x = fly_x, y = fly_y, vy = fly_vy;
         for (int i = 0; i < 24; i++) { fly_step(&x, &y, &vy); if (i % 3 == 2) dot(x, y, 10, INK), dot(x, y, 7, YELLOW); }
     }
@@ -443,7 +450,7 @@ static void paint_stones(void)
     for (int i = 0; i < things; i++) {
         const int x = thing[i].x - STONE_W / 2, y = thing[i].y - STONE_H / 2 + (thing[i].at ? 12 : 0);
         if (!seen(x, y, STONE_W, STONE_H)) continue;
-        show(stones, !i ? 0 : thing[i].mark <= got ? 2 : 1, x, y, 0);
+        show(stones, !i ? 0 : thing[i].mark <= got - (hop_at != 0) ? 2 : 1, x, y, 0);
         if (i) digits(text_tile, thing[i].mark, thing[i].x, y + STONE_H / 2 - 6 - foil_letters_height(text_tile) / 2, INK);
     }
     show(moni, moni_frame, moni_x, moni_y, moni_flip);
@@ -542,7 +549,7 @@ static void paint_write(void)
     show(saba, saba_frame, friend_.x, friend_.y, 0), paint_bubble();
     const int all = first[strokes], done = first[stroke] + at_point + 1, end = first[stroke + 1] - 1, r = calm % 2 ? 15 : 19;
     trail(0, all, ROAD_R + 5, ROAD_RIM), trail(0, all, ROAD_R, ROAD);
-    for (int i = done + 10; i < end - 5; i += 9) dot(rx[i], ry[i], 5, WHITE);
+    for (int i = first[stroke] + (done + 18 - first[stroke]) / 9 * 9; i < end - 5; i += 9) dot(rx[i], ry[i], 5, WHITE);
     trail(0, done, ROAD_R - 6, WALKED);
     if (!won_at) star((int) rx[end], (int) ry[end], r + 5, INK), star((int) rx[end], (int) ry[end], r, YELLOW);
     show(moni, moni_frame, moni_x, moni_y, moni_flip);

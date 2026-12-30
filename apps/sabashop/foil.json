@@ -1,7 +1,7 @@
 {
  "api": 2,
  "id": "sabashop",
- "version": "0.2.0",
+ "version": "0.2.1",
  "name": {
   "ko": "사바의 간식 가게",
   "en": "Saba's Snack Shop"

@@ -1,5 +1,5 @@
 """Runs an app that plays by itself (apps/pilot.h) on the player of apps/monipath/make/player.c, and gives back what it kept."""
-import json, subprocess, sys, tempfile
+import json, os, subprocess, sys, tempfile
 from pathlib import Path
 
 
@@ -14,7 +14,7 @@ def run(folder, argv):
     if twice := {n for n in names if names.count(n) > 1}:
         sys.exit(f"one name for two things in foil.json: {twice}")
     here = lambda f: str((folder / f).resolve())
-    spec["sources"], spec["flags"] = [here(s) for s in spec["sources"]], spec["flags"] + ["-DPILOT"]
+    spec["sources"], spec["flags"] = [here(s) for s in spec["sources"]], spec["flags"] + ["-DPILOT"] + (["-DWHOLE"] if "WHOLE" in os.environ else [])
     for v in spec["letters"].values():
         v["font"] = here(v["font"])
     for v in spec["pictures"].values():
