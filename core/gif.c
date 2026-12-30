@@ -32,7 +32,7 @@ int foil_gif_count(bool look)
 {
     if (!look && gif.name) return gif.count;
     char dir[220];
-    snprintf(dir, sizeof dir, "%s/photos", port_data_dir());
+    snprintf(dir, sizeof dir, "%s/photos", port_bulk_dir());
     mkdir(dir, 0775);
     if (!gif.name) gif.name = foil_big_alloc(FILES * NAME);
     gif.count = 0;
@@ -51,7 +51,7 @@ static void *work(void *unused)
 {
     (void) unused;
     char path[330];
-    snprintf(path, sizeof path, "%s/photos/%s", port_data_dir(), gif.coming);
+    snprintf(path, sizeof path, "%s/photos/%s", port_bulk_dir(), gif.coming);
     gif.next_size = 0;
     gif.next = foil_read_file(path, FILE_MOST, &gif.next_size);
     atomic_store(&ready, true);
@@ -100,7 +100,7 @@ bool foil_gif_drop(int i)
 {
     char path[330];
     if (i < 0 || i >= gif.count || atomic_load(&busy)) return false;
-    snprintf(path, sizeof path, "%s/photos/%s", port_data_dir(), gif.name[i]);
+    snprintf(path, sizeof path, "%s/photos/%s", port_bulk_dir(), gif.name[i]);
     if (remove(path) != 0) return false;
     foil_gif_count(true);
     return true;

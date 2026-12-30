@@ -728,6 +728,18 @@ static bool fail(void)
     return false;
 }
 
+/* So that nothing that is read while it is played waits for the storage. A piece that is stored as it is is a sound:
+ * these are read the moment they are heard, and a picture only when the scene changes. */
+static void bring_in(app_t *a)
+{
+    foil_part_t *sounds = foil_big_alloc((size_t) a->piece_count * sizeof *sounds);
+    int n = 0;
+    for (int i = 0; sounds && i < a->piece_count; i++)
+        if (a->pieces[i].packed == a->pieces[i].size) sounds[n++] = (foil_part_t) {.at = a->pieces[i].at, .size = a->pieces[i].size};
+    foil_source_load(&a->file, sounds, n);
+    foil_big_free(sounds);
+}
+
 static bool open_front(const char *path, const char *save)
 {
     foil_sounds_reset();
@@ -739,7 +751,7 @@ static bool open_front(const char *path, const char *save)
         front.kept_size = (uint32_t) size;
     }
     foil_big_free(saved);
-    if (begin(&front, path)) return foil_source_load(&front.file), true;
+    if (begin(&front, path)) return bring_in(&front), true;
     fail();
     app_close();
     return false;

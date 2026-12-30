@@ -1,3 +1,4 @@
+#include "port.h"
 #include "lvgl.h"
 /* Stands in for the network while the screens are drawn: FOIL_FAKE_NET picks the state.
  * On the web page it is a paired hub that has the four games the page carries, and canned answers. */
@@ -147,6 +148,8 @@ bool foil_store_get(int i)
 int foil_store_find(const char *file) { for (int i = 0; i < foil_store_count(); i++) if (!strcmp(foil_store_item(i)->file, file)) return i; return -1; }
 int foil_store_next_newer(int from) { for (int i = from; i < foil_store_count(); i++) if (foil_store_item(i)->newer) return i; return -1; }
 bool foil_store_app_newer(const char *file) { (void) file; return getenv("FOIL_FAKE_NEWAPP") != NULL; }
+bool foil_store_get_to(int i, int place) { (void) place; return foil_store_get(i); }
+bool foil_store_to_card(void) { return foil_settings.place != 1 && port_card_dir(); }
 int foil_store_getting(void)
 {
     if (getting >= 0 && lv_tick_elaps(get_began) > 500) ((foil_store_item_t *) foil_store_item(getting))->newer = false, getting = -1, came++;

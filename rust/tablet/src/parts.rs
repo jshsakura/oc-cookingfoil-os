@@ -47,9 +47,9 @@ pub fn title(words: &CStr, count: Option<i32>, x: i32, y: i32) {
     }
 }
 
-/// How a key stands out: the one main thing to do, the one that is chosen, or any other.
+/// How a key stands out: the one main thing to do, the one that is chosen, one that takes something away, or any other.
 #[derive(Clone, Copy, PartialEq)]
-pub enum Look { Main, Chosen, Plain, Raised }
+pub enum Look { Main, Chosen, Plain, Raised, Danger }
 
 /// A key as wide as its words, in a row of others.
 pub fn pill(row: Obj, icon: Option<Fixed>, words: &CStr, look: Look, action: Action) {
@@ -76,18 +76,53 @@ fn pill_down(look: Look) -> u32 {
     match look {
         Look::Main => accent_down(),
         Look::Chosen => theme().pill,
-        Look::Plain => theme().line,
+        Look::Plain | Look::Danger => theme().line,
         Look::Raised => theme().paper,
     }
 }
-fn pill_plate(row: Obj, look: Look) -> (Obj, u32) {
+fn pill_colors(look: Look) -> (u32, u32) {
     let t = theme();
-    let (ground, ink) = match look {
+    match look {
         Look::Main => (accent(), INK),
         Look::Chosen => (t.pill, t.pill_text),
         Look::Plain => (t.card, t.ink),
         Look::Raised => (t.line, t.ink),
-    };
+        Look::Danger => (t.card, ALERT),
+    }
+}
+
+/// One of the keys of a page.
+pub struct Key {
+    pub icon: Option<Fixed>,
+    pub words: &'static CStr,
+    pub look: Look,
+    pub action: Action,
+}
+pub const PAGE_KEY: i32 = 48;
+impl Key {
+    /// As wide as its words, but none is a small thing beside the others.
+    pub fn wide(&self) -> i32 {
+        let words = unsafe { ui_text_width(word(self.words).as_ptr(), plain()) };
+        (words + 44 + if self.icon.is_some() { 32 } else { 0 }).max(116)
+    }
+}
+/// The keys of a page side by side, all of one height.
+pub fn page_keys(mut x: i32, y: i32, keys: &[Key]) {
+    for k in keys {
+        let (w, (ground, ink)) = (k.wide(), pill_colors(k.look));
+        let b = Obj::root().plate(x, y, w, PAGE_KEY, ground, KEY_ROUND).press(pill_down(k.look), k.action);
+        let inner = b.row(8).unflag(LV_OBJ_FLAG_CLICKABLE);
+        if let Some(icon) = k.icon {
+            inner.icon(icon, ink);
+        }
+        inner.text(k.words, plain(), ink);
+        inner.center();
+        x += w + 10;
+    }
+}
+
+fn pill_plate(row: Obj, look: Look) -> (Obj, u32) {
+    let (ground, ink) = pill_colors(look);
     let b = row.row(8).ground(ground).opacity(255);
     unsafe {
         lv_obj_set_height(b.0, KEY_TALL);

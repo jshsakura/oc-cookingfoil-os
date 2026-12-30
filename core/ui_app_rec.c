@@ -28,14 +28,14 @@ static FOIL_FAR struct {
     lv_obj_t *bars[5], *rim, *time;
 } rec;
 
-static void path_of(const char *name, char *out, size_t size) { snprintf(out, size, "%s/voice/%s", port_data_dir(), name); }
+static void path_of(const char *name, char *out, size_t size) { snprintf(out, size, "%s/voice/%s", port_bulk_dir(), name); }
 
 static int newest_first(const void *a, const void *b) { return strcmp(b, a); }
 
 static void look(void)
 {
     char path[200];
-    snprintf(path, sizeof path, "%s/voice", port_data_dir());
+    snprintf(path, sizeof path, "%s/voice", port_bulk_dir());
     rec.count = 0;
     DIR *dir = opendir(path);
     for (struct dirent *e; dir && rec.count < MOST && (e = readdir(dir));) {
@@ -69,7 +69,7 @@ static void begin(void)
 {
     char path[200], name[NAME];
     const struct tm tm = ui_time();
-    snprintf(path, sizeof path, "%s/voice", port_data_dir());
+    snprintf(path, sizeof path, "%s/voice", port_bulk_dir());
     mkdir(path, 0777);
     if (tm.tm_year > 124) strftime(name, sizeof name, "%Y%m%d-%H%M%S.wav", &tm);
     else snprintf(name, sizeof name, "%08lx.wav", (unsigned long) (port_us() / 1000000));

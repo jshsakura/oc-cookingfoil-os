@@ -37,16 +37,14 @@ void board_i2c_scan(void);
 void board_battery_mv(int *least, int *mean, int *most);
 
 /* ---- store.c */
-/* The flash chip, and the SD card when there is one and the build may write to it. */
+/* The flash chip, and beside it the SD card when there is one and the build may write to it. */
 void store_start(void);
 /* The card alone, for reading and writing or, in a build without CONFIG_FOIL_SD_CARD, for reading only. */
 bool store_card_mount(void);
 void store_card_print(void);
-/* True when games and saves are on a card. */
-bool store_on_card(void);
-/* Asks the card now and then whether it is still there, and takes it in again when it is
- * back. True once for every time it went away. Call from the interface thread. */
-bool store_card_lost(void);
+/* Asks the card now and then whether it is still there: port_card() tells. One that is back is taken in by starting
+ * anew, and only while `is_idle`. Call from the interface thread. */
+void store_card_tick(bool is_idle);
 
 /* pad.c: says what is known of game pads. */
 void pad_tell(void);

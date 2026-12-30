@@ -148,7 +148,7 @@ static struct {
 } photo;
 static _Atomic bool busy, ready;
 
-static void folder(char *out, size_t size) { snprintf(out, size, "%s/photos", port_data_dir()); }
+static void folder(char *out, size_t size) { snprintf(out, size, "%s/photos", port_bulk_dir()); }
 
 static void look(void)
 {
