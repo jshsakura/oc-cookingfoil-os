@@ -2,10 +2,16 @@
 //! Only arithmetic: no file, no thread, no heap.
 #![cfg_attr(not(test), no_std)]
 
+mod aac;
+mod aac_tables;
 mod flac;
 mod hand;
+mod hls;
+mod level;
 mod mp3;
+mod unwrap;
 mod wav;
+mod waves;
 
 /// The most one step makes, in samples of both sides. SAMPLES in music_play.c.
 pub const MOST: usize = 5760 * 2;
@@ -34,6 +40,7 @@ struct Tune {
     mp3: mp3::Decoder,
     flac: flac::Flac,
     wav: wav::Wav,
+    aac: aac::Aac,
 }
 
 #[cfg(not(test))]
@@ -64,6 +71,7 @@ mod door {
         core::ptr::addr_of_mut!((*at).mp3).write_bytes(0, 1);
         (*at).flac.jump();
         (*at).wav.jump();
+        (*at).aac.jump();
     }
 
     /// # Safety
@@ -74,7 +82,77 @@ mod door {
         match t.kind {
             1 => t.wav.next(data, ended, out),
             2 => t.flac.next(data, ended, out),
+            4 => t.aac.next(data, ended, out),
             _ => mp3::next(&mut t.mp3, data, ended, out),
         }
+    }
+
+    // ---- for core/stream.c
+
+    /// For a level of its own: zeros to begin with.
+    #[no_mangle]
+    extern "C" fn foil_level_size() -> usize {
+        core::mem::size_of::<level::Level>()
+    }
+    #[repr(C)]
+    struct Moved {
+        used: usize,
+        made: usize,
+    }
+    /// # Safety
+    /// `at` is foil_level_size() bytes that began as zeros, `from` and `out` hold that many stereo frames.
+    #[no_mangle]
+    unsafe extern "C" fn foil_level_next(at: *mut level::Level, rate: u32, from: *const i16, frames: usize, out: *mut i16, room: usize) -> Moved {
+        let (used, made) = (*at).next(rate, core::slice::from_raw_parts(from, frames * 2), core::slice::from_raw_parts_mut(out, room * 2));
+        Moved { used, made }
+    }
+
+    #[no_mangle]
+    extern "C" fn foil_unwrap_size() -> usize {
+        core::mem::size_of::<unwrap::Unwrap>()
+    }
+    type Put = unsafe extern "C" fn(*mut core::ffi::c_void, *const u8, usize, u8) -> bool;
+    /// # Safety
+    /// `at` is foil_unwrap_size() bytes that began as zeros. The same for the others.
+    #[no_mangle]
+    unsafe extern "C" fn foil_unwrap_file(at: *mut unwrap::Unwrap) {
+        (*at).file();
+    }
+    /// # Safety
+    /// `data` holds `size` bytes. `put` is called with `ctx` for what comes out.
+    #[no_mangle]
+    unsafe extern "C" fn foil_unwrap_next(at: *mut unwrap::Unwrap, data: *const u8, size: usize, put: Put, ctx: *mut core::ffi::c_void) -> bool {
+        (*at).next(core::slice::from_raw_parts(data, size), &mut |b, kind| put(ctx, b.as_ptr(), b.len(), kind))
+    }
+    /// # Safety
+    /// See foil_unwrap_next.
+    #[no_mangle]
+    unsafe extern "C" fn foil_unwrap_end(at: *mut unwrap::Unwrap, put: Put, ctx: *mut core::ffi::c_void) -> bool {
+        (*at).end(&mut |b, kind| put(ctx, b.as_ptr(), b.len(), kind))
+    }
+    /// # Safety
+    /// See foil_unwrap_next.
+    #[no_mangle]
+    unsafe extern "C" fn foil_unwrap_strange(at: *const unwrap::Unwrap) -> bool {
+        (*at).is_strange()
+    }
+
+    /// # Safety
+    /// `text` holds `size` bytes.
+    #[no_mangle]
+    unsafe extern "C" fn foil_list_is(text: *const u8, size: usize) -> bool {
+        hls::is_list(core::slice::from_raw_parts(text, size))
+    }
+    /// # Safety
+    /// `text` holds `size` bytes. `before` is NULL for none.
+    #[no_mangle]
+    unsafe extern "C" fn foil_list_read(text: *const u8, size: usize, before: *const u64, out: *mut hls::List) {
+        *out = hls::read(core::slice::from_raw_parts(text, size), before.as_ref().copied());
+    }
+    /// # Safety
+    /// Each holds as many bytes as is said behind it.
+    #[no_mangle]
+    unsafe extern "C" fn foil_list_join(from: *const u8, from_size: usize, to: *const u8, to_size: usize, out: *mut u8, room: usize) -> usize {
+        hls::join(core::slice::from_raw_parts(from, from_size), core::slice::from_raw_parts(to, to_size), core::slice::from_raw_parts_mut(out, room))
     }
 }
