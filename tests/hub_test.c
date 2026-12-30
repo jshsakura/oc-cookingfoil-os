@@ -332,6 +332,41 @@ static void update_late(void)
     check(update_now().ready, "and the next check goes well");
 }
 
+static void mark(const char *name, bool on)
+{
+    char path[300];
+    snprintf(path, sizeof path, "%s/%s", data, name);
+    FILE *f = on ? fopen(path, "w") : NULL;
+    if (f) fclose(f);
+    if (!on) remove(path);
+}
+
+static int ranges(void)
+{
+    char path[300], line[40];
+    int n = 0;
+    snprintf(path, sizeof path, "%s/ranges", data);
+    FILE *f = fopen(path, "r");
+    while (f && fgets(line, sizeof line, f)) n++;
+    if (f) fclose(f);
+    remove(path);
+    return n;
+}
+
+/* The way of a game breaks off: it goes on behind what came, and never glues two files together. */
+static void fetch_breaks(int item, const char *how, int asks, bool arrives)
+{
+    const int came = foil_store_arrivals();
+    ranges();
+    mark(how, true);
+    check(foil_store_get(item), how);
+    WAIT(foil_store_getting() < 0);
+    mark(how, false);
+    const int asked_now = ranges();
+    if (asked_now != asks) printf("asked %d times\n", asked_now);
+    check(foil_store_getting() < 0 && foil_store_arrivals() == came + arrives && asked_now == asks, arrives ? "and arrives all the same" : "is given up in the end");
+}
+
 /* The hub gets another version between the look and the download: the wrong one is never kept,
  * and the right one is there in the end without anyone asking twice. */
 static void update_changes(void)
@@ -550,6 +585,7 @@ static void homebrew(void)
           strstr(about.text, "Snake"), "its page is there without asking");
     check(foil_store_get(one), "a cartridge is fetched");
     WAIT(foil_store_getting() < 0);
+    fetch_breaks(find("Whole glass"), "pieces", 6, true);
     foil_library_scan();
     snprintf(path, sizeof path, "games/%s", file);
     check(file_size(path) == 508 && foil_store_item(one)->have, "and arrives");
@@ -805,6 +841,13 @@ int main(int argc, char **argv)
     check(file_holds_pattern("games/small.gb"), "with the right bytes");
     check(first_line_is("games/small.gb.name", "작은 게임"), "and the hub's name beside it");
     check(file_size("games/small.gb.part") == -1, "leaving no part file");
+    fetch_breaks(small, "pieces", 5, true);
+    check(file_holds_pattern("games/small.gb"), "with every byte in its place");
+    fetch_breaks(small, "swapped", 3, true);
+    check(file_holds_pattern("games/small.gb"), "and nothing of the file it was before");
+    fetch_breaks(small, "dead", 4, false);
+    check(file_size("games/small.gb.part") == -1 && file_holds_pattern("games/small.gb"), "and the game that was here is still here");
+    came = foil_store_arrivals() - 1;
     foil_library_scan();
     check(foil_game_count == had + 1 && foil_store_item(small)->have, "after a rescan the library has it");
 

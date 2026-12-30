@@ -302,7 +302,7 @@ static bool peeking;
 static void stop_setup(void)
 {
     if (now == S_WIFI && foil_wifi_state() == FOIL_WIFI_SETUP) foil_wifi_setup_end();
-    if (now == S_BLUE && foil_blue_state() == FOIL_BLUE_PAIRING) foil_blue_stop();
+    if (now == S_BLUE && foil_blue_alone() && foil_blue_state() == FOIL_BLUE_PAIRING) foil_blue_stop();
 }
 
 /* One step back along the way in. The side key, a drag to the right and the arrow all end here. */

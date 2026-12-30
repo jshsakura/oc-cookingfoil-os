@@ -346,7 +346,7 @@ const char *ui_blue_word(void)
     switch (foil_blue_state()) {
     case FOIL_BLUE_NONE: return "None";
     case FOIL_BLUE_PAIRING: case FOIL_BLUE_ASKING: return "Connecting";
-    default: return foil_blue_known() ? "Paired" : "Not connected";
+    default: return foil_blue_here() ? "Connected" : foil_blue_known() ? "Paired" : "Not connected";
     }
 }
 

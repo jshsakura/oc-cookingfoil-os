@@ -634,12 +634,64 @@ static bool stop_fetch(void *ctx)
     return stop;
 }
 
+/* A way that broke off is taken again behind what has come. Between two tries the thread goes round, or a network
+ * that was lost would never be joined again. */
+#define FETCH_TRIES 4 /* that bring nothing new */
+#define FETCH_MOST 60
+#ifndef FETCH_PAUSE_MS
+#define FETCH_PAUSE_MS 3000
+#endif
+/* Without a network for this long it is given up. */
+#define FETCH_LATE_MS (40 * FETCH_PAUSE_MS)
+static struct {
+    bool on;
+    struct foil_entry e;
+    fetch_t f;
+    char etag[ETAG_MAX];
+    int vain, all;
+    int64_t next_at, late_at;
+} way;
+
+static bool fetch_waits(const fetch_t *f, int said, bool broken)
+{
+    const int64_t now = port_us();
+    if (f->disk_full || broken || (said >= 400 && said < 500 && said != 408 && said != 416 && said != 429)) return false;
+    /* Without a network from the start there is nothing to wait for. */
+    if (!f->received && !said && foil_wifi_state() != FOIL_WIFI_UP) return false;
+    if (way.vain >= FETCH_TRIES || way.all >= FETCH_MOST) return false;
+    way.next_at = now + FETCH_PAUSE_MS * 1000LL;
+    way.late_at = now + FETCH_LATE_MS * 1000LL;
+    return true;
+}
+
+/* Whether a try is due. One that waits for the network too long is tried once more, and that ends it. */
+static bool fetch_due(void)
+{
+    const int64_t now = port_us();
+    if (!way.on || stop_fetch(&way.f)) return true;
+    lock();
+    const bool resting = net.resting;
+    unlock();
+    if (resting) way.late_at = now + FETCH_LATE_MS * 1000LL; /* a game has the memory; it goes on after that */
+    if (now < way.next_at) return false;
+    if (foil_wifi_state() == FOIL_WIFI_UP) return true;
+    if (now < way.late_at) return false;
+    way.vain = FETCH_TRIES;
+    return true;
+}
+
 static void fetch(void)
 {
-    struct foil_entry e;
-    lock();
-    e = net.entries[net.getting];
-    unlock();
+    if (!way.on) {
+        memset(&way, 0, sizeof way);
+        lock();
+        way.e = net.entries[net.getting];
+        unlock();
+        way.f = (fetch_t) {.call = call_now(), .size = way.e.item.size};
+        foil_sha256_begin(&way.f.sum);
+        way.on = true;
+    }
+    const struct foil_entry e = way.e;
 
     char path[120], game[340], part[350], side[350];
     const bool song = e.item.kind == FOIL_KIND_SONG, app = song || e.item.kind == FOIL_KIND_HOMEBREW;
@@ -653,30 +705,53 @@ static void fetch(void)
     snprintf(part, sizeof part, "%s.part", game);
     snprintf(side, sizeof side, "%s.name", game);
 
-    fetch_t f = {.call = call_now(), .size = e.item.size};
-    foil_sha256_begin(&f.sum);
-    f.file = stop_fetch(&f) ? NULL : fopen(part, "wb");
+    fetch_t *const f = &way.f;
+    const uint32_t from = f->received;
+    f->file = stop_fetch(f) ? NULL : fopen(part, from ? "ab" : "wb");
     int status = 0;
-    bool done = false, other = false;
-    if (f.file) {
+    bool done = false, other = false, lost = false;
+    if (f->file && from && (fseek(f->file, 0, SEEK_END) != 0 || ftell(f->file) != (long) from)) {
+        /* What is here is not what was counted, on a card that was changed for instance: all of it again. */
+        fclose(f->file);
+        f->file = NULL;
+        lost = true;
+    } else if (f->file) {
         const int64_t began = port_us();
-        f.behind = foil_behind_begin(f.file);
-        status = hub_call(&f.call, "GET", path, NULL, store_piece, stop_fetch, &f);
-        const bool written = !f.behind || foil_behind_end(f.behind, &f.disk);
-        const bool closed = fclose(f.file) == 0 && written;
-        note_speed(e.item.file, f.received, port_us() - began, f.disk);
-        done = closed && status == 200 && f.received == f.size;
-        if (!closed) f.disk_full = true;
+        f->disk = 0;
+        f->behind = foil_behind_begin(f->file);
+        hub_get_from(&f->call, path, from, way.etag, &status, store_piece, stop_fetch, f);
+        const bool written = !f->behind || foil_behind_end(f->behind, &f->disk);
+        f->behind = NULL;
+        const bool closed = fclose(f->file) == 0 && written;
+        f->file = NULL;
+        note_speed(e.item.file, f->received - from, port_us() - began, f->disk);
+        if (!closed) f->disk_full = true;
+        /* Anything but the rest of this very file, and it begins anew. */
+        lost = from && (status == 200 || status == 416);
+        done = closed && status == (from ? 206 : 200) && f->received == f->size;
         if (done && app) {
             uint8_t sum[32];
-            foil_sha256_end(&f.sum, sum);
+            foil_sha256_end(&f->sum, sum);
             other = memcmp(sum, e.item.sha, sizeof sum) != 0;
             done = !other;
         }
     } else {
-        f.disk_full = true; /* or given up before it began, which is checked first below */
+        f->disk_full = true; /* or given up before it began, which is checked first below */
     }
-    const bool cancelled = stop_fetch(&f);
+    /* A game has no sum to tell two halves of different files by: without a mark of its own it comes in one go. */
+    if (lost || !f->received || (!done && !app && !way.etag[0])) {
+        f->received = 0;
+        way.etag[0] = 0;
+        foil_sha256_begin(&f->sum);
+        lock();
+        net.progress = 0;
+        unlock();
+    }
+    way.vain = f->received > from ? 0 : way.vain + 1;
+    way.all++;
+    if (!done && !stop_fetch(f) && fetch_waits(f, status, other)) return;
+    way.on = false;
+    const bool cancelled = stop_fetch(f);
     if (done && !cancelled) {
         /* The name goes first: a scan must never see the game without it. FAT cannot rename over a file. A song has its
            own inside. */
@@ -714,7 +789,7 @@ static void fetch(void)
         keep(net.arrived, sizeof net.arrived, e.item.file);
         net.progress = 100;
     } else if (!cancelled) {
-        if (f.disk_full) say("It could not be saved. Please check the storage.");
+        if (f->disk_full) say("It could not be saved. Please check the storage.");
         else if (status == 401 || status == 403) hub_fails(FOIL_HUB_DENIED, SAY_DENIED);
         else if (other) say("The file was damaged and removed. Please get it again.");
         else if (status == 404) say("The hub no longer has this game. Please refresh the list.");
@@ -731,7 +806,7 @@ void step_store(void)
     /* Nothing may touch the network before there is one: the board's stack is not even up. */
     const foil_wifi_state_t wifi = foil_wifi_state();
     lock();
-    const bool list = net.list_wanted && wifi != FOIL_WIFI_JOINING;
+    const bool list = net.list_wanted && wifi != FOIL_WIFI_JOINING && !way.on; /* the one being fetched is in the old list */
     if (list) {
         net.list_wanted = false;
         if (wifi != FOIL_WIFI_UP) {
@@ -748,7 +823,8 @@ void step_store(void)
     if (get) {
         foil_net_use();
         if (foil_wifi_state() == FOIL_WIFI_JOINING && !given_up) return;
-        return fetch();
+        if (fetch_due()) fetch();
+        return;
     }
 
     lock();
@@ -1225,7 +1301,7 @@ static const char *fetch_update(image_t *i, bool *again)
     snprintf(call, sizeof call, "/api/homebrew/%s/download", u.id);
     int said = 0;
     i->behind = foil_behind_begin(i->file);
-    hub_get_from(&c, call, from, &said, image_piece, stop_stale, i);
+    hub_get_from(&c, call, from, NULL, &said, image_piece, stop_stale, i);
     const bool written = !i->behind || foil_behind_end(i->behind, &i->disk);
     i->behind = NULL;
     const bool closed = fclose(i->file) == 0 && written, whole = i->received == i->size;

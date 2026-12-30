@@ -18,6 +18,8 @@ bool port_blue_paired(void) { return false; }
 void port_blue_forget(void) {}
 bool port_blue_begin(bool pairing) { (void) pairing; return false; }
 void port_blue_end(void) {}
+void port_blue_stay(void) {}
+bool port_blue_here(void) { return false; }
 bool port_blue_on(void) { return false; }
 bool port_blue_time(port_blue_time_t *out) { (void) out; return false; }
 

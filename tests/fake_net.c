@@ -19,6 +19,7 @@ void foil_blue_ask(void) { blue = FOIL_BLUE_ASKING; }
 void foil_blue_stop(void) { blue = FOIL_BLUE_NEW; }
 void foil_blue_forget(void) { blue = FOIL_BLUE_NEW; }
 bool foil_blue_known(void) { return blue == FOIL_BLUE_IDLE || blue == FOIL_BLUE_LOST; }
+bool foil_blue_here(void) { return blue == FOIL_BLUE_IDLE; }
 bool foil_blue_alone(void) { return true; }
 const char *foil_blue_name(void) { return "CookingFoil-A1B2"; }
 int64_t foil_blue_told(void) { return 0; }

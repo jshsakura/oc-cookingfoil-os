@@ -22,6 +22,10 @@ void port_blue_forget(void);
  * any other link that is not already paired is dropped. */
 bool port_blue_begin(bool pairing);
 void port_blue_end(void);
+/* What is on goes on, but only for the phone that is known: it keeps its link, or is let back in. Only where the
+ * two share. */
+void port_blue_stay(void);
+bool port_blue_here(void); /* a paired phone is connected */
 bool port_blue_on(void);
 /* True once a paired phone, over a link that is encrypted, answered what time it is. */
 typedef struct {

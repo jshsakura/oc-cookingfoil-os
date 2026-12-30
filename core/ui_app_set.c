@@ -202,7 +202,9 @@ static void set_screen(void)
 
 void ui_clock_ask(void)
 {
-    ask.said = UI_CLOCK_QUIET;
+    /* A phone may still be on its way in since the page was left. */
+    ask.said = foil_blue_state() == FOIL_BLUE_PAIRING ? UI_CLOCK_PAIRING : UI_CLOCK_QUIET;
+    ask.told = foil_blue_told();
     ui_app_show(&ui_app_set);
 }
 
