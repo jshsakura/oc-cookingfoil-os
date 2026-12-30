@@ -243,5 +243,5 @@ static void begin_update(void)
     if (at >= 0) fx = at & 0xffff, fy = at >> 16;
     if (tune.count && ms >= tune.next) foil_tone(*tune.notes++, tune.step + 50, 40, TONE_SOFT), tune.count--, tune.next += tune.step;
     talk();
-    if (waits && !down && !talking() && !tune.count && !burst_at && ms - opened_at > 250) have(waiting[0].into);
+    if (waits && !down && !talking() && !tune.count && !burst_at && ms - opened_at > 120) have(waiting[waits - 1].into); /* what was asked for last is needed first */
 }

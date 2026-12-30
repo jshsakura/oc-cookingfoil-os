@@ -121,7 +121,7 @@ static int act_at, sheet, eaten, guest_x, guest_y, guest_frame = -1;
 #define GUEST_W 300
 #define GUEST_H 400
 #define UNDER 60                                              /* so much of it is behind the counter */
-#define WALK_MS 1000
+#define WALK_MS (in_yard() ? 1300 : 700)                      /* until it is there; behind the counter it only pops up */
 #define BITE_MS (want > 5 ? 640 : 800)
 static int scene_kind(void) { return scene == PLAY_ ? kind : -1; }
 static int at_counter(void) { return scene == PLAY_ && kind <= COUNT; }
@@ -182,10 +182,12 @@ static void guest_tick(void)
     if (far) gx += dx / 6 + (dx > 0) - (dx < 0), feet += dy / 6 + (dy > 0) - (dy < 0);
     else gx = to_x, feet = to_feet;
     if (act == COMES || act == GOES) {
-        /* In from the right and out to the right, step by step. */
+        /* In the yard from the right and out to the right, by even steps: a wide leap would be much to draw. At the
+         * counter up from behind it, a little too high at first, and down again. */
         float k = fminf((float) t / WALK_MS, 1);
-        k = act == COMES ? (1 - k) * (1 - k) : k * k;
-        x = (int) (k * (float) (W - gx + GUEST_W / 2)), y = -abs((int) (sinf((float) t * .0126f) * 16)), f = 17 + t / 110 % 4;
+        if (act == COMES) k = 1 - k;
+        if (in_yard()) x = (int) (k * (float) (W - gx + GUEST_W / 2)), y = -abs((int) (sinf((float) t * .0126f) * 10)), f = 17 + t / 110 % 4;
+        else y = (int) ((k * k - sinf(k * 3.1416f) * .06f) * (GUEST_H - UNDER)), f = act == COMES ? 9 : 4;
         if (act == COMES && t >= WALK_MS) acts(WAITS), touch_bubble(), PLAY(POP, 60);
     } else if (act == WAITS) {
         static const unsigned char REST[] = {0, 1, 2, 3, 2, 1};
@@ -743,6 +745,7 @@ FOIL_OUT(start)
     arrange();
     ms = foil_ms();
     go_home(1);
+    have(&coming);                                            /* while the app opens anyway */
 }
 FOIL_OUT(resized)
 {
