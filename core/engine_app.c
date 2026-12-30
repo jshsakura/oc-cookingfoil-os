@@ -147,16 +147,15 @@ static bool open_pack(app_t *a, const char *path)
 
 /* --------------------------------------------------------- what a program may call */
 
-/* The rows of the picture on the glass that were drawn on, as far as the clip goes. The round board sends its picture
- * in another way and has no internal memory to give for them. */
-#if defined FOIL_TABLET || !defined ESP_PLATFORM
-#define TELLS_ROWS 1
+/* The rows of the picture on the glass that were drawn on, as far as the clip goes. */
+#ifdef FOIL_TABLET
 static foil_rows_t rows;
+#else
+static FOIL_FAR foil_rows_t rows;
 #endif
 static void drawing(app_t *a)
 {
     a->drew = true;
-#ifdef TELLS_ROWS
     if (a->marked || a->is_card) return;
     a->marked = true;
     const foil_canvas_t *c = &a->canvas;
@@ -165,7 +164,6 @@ static void drawing(app_t *a)
         if (c->x0 < rows.from[y]) rows.from[y] = (uint16_t) c->x0;
         if (c->x1 > rows.to[y]) rows.to[y] = (uint16_t) c->x1;
     }
-#endif
 }
 static void n_clip(wasm_exec_env_t e, int x, int y, int w, int h) { app_t *a = of(e); a->marked = false; foil_canvas_clip(&a->canvas, x, y, w, h); }
 static void n_box(wasm_exec_env_t e, int x, int y, int w, int h, int r, int color, int alpha)
@@ -626,16 +624,12 @@ static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
     a->drew = a->marked = false;
     foil_engine_rows = NULL;
     if (fb) {
-#ifdef TELLS_ROWS
         memset(rows.from, 0xff, sizeof rows.from), memset(rows.to, 0, sizeof rows.to);
-#endif
         a->canvas = (foil_canvas_t){fb, a->slot.width, a->slot.height, 0, 0, a->slot.width, a->slot.height};
         const bool good = run(a, a->f_draw);
         a->canvas.px = NULL;
         if (!good) return fail(), -1;
-#ifdef TELLS_ROWS
         foil_engine_rows = a->slot.height <= FOIL_ROWS_MAX ? &rows : NULL;
-#endif
     }
     if (a->kept_dirty && a->ticks % KEEP_EVERY == 0) app_store(false);
     /* 32000 / 30 is not whole. */

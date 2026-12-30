@@ -395,6 +395,31 @@ int foil_letters_width(const foil_letters_t *f, const char *text, int scale)
     return w * scale;
 }
 
+/* One letter as large as it was baked. Most of the time goes here when words move about, so only what may land is looked
+   at, and the blank of a letter is passed over a byte at a time. */
+static void letter(const foil_canvas_t *c, const foil_letters_t *f, const letter_t *l, int x, int y, uint16_t color)
+{
+    static const uint8_t alpha[4] = {0, 85, 170, 255};
+    const uint8_t *bits = f->data + l->at;
+    const int shift = f->is_fine ? 1 : 2, mask = (1 << shift) - 1, wide = f->is_fine ? 4 : 2;
+    const int from = x < c->x0 ? c->x0 - x : 0, to = x + l->w > c->x1 ? c->x1 - x : l->w;
+    const int last = y + l->h > c->y1 ? c->y1 - y : l->h;
+    for (int row = y < c->y0 ? c->y0 - y : 0; row < last; row++) {
+        uint16_t *d = c->px + (y + row) * c->w + x;
+        const int base = row * l->w, end = base + to;
+        for (int i = base + from; i < end; i++) {
+            const uint8_t byte = bits[i >> shift];
+            if (!byte) {
+                i |= mask;
+                continue;
+            }
+            const int v = byte >> ((i & mask) * wide) & (f->is_fine ? 15 : 3), a = f->is_fine ? v * 17 : alpha[v];
+            if (a >= 252) d[i - base] = color;
+            else if (a) d[i - base] = mix(d[i - base], color, a);
+        }
+    }
+}
+
 void foil_canvas_text(const foil_canvas_t *c, const foil_letters_t *f, const char *text, int x, int y, int scale, uint16_t color)
 {
     if (!c->px || !f || scale < 1 || scale > 16) return;
@@ -408,6 +433,12 @@ void foil_canvas_text(const foil_canvas_t *c, const foil_letters_t *f, const cha
         }
         const letter_t *l = find(f, code);
         if (l && at < c->x1 && y < c->y1) {
+            if (scale == 1) {
+                letter(c, f, l, at + l->x, y + l->y, color);
+                at += l->step;
+                if (at > FAR_OUT * 2) return;
+                continue;
+            }
             const uint8_t *bits = f->data + l->at;
             for (int i = 0, n = l->w * l->h; i < n; i++) {
                 const int a = f->is_fine ? (bits[i >> 1] >> ((i & 1) * 4) & 15) * 17 : alpha[bits[i >> 2] >> ((i & 3) * 2) & 3];
