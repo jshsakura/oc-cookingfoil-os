@@ -140,7 +140,8 @@ static bool sounds(const char *ending)
     return false;
 }
 
-/* The hub's apps for this kind of device, or its songs: both are in the one answer. */
+/* The hub's apps for this kind of device, or its songs: both are in the one answer. The system itself is in it too,
+ * and none of them: it is got in the settings. */
 static void add_apps(const char *json, bool songs, struct foil_entry *entries, int *count)
 {
     for (const char *g = foil_json_first(foil_json_member(json, "homebrew")); g && *count < STORE_MAX; g = foil_json_next(g)) {
@@ -151,14 +152,14 @@ static void add_apps(const char *json, bool songs, struct foil_entry *entries, i
         foil_json_string(foil_json_member(g, "id"), e.item.id, sizeof e.item.id);
         if (!is_homebrew(e.item.id) || !safe_id(e.item.id)) continue;
         foil_json_string(foil_json_member(g, "kind"), text, sizeof text);
-        const bool foil = !strcmp(text, "foil"), song = !strcmp(text, "music"), cart = foil || song || !strcmp(text, "wasm");
-        const char *ending = foil ? ".foil" : cart ? ".wasm" : ".bin";
-        if (song != songs || (!cart && strcmp(text, "firmware"))) continue;
-        e.item.kind = song ? FOIL_KIND_SONG : cart ? FOIL_KIND_HOMEBREW : FOIL_KIND_FIRMWARE;
+        const bool foil = !strcmp(text, "foil"), song = !strcmp(text, "music");
+        const char *ending = foil ? ".foil" : ".wasm";
+        if (song != songs || (!foil && !song && strcmp(text, "wasm"))) continue;
+        e.item.kind = song ? FOIL_KIND_SONG : FOIL_KIND_HOMEBREW;
         const long long size = foil_json_number(foil_json_member(g, "size"));
-        if (size <= 0 || size > (foil ? INT32_MAX : song ? SONG_MAX : cart ? APP_MAX : UINT32_MAX)) continue; /* a file here is read with a long; whether it fits is asked when it is fetched */
+        if (size <= 0 || size > (foil ? INT32_MAX : song ? SONG_MAX : APP_MAX)) continue; /* a file here is read with a long; whether it fits is asked when it is fetched */
         foil_json_string(foil_json_member(g, "hash"), hash, sizeof hash);
-        if (!hash_bytes(hash, e.item.sha) && cart) continue;
+        if (!hash_bytes(hash, e.item.sha)) continue;
         foil_json_string(foil_json_member(g, "file_name"), text, sizeof text);
         const char *dot = strrchr(text, '.');
         if (dot && song && sounds(dot)) ending = dot;
@@ -203,7 +204,7 @@ void url_words(const char *in, char *out, size_t size)
 
 /* ------------------------------------------------------------------ kept lists */
 
-#define KEPT_MAGIC 0x324c5346u /* "FSL2" */
+#define KEPT_MAGIC 0x334c5346u /* "FSL3" */
 #define KEPT_FOR_S (30 * 60)
 #define CLOCK_SET 1735689600 /* 2025: before that the clock was never set and no age is known */
 
@@ -1106,8 +1107,7 @@ bool foil_store_get(int index)
     bool started = false;
     lock();
     /* Not while a list is on its way: the index would then name another game. */
-    if (net.getting >= 0 || net.store != FOIL_STORE_READY || net.hub == FOIL_HUB_DENIED || index < 0 || index >= net.count ||
-        net.entries[index].item.kind == FOIL_KIND_FIRMWARE) {
+    if (net.getting >= 0 || net.store != FOIL_STORE_READY || net.hub == FOIL_HUB_DENIED || index < 0 || index >= net.count) {
         /* nothing to say: one is already running, or there is nothing there */
     } else if (!online) {
         say(SAY_OFFLINE);

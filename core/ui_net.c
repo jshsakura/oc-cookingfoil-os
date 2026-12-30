@@ -719,7 +719,7 @@ static void card(int slot, int i, int getting)
     const int x = BASE / 2 + (slot % 2 ? CELL_GAP / 2 : -CELL_GAP / 2 - CELL_W), y = CELL_TOP + slot / 2 * (CELL_H + CELL_GAP);
     /* No card round it: the page is the screen cut in four through its middle. */
     lv_obj_t *r = ui_box(ui.root, x, y, CELL_W, CELL_H, ui.T->paper, R_CARD);
-    const bool mine = i == getting, shown = item->kind == FOIL_KIND_FIRMWARE, free_now = getting < 0 && (!item->have || item->newer) && !shown;
+    const bool mine = i == getting, free_now = getting < 0 && (!item->have || item->newer);
     /* A press opens the game's own page; getting it is asked for there. */
     ui_press(r, ui.T->line, ACT(A_ITEM, i));
     lv_obj_t *poster = ui_tile(r, &g, (CELL_W - POSTER) / 2, 8, POSTER, 46);
@@ -731,8 +731,8 @@ static void card(int slot, int i, int getting)
     }
     lv_obj_t *mark = ui_box(r, (CELL_W + POSTER) / 2 - 22, 8 + POSTER - 36, 38, 38, mine || free_now ? BUTTER : ui.T->card, R_PILL);
     lv_obj_add_flag(mark, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_center(ui_icon(mark, mine ? &foil_icon_stop : shown ? &foil_icon_info : item->newer ? &foil_icon_again : item->have ? &foil_icon_check : &foil_icon_down,
-                          mine || free_now ? INK : shown ? ui.T->ink : item->have ? ui.T->good : ui.T->quiet));
+    lv_obj_center(ui_icon(mark, mine ? &foil_icon_stop : item->newer ? &foil_icon_again : item->have ? &foil_icon_check : &foil_icon_down,
+                          mine || free_now ? INK : item->have ? ui.T->good : ui.T->quiet));
     /* One line under the poster; a name too long for it travels. */
     lv_obj_t *name;
     UI_AS_IS(name = ui_text(r, item->name, &foil_text_20, ui.T->ink));

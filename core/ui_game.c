@@ -235,11 +235,7 @@ void ui_item_screen(int armed)
     } else {
         arriving[0] = 0;
     }
-    if (item->kind == FOIL_KIND_FIRMWARE) {
-        lv_obj_t *how = ui_text(l, "This is firmware, put on\nthe device from a computer", &foil_text_20, ui.T->ink);
-        lv_obj_set_width(how, P(342));
-        lv_obj_set_style_text_align(how, LV_TEXT_ALIGN_CENTER, 0);
-    } else if (item->kind == FOIL_KIND_SONG && item->have) {
+    if (item->kind == FOIL_KIND_SONG && item->have) {
         owned_song(l, armed == item_at);
     } else if (mine >= 0 && getting != item_at) {
         if (item->newer && armed != mine) newer(l, ACT(A_GET, item_at));

@@ -483,8 +483,7 @@ pub const FOIL_STORE_FAILED: foil_store_state_t = 3;
 pub type foil_store_state_t = core::ffi::c_uint;
 pub const FOIL_KIND_GAME: foil_kind_t = 0;
 pub const FOIL_KIND_HOMEBREW: foil_kind_t = 1;
-pub const FOIL_KIND_FIRMWARE: foil_kind_t = 2;
-pub const FOIL_KIND_SONG: foil_kind_t = 3;
+pub const FOIL_KIND_SONG: foil_kind_t = 2;
 pub type foil_kind_t = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]

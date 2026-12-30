@@ -41,7 +41,7 @@ static foil_store_item_t items[] = {
     {.id = "2", .name = "우주 고양이 대모험 디럭스 에디션 (한글 v2)", .system = "gb", .file = "cat.gb", .size = 1048576},
     {.id = "3", .name = "µCity", .system = "gb", .file = "ucity.gbc", .size = 262144, .have = true, .newer = true}, {.id = "4", .name = "2048", .system = "gb", .file = "2048.gb", .size = 20480, .have = true},
     {.id = "5", .name = "Dangerous Dave Revival", .system = "gb", .file = "dave.gb", .size = 61440, .have = true, .newer = true},
-    {.id = "6", .name = "TamaTest", .system = "w4", .file = "tama.bin", .size = 3145728, .kind = FOIL_KIND_FIRMWARE},
+    {.id = "6", .name = "TamaTest", .system = "w4", .file = "tama.wasm", .size = 31457, .kind = FOIL_KIND_HOMEBREW},
     {.id = "7", .name = "We Own The Night", .system = "music", .file = "night.opus", .size = 756000, .have = true, .kind = FOIL_KIND_SONG},
     {.id = "8", .name = "창가의 고양이", .system = "music", .file = "window.opus", .size = 640000, .kind = FOIL_KIND_SONG},
 };
