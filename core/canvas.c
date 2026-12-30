@@ -283,6 +283,39 @@ static void FAST patch(const foil_canvas_t *c, int x, int y, int w, int h, ink_t
     }
 }
 
+/* Actual size, but the clip cuts it or it is mirrored: a large ground of which only the part behind a figure is drawn
+ * again. Every run is cut once; no dot asks where the clip is. */
+static void FAST part(const foil_canvas_t *c, const foil_picture_t *p, const sheet_frame_t *f, const uint32_t *row, const ink_t *inks, int x, int y, bool flip)
+{
+    const int first = c->y0 > y + f->y ? c->y0 - y - f->y : 0, last = c->y1 - y - f->y < f->h ? c->y1 - y - f->y : f->h;
+    /* The columns of the picture that are seen; mirrored, column 0 is the last dot. */
+    const int from = flip ? x + p->w - c->x1 : c->x0 - x, to = flip ? x + p->w - c->x0 : c->x1 - x, step = flip ? -1 : 1;
+    for (int r = first; r < last; r++) {
+        const uint8_t *s = p->data + row[r], *end = p->data + row[r + 1];
+        uint16_t *line = c->px + (y + f->y + r) * c->w + (flip ? x + p->w - 1 : x);
+        for (int col = f->x; s < end && col < to;) {
+            int n = *s++;
+            if (n < 64) { col += n + 1; continue; }
+            const bool same = n < 128;
+            n -= same ? 63 : 127;
+            const uint8_t *k = s;
+            s += same ? 1 : n;
+            int i = col < from ? from - col : 0;
+            const int stop = col + n > to ? to - col : n;
+            uint16_t *d = line + (col + i) * step;
+            col += n;
+            if (same) {
+                const ink_t ink = inks[*k];
+                if (ink.alpha > 247) for (; i < stop; i++, d += step) *d = ink.color;
+                else for (; i < stop; i++, d += step) *d = mix(*d, ink.color, ink.alpha);
+            } else for (; i < stop; i++, d += step) {
+                const ink_t ink = inks[k[i]];
+                *d = ink.alpha > 247 ? ink.color : mix(*d, ink.color, ink.alpha);
+            }
+        }
+    }
+}
+
 void foil_canvas_picture(const foil_canvas_t *c, const foil_picture_t *p, int frame, int x, int y, int scale, bool flip, int tint)
 {
     if (!c->px || !p || frame < 0 || frame >= p->frames || scale < 1 || scale > 16) return;
@@ -296,6 +329,10 @@ void foil_canvas_picture(const foil_canvas_t *c, const foil_picture_t *p, int fr
     const int left = x + f->x, top = y + f->y;
     if (scale == 1 && !flip && left >= c->x0 && top >= c->y0 && left + f->w <= c->x1 && top + f->h <= c->y1) {
         whole(c, p, f, row, inks, left, top);
+        return;
+    }
+    if (scale == 1) {
+        part(c, p, f, row, inks, x, y, flip);
         return;
     }
     for (int r = 0; r < f->h; r++) {

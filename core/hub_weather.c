@@ -15,7 +15,11 @@ void step_weather(void)
     if (now < 1700000000) return; /* the clock is not set: nothing could be told fresh from old */
     if (!loaded) foil_weather_load();
     loaded = true;
-    if (foil_wifi_state() != FOIL_WIFI_UP || port_us() < next || (foil_weather_at() && now - foil_weather_at() < EVERY)) return;
+    /* Where the network stays on through a game, fetching and writing this down could still hold up its pictures. */
+    lock();
+    const bool playing = net.rest_wanted;
+    unlock();
+    if (playing || foil_wifi_state() != FOIL_WIFI_UP || port_us() < next || (foil_weather_at() && now - foil_weather_at() < EVERY)) return;
 
     char url[640];
     const int which = foil_settings.city;
