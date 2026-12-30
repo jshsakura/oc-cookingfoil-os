@@ -74,15 +74,17 @@ pub fn own_pill(row: Obj, words: &CStr, look: Look, action: Action) {
 }
 fn pill_down(look: Look) -> u32 {
     match look {
-        Look::Main | Look::Chosen => accent_down(),
-        Look::Plain | Look::Danger => theme().line,
+        Look::Main => accent_down(),
+        Look::Plain | Look::Danger | Look::Chosen => theme().line,
         Look::Raised => theme().paper,
     }
 }
 fn pill_colors(look: Look) -> (u32, u32) {
     let t = theme();
     match look {
-        Look::Main | Look::Chosen => (accent(), INK),
+        Look::Main => (accent(), INK),
+        // It stands beside the key that does the thing, and is not to be taken for that.
+        Look::Chosen => (mix(t.card, accent(), 34), t.ink),
         Look::Plain => (t.card, t.ink),
         Look::Raised => (t.line, t.ink),
         Look::Danger => (t.card, ALERT),
