@@ -45,7 +45,7 @@ static const char *country(const char *code)
 static void turn(void)
 {
 #ifdef FOIL_TABLET
-    if (ui_wide()) return turn();
+    if (ui_wide()) return ui_turn();
 #endif
     ui_again();
 }
