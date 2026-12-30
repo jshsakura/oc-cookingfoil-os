@@ -1178,6 +1178,7 @@ unsafe extern "C" {
     pub fn foil_story_art_waiting(art: *const core::ffi::c_char) -> bool;
     pub fn foil_feed_tick() -> bool;
     pub fn foil_feed_seen() -> core::ffi::c_int;
+    pub fn foil_net_use();
     pub fn foil_wifi_state() -> foil_wifi_state_t;
     pub fn foil_wifi_name() -> *const core::ffi::c_char;
     pub fn foil_hub_state() -> foil_hub_state_t;
@@ -1210,6 +1211,9 @@ unsafe extern "C" {
     pub fn foil_gif_failed() -> bool;
     pub fn foil_gif_drop(i: core::ffi::c_int) -> bool;
     pub fn foil_ha_address() -> *const core::ffi::c_char;
+    pub fn foil_ha_has_token() -> bool;
+    pub fn foil_ha_set_address(text: *const core::ffi::c_char) -> bool;
+    pub fn foil_ha_set_token(text: *const core::ffi::c_char) -> bool;
     pub fn foil_ha_forget();
     pub fn foil_ha_want();
     pub fn foil_ha_tick();
@@ -1664,6 +1668,7 @@ unsafe extern "C" {
         color: u32,
     );
     pub fn ui_app_talking() -> bool;
+    pub fn ui_app_housing() -> bool;
     pub fn ui_chat_open() -> bool;
     pub fn ui_chat_begin();
     pub fn ui_chat_speak();

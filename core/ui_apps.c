@@ -58,6 +58,7 @@ static const struct {
     APP(pomo, tomato),
     APP(count, count),
     APP(weather, sky),
+    APP(house, house),
     APP(calc, calc),
     APP(news, news),
     APP(ftp, files),
@@ -299,6 +300,7 @@ bool ui_app_turn(int by)
 bool ui_app_swipe(int by) { return shown == &ui_app_house && ui_house_swipe(by); }
 
 bool ui_app_talking(void) { return shown == &ui_app_chat; }
+bool ui_app_housing(void) { return shown == &ui_app_house; }
 #ifdef FOIL_TABLET
 bool ui_app_hands(void) { return shown == &ui_app_paint || shown == &ui_app_piano; }
 bool ui_app_setting(void) { return shown == ui_app_set_page(); }

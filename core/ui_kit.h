@@ -650,6 +650,13 @@ bool ui_disc_plays(void);
 /* Looks for this file in the music folder and plays it. */
 void ui_disc_open(const char *file);
 void ui_item_song(int what); /* a press on the page of a song: 1 plays it, 0 deletes it; 2 opens the player */
+/* The home of Home Assistant (ui_app_house.c). */
+void ui_tab_house(void);
+void ui_tab_house_key(int n);
+void ui_tab_house_tick(bool showing);
+bool ui_tab_house_back(void);
+bool ui_tab_house_swipe(int by);
+bool ui_tab_house_asks(void); /* it waits for what a phone sends */
 void ui_tab_music(void);
 void ui_tab_music_key(int n);
 void ui_tab_song(const char *file); /* the player opens and plays this one of the folder `music` */
@@ -661,6 +668,7 @@ void ui_tab_news_tick(bool showing);
 bool ui_tab_news_back(void);
 /* Is the app that is open the talk? It has a row of its own in the tablet's menu. */
 bool ui_app_talking(void);
+bool ui_app_housing(void); /* or the home of Home Assistant? */
 /* Is one conversation on the glass, rather than the list of them? */
 bool ui_chat_open(void);
 /* The conversation that was open, or a new one: not the list of them. */

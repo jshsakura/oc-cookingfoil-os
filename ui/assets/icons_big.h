@@ -11,6 +11,7 @@ extern const lv_image_dsc_t foil_big_watch, foil_bigspot_watch;
 extern const lv_image_dsc_t foil_big_tomato, foil_bigspot_tomato;
 extern const lv_image_dsc_t foil_big_count, foil_bigspot_count;
 extern const lv_image_dsc_t foil_big_sky, foil_bigspot_sky;
+extern const lv_image_dsc_t foil_big_house, foil_bigspot_house;
 extern const lv_image_dsc_t foil_big_calc, foil_bigspot_calc;
 extern const lv_image_dsc_t foil_big_news, foil_bigspot_news;
 extern const lv_image_dsc_t foil_big_files, foil_bigspot_files;

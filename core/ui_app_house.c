@@ -317,7 +317,13 @@ static void ask(void)
 }
 
 /* The page for the phone is open: the glass stays lit, and nobody else closes it. */
-bool ui_house_asks(void) { return ui_now() == S_APP && house.view == ASK && foil_share_is_open() && lv_tick_elaps(house.since) < ASKS_MS; }
+bool ui_house_asks(void)
+{
+#ifdef FOIL_TABLET
+    if (ui_wide()) return ui_now() == S_APP && ui_tab_house_asks();
+#endif
+    return ui_now() == S_APP && house.view == ASK && foil_share_is_open() && lv_tick_elaps(house.since) < ASKS_MS;
+}
 
 static void ask_screen(void)
 {
@@ -363,7 +369,9 @@ static void house_screen(void)
 {
     foil_net_use();
     look();
-    if (ui_wide()) return ui_app_empty(&foil_icon_house, "My home");
+#ifdef FOIL_TABLET
+    if (ui_wide()) return ui_tab_house();
+#endif
     if (!foil_ha_has_token() && house.view != ASK) ask();
     if (house.view == ASK) ask_screen();
     else if (house.view == LINK) link_screen();
@@ -373,6 +381,9 @@ static void house_screen(void)
 
 static void house_key(int n)
 {
+#ifdef FOIL_TABLET
+    if (ui_wide()) return ui_tab_house_key(n);
+#endif
     if (n >= K_THING) {
         const foil_ha_thing_t *t = foil_ha_thing(n - K_THING);
         if (!t || !t->there) return;
@@ -424,6 +435,9 @@ static void hear(void)
 static void house_tick(bool showing)
 {
     static bool was;
+#ifdef FOIL_TABLET
+    if (ui_wide()) return ui_tab_house_tick(showing);
+#endif
     if (!showing) {
         if (was && house.view == ASK) foil_share_close();
         if (was) house.view = ROOMS;
@@ -431,7 +445,6 @@ static void house_tick(bool showing)
         return;
     }
     was = true;
-    if (ui_wide()) return;
     if (foil_ha_has_token()) foil_ha_want();
     foil_ha_tick();
     if (house.view == ASK) {
@@ -450,6 +463,9 @@ static void house_tick(bool showing)
 
 static bool house_back(void)
 {
+#ifdef FOIL_TABLET
+    if (ui_wide()) return ui_tab_house_back();
+#endif
     if (house.view == ASK) foil_share_close();
     if (house.view == ROOMS || (house.view == ASK && !foil_ha_has_token())) return house.view = ROOMS, false;
     house.view = ROOMS;
@@ -475,6 +491,9 @@ static void house_turn(int by)
 /* A drag across the rooms. False when there is none on that side. */
 bool ui_house_swipe(int by)
 {
+#ifdef FOIL_TABLET
+    if (ui_wide()) return ui_tab_house_swipe(by);
+#endif
     if (house.view != ROOMS || house.page + by < 0 || house.page + by >= sheets) return house.view == ROOMS && by > 0;
     house.page += by;
     ui_again();

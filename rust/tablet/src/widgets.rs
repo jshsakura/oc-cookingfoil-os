@@ -13,7 +13,7 @@ use crate::lv::*;
 use crate::music;
 use crate::paper::Paper;
 use crate::text::Text;
-use crate::{airs, arts, banner, bits, cards, faces, gadgets, games, toys};
+use crate::{airs, arts, banner, bits, cards, faces, gadgets, games, house, toys};
 
 /// A widget at least this high has room for more, and one less wide than NARROW only for one thing.
 const TALL: i32 = 130;
@@ -121,6 +121,9 @@ pub fn face(kind: Kind) -> (Fixed, &'static CStr) {
         Kind::Planets => (fixed!(foil_icon_globe), c"Planets today"),
         Kind::Photo => (fixed!(foil_icon_view), c"Photo frame"),
         Kind::Desk => (fixed!(foil_icon_cal), c"The day at a glance"),
+        Kind::House => (fixed!(foil_icon_house), c"A room"),
+        Kind::Lamp => (fixed!(foil_icon_lamp), c"A lamp"),
+        Kind::Scenes => (fixed!(foil_icon_scene), c"Scenes"),
         _ => (fixed!(foil_icon_wifi), c"Network and storage"),
     }
 }
@@ -143,6 +146,10 @@ pub fn block(kind: Kind) -> Option<*const theme_t> {
             ACCENT.set(colored(accent(), accent_down(), INK, shade(accent(), 34)));
             ACCENT.at().cast_const()
         }
+        Kind::Lamp if house::is_lamp_lit() => {
+            ACCENT.set(colored(accent(), accent_down(), INK, shade(accent(), 34)));
+            ACCENT.at().cast_const()
+        }
         Kind::Dice | Kind::Coin | Kind::Fortune => &raw const GREEN,
         _ => return None,
     })
@@ -161,6 +168,7 @@ pub fn open(kind: Kind) {
     }
     let app = match kind {
         Kind::Weather => &raw const ui_app_weather,
+        Kind::House | Kind::Lamp | Kind::Scenes => return house::open(),
         Kind::Chat => &raw const ui_app_chat,
         Kind::Note => &raw const ui_app_note,
         Kind::Todo => &raw const ui_app_todo,
@@ -198,6 +206,9 @@ fn open_foil(n: i32) {
 
 /// Is it to be offered? Of the widgets that come as files, those that are here.
 pub fn is_here(kind: Kind) -> bool {
+    if matches!(kind, Kind::House | Kind::Lamp | Kind::Scenes) {
+        return unsafe { foil_ha_has_token() };
+    }
     kind.foil().is_none_or(|n| unsafe { foil_widget_here(n) })
 }
 
@@ -235,6 +246,7 @@ pub fn stamp(kind: Kind, now: &ui_moment_t) -> u32 {
     }
     unsafe {
         match kind {
+            Kind::House | Kind::Lamp | Kind::Scenes => house::widget_stamp(kind),
             Kind::Photo => own::photo_stamp(),
             Kind::Desk => own::desk_stamp(now),
             Kind::Clock if HANDS.get() => ui_second() as u32 | (status::minute(now) as u32) << 8 | 1 << 31,
@@ -304,6 +316,9 @@ pub fn fill(b: Obj, kind: Kind, w: i32, h: i32) -> Action {
         return arts::put(b, kind, w, h);
     }
     match kind {
+        Kind::House => house::room_widget(b, w, h),
+        Kind::Lamp => house::lamp_widget(b, w, h),
+        Kind::Scenes => house::scenes_widget(b, w, h),
         Kind::Photo => own::photo(b, w, h),
         Kind::Desk => own::desk(b, w, h),
         Kind::Scene | Kind::Planets => {

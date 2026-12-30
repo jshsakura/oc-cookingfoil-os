@@ -98,7 +98,7 @@ const GRIP: i32 = 34;
 
 /// What an A_DASH press asks for; what it is about is added in steps of STEP.
 #[derive(Clone, Copy)]
-pub enum Do { Done, Tray, Reset, Open, Drop, Poke, Add, Page, StorePage, StoreSystem, StoreOrder, StoreSearch, Music, Row, Story, Tick, Front, Still, Arrange, Grid, Leaf, Bring, Sleep, Face, Ask, Stage, Nod, Speak, GameSystem, Shelf }
+pub enum Do { Done, Tray, Reset, Open, Drop, Poke, Add, Page, StorePage, StoreSystem, StoreOrder, StoreSearch, Music, Row, Story, Tick, Front, Still, Arrange, Grid, Leaf, Bring, Sleep, Face, Ask, Stage, Nod, Speak, GameSystem, Shelf, House }
 const STEP: i32 = 32;
 impl Do {
     pub const fn action(self, about: i32) -> Action {
@@ -806,11 +806,12 @@ pub fn draw_dock(lit: Option<usize>) {
     /// Well inside the dock: the light is not a second dock.
     const INSET: i32 = 8;
     let (t, page, tall) = (theme(), stage(), is_tall());
-    let count = crate::frame::DOCK.len() as i32;
+    let rows = crate::frame::dock();
+    let count = rows.len() as i32;
     let (wide, high) = if tall { (page.page_w - 2 * DOCK.0, 84) } else { (DOCK.1, page.page_h - 2 * TOP) };
     let at = if tall { (DOCK.0, page.page_h + 2) } else { (DOCK.0 - page.page_x, TOP) };
     let dock = Obj::root().plate(at.0, at.1, wide, high, t.card, 20).flag(LV_OBJ_FLAG_CLICKABLE);
-    let step = if tall { (wide - 12) / count } else { 79 };
+    let step = if tall { (wide - 12) / count } else { 79.min((high - 12) / count) };
     let place = |i: usize| if tall { (6 + i as i32 * step, 8) } else { (INSET, 12 + i as i32 * step) };
     let size = if tall { (step - 4, high - 16) } else { (wide - 2 * INSET, step - 9) };
     // The light is a square in the middle of its place.
@@ -826,7 +827,7 @@ pub fn draw_dock(lit: Option<usize>) {
             }
         }
     }
-    for (i, row) in crate::frame::DOCK.iter().enumerate() {
+    for (i, row) in rows.iter().enumerate() {
         // Clear, so that the light is seen gliding under them.
         let (x, y) = light(i);
         let k = dock.plate(x, y, LIGHT, LIGHT, t.line, 16).opacity(0);
@@ -976,6 +977,7 @@ extern "C" fn ui_tab_act(n: i32) {
         x if x == Do::Face as i32 => return widgets::turn_clock(),
         x if x == Do::Sleep as i32 => return unsafe { ui_sleep() },
         x if x == Do::Poke as i32 => return bits::poke(about),
+        x if x == Do::House as i32 => return crate::house::widget_key(about),
         x if x == Do::Still as i32 => return,
         x if x == Do::Nod as i32 => return banner::nod(),
         x if x == Do::Arrange as i32 => {
@@ -1040,6 +1042,7 @@ extern "C" fn ui_tab_tick(now: screen_t) {
             ui_art_tick();
         }
     }
+    unsafe { foil_ha_tick() }; // what was pressed is still told when the page is gone
     let time = moment();
     if now != S_CLOCK {
         crate::locks::release();

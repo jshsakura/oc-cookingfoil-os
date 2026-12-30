@@ -34,6 +34,8 @@ mod games;
 #[cfg(not(test))]
 mod home;
 #[cfg(not(test))]
+mod house;
+#[cfg(not(test))]
 mod juke;
 #[cfg_attr(test, allow(dead_code))]
 mod lean;
@@ -68,6 +70,8 @@ mod store;
 #[cfg_attr(test, allow(dead_code))]
 mod text;
 mod reveal;
+#[cfg_attr(test, allow(dead_code))]
+mod shelve;
 mod feed;
 #[cfg(not(test))]
 use paint::{gif, mark, panels, paper, play, stage, tank, view, vinyl};

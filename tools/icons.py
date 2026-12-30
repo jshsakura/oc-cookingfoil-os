@@ -318,7 +318,7 @@ OWN = {
  'news': ('<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2h-1"/>', '<path stroke-width="2.4" d="M7.500 9h6M7.500 12.500h6M7.500 16h3.500"/>'),
  'files': ('<path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', '<path stroke-width="2.4" d="M12 16v-5M9.800 13l2.200-2.200 2.200 2.200"/>'),
 }
-APPS = ['note', 'wave', 'todo', 'alarm', 'cal', 'world', 'timer', 'watch', 'tomato', 'count', 'sky', 'calc', 'news', 'files', 'term', 'dice', 'paint', 'piano']
+APPS = ['note', 'wave', 'todo', 'alarm', 'cal', 'world', 'timer', 'watch', 'tomato', 'count', 'sky', 'house', 'calc', 'news', 'files', 'term', 'dice', 'paint', 'piano']
 lines, dots = [], bytearray()
 for name in APPS:
     for part, shape, wide in zip(('big', 'bigspot'), OWN.get(name) or (P[name], SPOTS[name]), (1.8, 2.1)):
