@@ -446,6 +446,13 @@ bool foil_play_start(const foil_game_t *game, const foil_play_layout_t *where, b
 
 void foil_play_pause(void) { send(CMD_PAUSE); }
 
+const uint16_t *foil_play_picture(int *w, int *h)
+{
+    if (state != FOIL_PLAY_PAUSED || !engine || !picture || picture_size < (size_t) engine->width * (size_t) engine->height * sizeof *picture) return NULL;
+    *w = engine->width, *h = engine->height;
+    return picture;
+}
+
 void foil_play_keep(void)
 {
     if (thread_up) send(CMD_KEEP);

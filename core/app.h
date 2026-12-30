@@ -116,6 +116,8 @@ void foil_play_stop(void);
 /* Closes the game and puts its spot back to where this sitting began. */
 void foil_play_drop(void);
 foil_play_state_t foil_play_state(void);
+/* What the game that waits showed last, and its size; NULL when none does. It is the game's own: look, and keep nothing. */
+const uint16_t *foil_play_picture(int *w, int *h);
 const foil_engine_t *foil_play_engine(void);
 /* Buttons from keys or a controller, added to what the fingers press. */
 void foil_play_keys(uint32_t pad);

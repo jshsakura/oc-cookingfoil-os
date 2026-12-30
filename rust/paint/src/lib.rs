@@ -8,6 +8,7 @@ pub mod panels;
 pub mod paper;
 pub mod play;
 pub mod radio;
+pub mod scene;
 pub mod stage;
 pub mod tank;
 pub mod tuner;

@@ -834,7 +834,8 @@ pub const A_OWN: _bindgen_ty_23 = 59;
 pub const A_NEWS: _bindgen_ty_23 = 60;
 pub const A_STAY: _bindgen_ty_23 = 61;
 pub const A_HOUSE: _bindgen_ty_23 = 62;
-pub const A_UPGRADE: _bindgen_ty_23 = 63;
+pub const A_LISTEN: _bindgen_ty_23 = 63;
+pub const A_UPGRADE: _bindgen_ty_23 = 64;
 pub type _bindgen_ty_23 = core::ffi::c_uint;
 pub const UI_ALL_APPS: _bindgen_ty_24 = 9999;
 pub type _bindgen_ty_24 = core::ffi::c_uint;
@@ -951,27 +952,29 @@ pub struct ui_clock_t {
     pub has_phone: bool,
     pub phone_finds: *const core::ffi::c_char,
 }
-pub const UI_ARRANGED: _bindgen_ty_30 = 99;
+pub const UI_RADIO_FIND: _bindgen_ty_30 = 1900;
 pub type _bindgen_ty_30 = core::ffi::c_uint;
-pub const ART_ORBS: _bindgen_ty_31 = 0;
-pub const ART_CORE: _bindgen_ty_31 = 1;
-pub const ART_CELLS: _bindgen_ty_31 = 2;
-pub const ART_SONAR: _bindgen_ty_31 = 3;
-pub const ART_GLOW: _bindgen_ty_31 = 4;
-pub const ART_STONE: _bindgen_ty_31 = 5;
-pub const ART_CAPSULE: _bindgen_ty_31 = 6;
-pub const ART_PLANE: _bindgen_ty_31 = 7;
-pub const ART_COMPASS: _bindgen_ty_31 = 8;
-pub const ART_SCOPE: _bindgen_ty_31 = 9;
-pub const ART_MAP: _bindgen_ty_31 = 10;
-pub const ART_TAPE: _bindgen_ty_31 = 11;
-pub const ART_RECORD: _bindgen_ty_31 = 12;
-pub const ART_MEDAL: _bindgen_ty_31 = 13;
-pub const ART_SKY: _bindgen_ty_31 = 14;
-pub const ART_COUNT: _bindgen_ty_31 = 15;
+pub const UI_ARRANGED: _bindgen_ty_31 = 99;
 pub type _bindgen_ty_31 = core::ffi::c_uint;
-pub const UI_FACE_ART: _bindgen_ty_32 = 8;
+pub const ART_ORBS: _bindgen_ty_32 = 0;
+pub const ART_CORE: _bindgen_ty_32 = 1;
+pub const ART_CELLS: _bindgen_ty_32 = 2;
+pub const ART_SONAR: _bindgen_ty_32 = 3;
+pub const ART_GLOW: _bindgen_ty_32 = 4;
+pub const ART_STONE: _bindgen_ty_32 = 5;
+pub const ART_CAPSULE: _bindgen_ty_32 = 6;
+pub const ART_PLANE: _bindgen_ty_32 = 7;
+pub const ART_COMPASS: _bindgen_ty_32 = 8;
+pub const ART_SCOPE: _bindgen_ty_32 = 9;
+pub const ART_MAP: _bindgen_ty_32 = 10;
+pub const ART_TAPE: _bindgen_ty_32 = 11;
+pub const ART_RECORD: _bindgen_ty_32 = 12;
+pub const ART_MEDAL: _bindgen_ty_32 = 13;
+pub const ART_SKY: _bindgen_ty_32 = 14;
+pub const ART_COUNT: _bindgen_ty_32 = 15;
 pub type _bindgen_ty_32 = core::ffi::c_uint;
+pub const UI_FACE_ART: _bindgen_ty_33 = 8;
+pub type _bindgen_ty_33 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ui_art_words_t {
@@ -991,11 +994,11 @@ pub const SKY_RAIN: foil_sky_t = 5;
 pub const SKY_SNOW: foil_sky_t = 6;
 pub const SKY_STORM: foil_sky_t = 7;
 pub type foil_sky_t = core::ffi::c_uint;
-pub const FOIL_HOURS: _bindgen_ty_33 = 4;
-pub const FOIL_CITIES: _bindgen_ty_33 = 12;
-pub const FOIL_DAY_HOURS: _bindgen_ty_33 = 24;
-pub const FOIL_DAYS: _bindgen_ty_33 = 7;
-pub type _bindgen_ty_33 = core::ffi::c_uint;
+pub const FOIL_HOURS: _bindgen_ty_34 = 4;
+pub const FOIL_CITIES: _bindgen_ty_34 = 12;
+pub const FOIL_DAY_HOURS: _bindgen_ty_34 = 24;
+pub const FOIL_DAYS: _bindgen_ty_34 = 7;
+pub type _bindgen_ty_34 = core::ffi::c_uint;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct foil_weather_hour_t {
@@ -1354,7 +1357,9 @@ unsafe extern "C" {
     pub fn foil_station_count() -> core::ffi::c_int;
     pub fn foil_station(index: core::ffi::c_int) -> *const foil_station_t;
     pub fn foil_radio_now(out: *mut foil_radio_now_t);
+    pub fn foil_radio_known() -> bool;
     pub fn foil_radio_play(index: core::ffi::c_int);
+    pub fn foil_radio_found(url: *mut core::ffi::c_char, size: usize) -> bool;
     pub fn foil_radio_toggle();
     pub fn foil_radio_step(by: core::ffi::c_int);
     pub fn foil_radio_star(index: core::ffi::c_int);
@@ -1389,6 +1394,7 @@ unsafe extern "C" {
     pub static mut foil_game_count: core::ffi::c_int;
     pub fn foil_game_has_save(game: *const foil_game_t) -> bool;
     pub fn foil_play_state() -> foil_play_state_t;
+    pub fn foil_play_picture(w: *mut core::ffi::c_int, h: *mut core::ffi::c_int) -> *const u16;
     pub fn port_data_dir() -> *const core::ffi::c_char;
     pub fn port_revealing() -> bool;
     pub fn port_glass_hold(x: core::ffi::c_int, y: core::ffi::c_int) -> *mut u16;

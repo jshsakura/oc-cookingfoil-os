@@ -52,3 +52,13 @@ unsafe extern "C" fn foil_speaker_paint(out: *mut u16, w: u32, h: u32, x: f32, y
     let mut p = Paper { px: core::slice::from_raw_parts_mut(out, w * h), w, h };
     paint::radio::alone(&mut p, paint::radio::Place::near(x, y, r), body, glow, beat, bare);
 }
+
+/// The picture a game stopped at, dimmed, from rim to rim of a square sheet (paint::scene).
+/// # Safety
+/// `out` has `side` x `side` dots, `from` `w` x `h`.
+#[no_mangle]
+unsafe extern "C" fn foil_scene_paint(out: *mut u16, side: u32, from: *const u16, w: u32, h: u32, dim: f32) {
+    let (side, w, h) = (side as usize, w as usize, h as usize);
+    let mut p = Paper { px: core::slice::from_raw_parts_mut(out, side * side), w: side, h: side };
+    paint::scene::scene(&mut p, core::slice::from_raw_parts(from, w * h), w, h, (0, 0, side as i32, side as i32), false, dim);
+}
