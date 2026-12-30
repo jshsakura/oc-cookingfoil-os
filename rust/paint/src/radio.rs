@@ -533,37 +533,32 @@ impl Stock {
         s * s * STILLS + k * k * 2
     }
 
-    /// Brings the sheet from `was` to `look`, but for the antenna, and tells what changed: the speaker, and what is to
-    /// the right of it. While it `hurries`, the speaker makes do with a still that is there.
-    pub fn turn(&mut self, p: &mut Paper, at: Place, tone: Tone, (was, look): (Look, Look), marks: &[Mark], room: &mut [u16], hurries: bool) -> [Option<Area>; 2] {
-        let mut touched = [None; 2];
+    /// Brings the sheet from `was` to `look`, but for the antenna, and tells what changed: the speaker, the window,
+    /// the knob, the two keys. While it `hurries`, the speaker makes do with a still that is there.
+    pub fn turn(&mut self, p: &mut Paper, at: Place, tone: Tone, (was, look): (Look, Look), marks: &[Mark], room: &mut [u16], hurries: bool) -> [Option<Area>; 4] {
+        let mut touched = [None; 4];
         if room.len() < Stock::room(at) {
             live(p, at, tone, look, marks);
-            return [Some(Area { x0: 0, y0: 0, x1: p.w as i32, y1: p.h as i32 }), None];
+            return [Some(Area { x0: 0, y0: 0, x1: p.w as i32, y1: p.h as i32 }), None, None, None];
         }
         let side = Stock::side(SPEAKER.2, at);
         let (stills, cells) = room.split_at_mut(side * side * STILLS);
         if self.speaker(p, at, tone, look, stills, hurries) {
             touched[0] = Some(Area::around(at, (SPEAKER.0, SPEAKER.1), 2.0 * SPEAKER.2, 2.0 * SPEAKER.2));
         }
-        let mut right: Option<Area> = None;
-        let mut add = |a: Area| {
-            right = Some(right.map_or(a, |b| Area { x0: a.x0.min(b.x0), y0: a.y0.min(b.y0), x1: a.x1.max(b.x1), y1: a.y1.max(b.y1) }));
-        };
         let mut pen = Pen { p, at };
         if look.at != was.at || look.glow != was.glow {
             window(&mut pen, tone, look, marks);
-            add(Area::around(at, (DIAL.0, DIAL.1), DIAL.2, DIAL.3));
+            touched[1] = Some(Area::around(at, (DIAL.0, DIAL.1), DIAL.2, DIAL.3));
         }
         if look.at != was.at {
             self.knob(&mut pen, look.at, cells);
-            add(Area::around(at, (KNOB.0, KNOB.1), 2.0 * KNOB.2, 2.0 * KNOB.2));
+            touched[2] = Some(Area::around(at, (KNOB.0, KNOB.1), 2.0 * KNOB.2, 2.0 * KNOB.2));
         }
         if look.keys != was.keys {
             keys(&mut pen, look);
-            add(Area::around(at, ((KEYS[0] + KEYS[1]) / 2.0, KEY.0), KEYS[1] - KEYS[0] + KEY.1, KEY.2 + 4.0));
+            touched[3] = Some(Area::around(at, ((KEYS[0] + KEYS[1]) / 2.0, KEY.0), KEYS[1] - KEYS[0] + KEY.1, KEY.2 + 4.0));
         }
-        touched[1] = right;
         touched
     }
 

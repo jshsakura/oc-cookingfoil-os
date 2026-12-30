@@ -181,6 +181,28 @@ impl Paper<'_> {
         let (dx, dy) = (bx - ax, by - ay);
         let long = (dx * dx + dy * dy).max(0.001);
         let r = wide / 2.0;
+        let (top, foot) = (ay.min(by), ay.max(by));
+        if dx == 0.0 && wide < 12.0 && foot - top > 2.0 {
+            // Upright, as the lines of a scale are: between its ends one row is like the next.
+            let from = (ax - r - 1.0).max(0.0) as usize;
+            let to = ((ax + r + 2.0).max(0.0) as usize).min(self.w).min(from + 16);
+            let much: [u32; 16] = core::array::from_fn(|i| ((0.5 + r - ((from + i) as f32 + 0.5 - ax).abs()).clamp(0.0, 1.0) * 32.0) as u32);
+            let c = plain(rgb);
+            for y in (top - r - 1.0).max(0.0) as usize..((foot + r + 2.0).max(0.0) as usize).min(self.h) {
+                let at = y as f32 + 0.5;
+                if at < top || at > foot {
+                    let past = if at < top { top - at } else { at - foot };
+                    self.lay_dots((from, to), y, c, 1.0, &|px, _| root((px - ax) * (px - ax) + past * past) - r);
+                } else if from < to {
+                    for (cell, &much) in self.px[y * self.w + from..y * self.w + to].iter_mut().zip(&much) {
+                        if much > 0 {
+                            *cell = mix(*cell, c, much);
+                        }
+                    }
+                }
+            }
+            return;
+        }
         // Row by row, and in each only where it is: the box around a slanting one is nearly all empty.
         for y in (ay.min(by) - r - 1.0).max(0.0) as usize..((ay.max(by) + r + 2.0).max(0.0) as usize).min(self.h) {
             let (up, down) = (y as f32 - r - 0.5 - ay, y as f32 + r + 1.5 - ay);
@@ -316,7 +338,7 @@ mod tests {
 
     #[test]
     fn a_stroke_misses_none_of_its_dots() {
-        let ends = [((8.0, 9.0), (70.0, 40.0)), ((70.0, 9.5), (8.2, 9.5)), ((30.0, 5.0), (30.0, 50.0)), ((60.0, 48.0), (20.0, 4.0)), ((40.0, 20.0), (40.0, 20.0)), ((-9.0, 70.0), (95.0, -8.0)), ((5.0, 30.0), (75.0, 30.02))];
+        let ends = [((8.0, 9.0), (70.0, 40.0)), ((70.0, 9.5), (8.2, 9.5)), ((30.0, 5.0), (30.0, 50.0)), ((60.0, 48.0), (20.0, 4.0)), ((40.0, 20.0), (40.0, 20.0)), ((33.3, 41.7), (33.3, 12.2)), ((0.4, -5.0), (0.4, 20.0)), ((79.6, 20.0), (79.6, 80.0)), ((-9.0, 70.0), (95.0, -8.0)), ((5.0, 30.0), (75.0, 30.02))];
         for (a, b) in ends {
             for wide in [1.2, 3.0, 8.4] {
                 let (mut one, mut two) = (vec![0; 80 * 60], vec![0; 80 * 60]);

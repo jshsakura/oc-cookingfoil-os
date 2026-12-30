@@ -461,7 +461,12 @@ fn move_on() {
     h.look = Look {
         at: h.tuner.at,
         glow: near(was.glow, if n.waiting { 0.45 } else { n.playing as i32 as f32 }, 0.2),
-        beat: near(was.beat, if h.grip == Grip::Speaker { -1.0 } else { (n.level as f32 / 70.0).min(1.0) }, 0.55),
+        // While a hand turns the dial the speaker moves in every third picture: the eye is on the needle.
+        beat: if h.tuner.is_held && ms / FRAME_MS % 3 != 0 {
+            was.beat
+        } else {
+            near(was.beat, if h.grip == Grip::Speaker { -1.0 } else { (n.level as f32 / 70.0).min(1.0) }, 0.55)
+        },
         sway: h.sway,
         keys: [near(was.keys[0], down(Grip::Back), 0.6), near(was.keys[1], down(Grip::Next), 0.6)],
     };
