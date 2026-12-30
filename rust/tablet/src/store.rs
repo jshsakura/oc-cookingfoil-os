@@ -285,11 +285,14 @@ fn draw_empty(is_right: bool) {
     }
     if is_right && state == FOIL_STORE_READY {
         if !query().is_empty() {
-            let none = if is_music() { c"No song by that name" } else { c"No game by that name" };
+            let none = if is_music() { c"No song by that name" } else if chosen().id == TOOLS { c"No app by that name" } else { c"No game by that name" };
             return parts::nothing(head_foot(), icon, none, c"Try another name".as_ptr(), None);
         }
         if is_music() {
             return parts::nothing(head_foot(), icon, c"No songs to get", c"The hub has no songs\nfor you yet".as_ptr(), again);
+        }
+        if chosen().id == TOOLS {
+            return parts::nothing(head_foot(), icon, c"No apps to get", c"The hub has no apps\nfor you yet".as_ptr(), again);
         }
         return parts::nothing(head_foot(), icon, c"No games to get", c"Add Game Boy or custom\ngames on the hub".as_ptr(), again);
     }

@@ -624,6 +624,7 @@ static void shelf_game(int slot, int x)
 }
 
 static bool music(int system) { return system >= 0 && !strcmp(SYSTEMS[system].id, "music"); }
+static bool tools(int system) { return system >= 0 && !strcmp(SYSTEMS[system].id, "tools"); }
 static bool repair(int system) { return system >= 0 && (!strcmp(SYSTEMS[system].id, "brew") || !strcmp(SYSTEMS[system].id, "tools") || music(system)) && foil_store_repair(); }
 
 static void small_button(lv_obj_t *in, bool on, const char *words, void *action)
@@ -819,10 +820,10 @@ void ui_shop_screen(void)
         }
         lv_obj_align(row, LV_ALIGN_TOP_MID, 0, ui.y + P(400));
     } else if (foil_store_query()[0]) {
-        ui_line(190, 320, music(shop) ? "No song by that name" : "No game by that name", &foil_bold_25, ui.T->ink);
+        ui_line(190, 320, music(shop) ? "No song by that name" : tools(shop) ? "No app by that name" : "No game by that name", &foil_bold_25, ui.T->ink);
     } else {
-        ui_line(180, 320, music(shop) ? "No songs to get" : "No games to get", &foil_bold_25, ui.T->ink);
-        ui_words(222, 300, music(shop) ? "The hub has no songs\nfor you yet" : "Add Game Boy or custom\ngames on the hub", ui.T->quiet);
+        ui_line(180, 320, music(shop) ? "No songs to get" : tools(shop) ? "No apps to get" : "No games to get", &foil_bold_25, ui.T->ink);
+        ui_words(222, 300, music(shop) ? "The hub has no songs\nfor you yet" : tools(shop) ? "The hub has no apps\nfor you yet" : "Add Game Boy or custom\ngames on the hub", ui.T->quiet);
         ui_lead(&foil_icon_again);
         ui_button(128, 306, 210, 60, "Refresh", ACT(A_REFRESH, 0));
     }

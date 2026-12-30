@@ -127,7 +127,7 @@ fn lay_cards() {
 fn draw_glance(g: &foil_game_t, about: &foil_about_t, is_saved: bool, is_armed: bool) {
     let t = theme();
     if is_armed {
-        let ask = if is_saved { c"You can keep the save" } else { c"This deletes the game from the device" };
+        let ask = if is_saved { c"You can keep the save" } else if g.tool { c"This deletes the app from the device" } else { c"This deletes the game from the device" };
         Obj::root().text(ask, plain(), ALERT).pos(beside().0 + 22, beside().1 + GLANCE_DOWN + 4);
         return;
     }
@@ -152,10 +152,10 @@ fn key(icon: Option<Fixed>, words: &'static CStr, look: Look, action: Action) ->
 
 /// Deleting asks first, and says what happens to the saves; that stands where the kind of game was.
 /// `update` when the hub has it newer; the saves stay. `to` is the key that takes it to the other place.
-fn draw_own_keys(index: i32, is_armed: bool, is_saved: bool, update: Option<Action>, to: Option<&'static CStr>) {
+fn draw_own_keys(index: i32, is_tool: bool, is_armed: bool, is_saved: bool, update: Option<Action>, to: Option<&'static CStr>) {
     if is_armed {
         let no = key(None, c"Cancel", Look::Plain, act(A_DELETE, index));
-        let only = key(None, if is_saved { c"Game only" } else { c"Delete" }, Look::Danger, act(A_ERASE, index * 2));
+        let only = key(None, if !is_saved { c"Delete" } else if is_tool { c"App only" } else { c"Game only" }, Look::Danger, act(A_ERASE, index * 2));
         if is_saved {
             lay_keys(&[only, key(None, c"Save too", Look::Danger, act(A_ERASE, index * 2 + 1)), no]);
         } else {
@@ -197,12 +197,12 @@ fn set_progress(shown: &Shown) {
 }
 
 /// What it is about, in a box of its own that scrolls.
-fn draw_words(about: &foil_about_t, is_waiting: bool) {
+fn draw_words(about: &foil_about_t, is_waiting: bool, is_tool: bool) {
     let t = theme();
     let (words, color) = if about.text[0] != 0 {
         (about.text.as_ptr(), t.ink)
     } else if is_waiting {
-        (c"Getting the game's details".as_ptr(), t.quiet)
+        (if is_tool { c"Getting the app's details" } else { c"Getting the game's details" }.as_ptr(), t.quiet)
     } else {
         (c"No details saved yet".as_ptr(), t.quiet)
     };
@@ -261,9 +261,9 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
         if unsafe { foil_carry_is(own.at.file.as_ptr()) } {
             draw_progress(&mut shown, true);
         } else {
-            draw_own_keys(index, armed == index, own.has_save(), update, other_place(own.at));
+            draw_own_keys(index, own.at.tool, armed == index, own.has_save(), update, other_place(own.at));
         }
-        draw_words(about, is_waiting);
+        draw_words(about, is_waiting, own.at.tool);
         return SHOWN.set(shown);
     }
     let is_ready = item >= 0 && unsafe { foil_store_state() } == FOIL_STORE_READY;
@@ -283,6 +283,9 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
     fill_from_list(about, it);
     let own: Option<Game> = games::every().find(|own| is_same(&own.at.file, &g.file));
     let is_saved = own.is_some_and(|own| own.has_save());
+    // What is here knows whether it is an app; the list of the store does not say.
+    let is_tool = own.is_some_and(|own| own.at.tool);
+    let g = foil_game_t { tool: is_tool, ..g };
     unsafe {
         if !foil_art_has(g.file.as_ptr()) {
             foil_art_want(g.file.as_ptr(), it.id.as_ptr());
@@ -297,7 +300,7 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
     } else if let Some(own) = own {
         let update = it.newer.then(|| act(A_GET, item));
         let rest = unsafe { it.newer && foil_store_next_newer(foil_store_next_newer(0) + 1) >= 0 };
-        draw_own_keys(own.index, armed == own.index, is_saved, update, None);
+        draw_own_keys(own.index, is_tool, armed == own.index, is_saved, update, None);
         if rest && armed != own.index {
             // Beside the size and the kind, where the row has room to spare on both glasses.
             let all = Obj::root().row(0).align(LV_ALIGN_TOP_RIGHT, -EDGE - 22, beside().1 + GLANCE_DOWN - 8);
@@ -309,7 +312,7 @@ extern "C" fn ui_tab_game(index: i32, item: i32, armed: i32) {
     } else {
         draw_get(item);
     }
-    draw_words(about, is_waiting);
+    draw_words(about, is_waiting, is_tool);
     SHOWN.set(shown);
 }
 
