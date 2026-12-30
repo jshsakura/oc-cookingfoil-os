@@ -1,5 +1,8 @@
 #include "guarded.h"
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 #include "diskio_impl.h"
 #include "diskio_wl.h"
@@ -10,6 +13,10 @@
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "flash_guard.h"
+#include "engine.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 
 /* The round console's near memory is what its radio needs; flash is read into the far one through a piece of the near. */
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -24,16 +31,16 @@ static wl_handle_t wear = WL_INVALID_HANDLE;
  * over the air and never a new table. */
 #define LOG_AT 0x12000
 static bool volume_read(uint32_t sector, void *to) { return wl_read(wear, sector * FOIL_GUARD_SECTOR, to, FOIL_GUARD_SECTOR) == ESP_OK; }
-static bool volume_write(uint32_t sector, const void *from)
-{
-    return wl_erase_range(wear, sector * FOIL_GUARD_SECTOR, FOIL_GUARD_SECTOR) == ESP_OK
-           && wl_write(wear, sector * FOIL_GUARD_SECTOR, from, FOIL_GUARD_SECTOR) == ESP_OK;
-}
+static bool volume_erase(uint32_t sector) { return wl_erase_range(wear, sector * FOIL_GUARD_SECTOR, FOIL_GUARD_SECTOR) == ESP_OK; }
+static bool volume_fill(uint32_t sector, const void *from) { return wl_write(wear, sector * FOIL_GUARD_SECTOR, from, FOIL_GUARD_SECTOR) == ESP_OK; }
+static bool volume_write(uint32_t sector, const void *from) { return volume_erase(sector) && volume_fill(sector, from); }
 static bool log_read(uint32_t at, void *to, size_t size) { return esp_flash_read(NULL, to, LOG_AT + at, size) == ESP_OK; }
 static bool log_write(uint32_t at, const void *from, size_t size) { return esp_flash_write(NULL, from, LOG_AT + at, size) == ESP_OK; }
 static bool log_erase(uint32_t page) { return esp_flash_erase_region(NULL, LOG_AT + page * FOIL_GUARD_SECTOR, FOIL_GUARD_SECTOR) == ESP_OK; }
-static const foil_guard_flash_t GUARDED = {volume_read, volume_write, log_read, log_write, log_erase};
+static const foil_guard_flash_t GUARDED = {volume_read, volume_write, log_read, log_write, log_erase, volume_erase, volume_fill};
 static foil_guard_t guard;
+static SemaphoreHandle_t turn; /* one writes or erases at a time */
+static _Atomic bool is_more;
 
 static bool is_gap_free(void)
 {
@@ -52,9 +59,17 @@ static DRESULT disk_read_sectors(BYTE drive, BYTE *to, DWORD sector, UINT count)
 }
 static DRESULT disk_write_sectors(BYTE drive, const BYTE *from, DWORD sector, UINT count)
 {
-    for (; count; count--, sector++, from += FOIL_GUARD_SECTOR) if (!foil_guard_write(&guard, sector, from)) return RES_ERROR;
-    return RES_OK;
+    bool good = true;
+    xSemaphoreTake(turn, portMAX_DELAY);
+    for (; good && count; count--, sector++, from += FOIL_GUARD_SECTOR) good = foil_guard_write(&guard, sector, from);
+    xSemaphoreGive(turn);
+    is_more = true;
+    return good ? RES_OK : RES_ERROR;
 }
+
+void guarded_hold(void) { if (turn) xSemaphoreTake(turn, portMAX_DELAY); }
+void guarded_go(void) { if (turn) xSemaphoreGive(turn); }
+
 static DRESULT disk_control(BYTE drive, BYTE what, void *to)
 {
     if (what == CTRL_SYNC) return RES_OK;
@@ -79,6 +94,61 @@ void guarded_mount(const char *place, wl_handle_t *handle)
     }
     ESP_ERROR_CHECK(esp_vfs_fat_spiflash_mount_rw_wl(place, "storage", &mount, &wear));
     /* Read once more, for a storage that could not be read has just been made anew. */
-    if (sector && foil_guard_start(&guard, &GUARDED, sector, &mended)) ff_diskio_register(ff_diskio_get_pdrv_wl(wear), &DISK);
+    if (sector && foil_guard_start(&guard, &GUARDED, sector, &mended) && (turn = xSemaphoreCreateMutex())) {
+        ff_diskio_register(ff_diskio_get_pdrv_wl(wear), &DISK);
+        is_more = foil_guard_prepare(&guard);
+        /* What is_more stands for is erased by the write that comes there. Erasing it before, in a task of its own, made
+         * the watchdog start the device again soon after it came on: 4 times of 8, and never of 20 without it. */
+    }
     *handle = wear;
+}
+
+static int kb_s(size_t size, int64_t from) { return (int) (size * 1000000LL / 1024 / (esp_timer_get_time() - from + 1)); }
+
+void guarded_speed(const char *folder)
+{
+    enum { ALL = 1024 * 1024, PIECE = 16384, LITTLE = 300, SAVES = 10, LINES = 4096 };
+    char path[120];
+    uint8_t *data = foil_big_alloc(PIECE);
+    snprintf(path, sizeof path, "%s/speed.tmp", folder);
+    FILE *f = data ? fopen(path, "wb") : NULL;
+    if (!f) {
+        printf("SPEED %s cannot be written\n", folder);
+        foil_big_free(data);
+        return;
+    }
+    bool good = true;
+    for (int i = 0; i < PIECE; i++) data[i] = (uint8_t) (i * 7 + (i >> 8));
+    int64_t from = esp_timer_get_time();
+    for (int at = 0; good && at < ALL; at += PIECE) good = fwrite(data, 1, PIECE, f) == PIECE;
+    good = fclose(f) == 0 && good;
+    const int write = kb_s(ALL, from);
+    from = esp_timer_get_time();
+    f = fopen(path, "rb");
+    for (int at = 0; f && good && at < ALL; at += PIECE) {
+        good = fread(data, 1, PIECE, f) == PIECE;
+        for (int i = 0; good && i < PIECE; i += 97) good = data[i] == (uint8_t) (i * 7 + (i >> 8));
+    }
+    if (f) fclose(f);
+    const int read = kb_s(ALL, from);
+    /* As text is read and written: a little at a time. */
+    from = esp_timer_get_time();
+    f = fopen(path, "wb");
+    for (int i = 0; f && good && i < LINES; i++) good = fwrite(data, 1, 32, f) == 32;
+    if (f) good = fclose(f) == 0 && good;
+    const int bits_out = kb_s(LINES * 32, from);
+    from = esp_timer_get_time();
+    f = fopen(path, "rb");
+    for (int i = 0; f && good && i < LINES; i++) good = fread(data, 1, 32, f) == 32;
+    if (f) fclose(f);
+    const int bits_in = kb_s(LINES * 32, from);
+    from = esp_timer_get_time();
+    for (int i = 0; good && i < SAVES; i++) {
+        data[0] = (uint8_t) i;
+        good = foil_write_file(path, data, LITTLE);
+    }
+    const int save = (int) ((esp_timer_get_time() - from) / 1000 / SAVES);
+    remove(path);
+    foil_big_free(data);
+    printf("SPEED %s good=%d write=%d read=%d small_write=%d small_read=%d KB/s save_ms=%d blank=%d\n", folder, good, write, read, bits_out, bits_in, save, !is_more);
 }

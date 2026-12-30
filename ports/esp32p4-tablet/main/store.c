@@ -86,6 +86,8 @@ static bool mount_card(bool empties)
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
     host.slot = SDMMC_HOST_SLOT_0;
     host.max_freq_khz = SDMMC_FREQ_HIGHSPEED;
+    /* What does not lie where the controller can reach it goes through this many sectors at a time, or else one by one. */
+    host.unaligned_multi_block_rw_max_chunk_size = 16;
     host.pwr_ctrl_handle = power;
     host.init = controller_on;
     host.flags |= SDMMC_HOST_FLAG_DEINIT_ARG;

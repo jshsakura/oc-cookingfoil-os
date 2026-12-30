@@ -19,7 +19,7 @@
 
 /* A new device speaks English; Korean is one press away in the settings. */
 foil_settings_t foil_settings = {.theme = 1, .brightness = 0, .volume = 70, .effects = true, .rest_clock = true, .dark = 5, .stay = 20, .date = true, .sky = true, .lang = 1,
-                                .touch = {1000, 0, 1000, 0}, .menu = {0, 1, 2, 3, 4}, .apps = {0, 1, 2, 3, 4, 5, 6, 7, 8}};
+                                .touch = {1000, 0, 1000, 0}, .menu = {0, 1, 2, 3, 4}, .apps = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}};
 /* The list is read a few times a second at most, so on the device it lives in the far
  * memory and leaves the near memory, which is short, to the radio and the picture. */
 FOIL_FAR foil_game_t foil_games[FOIL_MAX_GAMES];

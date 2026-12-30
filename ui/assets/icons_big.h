@@ -18,3 +18,4 @@ extern const lv_image_dsc_t foil_big_term, foil_bigspot_term;
 extern const lv_image_dsc_t foil_big_dice, foil_bigspot_dice;
 extern const lv_image_dsc_t foil_big_paint, foil_bigspot_paint;
 extern const lv_image_dsc_t foil_big_piano, foil_bigspot_piano;
+extern const lv_image_dsc_t foil_big_radio, foil_bigspot_radio;

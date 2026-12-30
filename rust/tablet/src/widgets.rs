@@ -13,7 +13,7 @@ use crate::lv::*;
 use crate::music;
 use crate::paper::Paper;
 use crate::text::Text;
-use crate::{airs, arts, banner, bits, cards, faces, gadgets, games, house, toys};
+use crate::{airs, arts, banner, bits, cards, faces, gadgets, games, house, radio, toys};
 
 /// A widget at least this high has room for more, and one less wide than NARROW only for one thing.
 const TALL: i32 = 130;
@@ -65,6 +65,7 @@ pub fn face(kind: Kind) -> (Fixed, &'static CStr) {
         Kind::Timer => (fixed!(foil_icon_timer), c"Timer"),
         Kind::Days => (fixed!(foil_icon_cal), c"Calendar"),
         Kind::Music => (fixed!(foil_icon_sound), c"Music"),
+        Kind::Radio => (fixed!(foil_icon_radio), c"Radio"),
         Kind::News => (fixed!(foil_icon_world), c"News"),
         Kind::Fresh => (fixed!(foil_icon_star), c"New"),
         Kind::Best => (fixed!(foil_icon_aim), c"Top games"),
@@ -175,6 +176,7 @@ pub fn open(kind: Kind) {
         Kind::Timer => &raw const ui_app_timer,
         Kind::Days => &raw const ui_app_days,
         Kind::Music => &raw const ui_app_music,
+        Kind::Radio => &raw const ui_app_radio,
         Kind::News => &raw const ui_app_news,
         Kind::World => &raw const ui_app_world,
         Kind::Alarm => &raw const ui_app_alarm,
@@ -285,6 +287,7 @@ pub fn stamp(kind: Kind, now: &ui_moment_t) -> u32 {
             }
             Kind::Hub | Kind::Signal => status::link(),
             Kind::Music | Kind::Cover => music::widget_stamp(),
+            Kind::Radio => radio::widget_stamp(),
             Kind::Download => {
                 let at = foil_store_getting();
                 if at < 0 { u32::MAX } else { (at as u32) << 8 | foil_store_progress() as u32 & 0xff }
@@ -351,6 +354,7 @@ pub fn fill(b: Obj, kind: Kind, w: i32, h: i32) -> Action {
         }
         Kind::Music | Kind::News if is_narrow && is_line => opener(b, w, h, kind),
         Kind::Music => music::widget(b, w, h),
+        Kind::Radio => radio::widget(b, w, h),
         Kind::News => news::widget(b, w, h, key_room()),
         Kind::Days => days(b, w, h),
         Kind::World if is_narrow => opener(b, w, h, kind),
@@ -563,18 +567,32 @@ fn status_line(b: Obj, w: i32) -> Action {
     let left = 16 + key_room();
     b.icon_small(fixed!(foil_icon_wifi), if up { t.good } else { t.quiet }, left + 12, 0);
     b.text(if up { c"Connected" } else { c"Not connected" }, bold(18), if up { t.good } else { t.quiet }).align(LV_ALIGN_LEFT_MID, left + 32, 0);
-    let (mut all, mut free) = (0u64, 0u64);
-    let mut size = [0 as c_char; 24];
-    let room = unsafe {
+    // What is left in the device, and on the card when there is one: a thin bar for each, one over the other.
+    let (mut all, mut free, mut card_all, mut card_free) = (0u64, 0u64, 0u64, 0u64);
+    let has_card = unsafe {
         ui_storage_now(&mut all, &mut free);
-        ui_size_words(free, size.as_mut_ptr(), size.len() as i32);
-        Text::<48>::new().form(word(c"%s free"), CStr::from_ptr(size.as_ptr()).to_bytes())
+        ui_card_now(&mut card_all, &mut card_free)
     };
-    let wide = unsafe { ui_text_width(room.as_ptr(), plain()) };
-    b.text_at(room.as_ptr(), plain(), t.quiet).align(LV_ALIGN_RIGHT_MID, -18, 0);
-    let track = b.plate(w - 18 - wide - 12 - 84, 27, 84, 6, t.line, PILL);
-    let full = storage_percent();
-    track.plate(0, 0, (84 * full / 100).max(6), 6, if full >= 90 { ALERT } else { accent() }, PILL);
+    let bar = |y: i32, name: &'static CStr, all: u64, free: u64| {
+        let mut size = [0 as c_char; 24];
+        unsafe { ui_size_words(free, size.as_mut_ptr(), size.len() as i32) };
+        let size = unsafe { CStr::from_ptr(size.as_ptr()) }.to_bytes();
+        let words = if has_card { Text::<48>::new().add(word(name).to_bytes()).add(b" ").add(size) } else { Text::<48>::new().form(word(c"%s free"), size) };
+        let font = if has_card { bold(16) } else { plain() };
+        b.text_at(words.as_ptr(), font, t.quiet).align(LV_ALIGN_RIGHT_MID, -18, y);
+        // Each bar begins where the longest words could: so the two stand one under the other.
+        let (long, tall) = (84, if has_card { 5 } else { 6 });
+        let wide = if has_card { 132 } else { unsafe { ui_text_width(words.as_ptr(), font) } };
+        let full = percent_of(all, free);
+        let track = b.plate(w - 18 - wide - 12 - long, 0, long, tall, t.line, PILL).align(LV_ALIGN_LEFT_MID, w - 18 - wide - 12 - long, y);
+        track.plate(0, 0, (long * full / 100).max(tall), tall, if full >= 90 { ALERT } else { accent() }, PILL);
+    };
+    if has_card {
+        bar(-11, c"Device", all, free);
+        bar(11, c"SD card", card_all, card_free);
+    } else {
+        bar(0, c"Device", all, free);
+    }
     go(S_STORAGE)
 }
 
@@ -597,9 +615,17 @@ pub fn fact(b: Obj, w: i32, image: Fixed, title: *const c_char, words: *const c_
 fn storage_percent() -> i32 {
     let (mut all, mut left) = (0u64, 0u64);
     unsafe { ui_storage_now(&mut all, &mut left) };
+    percent_of(all, left)
+}
+/// How full it is.
+fn percent_of(all: u64, left: u64) -> i32 {
     // Counted in 64 KB, a hundred times a card of a terabyte still fits the 32 bits this chip divides by itself.
     let (all, used) = ((all >> 16) as u32, (all.saturating_sub(left) >> 16) as u32);
     if all == 0 { 0 } else { (used * 100 / all) as i32 }
+}
+// Not among the declarations of c.rs yet: core/ui_kit.h.
+extern "C" {
+    fn ui_card_now(all: *mut u64, left: *mut u64) -> bool;
 }
 fn storage(b: Obj, w: i32) -> Action {
     let (mut all, mut left) = (0u64, 0u64);

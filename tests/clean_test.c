@@ -97,6 +97,12 @@ int main(void)
     CHECK("every save goes", foil_clean(FOIL_CLEAN_SAVES, true, false, false) == 57 && left("saves") == 0);
     CHECK("settings, alarms, notes and games stay", is("config/foil.conf") && is("config/net.conf") && is("config/alarms.txt") && is("notes/n.txt") && is("games/a.gb"));
 
+    put("saves/a.gb.sav", 20, false), put("saves/a.gb.sav.new", 9, false);
+    put("saves/b.gb.sav.new", 30, false), put("saves/c.gb.sav.new", 0, false), put("settings.new", 5, false), put("games/b.gb.part", 4, false);
+    CHECK("a newer file that was cut from its name gets it", foil_clean_mend() == 2 && is("saves/b.gb.sav") && is("settings") && !is("saves/b.gb.sav.new"));
+    CHECK("an empty one gives no save, and one beside its older one goes", !is("saves/c.gb.sav") && !is("saves/c.gb.sav.new") && is("saves/a.gb.sav") && !is("saves/a.gb.sav.new"));
+    CHECK("what else is there stays, and nothing is left to do", is("games/b.gb.part") && is("games/a.gb") && foil_clean_mend() == 0);
+
     snprintf(path, sizeof path, "rm -r '%s'", home);
     if (system(path)) puts("the test's folder stayed");
     printf("%d failed\n", failed);

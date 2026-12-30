@@ -36,6 +36,7 @@
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "engine.h"
+#include "guarded.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_crc.h"
 #include "esp_pthread.h"
@@ -186,6 +187,8 @@ static void command(const char *line)
     else if (!strncmp(line, "time ", 5)) port_clock_set(atoll(line + 5));
     else if (!strcmp(line, "stat")) print_stat();
     else if (!strcmp(line, "bench")) bench();
+    else if (!strcmp(line, "speed")) guarded_speed(port_data_dir());
+    else if (!strcmp(line, "speed card") && port_card_dir()) guarded_speed(port_card_dir());
     else if (!strcmp(line, "files")) print_files();
     else if (!strcmp(line, "card")) board_card_print();
     else if (!strcmp(line, "scan")) foil_library_scan();

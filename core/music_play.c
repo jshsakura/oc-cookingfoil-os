@@ -424,6 +424,9 @@ static void *sound(void *ctx)
 
 /* ------------------------------------------------------------------ from the interface */
 
+void (*foil_music_comes)(void);
+static void comes(void) { if (foil_music_comes) foil_music_comes(); }
+
 static bool room(void)
 {
     if (!horn) horn = foil_big_alloc(sizeof *horn);
@@ -455,6 +458,7 @@ void foil_music_play(int index)
     foil_song_t *songs = foil_big_alloc((size_t) count * sizeof *songs);
     if (!songs) return;
     for (int i = 0; i < count; i++) songs[i] = *foil_music_song(i);
+    comes();
     hold();
     foil_song_t *before = play.queue;
     play.queue = songs;
@@ -469,8 +473,12 @@ void foil_music_play(int index)
 void foil_music_toggle(void)
 {
     hold();
+    const bool begins = play.song.id[0] && !play.want;
+    let();
+    if (begins) comes();
+    hold();
     if (play.song.id[0]) {
-        play.want = !play.want;
+        play.want = begins;
         if (play.want && play.failed) begin(play.bytes_a_second ? play.ms : 0);
         tell();
     }
@@ -592,6 +600,7 @@ void foil_music_now(foil_music_now_t *out)
 
 void foil_music_quiet(void)
 {
+    comes();
     hold();
     play.want = play.held = false;
     if (horn) horn->needle.loose = false;

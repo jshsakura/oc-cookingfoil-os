@@ -36,10 +36,12 @@
 #include "port_net.h"
 #include "hub_chat.h"
 #include "hub_voice.h"
+#include "radio.h"
 #include "weather.h"
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
 #include "engine.h"
+#include "guarded.h"
 #include "sdkconfig.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_crc.h"
@@ -248,6 +250,8 @@ static void command(const char *line)
     else if (!strcmp(line, "stat")) print_stat();
     else if (!strcmp(line, "clock")) ui_go(S_CLOCK); /* its whole picture, to time it */
     else if (!strcmp(line, "bench")) bench();
+    else if (!strcmp(line, "speed")) guarded_speed(port_data_dir());
+    else if (!strcmp(line, "speed card") && port_card_dir()) guarded_speed(port_card_dir());
     else if (!strcmp(line, "touch")) board_touch_print();
     else if (!strcmp(line, "reach")) xTaskCreate(reach_task, "reach", 6144, NULL, 2, NULL);
     else if (!strcmp(line, "pads")) pad_tell();
@@ -328,7 +332,9 @@ static bool is_idle(void)
 {
     foil_music_now_t song;
     foil_music_now(&song);
-    return foil_play_state() == FOIL_PLAY_IDLE && foil_store_getting() < 0 && foil_carry_percent() < 0 && !song.playing;
+    foil_radio_now_t radio;
+    foil_radio_now(&radio);
+    return foil_play_state() == FOIL_PLAY_IDLE && foil_store_getting() < 0 && foil_carry_percent() < 0 && !song.playing && !radio.playing;
 }
 
 static uint32_t tick(void) { return (uint32_t) (esp_timer_get_time() / 1000); }

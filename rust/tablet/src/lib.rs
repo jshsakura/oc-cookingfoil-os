@@ -56,6 +56,8 @@ mod pause;
 #[cfg(not(test))]
 mod music;
 #[cfg(not(test))]
+mod radio;
+#[cfg(not(test))]
 mod disk;
 #[cfg(not(test))]
 mod set;

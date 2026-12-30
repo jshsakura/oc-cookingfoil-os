@@ -12,6 +12,8 @@
 #include "cat_picture.h"
 #include "hub.h"
 #include "hub_blue.h"
+#include "music.h"
+#include "radio.h"
 #include "ui_face_art.h"
 #include "ui_kit.h"
 #include "weather.h"
@@ -23,14 +25,19 @@
 #define KEY_DOWN 0x4a4a54
 
 /* Kept by number in the settings. */
-enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR, F_ART = UI_FACE_ART, F_OWN = F_ART + ART_COUNT };
-_Static_assert(F_AIR + 1 == F_ART && F_OWN == FOIL_LOCKS - 1, "every lock screen has a number and a name");
+enum { F_DIGITS, F_HIPHOP, F_HANDS, F_WEATHER, F_TOWER, F_ORBIT, F_HOURS, F_AIR, F_ART = UI_FACE_ART, F_OWN = F_ART + ART_COUNT, F_RADIO };
+_Static_assert(F_AIR + 1 == F_ART && F_RADIO == FOIL_LOCKS - 1, "every lock screen has a number and a name");
 static bool is_art(int kind) { return kind >= F_ART && kind < F_OWN; }
 static const char *const NAMES[FOIL_LOCKS] = {"Digits", "hiphop", "Hands", "Weather clock", "Tall digits", "Orbit", "Hourly sky", "Air",
-    "Orb radar", "Light core", "Energy cells", "Sonar", "Old radar", "Ancient stone", "Toy capsule", "Cockpit", "Compass", "Tracking scope", "Mini map", "Cassette", "Turntable", "Silver medal", "Live sky", "My photo or GIF"};
+    "Orb radar", "Light core", "Energy cells", "Sonar", "Old radar", "Ancient stone", "Toy capsule", "Cockpit", "Compass", "Tracking scope", "Mini map", "Cassette", "Turntable", "Silver medal", "Live sky", "My photo or GIF", "Speaker"};
 static const char *const DAYS[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
 /* What changes with the minute. Whatever a face does not have stays NULL. */
+typedef struct {
+    bool is_song, playing, waiting, failed;
+    char name[120];
+} heard_t;
+
 static struct {
     lv_obj_t *all, *hour, *minute, *date, *half, *side[2], *hands[2], *ring;
     int kind, shown, sky;
@@ -40,6 +47,9 @@ static struct {
     lv_obj_t *bead[4], *bit[14];
     int far, beads, bits, fall;
     uint32_t began;
+    /* The key of what is heard, and what it was drawn from. */
+    lv_obj_t *radio, *said; /* the latter on the face that is a radio itself */
+    heard_t heard;
 } f;
 
 const char *ui_face_name(int which) { return which >= 0 && which < FOIL_LOCKS ? NAMES[which] : "No clock"; }
@@ -394,6 +404,22 @@ static void face_air(void)
     day_row(-34, &foil_text_20, BUTTER, INK, QUIET);
 }
 
+/* The front of a portable: a tap on its speaker plays the station that was heard last. */
+static void face_radio(void)
+{
+    ui_box(f.all, 0, 0, BASE, BASE, BUTTER, 0);
+    lv_obj_t *speaker = ui_speaker(f.all, BASE / 2, 274, 100);
+    if (speaker) ui_press(speaker, BUTTER, ACT(A_LISTEN, 0));
+    day_row(-176, &foil_text_20, INK, BUTTER, INK);
+    at(time_row(88, INK, INK), 0, -112);
+    f.said = ui_text(f.all, "", &foil_bold_25, INK);
+    lv_obj_set_style_max_width(f.said, P(270), 0);
+    lv_label_set_long_mode(f.said, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(f.said, lv_font_get_line_height(&foil_bold_25));
+    at(f.said, 0, 165);
+    at(state_row(INK), 0, 197);
+}
+
 static void face_art(int kind)
 {
     const ui_art_words_t *on = ui_art_words(kind);
@@ -571,6 +597,88 @@ static void date_words(const struct tm *tm, char *out, size_t size)
     else snprintf(out, size, "%d월 %d일 %s요일", tm->tm_mon + 1, tm->tm_mday, ui_word(DAYS[tm->tm_wday]));
 }
 
+/* The faces with nothing at their foot. The others carry the date or the battery there. */
+static bool foot_is_free(int kind)
+{
+    switch (kind) {
+    case F_DIGITS: return !ui_waiting_game();
+    case F_OWN: case F_ART + ART_CORE: case F_ART + ART_CELLS: case F_ART + ART_SONAR: case F_ART + ART_GLOW: case F_ART + ART_STONE:
+    case F_ART + ART_RECORD: case F_ART + ART_SKY: return true;
+    }
+    return false;
+}
+
+bool ui_heard_music;
+
+/* The radio, or the song when that was heard after it. */
+static heard_t what_is_heard(void)
+{
+#ifdef FOIL_MUSIC
+    foil_music_now_t song;
+    foil_music_now(&song);
+    if (song.song.id[0] && (ui_heard_music || !foil_radio_known())) {
+        heard_t h = {.is_song = true, .playing = song.playing, .waiting = song.waiting, .failed = song.failed};
+        snprintf(h.name, sizeof h.name, "%s", song.song.title);
+        return h;
+    }
+#endif
+    foil_radio_now_t radio;
+    foil_radio_now(&radio);
+    heard_t h = {.playing = radio.playing, .waiting = radio.waiting, .failed = radio.failed};
+    const foil_station_t *s = foil_station(radio.at);
+    if (s) snprintf(h.name, sizeof h.name, "%s", s->name);
+    return h;
+}
+
+void ui_heard_toggle(void)
+{
+#ifdef FOIL_MUSIC
+    if (what_is_heard().is_song) return foil_music_toggle();
+#endif
+    foil_radio_toggle();
+}
+
+/* What was heard last, a press away: a key while it is silent, and where there is room its name beside it while it plays. */
+static void heard_key(void)
+{
+    if (f.radio) lv_obj_delete(f.radio);
+    f.radio = NULL;
+    f.heard = what_is_heard();
+    if (f.said) {
+        lv_label_set_text(f.said, ui_word(f.heard.failed ? "Could not play it" : f.heard.waiting ? "Connecting" : f.heard.name));
+        return;
+    }
+    if (!f.heard.name[0] || !(f.heard.is_song || foil_radio_known())) return;
+    const bool on = f.heard.playing, roomy = foot_is_free(f.kind);
+    f.radio = ui_box(f.all, 0, 0, 48, 48, on ? BUTTER : KEY, R_PILL);
+    ui_press(f.radio, on ? BUTTER_DOWN : KEY_DOWN, ACT(A_LISTEN, 0));
+    lv_obj_set_ext_click_area(f.radio, P(10));
+    if (!on) lv_obj_align(ui_icon(f.radio, &foil_icon_play, f.heard.failed ? ALERT : PALE), LV_ALIGN_CENTER, P(2), 0);
+    else if (!roomy) lv_obj_center(ui_box(f.radio, 0, 0, 16, 16, INK, 3));
+    else {
+        lv_obj_t *row = ui_group(f.radio, 10);
+        ui_box(row, 0, 0, 16, 16, INK, 3);
+        lv_obj_t *name = ui_text(row, ui_word(f.heard.waiting && !f.heard.is_song ? "Connecting" : f.heard.name), &foil_text_20, INK);
+        lv_obj_set_style_max_width(name, P(150), 0);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(name, lv_font_get_line_height(&foil_text_20));
+        lv_obj_update_layout(row);
+        lv_obj_set_width(f.radio, lv_obj_get_width(row) + P(36));
+        lv_obj_center(row);
+    }
+    if (roomy || f.kind == F_AIR) at(f.radio, 0, 174);
+    else if (f.kind == F_TOWER) at(f.radio, 160, 128);
+    else if (f.kind == F_ORBIT) at(f.radio, 138, 92);
+    else at(f.radio, 140, 140);
+}
+
+static void heard_tick(void)
+{
+    if (!f.all || f.resting) return;
+    const heard_t n = what_is_heard();
+    if (n.is_song != f.heard.is_song || n.playing != f.heard.playing || n.waiting != f.heard.waiting || n.failed != f.heard.failed || strcmp(n.name, f.heard.name)) heard_key();
+}
+
 void ui_face_tick(void)
 {
 #ifdef FOIL_TABLET
@@ -581,6 +689,8 @@ void ui_face_tick(void)
         f.sky = foil_weather_seen();
         return ui_again();
     }
+    if (f.radio || f.said) heard_tick();
+    if (f.said && !f.resting) ui_speaker_tick();
     const struct tm tm = ui_time();
     if (tm.tm_min == f.shown) return;
     f.shown = tm.tm_min;
@@ -673,7 +783,7 @@ static void chooser(int kind)
 {
     /* The keys lie on a ground of their own, and the clock moves up so that its date stays in sight. */
     static const uint8_t UP[FOIL_LOCKS] = {[F_DIGITS] = 36, [F_HANDS] = 24, [F_WEATHER] = 50, [F_TOWER] = 52, [F_ORBIT] = 62, [F_HOURS] = 59, [F_AIR] = 44,
-        [F_ART + ART_ORBS] = 40, [F_ART + ART_CAPSULE] = 28, [F_ART + ART_PLANE] = 36, [F_ART + ART_TAPE] = 84, [F_ART + ART_MEDAL] = 74, [F_ART + ART_SCOPE] = 70, [F_ART + ART_MAP] = 60, [F_ART + ART_COMPASS] = 60, [F_OWN] = 80};
+        [F_ART + ART_ORBS] = 40, [F_ART + ART_CAPSULE] = 28, [F_ART + ART_PLANE] = 36, [F_ART + ART_TAPE] = 84, [F_ART + ART_MEDAL] = 74, [F_ART + ART_SCOPE] = 70, [F_ART + ART_MAP] = 60, [F_ART + ART_COMPASS] = 60, [F_OWN] = 80, [F_RADIO] = 30};
     if (kind >= 0) lv_obj_set_y(f.all, -P(UP[kind]));
     ui_box(ui.root, 0, 344, BASE, BASE - 344, TRACK, 0);
     for (int side = 0; side < 2; side++) {
@@ -715,6 +825,7 @@ void ui_face_screen(bool resting, bool choosing, void *action)
     case F_ORBIT: face_orbit(); break;
     case F_HOURS: face_hours(); break;
     case F_AIR: face_air(); break;
+    case F_RADIO: face_radio(); break;
     case F_WEATHER: face_weather(); break;
     case F_TOWER: face_tower(); break;
     default:
@@ -728,6 +839,9 @@ void ui_face_screen(bool resting, bool choosing, void *action)
     else lv_obj_add_event_cb(ui.root, ui_on_action, LV_EVENT_CLICKED, action);
     live();
     if (choosing) chooser(f.kind);
-    else handle();
+    else {
+        handle();
+        if (!resting || f.said) heard_key();
+    }
     ui_face_tick();
 }

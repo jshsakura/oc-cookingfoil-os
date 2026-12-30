@@ -6,7 +6,7 @@
 
 #include "engine.h"
 
-#define FOIL_VERSION "0.2.61" /* every release moves the last number by one; the others move only when the owner says so */
+#define FOIL_VERSION "0.2.62" /* every release moves the last number by one; the others move only when the owner says so */
 /* What a person is shown: a build of one's own also says when it was made, or two of them look the same. */
 #ifdef FOIL_BUILD
 #define FOIL_VERSION_WORDS FOIL_VERSION " (" FOIL_BUILD ")"
@@ -19,7 +19,7 @@
 #endif
 #define FOIL_MAX_GAMES 96
 #define FOIL_THEMES 8
-#define FOIL_LOCKS 24
+#define FOIL_LOCKS 25
 enum { FOIL_MENU = 5, FOIL_APPS = 10 }; /* the places on the round menu and on the ring of the apps */
 
 typedef struct {
@@ -116,6 +116,8 @@ void foil_play_stop(void);
 /* Closes the game and puts its spot back to where this sitting began. */
 void foil_play_drop(void);
 foil_play_state_t foil_play_state(void);
+/* What the game that waits showed last, and its size; NULL when none does. It is the game's own: look, and keep nothing. */
+const uint16_t *foil_play_picture(int *w, int *h);
 const foil_engine_t *foil_play_engine(void);
 /* Buttons from keys or a controller, added to what the fingers press. */
 void foil_play_keys(uint32_t pad);

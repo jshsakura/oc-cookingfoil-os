@@ -12,6 +12,7 @@
 #include "music.h"
 #include "own.h"
 #include "photo.h"
+#include "radio.h"
 #include "port_pad.h"
 #include "share.h"
 #include "ui_face_art.h"

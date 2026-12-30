@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "glass.h"
+#include "music.h"
 #include "ui_kit.h"
 
 #define WINDOW 0x24242b
@@ -581,6 +582,67 @@ void ui_play_tick(void)
     for (int i = 0; i < 4; i++) hold(keys.arm[i], arm[i]);
 }
 
+/* rust/inkpress/src/moving.rs */
+void foil_scene_paint(uint16_t *out, uint32_t side, const uint16_t *from, uint32_t w, uint32_t h, float dim);
+
+/* A round key on the picture, and under it what it is set to. */
+static void pause_key(int x, int y, const lv_image_dsc_t *image, const char *says, void *action)
+{
+    lv_obj_t *key = ui_box(ui.root, x - 30, y - 30, 60, 60, 0x303037, R_PILL);
+    ui_press(key, 0x4a4a54, action);
+    lv_obj_center(ui_icon(key, image, 0xffffff));
+    lv_obj_t *words = ui_text(ui.root, says, &foil_text_20, 0xffffff);
+    lv_obj_align(words, LV_ALIGN_CENTER, P(x - BASE / 2), P(y - BASE / 2 + 47));
+}
+
+/* On the round glass: the picture the game stopped at, dark, from rim to rim, and on it the key that goes on. */
+static void round_pause(const char *picture, const char *colors, int next, bool program)
+{
+    lv_obj_set_style_bg_color(ui.root, C(NIGHT), 0);
+#ifdef FOIL_MUSIC
+    int w, h;
+    uint16_t *px;
+    const uint16_t *seen = foil_play_picture(&w, &h);
+    lv_obj_t *sheet = seen ? ui_sheet(ui.root, ui.stage, ui.stage, &px) : NULL;
+    if (sheet) {
+        foil_scene_paint(px, (uint32_t) ui.stage, seen, (uint32_t) w, (uint32_t) h, .28f);
+        lv_obj_set_pos(sheet, ui.x, ui.y);
+    }
+#endif
+    UI_AS_IS(ui_line(50, 280, foil_games[foil_ui_picked()].name, &foil_bold_25, 0xffffff));
+
+    lv_obj_t *play = ui_box(ui.root, BASE / 2 - 54, 100, 108, 108, BUTTER, R_PILL);
+    ui_press(play, BUTTER_DOWN, ACT(A_GO, S_PLAY));
+    lv_obj_align(ui_icon(play, &foil_icon_play, INK), LV_ALIGN_CENTER, P(2), 0);
+
+    char loud[8];
+    snprintf(loud, sizeof loud, "%d", foil_settings.volume);
+    UI_AS_IS(pause_key(104, 142, &foil_icon_sound, loud, ACT(A_VOLUME, 0)));
+    if (picture) pause_key(362, 142, &foil_icon_pad, picture, ACT(A_PAD, 0));
+
+    lv_obj_t *leave = ui_box(ui.root, BASE / 2 - 150, 240, 300, 60, 0xffffff, R_PILL);
+    ui_press(leave, 0xd6d6da, ACT(A_QUIT, 0));
+    lv_obj_t *row = ui_group(leave, 10);
+    ui_icon(row, &foil_icon_leave, INK);
+    ui_text(row, "Save and leave", &foil_bold_25, INK);
+    lv_obj_center(row);
+    /* A program keeps what it wants as it goes, so there is no sitting to throw away. */
+    if (!program) {
+        leave = ui_box(ui.root, BASE / 2 - 130, 312, 260, 54, 0x303037, R_PILL);
+        ui_press(leave, 0x4a4a54, ACT(A_QUIT, 1));
+        lv_obj_center(ui_text(leave, "Leave without saving", &foil_text_20, 0xffffff));
+    }
+    /* A game made for one colour can be worn in several. */
+    if (colors) {
+        lv_obj_t *key = ui_box(ui.root, BASE / 2 - 75, 380, 150, 46, 0x303037, R_PILL);
+        ui_press(key, 0x4a4a54, ACT(A_PALETTE, next));
+        row = ui_group(key, 8);
+        ui_icon(row, &foil_icon_paint, 0xffffff);
+        ui_text(row, colors, &foil_text_20, 0xffffff);
+        lv_obj_center(row);
+    }
+}
+
 void ui_pause_screen(void)
 {
     static const char *const TINTS[FOIL_GB_PALETTES] = {"Auto", "Leaf", "Gray", "Orange", "Blue", "Rose", "Sea", "Olive"};
@@ -593,25 +655,5 @@ void ui_pause_screen(void)
         return;
     }
 #endif
-    lv_obj_t *l;
-    UI_AS_IS(l = ui_list(foil_games[foil_ui_picked()].name));
-    lv_obj_t *slot = ui_box(l, 0, 0, 342, 64 + CAP_LIFT, ui.T->paper, 0);
-    ui_lead(&foil_icon_play);
-    ui_button_in(slot, 41, 0, 260, 64, "Keep playing", ACT(A_GO, S_PLAY));
-    if (!program) ui_lead(&foil_icon_pad);
-    if (!program) ui_row(l, "Picture", picture, ACT(A_PAD, 0));
-    ui_lead(&foil_icon_sound);
-    ui_row_level(l, "Sound", foil_settings.volume >= 100 ? 3 : foil_settings.volume >= 70 ? 2 : foil_settings.volume ? 1 : 0, 3,
-                 ACT(A_VOLUME, 0));
-    if (foil_gb_tinted()) {
-        /* A game made for one colour can be worn in several. */
-        ui_lead(&foil_icon_paint);
-        ui_row(l, "Colors", TINTS[foil_settings.palette], ACT(A_PALETTE, next));
-    }
-    ui_lead(&foil_icon_leave);
-    ui_row(l, "Save and leave", "", ACT(A_QUIT, 0));
-    /* A program keeps what it wants as it goes, so there is no sitting to throw away. */
-    if (program) return;
-    ui_lead(&foil_icon_stop);
-    ui_row(l, "Leave without saving", "", ACT(A_QUIT, 1));
+    round_pause(program ? NULL : picture, foil_gb_tinted() ? TINTS[foil_settings.palette] : NULL, next, program);
 }

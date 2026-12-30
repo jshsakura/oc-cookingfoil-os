@@ -229,7 +229,13 @@ pub fn reel(b: Obj, w: i32, h: i32) -> Action {
     if count() == 0 {
         b.icon(fixed!(foil_icon_store), accent()).align(LV_ALIGN_CENTER, 0, -44);
         b.text(c"No games yet", bold(24), theme().ink).center();
-        b.text(c"Get games from the store", plain(), theme().quiet).align(LV_ALIGN_CENTER, 0, 34);
+        // Its first line stands where the only one of a wide card does; a narrow card has two.
+        let words = b.text(c"Get games from the store", plain(), theme().quiet);
+        unsafe {
+            lv_obj_set_width(words.0, w - 24);
+            lv_obj_set_style_text_align(words.0, LV_TEXT_ALIGN_CENTER, 0);
+        }
+        words.align(LV_ALIGN_TOP_MID, 0, h / 2 + 22);
         return go(S_STORE);
     }
     let Some((o, px)) = sheet(b, w, h) else { return still };

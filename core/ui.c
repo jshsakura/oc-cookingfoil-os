@@ -12,10 +12,12 @@
 #include "chime.h"
 #include "art.h"
 #include "card.h"
+#include "clean.h"
 #include "port_pad.h"
 #include "ha.h"
 #include "hub_blue.h"
 #include "music.h"
+#include "radio.h"
 #include "hub_chat.h"
 #include "ui_kit.h"
 
@@ -1363,6 +1365,7 @@ static void press_sound(int act, int n)
     static int taps;
     switch (act) {
     case A_VOLUME: case A_EFFECTS: case A_PLAY: break; /* the first two have their own */
+    case A_LISTEN: break; /* the radio has the speaker */
     case A_LOCK: break; /* it only lights up; what is heard is the lock giving way */
     case A_BACK: foil_chime(CHIME_BACK); break;
     case A_GO:
@@ -1657,6 +1660,7 @@ void ui_do(void *action)
         foil_settings_save();
         ui_again();
         break;
+    case A_LISTEN: ui_heard_toggle(); break;
     case A_LOCK:
         if (ui_wide()) {
             unlock();
@@ -1725,6 +1729,9 @@ bool foil_asleep_tick(void)
     foil_music_now_t song;
     foil_music_now(&song);
     if (song.playing) return false;
+    foil_radio_now_t radio;
+    foil_radio_now(&radio);
+    if (radio.playing) return false;
 #endif
     char path[200];
     quiet_path(path, sizeof path);
@@ -1763,7 +1770,7 @@ static void nap(void)
     const bool rested = ui_wide() || foil_net_rest(true);
     foil_play_keep();
     foil_chime_hush();
-    if (!ui_wide()) foil_music_quiet(); /* the chip stops, and the song with it */
+    if (!ui_wide()) foil_radio_quiet(), foil_music_quiet(); /* the chip stops, and what is heard with it */
     port_sleep();
     if (!ui_wide()) foil_net_rest(rested);
     rest_lit = true;
@@ -2091,9 +2098,12 @@ void foil_ui_tick(void)
     const bool locked = now == S_CLOCK && !choosing && !desk;
     uint32_t after_ms = ui_wide() ? (uint32_t) foil_settings.dark * 60000 : locked ? (uint32_t) foil_settings.stay * 1000 : plugged ? REST_AFTER_MS : REST_AFTER_BAT_MS;
     if (after_ms && after_ms < REST_READING_MS && ui_news_is_open()) after_ms = REST_READING_MS;
-    /* While a song plays the chip stays up and only the glass goes dark. */
+    foil_radio_now_t radio;
+    foil_radio_now(&radio);
+    /* While a song or the radio plays the chip stays up and only the glass goes dark. */
     static bool unlit;
-    if (!ui_wide() && ui_disc_plays()) {
+    if (radio.playing || ui_disc_plays()) ui_heard_music = !radio.playing;
+    if (!ui_wide() && (ui_disc_plays() || radio.playing)) {
         const bool late = after_ms && lv_display_get_inactive_time(NULL) > after_ms;
         if (late && !unlit) port_brightness(0);
         if (!late && unlit) {
@@ -2223,6 +2233,9 @@ void foil_ui_start(void)
         lv_indev_set_gesture_min_distance(in, (uint8_t) P(SWIPE_DISTANCE));
     }
     ui_kit_start();
+    /* Before anything is read, the arrangement of the tablet's home among it. */
+    const int mended = foil_clean_mend();
+    if (mended) printf("MENDED %d\n", mended);
     if (ui_wide()) {
         ui_tab_start();
         foil_art_cut_budget(1024 * 1024);

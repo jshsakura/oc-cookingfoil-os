@@ -75,6 +75,7 @@ enum {
     A_OWN, /* the picture of the own lock screen: 0 the next one, 1 the page that takes them from a phone, 2 it goes */
     A_NEWS, A_STAY,
     A_HOUSE, /* Home Assistant is connected, or let go */
+    A_LISTEN, /* the radio or the song is played or stopped from the lock screen */
     A_CARRY, /* an app of the library to the card, or back */
     A_PUT, /* where the one in the store goes: 1 inside, 2 on the card */
     A_UPGRADE, /* an app of the library to the newest there is, or UI_ALL_APPS */
@@ -222,6 +223,7 @@ LV_IMAGE_DECLARE(foil_icon_star);
 LV_IMAGE_DECLARE(foil_icon_note);
 LV_IMAGE_DECLARE(foil_spot_note);
 LV_IMAGE_DECLARE(foil_icon_wave);
+LV_IMAGE_DECLARE(foil_icon_radio);
 LV_IMAGE_DECLARE(foil_spot_wave);
 LV_IMAGE_DECLARE(foil_icon_todo);
 LV_IMAGE_DECLARE(foil_spot_todo);
@@ -441,7 +443,12 @@ void ui_storage_screen(void);
 void ui_place_screen(void);
 void ui_card_words(char *out, int size);
 void ui_storage_now(uint64_t *all, uint64_t *left);
+/* The same of the card. False without one. */
+bool ui_card_now(uint64_t *all, uint64_t *left);
 /* The lock screens (ui_face.c). Resting, one keeps still as much as it can and drifts a little. */
+/* The speaker of the radio, its middle at (x, y) on `on`, and what moves it with the sound. One at a time. */
+lv_obj_t *ui_speaker(lv_obj_t *on, int x, int y, int r);
+void ui_speaker_tick(void);
 void ui_face_screen(bool resting, bool choosing, void *action);
 void ui_face_tick(void);
 void ui_face_nudge(void);
@@ -661,8 +668,15 @@ bool ui_disc_back(void);
 void ui_disc_turn(int by);
 /* A song plays: the device stays up, with its glass dark after a while. */
 bool ui_disc_plays(void);
+extern bool ui_heard_music; /* what was heard last was a song, and not the radio */
+void ui_heard_toggle(void); /* plays or stops whichever it was */
 /* Looks for this file in the music folder and plays it. */
 void ui_disc_open(const char *file);
+/* And the radio, whose dial is the glass (ui_app_dial.c). */
+void ui_dial_screen(void);
+void ui_dial_key(int n);
+void ui_dial_tick(bool showing);
+void ui_dial_turn(int by);
 void ui_item_song(int what); /* a press on the page of a song: 1 plays it, 0 deletes it; 2 opens the player */
 /* The home of Home Assistant (ui_app_house.c). */
 void ui_tab_house(void);
@@ -681,6 +695,21 @@ void ui_tab_news(void);
 void ui_tab_news_key(int n);
 void ui_tab_news_tick(bool showing);
 bool ui_tab_news_back(void);
+void ui_tab_radio(void);
+void ui_tab_radio_key(int n);
+void ui_tab_radio_tick(bool showing);
+/* The radio's page for the stations of the whole world (ui_app_radio_find.c). While it is open the radio's keys are its. */
+enum { UI_RADIO_FIND = 1900 }; /* the radio's key that opens it: above its own, below those that change the app */
+void ui_radio_find_show(void);
+bool ui_radio_find_open(void);
+bool ui_radio_find_back(void);
+void ui_radio_find_screen(void);
+void ui_radio_find_key(int n);
+void ui_radio_find_turn(int by);
+void ui_radio_find_tick(bool showing);
+/* The found station the radio is tuned to; false when it is tuned to one of its own. For its star: foil_radio_find_star(). */
+struct foil_found;
+bool ui_radio_find_now(struct foil_found *out);
 /* Is the app that is open the talk? It has a row of its own in the tablet's menu. */
 bool ui_app_talking(void);
 bool ui_app_housing(void); /* or the home of Home Assistant? */
@@ -733,7 +762,7 @@ bool ui_app_swipe(int by);
 bool ui_house_swipe(int by);
 void ui_house_link(void);
 bool ui_house_asks(void); /* the page for a phone is open, waiting for the token */
-extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils, ui_app_music, ui_app_news, ui_app_paint, ui_app_piano, ui_app_own, ui_app_house;
+extern const ui_app_t ui_app_remind, ui_app_calc, ui_app_watch, ui_app_timer, ui_app_pomo, ui_app_count, ui_app_light, ui_app_term, ui_app_chat, ui_app_weather, ui_app_note, ui_app_rec, ui_app_todo, ui_app_days, ui_app_alarm, ui_app_world, ui_app_dice, ui_app_ftp, ui_app_utils, ui_app_music, ui_app_news, ui_app_paint, ui_app_piano, ui_app_radio, ui_app_own, ui_app_house;
 #ifdef FOIL_TABLET
 /* What several fingers do at once; the app that is open wants them for itself; the next place of the menu, or the one before. */
 void ui_hand_tick(screen_t now);

@@ -302,7 +302,9 @@ void board_nap_test(int count)
 {
     for (int i = 0; i < count; i++) {
         esp_sleep_enable_timer_wakeup(330000);
+        guarded_hold();
         esp_light_sleep_start();
+        guarded_go();
         naps_taken++;
     }
 }
@@ -1311,11 +1313,13 @@ void port_sleep(void)
             if (gpio_get_level(PIN_TOUCH_INT)) gpio_wakeup_enable(PIN_TOUCH_INT, GPIO_INTR_LOW_LEVEL);
             else gpio_wakeup_disable(PIN_TOUCH_INT);
             esp_sleep_enable_gpio_wakeup();
+            guarded_hold();
             const int64_t down = esp_timer_get_time();
             if (!slept.naps) slept.radio = down - began;
             if (up_since) slept.up += down - up_since;
             esp_light_sleep_start();
             up_since = esp_timer_get_time();
+            guarded_go();
             slept.napped += up_since - down;
             slept.naps++;
             /* Asking the touch chip takes long while nothing touches it, so only when it called. */

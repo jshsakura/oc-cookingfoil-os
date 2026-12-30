@@ -36,6 +36,7 @@ P = {
  'large': '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
  'media': '<path d="M9 18V6l11-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>',
  'music': '<path d="M9 18V6l11-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>',
+ 'radio': '<rect x="2.500" y="9" width="19" height="11.500" rx="2.500"/><path d="M6.500 9L17 3.500"/><circle cx="8" cy="14.750" r="2.600"/><path d="M14 13h4M14 16.500h.01M18 16.500h.01"/>',
  'play': '<path d="M7 4l13 8-13 8z" fill="#000"/>',
  'trash': '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
  'leave': '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M9 12h12M17 8l4 4-4 4"/>',
@@ -98,7 +99,7 @@ P.update({
  'robot': '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M5 7.500c4-2.500 10-2.500 14 0"/>',
  'scene': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16M3 9.300h5M3 14.600h5M16 9.300h5M16 14.600h5"/>',
 })
-SIZES = {'house': [30], 'lamp': [34], 'cool': [34], 'blind': [34], 'plug': [34], 'tv': [34], 'lock': [34], 'fan': [34], 'robot': [34], 'scene': [34], 'warm': [22], 'rain': [22], 'drop': [22], 'wind': [22], 'note': [30], 'wave': [30], 'todo': [30], 'cal': [30], 'alarm': [30], 'world': [30], 'dice': [30], 'plus': [28], 'cut': [30], 'moon': [28], 'open': [28], 'sky': [30], 'star': [24], 'search': [36], 'chat': [40], 'timer': [30], 'tomato': [30], 'count': [30], 'light': [30], 'term': [30], 'home': [40], 'apps': [40], 'calc': [30], 'watch': [30], 'games': [40], 'media': [40], 'music': [30], 'large': [18], 'move': [24], 'size': [18], 'grid': [40], 'save': [40], 'slide': [40], 'power': [40], 'signal': [40], 'talk': [40], 'keys': [28], 'mic': [28], 'back': [36],
+SIZES = {'house': [30], 'lamp': [34], 'cool': [34], 'blind': [34], 'plug': [34], 'tv': [34], 'lock': [34], 'fan': [34], 'robot': [34], 'scene': [34], 'warm': [22], 'rain': [22], 'drop': [22], 'wind': [22], 'note': [30], 'wave': [30], 'todo': [30], 'cal': [30], 'alarm': [30], 'world': [30], 'dice': [30], 'plus': [28], 'cut': [30], 'moon': [28], 'open': [28], 'sky': [30], 'star': [24], 'search': [36], 'chat': [40], 'timer': [30], 'tomato': [30], 'count': [30], 'light': [30], 'term': [30], 'home': [40], 'apps': [40], 'calc': [30], 'watch': [30], 'games': [40], 'media': [40], 'music': [30], 'radio': [30], 'large': [18], 'move': [24], 'size': [18], 'grid': [40], 'save': [40], 'slide': [40], 'power': [40], 'signal': [40], 'talk': [40], 'keys': [28], 'mic': [28], 'back': [36],
          'next': [28], 'down': [28], 'check': [28], 'wifi': [22], 'bolt': [18], 'up': [28], 'low': [28],
          'store': [28], 'shop': [40], 'net': [30], 'paint': [30], 'sun': [30], 'clock': [30], 'pad': [30], 'sound': [30], 'link': [30], 'box': [30], 'aim': [30], 'spin': [30], 'blue': [30], 'info': [30], 'play': [28], 'trash': [28], 'leave': [28], 'phone': [28], 'again': [28], 'stop': [28], 'tap': [28], 'bars': [24], 'ring': [28], 'pick': [24], 'view': [24], 'begin': [24], 'globe': [30], 'weave': [24]}
 
@@ -132,6 +133,7 @@ SPOTS = {
  'grid': '<rect x="14" y="3" width="7" height="7" rx="1.5" fill="#000"/>',
  'games': '<path stroke-width="3.2" d="M15.5 12h.01M18.5 12h.01"/><path d="M7 10v4M5 12h4"/>',
  'slide': '<path stroke-width="2.6" d="M1 14h6M9 8h6M17 16h6"/>',
+ 'radio': '<circle cx="8" cy="14.750" r="2.600" fill="#000"/>',
  'music': '<circle cx="6.500" cy="18" r="2.500" fill="#000"/><circle cx="17.500" cy="16" r="2.500" fill="#000"/>',
  'media': '<circle cx="6.500" cy="18" r="2.500" fill="#000"/><circle cx="17.500" cy="16" r="2.500" fill="#000"/>',
  'apps': '<path stroke-width="3.6" d="M19 5h.01M12 12h.01M5 19h.01"/>',
@@ -318,7 +320,7 @@ OWN = {
  'news': ('<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2h-1"/>', '<path stroke-width="2.4" d="M7.500 9h6M7.500 12.500h6M7.500 16h3.500"/>'),
  'files': ('<path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', '<path stroke-width="2.4" d="M12 16v-5M9.800 13l2.200-2.200 2.200 2.200"/>'),
 }
-APPS = ['note', 'wave', 'todo', 'alarm', 'cal', 'world', 'timer', 'watch', 'tomato', 'count', 'sky', 'calc', 'news', 'files', 'term', 'dice', 'paint', 'piano']
+APPS = ['note', 'wave', 'todo', 'alarm', 'cal', 'world', 'timer', 'watch', 'tomato', 'count', 'sky', 'calc', 'news', 'files', 'term', 'dice', 'paint', 'piano', 'radio']
 lines, dots = [], bytearray()
 for name in APPS:
     for part, shape, wide in zip(('big', 'bigspot'), OWN.get(name) or (P[name], SPOTS[name]), (1.8, 2.1)):

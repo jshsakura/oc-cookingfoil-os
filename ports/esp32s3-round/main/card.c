@@ -4,10 +4,12 @@
  */
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 
 #include "board.h"
 #include "driver/sdmmc_host.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
@@ -31,7 +33,7 @@ static esp_err_t take_in(int khz)
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
     host.max_freq_khz = khz;
     /* Files are read into the far memory, which the controller cannot reach: through this many sectors at a time. */
-    host.unaligned_multi_block_rw_max_chunk_size = 8;
+    host.unaligned_multi_block_rw_max_chunk_size = 16;
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
     slot.clk = PIN_CLK, slot.cmd = PIN_CMD, slot.d0 = PIN_D0;
     slot.d1 = slot.d2 = slot.d3 = slot.d4 = slot.d5 = slot.d6 = slot.d7 = GPIO_NUM_NC;
@@ -43,13 +45,30 @@ static esp_err_t take_in(int khz)
     return err;
 }
 
+/* The controller checks what it gets, so a contact that cannot keep up says so here. */
+static bool reads_well(void)
+{
+    enum { AT_ONCE = 16, TIMES = 32 };
+    void *piece = heap_caps_malloc(AT_ONCE * 512, MALLOC_CAP_SPIRAM);
+    bool good = piece != NULL;
+    for (int i = 0; good && i < TIMES; i++) good = sdmmc_read_sectors(card, piece, i * AT_ONCE, AT_ONCE) == ESP_OK;
+    free(piece);
+    return good;
+}
+
 static void look(void *unused)
 {
     (void) unused;
     if (card) esp_vfs_fat_sdcard_unmount(MOUNT, card);
     card = NULL;
-    /* Slower the second time, for a card or a contact that does not keep up. */
-    esp_err_t err = take_in(SDMMC_FREQ_DEFAULT);
+    /* Slower the second and the third time, for a card or a contact that does not keep up. */
+    esp_err_t err = take_in(SDMMC_FREQ_HIGHSPEED);
+    if (err == ESP_OK && !reads_well()) {
+        esp_vfs_fat_sdcard_unmount(MOUNT, card);
+        card = NULL;
+        err = ESP_ERR_TIMEOUT;
+    }
+    if (err != ESP_OK && err != ESP_FAIL) err = take_in(SDMMC_FREQ_DEFAULT);
     if (err != ESP_OK && err != ESP_FAIL) err = take_in(5000);
     last_error = err;
     if (err == ESP_OK) {
