@@ -19,11 +19,9 @@ pub fn opens() -> Action {
     Do::Open.action(Kind::Weather as i32)
 }
 pub fn nothing(b: Obj, w: i32) -> Action {
-    let is_wide = w > 230;
-    b.picture(Fixed(unsafe { ui_sky(SKY_PARTLY as i32, true) })).align(LV_ALIGN_CENTER, 0, if is_wide { -18 } else { 0 });
-    if is_wide {
-        b.text(c"No weather yet", plain(), theme().quiet).align(LV_ALIGN_CENTER, 0, 26);
-    }
+    b.picture(Fixed(unsafe { ui_sky(SKY_PARTLY as i32, true) })).align(LV_ALIGN_CENTER, 0, -18);
+    // On a narrow card only what it is.
+    b.text(if w > 260 { c"No weather yet" } else { c"Weather" }, plain(), theme().quiet).align(LV_ALIGN_CENTER, 0, 26);
     opens()
 }
 pub fn degrees(v: i32) -> Text<16> {

@@ -180,7 +180,8 @@ unsafe extern "C" fn slid(e: *mut c_void) {
     let mut box_ = lv_area_t { x1: 0, y1: 0, x2: 0, y2: 0 };
     lv_obj_get_coords(track.0, &mut box_);
     let (w, h) = (box_.x2 - box_.x1 + 1, box_.y2 - box_.y1 + 1);
-    let percent = if h >= w { (box_.y2 - at.y) * 100 / h } else { (at.x - box_.x1) * 100 / w };
+    // Up is more, however wide it was drawn.
+    let percent = (box_.y2 - at.y) * 100 / h;
     let percent = (percent + 2) / 5 * 5;
     if is_sound {
         foil_settings.volume = percent.clamp(0, 100);
@@ -202,15 +203,9 @@ fn lay_level(track: Obj, w: i32, h: i32, level: i32) {
     let mut p = Paper { px: unsafe { core::slice::from_raw_parts_mut(px, (w * h) as usize) }, w: w as usize, h: h as usize };
     const EDGE: i32 = 3;
     p.fill(t.card);
-    if h >= w {
-        let top = (h - h * level / 100).min(h - EDGE);
-        p.block(0, top, w, h - top, t.line);
-        p.block(0, top, w, EDGE, accent());
-    } else {
-        let wide = (w * level / 100).max(EDGE);
-        p.block(0, 0, wide, h, t.line);
-        p.block(wide - EDGE, 0, EDGE, h, accent());
-    }
+    let top = (h - h * level / 100).min(h - EDGE);
+    p.block(0, top, w, h - top, t.line);
+    p.block(0, top, w, EDGE, accent());
     p.round(CARD as f32, crate::home::ground());
     unsafe {
         lv_obj_invalidate(o);
@@ -236,11 +231,8 @@ pub fn slider(b: Obj, w: i32, h: i32, kind: Kind) -> Action {
     TRACKS.set(tracks);
     LEVELS.set(levels);
     let icon = if is_sound { fixed!(foil_icon_sound) } else { fixed!(foil_icon_sun) };
-    let is_tall = h >= w;
-    let picture = track.icon_duo(icon);
-    if is_tall { picture.align(LV_ALIGN_CENTER, 0, -16) } else { picture.align(LV_ALIGN_LEFT_MID, 18, 0) };
-    let number = track.text(c"", bold(22), t.ink);
-    if is_tall { number.align(LV_ALIGN_CENTER, 0, 20) } else { number.align(LV_ALIGN_RIGHT_MID, -18, 0) };
+    track.icon_duo(icon).align(LV_ALIGN_CENTER, 0, -16);
+    track.text(c"", bold(22), t.ink).align(LV_ALIGN_CENTER, 0, 20);
     lay_level(track, w, h, level(kind));
     if !is_editing() {
         track.flag(LV_OBJ_FLAG_CLICKABLE).unflag(LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);

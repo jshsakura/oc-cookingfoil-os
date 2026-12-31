@@ -268,13 +268,15 @@ pub struct Dash {
 const NOTHING: Item = item(Resume, 0, 0, 0, 0);
 
 /// What stands there before anybody arranged it.
-static START: [Item; 13] = [
-    item(Clock, 0, 0, 3, 3), item(Weather, 3, 0, 2, 3),
-    item(Music, 0, 3, 2, 3), item(Radio, 2, 3, 2, 3), item(Sound, 4, 3, 1, 3),
-    item(Todo, 0, 6, 4, 2), item(Bright, 4, 6, 1, 2),
-    item(Resume, 0, 8, 2, 3), item(Fresh, 2, 8, 2, 3), item(Coin, 4, 8, 1, 3),
-    item(Status, 0, 11, 5, 1),
-    item(Week, 0, 12, 3, 3), item(Moon, 3, 12, 2, 3),
+static START: [Item; 12] = [
+    // What is seen without a push: eight lines, divided three to two.
+    item(Flip, 0, 0, 3, 3), item(Weather, 3, 0, 2, 3),
+    item(Music, 0, 3, 3, 3), item(Sound, 3, 3, 1, 3), item(Bright, 4, 3, 1, 3),
+    item(Radio, 0, 6, 5, 2),
+    item(Fresh, 0, 8, 3, 3), item(Moon, 3, 8, 2, 3),
+    item(Week, 0, 11, 5, 2),
+    item(Todo, 0, 13, 3, 2), item(Dice, 3, 13, 2, 2),
+    item(Status, 0, 15, 5, 1),
 ];
 
 impl Dash {
@@ -615,7 +617,7 @@ mod tests {
         let d = Dash::first();
         check_sound(&d);
         check_risen(&d);
-        assert_eq!((d.items().len(), d.stage, d.tall()), (START.len(), Moni, 15));
+        assert_eq!((d.items().len(), d.stage, d.tall()), (START.len(), Moni, 16));
         for it in d.items() {
             let (w, h) = it.kind.least();
             assert!(it.w >= w && it.h >= h, "{it:?} is too small");
@@ -677,8 +679,8 @@ mod tests {
     #[test]
     fn one_more_finds_room() {
         let mut d = Dash::first();
-        assert!(!d.add(Clock) && !d.add(Moni), "they are there already");
-        assert!(d.add(Dice) && d.add(Timer) && d.add(Planets));
+        assert!(!d.add(Flip) && !d.add(Moni), "they are there already");
+        assert!(d.add(Coin) && d.add(Timer) && d.add(Planets));
         check_sound(&d);
         assert_eq!(d.items().len(), START.len() + 3);
     }
@@ -686,7 +688,7 @@ mod tests {
     #[test]
     fn holes_close_from_below() {
         let mut d = Dash::first();
-        d.remove(10); // the line across all of it
+        d.remove(8); // the line across all of it
         d.rise();
         check_sound(&d);
         check_risen(&d);

@@ -99,7 +99,7 @@ const GRIP: i32 = 34;
 
 /// What an A_DASH press asks for; what it is about is added in steps of STEP.
 #[derive(Clone, Copy)]
-pub enum Do { Done, Tray, Reset, Open, Drop, Poke, Add, Page, StorePage, StoreSystem, StoreOrder, StoreSearch, Music, Row, Story, Tick, Front, Still, Arrange, Grid, Leaf, Bring, Sleep, Face, Ask, Stage, Nod, Speak, GameSystem, Shelf, House, Radio }
+pub enum Do { Done, Tray, Reset, Open, Drop, Poke, Add, Page, StoreSystem, StoreOrder, StoreSearch, Music, Row, Story, Tick, Front, Still, Arrange, Grid, Leaf, Bring, Sleep, Face, Ask, Stage, Nod, Speak, GameSystem, Shelf, House, Radio }
 const STEP: i32 = 32;
 impl Do {
     pub const fn action(self, about: i32) -> Action {
@@ -1038,14 +1038,18 @@ extern "C" fn ui_tab_act(n: i32) {
             MODE.set(if MODE.get() == Mode::Tray { Mode::Editing } else { Mode::Tray });
             return turn();
         }
-        x if x == Do::Page as i32 || x == Do::StorePage as i32 || x == Do::StoreSystem as i32 || x == Do::StoreOrder as i32 => {
-            match x {
-                x if x == Do::Page as i32 => games::turn_to(about),
-                x if x == Do::StorePage as i32 => store::turn_to(about),
-                x if x == Do::StoreSystem as i32 => store::pick_system(about),
-                _ => store::pick_order(about),
-            }
+        x if x == Do::Page as i32 => {
+            games::turn_to(about);
             return turn();
+        }
+        // The menu beside the list stays where it is, so nothing of the page moves.
+        x if x == Do::StoreSystem as i32 => {
+            store::pick_system(about);
+            return again();
+        }
+        x if x == Do::StoreOrder as i32 => {
+            store::pick_order(about);
+            return again();
         }
         x if x == Do::StoreSearch as i32 => return store::search(),
         x if x == Do::Music as i32 => return music::widget_key(about),

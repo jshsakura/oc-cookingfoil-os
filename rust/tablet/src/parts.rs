@@ -209,6 +209,33 @@ pub fn strip(x: i32, y: i32, room: i32, all: impl Iterator<Item = Segment>) -> i
     room
 }
 
+/// All there is to choose from, one under the other with its name: a card down the left of the page.
+pub fn menu(x: i32, wide: i32, ground: u32, all: impl Iterator<Item = Segment> + Clone) {
+    const IN: i32 = 8;
+    const PICTURE: i32 = 32;
+    let (t, tall) = (theme(), stage().page_h - 2 * TOP);
+    let card = Obj::root().plate(x, TOP, wide, tall, ground, CARD).flag(LV_OBJ_FLAG_SCROLLABLE);
+    let pitch = ((tall - 2 * IN) / (all.clone().count() as i32).max(1)).clamp(46, 58);
+    let mut chosen = 0;
+    for (i, s) in (0..).zip(all) {
+        let (own_ground, ink, down) = if s.is_chosen { (accent(), INK, accent_down()) } else { (ground, t.ink, t.card) };
+        chosen = if s.is_chosen { i } else { chosen };
+        let k = card.plate(IN, IN + i * pitch, wide - 2 * IN, pitch - 2, own_ground, KEY_ROUND).press(down, s.action).steady();
+        let picture = k.picture(s.image);
+        let own = unsafe { lv_image_get_src_width(picture.0) };
+        picture.scale(SCALE_ONE * PICTURE as u32 / own.max(1) as u32).align(LV_ALIGN_LEFT_MID, 26 - own / 2, 0);
+        let font = bold(18);
+        k.line(s.name.as_ptr(), font, ink, 52, (pitch - 2 - unsafe { lv_font_get_line_height(font) }) / 2, wide - 2 * IN - 58);
+    }
+    unsafe {
+        lv_obj_set_scroll_dir(card.0, LV_DIR_VER);
+        lv_obj_set_scrollbar_mode(card.0, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_update_layout(card.0);
+        let room = lv_obj_get_scroll_bottom(card.0).max(0);
+        lv_obj_scroll_to_y(card.0, (chosen * pitch - tall / 2).clamp(0, room), false);
+    }
+}
+
 /// The ways of using one app, at the head of its page. Its own key stands left of them.
 /// # Safety
 /// `images` and `names` hold `count` of each, and the names live as long as the system.
@@ -249,9 +276,12 @@ pub fn turner(row: Obj, page: i32, pages: i32, to: impl Fn(i32) -> Action) {
 
 /// Nothing on the card of the page from `top` down: why, and what can be done about it.
 pub fn nothing(top: i32, icon: Fixed, head: &CStr, words: *const c_char, key: Option<(Fixed, &CStr, Action)>) {
+    nothing_in(EDGE, stage().page_w - EDGE * 2, top, icon, head, words, key);
+}
+/// The same on a card that takes only a part of the width.
+pub fn nothing_in(x: i32, wide: i32, top: i32, icon: Fixed, head: &CStr, words: *const c_char, key: Option<(Fixed, &CStr, Action)>) {
     let t = theme();
-    let wide = stage().page_w - EDGE * 2;
-    let b = Obj::root().plate(EDGE, top, wide, stage().page_h - top - TOP, t.paper, CARD);
+    let b = Obj::root().plate(x, top, wide, stage().page_h - top - TOP, t.paper, CARD);
     b.plate(0, 0, 72, 72, t.card, 22).align(LV_ALIGN_CENTER, 0, -92).icon_duo(icon).center();
     b.text(head, bold(26), t.ink).align(LV_ALIGN_CENTER, 0, -26);
     let words = b.text_at(words, plain(), t.quiet);

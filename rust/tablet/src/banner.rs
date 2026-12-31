@@ -162,15 +162,16 @@ const BUBBLE_H: i32 = 44;
 fn draw_ask(b: Obj, w: i32, h: i32, him: i32) {
     let t = theme();
     let pressed = |o: Obj| if is_editing() { o.unflag(LV_OBJ_FLAG_CLICKABLE) } else { holds(o.press(t.paper, Do::Ask.action(0))); o };
-    if w >= 400 && h >= 278 {
+    if w >= 300 && h >= 278 {
         let bar = pressed(b.plate(ASK_IN, h - ASK_IN - ASK_H, w - 2 * ASK_IN, ASK_H, t.card, 16));
         bar.icon_duo_small(fixed!(foil_icon_chat), 26, 32, 0);
         bar.text(c"Ask the AI", plain(), t.ink).align(LV_ALIGN_LEFT_MID, 58, 0);
         mic(bar, 7);
         return;
     }
-    let wide = if w >= 300 { (w / 2 + 12).max(204) } else { w - 12 };
-    let (x, y) = (if w >= 300 { 10 } else { 6 }, h - 8 - BUBBLE_H);
+    // As far from every edge of the card.
+    let wide = if w >= 300 { (w / 2 + 12).max(204) } else { w - 20 };
+    let (x, y) = (10, h - 10 - BUBBLE_H);
     let tip = him.clamp(x + 28, x + wide - 28);
     unsafe { ui_tail(b.0, tip - 11, y - 11, 22, 13, t.card) };
     let bubble = b.plate(x, y, wide, BUBBLE_H, t.card, 18);
