@@ -45,6 +45,17 @@ bool ui_news_any(void)
     return count > 0;
 }
 
+bool ui_news_has(const char *version)
+{
+    foil_change_t list[FOIL_CHANGES];
+    int count;
+    char *all = foil_changes_read(list, &count);
+    bool has = false;
+    for (int i = 0; i < count; i++) has |= !strcmp(list[i].version, version);
+    foil_big_free(all);
+    return has;
+}
+
 void ui_news_open(void)
 {
     foil_change_t list[FOIL_CHANGES];

@@ -103,6 +103,17 @@ class Hub(BaseHTTPRequestHandler):
             return self.reply(422, {"error": "empty", "code": "empty_audio"})
         self.reply(200, {"text": "들은 말 %d" % ((len(wav) - 44) // 2)})
 
+    def stalled(self, body):
+        """The first hundred bytes, and of the rest nothing at all however often it is asked for."""
+        part = self.headers.get("Range", "")
+        start = int(part[6:-1]) if part else 0
+        state["stalled"] = True
+        self.send_response(206 if start else 200)
+        self.send_header("Content-Length", str(len(body) - start))
+        self.end_headers()
+        self.wfile.write(b"" if start else body[:100])
+        self.close_connection = True
+
     def broken_off(self, body, always):
         """A hundred bytes of what was asked for, then the line goes dead. Not `always`: only the first time, and from then on
         all of it whatever part is asked for."""
@@ -233,6 +244,10 @@ class Hub(BaseHTTPRequestHandler):
         if url.path.startswith("/api/homebrew/m-") and url.path.endswith("/download"):
             if "4444" in url.path and "newer" in state["words"]():
                 return self.reply(200, NEW_FIRM, "application/octet-stream")
+            if "4444" in url.path and "stalls" in state["words"]():
+                return self.stalled(CART)
+            if "4444" in url.path and state.pop("stalled", False) and self.headers.get("Range") == "bytes=100-":
+                open(os.path.join(sys.argv[1], "went-on"), "w").close()
             if "4444" in url.path and ("cuts" in state["words"]() or "whole" in state["words"]()):
                 return self.broken_off(CART, "cuts" in state["words"]())
             if "7777" in url.path and "pieces" in state["words"]():

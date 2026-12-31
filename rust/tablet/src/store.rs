@@ -30,21 +30,33 @@ impl Shelf {
 }
 fn shelf() -> Shelf {
     let (across, step, top) = if is_tall() { (4, 244, 94 + HEAD_2) } else { (6, 244, 92) };
+    let (step, top) = match (has_kinds(), is_tall()) {
+        (true, true) => (step, top + KINDS),
+        (true, false) => (222, top + KINDS - 6),
+        _ => (step, top),
+    };
     let pitch = (stage().page_w - 2 * LEFT + GAP) / across;
     Shelf { across, cover: pitch - GAP, pitch, step, top }
 }
 /// The second line of the head, on a glass that stands.
 const HEAD_2: i32 = 64;
+/// The line under the head by which the apps are told apart.
+const KINDS: i32 = 50;
 const EVERYTHING: &CStr = c"*";
 /// Its songs are no games: no engine runs them, and they are looked through by themselves.
 const MUSIC: &CStr = c"music";
-/// The apps, which are every .foil, by what they are for. Not kinds of file, so the games on the device have no part for them.
-const APPS: [&CStr; 5] = [c"alearn", c"apet", c"aseek", c"amedia", c"alife"];
+/// The apps, which are every .foil. No kind of file for the games on the device to have a part for.
+const APPS: &CStr = c"apps";
 fn is_apps(id: &CStr) -> bool {
-    APPS.contains(&id)
+    id == APPS
 }
+/// What they are for, in the order of foil_shelf_t.
+const FOR: [&CStr; 5] = [c"Education", c"Pets", c"Explore", c"Media", c"Daily life"];
+const ANY: u8 = u8::MAX;
+/// What a press of Do::StoreSystem adds to one of those, ANY being the last.
+const KIND: i32 = 100;
 /// The first that has games: the store opens there.
-pub const GAMES: usize = 1;
+pub const GAMES: usize = 2;
 
 pub struct System {
     id: &'static CStr,
@@ -58,8 +70,9 @@ const fn system(id: &'static CStr, name: &'static CStr, image: Fixed, file: &'st
     System { id, name, image, file }
 }
 /// What the hub can hold that this device can run.
-pub static SYSTEMS: [System; 16] = [
+pub static SYSTEMS: [System; 12] = [
     system(MUSIC, c"Music", fixed!(foil_sys_music), c""),
+    system(APPS, c"Apps", fixed!(foil_sys_apps), c""),
     system(c"gb", c"Game Boy", fixed!(foil_sys_gb), c"a.gb"),
     system(c"gbc", c"Game Boy Color", fixed!(foil_sys_gbc), c"a.gbc"),
     system(c"gba", c"Game Boy Advance", fixed!(foil_sys_gba), c"a.gba"),
@@ -70,11 +83,6 @@ pub static SYSTEMS: [System; 16] = [
     system(c"pce", c"PC Engine", fixed!(foil_sys_pce), c"a.pce"),
     system(c"lynx", c"Atari Lynx", fixed!(foil_sys_lynx), c"a.lnx"),
     system(c"brew", c"WASM-4", fixed!(foil_sys_w4), c"a.wasm"),
-    system(APPS[0], c"Education", fixed!(foil_sys_learn), c""),
-    system(APPS[1], c"Pets", fixed!(foil_sys_pet), c""),
-    system(APPS[2], c"Explore", fixed!(foil_sys_explore), c""),
-    system(APPS[3], c"Media", fixed!(foil_sys_media), c""),
-    system(APPS[4], c"Daily life", fixed!(foil_sys_life), c""),
 ];
 struct Order {
     by: foil_order_t,
@@ -94,8 +102,10 @@ struct Choice {
     system: usize,
     order: foil_order_t,
     page: i32,
+    /// Of the apps, which are looked at.
+    kind: u8,
 }
-static CHOICE: Kept<Choice> = Kept::new(Choice { system: GAMES, order: FOIL_BY_NAME, page: 0 });
+static CHOICE: Kept<Choice> = Kept::new(Choice { system: GAMES, order: FOIL_BY_NAME, page: 0, kind: ANY });
 
 /// One game on the glass, and what about it can still change.
 #[derive(Clone, Copy)]
@@ -130,6 +140,16 @@ fn chosen() -> &'static System {
     SYSTEMS.get(CHOICE.get().system).unwrap_or(&SYSTEMS[GAMES])
 }
 
+/// The apps are told apart by what they are for, but not among what a search found.
+fn has_kinds() -> bool {
+    is_apps(chosen().id) && query().is_empty()
+}
+/// Where in the list that is held those are that are looked at.
+fn looked_at(count: i32) -> impl Iterator<Item = i32> + Clone {
+    let kind = if has_kinds() { CHOICE.get().kind } else { ANY };
+    (0..count).filter(move |at| kind == ANY || unsafe { foil_store_item(*at).as_ref() }.is_some_and(|it| it.shelf == kind))
+}
+
 fn is_music() -> bool {
     chosen().id == MUSIC
 }
@@ -147,7 +167,10 @@ fn ask() {
 }
 
 pub fn pick_system(at: i32) {
-    CHOICE.set(Choice { system: (at as usize).min(SYSTEMS.len() - 1), page: 0, ..CHOICE.get() });
+    if at >= KIND {
+        return CHOICE.set(Choice { kind: (at - KIND) as u8, page: 0, ..CHOICE.get() });
+    }
+    CHOICE.set(Choice { system: (at as usize).min(SYSTEMS.len() - 1), page: 0, kind: ANY, ..CHOICE.get() });
     ask();
 }
 /// The store as it is entered from the apps: on the shelf of those that are no games.
@@ -237,6 +260,26 @@ fn draw_head(pages: i32) {
     if tall { orders.pos(x, y + HEAD_2) } else { orders.pos(x + strip + 12, y + 4) };
 }
 
+/// One line of words: all of them, and what those that are there are for.
+fn draw_kinds(count: i32) {
+    let there = |kind: u8| (0..count).any(|at| unsafe { foil_store_item(at).as_ref() }.is_some_and(|it| it.shelf == kind));
+    let wide = stage().page_w - LEFT - EDGE - parts::KEYS_IN;
+    let line = Obj::root().plate(LEFT, 80 + if is_tall() { HEAD_2 } else { 0 }, wide, 46, theme().card, 0).opacity(0).flag(LV_OBJ_FLAG_SCROLLABLE);
+    let row = line.row(8);
+    let chosen = CHOICE.get().kind;
+    let key = |name: &CStr, kind: u8| parts::pill(row, None, name, if kind == chosen { Look::Chosen } else { Look::Raised }, Do::StoreSystem.action(KIND + kind as i32));
+    key(c"All", ANY);
+    (0u8..).zip(FOR).filter(|(kind, _)| there(*kind)).for_each(|(kind, name)| key(name, kind));
+    unsafe {
+        lv_obj_set_scroll_dir(line.0, LV_DIR_HOR);
+        lv_obj_set_scrollbar_mode(line.0, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_update_layout(line.0);
+        if lv_obj_get_width(row.0) > wide {
+            line.unflag(LV_OBJ_FLAG_GESTURE_BUBBLE);
+        }
+    }
+}
+
 /// The line under a name: how far it is, that it is here, or how large it is.
 fn note(card: &Card, item: &foil_store_item_t) {
     let t = theme();
@@ -275,11 +318,10 @@ fn draw_card(slot: i32, at: i32, item: &foil_store_item_t) -> Card {
 
 /// A game of the hub, in the form the covers and the names of systems are asked with.
 pub fn as_game(item: &foil_store_item_t) -> foil_game_t {
-    // An app is every .foil, and it stands on the shelf that is looked at.
+    // An app is every .foil.
     let name = unsafe { CStr::from_ptr(item.file.as_ptr()) }.to_bytes();
     let tool = name.len() > 5 && name[name.len() - 5..].eq_ignore_ascii_case(b".foil");
-    let shelf = APPS.iter().position(|id| *id == chosen().id).unwrap_or(0) as u8;
-    foil_game_t { name: item.name, file: item.file, system: item.system, size: item.size, card: false, tool, shelf }
+    foil_game_t { name: item.name, file: item.file, system: item.system, size: item.size, card: false, tool, shelf: item.shelf }
 }
 
 /// Where the head ends and a card may begin.
@@ -356,15 +398,23 @@ extern "C" fn ui_tab_store() {
     // Read before the covers are looked for: one that lands meanwhile still counts as new.
     let art = unsafe { foil_art_arrivals() };
     let count = if right && unsafe { foil_store_state() } == FOIL_STORE_READY { unsafe { foil_store_count() } } else { 0 };
-    let pages = (count + PER_PAGE as i32 - 1) / PER_PAGE as i32;
+    // The last of a kind may have gone from the hub.
+    if count > 0 && looked_at(count).next().is_none() {
+        CHOICE.set(Choice { kind: ANY, ..CHOICE.get() });
+    }
+    let all = looked_at(count);
+    let pages = (all.clone().count() as i32 + PER_PAGE as i32 - 1) / PER_PAGE as i32;
     turn_to(CHOICE.get().page.clamp(0, (pages - 1).max(0)));
     draw_head(pages);
     if count == 0 {
         return draw_empty(right);
     }
-    let first = CHOICE.get().page * PER_PAGE as i32;
+    if has_kinds() {
+        draw_kinds(count);
+    }
+    let first = CHOICE.get().page as usize * PER_PAGE;
     let mut cards = [NO_CARD; PER_PAGE];
-    for (slot, (at, card)) in (first..count).zip(&mut cards).enumerate() {
+    for (slot, (at, card)) in all.skip(first).zip(&mut cards).enumerate() {
         if let Some(item) = unsafe { foil_store_item(at).as_ref() } {
             *card = draw_card(slot as i32, at, item);
         }

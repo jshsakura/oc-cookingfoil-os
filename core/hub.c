@@ -189,6 +189,9 @@ bool stop_stale(void *ctx)
 }
 
 /* One request with this device's headers. The HTTP status, or 0 when there was no answer. */
+/* A file is worth more patience than an answer: a weak network is often silent for longer than the usual wait, and going
+ * on anew takes as long again. */
+#define FILE_WAIT_MS 25000
 static int exchange(const call_t *c, const char *method, const char *path, const hub_body_t *body, char *etag, uint32_t from, int *said,
                     bool (*sink)(void *, const uint8_t *, size_t), bool (*stop)(void *), void *ctx)
 {
@@ -221,7 +224,8 @@ static int exchange(const call_t *c, const char *method, const char *path, const
     }
     headers[n] = NULL;
     const port_http_request_t request = {.method = method, .url = url, .headers = headers, .body = body ? body->data : NULL,
-                                         .size = body ? body->size : 0, .wait_ms = body ? body->wait_ms : 0,
+                                         .size = body ? body->size : 0,
+                                         .wait_ms = body ? body->wait_ms : said ? FILE_WAIT_MS : 0,
                                          .sink = sink, .stop = stop, .ctx = ctx};
     port_http_response_t response = {0};
     const bool whole = port_http(&request, &response);

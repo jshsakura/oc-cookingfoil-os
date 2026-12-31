@@ -109,15 +109,10 @@ typedef struct {
 #define HOMEBREW "w4"
 #define SONGS "music" /* no engine's id: the hub gives them with its homebrew */
 /* HOMEBREW is all of what the hub gives with its homebrew, which is what looks for a newer one of each. The store shows it
- * as the cartridges, which are games, and the apps, which are every .foil, by what they are for. */
+ * as the cartridges, which are games, and the apps, which are every .foil. */
 #define PLAYS "brew" /* the WASM-4 cartridges */
-static const char *const APP_SHELVES[FOIL_SHELVES] = {"alearn", "apet", "aseek", "amedia", "alife"};
-static inline int app_shelf(const char *system)
-{
-    for (int i = 0; i < FOIL_SHELVES; i++) if (!strcmp(system, APP_SHELVES[i])) return i;
-    return -1;
-}
-static inline bool of_apps(const char *system) { return !strcmp(system, HOMEBREW) || !strcmp(system, SONGS) || !strcmp(system, PLAYS) || app_shelf(system) >= 0; }
+#define APPS "apps"
+static inline bool of_apps(const char *system) { return !strcmp(system, HOMEBREW) || !strcmp(system, SONGS) || !strcmp(system, PLAYS) || !strcmp(system, APPS); }
 static inline bool is_homebrew(const char *id) { return (!strncmp(id, "m-", 2) && strlen(id) == 14) || (!strncmp(id, "gh-", 3) && strlen(id) == 15); }
 /* The hub's last answer about homebrew, whole: the pages of the apps are read from it. */
 static inline void homebrew_path(char *out, size_t size) { snprintf(out, size, "%s/config/homebrew.json", port_home_dir()); }

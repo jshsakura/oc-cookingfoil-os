@@ -210,11 +210,7 @@ LV_IMAGE_DECLARE(foil_sys_gbc);
 LV_IMAGE_DECLARE(foil_sys_nes);
 LV_IMAGE_DECLARE(foil_sys_w4);
 LV_IMAGE_DECLARE(foil_sys_music);
-LV_IMAGE_DECLARE(foil_sys_learn);
-LV_IMAGE_DECLARE(foil_sys_pet);
-LV_IMAGE_DECLARE(foil_sys_explore);
-LV_IMAGE_DECLARE(foil_sys_media);
-LV_IMAGE_DECLARE(foil_sys_life);
+LV_IMAGE_DECLARE(foil_sys_apps);
 /* On the tablet alone. */
 LV_IMAGE_DECLARE(foil_sys_gba);
 LV_IMAGE_DECLARE(foil_sys_snes);
@@ -804,6 +800,8 @@ void ui_news_open(void);
 bool ui_news_shut(void);
 bool ui_news_any(void);
 bool ui_news_is_open(void);
+/* Whether what is kept tells of this version. */
+bool ui_news_has(const char *version);
 lv_obj_t *ui_news_key(lv_obj_t *on);
 
 void ui_notice(const lv_image_dsc_t *image, const char *title, const char *words, void *action, int sound, bool stays);

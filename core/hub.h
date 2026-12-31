@@ -43,6 +43,7 @@ typedef struct {
     uint16_t year;   /* 0 when the hub does not know */
     uint8_t players, rating; /* rating out of 100; 0 for neither known */
     uint8_t kind;    /* foil_kind_t */
+    uint8_t shelf;   /* foil_shelf_t: what an app is for */
     uint8_t sha[32]; /* of the file, for homebrew and songs */
 } foil_store_item_t;
 
@@ -162,6 +163,7 @@ typedef struct {
     int progress;       /* 0 to 100 while it is fetched and this version is kept; -1 otherwise */
     bool staged;        /* all is on the disk: foil_update_go() */
     const char *error;  /* why it was given up, or NULL */
+    bool broken;        /* the way broke off, and is being taken again from there */
     const char *why;    /* why it could not be asked, when `failed` */
 } foil_update_t;
 

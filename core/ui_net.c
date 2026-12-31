@@ -485,7 +485,7 @@ void ui_hub_screen(void)
 static const struct {
     const char *id, *name;
     const lv_image_dsc_t *image;
-} SYSTEMS[] = {{"gb", "Game Boy", &foil_sys_gb}, {"gbc", "Game Boy Color", &foil_sys_gbc}, {"nes", "NES", &foil_sys_nes}, {"brew", "WASM-4", &foil_sys_w4}, {"alearn", "Education", &foil_sys_learn}, {"apet", "Pets", &foil_sys_pet}, {"aseek", "Explore", &foil_sys_explore}, {"amedia", "Media", &foil_sys_media}, {"alife", "Daily life", &foil_sys_life}, {"music", "Music", &foil_sys_music}};
+} SYSTEMS[] = {{"gb", "Game Boy", &foil_sys_gb}, {"gbc", "Game Boy Color", &foil_sys_gbc}, {"nes", "NES", &foil_sys_nes}, {"brew", "WASM-4", &foil_sys_w4}, {"apps", "Apps", &foil_sys_apps}, {"music", "Music", &foil_sys_music}};
 enum { SYSTEM_COUNT = sizeof SYSTEMS / sizeof *SYSTEMS };
 static int shop; /* which of them is open */
 static int page, art_seen;
@@ -499,7 +499,7 @@ void ui_shop_pick(int system)
 
 void ui_shop_tools(void)
 {
-    for (int i = 0; i < SYSTEM_COUNT; i++) if (!strcmp(SYSTEMS[i].id, "alearn")) ui_shop_pick(i);
+    for (int i = 0; i < SYSTEM_COUNT; i++) if (!strcmp(SYSTEMS[i].id, "apps")) ui_shop_pick(i);
 }
 
 /* -1 is every system at once, which is what a search from the store's first screen asks. */
@@ -624,8 +624,7 @@ static void shelf_game(int slot, int x)
 }
 
 static bool music(int system) { return system >= 0 && !strcmp(SYSTEMS[system].id, "music"); }
-/* The apps, by what they are for: no console's id begins so. */
-static bool tools(int system) { return system >= 0 && SYSTEMS[system].id[0] == 'a'; }
+static bool tools(int system) { return system >= 0 && !strcmp(SYSTEMS[system].id, "apps"); }
 static bool repair(int system) { return system >= 0 && (!strcmp(SYSTEMS[system].id, "brew") || tools(system) || music(system)) && foil_store_repair(); }
 
 static void small_button(lv_obj_t *in, bool on, const char *words, void *action)
