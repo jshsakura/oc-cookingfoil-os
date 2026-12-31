@@ -588,20 +588,19 @@ static void homebrew(void)
     foil_store_open("w4", "");
     check(foil_store_count() == 4 && asked(&same) == before, "none of which asks the hub");
     /* The store shows it as the cartridges, which are games whatever is said of them, and the apps, which are every .foil,
-       each on the shelf of what it is for. What a tool was called before is still read. */
+       and each says what it is for. */
     foil_store_open("brew", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
     check(foil_store_count() == 3 && find("Whole glass") < 0 && find("Snake") >= 0 && find("Bad sum") >= 0, "the cartridges are a list of their own");
-    foil_store_open("alife", "");
+    snprintf(path, sizeof path, "%s/config/shop-alearn-0.bin", port_home_dir());
+    foil_write_file(path, (const uint8_t *) "old", 3);
+    foil_store_open("apps", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
-    check(foil_store_count() == 1 && find("Whole glass") == 0 && foil_store_item(0)->kind == FOIL_KIND_HOMEBREW, "an app is on the shelf of what it is for");
-    foil_store_open("apet", "");
-    WAIT(foil_store_state() == FOIL_STORE_READY || foil_store_state() == FOIL_STORE_FAILED);
-    check(foil_store_count() == 0, "and on no other");
-    const int empty = asked(&same);
-    foil_store_open("apet", "");
-    WAIT(foil_store_state() == FOIL_STORE_READY);
-    check(asked(&same) > empty, "a shelf that had nothing is asked for again");
+    check(foil_store_count() == 1 && find("Whole glass") == 0 && foil_store_item(0)->kind == FOIL_KIND_HOMEBREW && foil_store_item(0)->shelf == FOIL_SHELF_LIFE, "the apps are one list, and each says what it is for");
+    check(access(path, F_OK) != 0, "the lists each kind had before are cleared away");
+    foil_store_open("brew", "");
+    foil_store_open("apps", "");
+    check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 1 && foil_store_item(0)->shelf == FOIL_SHELF_LIFE, "which the kept list still says");
     foil_store_open("w4", "");
     check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 4, "while all of it stays one list for what looks for a newer one");
     char shelves[300];

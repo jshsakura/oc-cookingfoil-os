@@ -43,6 +43,7 @@ typedef struct {
     uint16_t year;   /* 0 when the hub does not know */
     uint8_t players, rating; /* rating out of 100; 0 for neither known */
     uint8_t kind;    /* foil_kind_t */
+    uint8_t shelf;   /* foil_shelf_t: what an app is for */
     uint8_t sha[32]; /* of the file, for homebrew and songs */
 } foil_store_item_t;
 
