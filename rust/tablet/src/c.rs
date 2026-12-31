@@ -1492,6 +1492,7 @@ unsafe extern "C" {
     pub static foil_sys_explore: lv_image_dsc_t;
     pub static foil_sys_media: lv_image_dsc_t;
     pub static foil_sys_life: lv_image_dsc_t;
+    pub static foil_sys_apps: lv_image_dsc_t;
     pub static foil_sys_learn: lv_image_dsc_t;
     pub static foil_sys_gba: lv_image_dsc_t;
     pub static foil_sys_snes: lv_image_dsc_t;

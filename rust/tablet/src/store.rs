@@ -38,10 +38,10 @@ const HEAD_2: i32 = 64;
 const EVERYTHING: &CStr = c"*";
 /// Its songs are no games: no engine runs them, and they are looked through by themselves.
 const MUSIC: &CStr = c"music";
-/// The apps, which are every .foil, by what they are for. Not kinds of file, so the games on the device have no part for them.
-const APPS: [&CStr; 5] = [c"alearn", c"apet", c"aseek", c"amedia", c"alife"];
+/// The apps, which are every .foil, on one shelf. Not a kind of file, so the games on the device have no part for them.
+const APPS: &CStr = c"apps";
 fn is_apps(id: &CStr) -> bool {
-    APPS.contains(&id)
+    id == APPS
 }
 /// The first that has games: the store opens there.
 pub const GAMES: usize = 1;
@@ -58,7 +58,7 @@ const fn system(id: &'static CStr, name: &'static CStr, image: Fixed, file: &'st
     System { id, name, image, file }
 }
 /// What the hub can hold that this device can run.
-pub static SYSTEMS: [System; 16] = [
+pub static SYSTEMS: [System; 12] = [
     system(MUSIC, c"Music", fixed!(foil_sys_music), c""),
     system(c"gb", c"Game Boy", fixed!(foil_sys_gb), c"a.gb"),
     system(c"gbc", c"Game Boy Color", fixed!(foil_sys_gbc), c"a.gbc"),
@@ -70,11 +70,7 @@ pub static SYSTEMS: [System; 16] = [
     system(c"pce", c"PC Engine", fixed!(foil_sys_pce), c"a.pce"),
     system(c"lynx", c"Atari Lynx", fixed!(foil_sys_lynx), c"a.lnx"),
     system(c"brew", c"WASM-4", fixed!(foil_sys_w4), c"a.wasm"),
-    system(APPS[0], c"Education", fixed!(foil_sys_learn), c""),
-    system(APPS[1], c"Pets", fixed!(foil_sys_pet), c""),
-    system(APPS[2], c"Explore", fixed!(foil_sys_explore), c""),
-    system(APPS[3], c"Media", fixed!(foil_sys_media), c""),
-    system(APPS[4], c"Daily life", fixed!(foil_sys_life), c""),
+    system(APPS, c"Apps", fixed!(foil_sys_apps), c""),
 ];
 struct Order {
     by: foil_order_t,
@@ -275,10 +271,10 @@ fn draw_card(slot: i32, at: i32, item: &foil_store_item_t) -> Card {
 
 /// A game of the hub, in the form the covers and the names of systems are asked with.
 pub fn as_game(item: &foil_store_item_t) -> foil_game_t {
-    // An app is every .foil, and it stands on the shelf that is looked at.
+    // An app is every .foil; what it is for is not asked in the store.
     let name = unsafe { CStr::from_ptr(item.file.as_ptr()) }.to_bytes();
     let tool = name.len() > 5 && name[name.len() - 5..].eq_ignore_ascii_case(b".foil");
-    let shelf = APPS.iter().position(|id| *id == chosen().id).unwrap_or(0) as u8;
+    let shelf = 5; // FOIL_SHELVES: on none of them
     foil_game_t { name: item.name, file: item.file, system: item.system, size: item.size, card: false, tool, shelf }
 }
 

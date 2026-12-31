@@ -572,6 +572,9 @@ static void homebrew(void)
     foil_store_open("brew", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
     check(foil_store_count() == 3 && find("Whole glass") < 0 && find("Snake") >= 0 && find("Bad sum") >= 0, "the cartridges are a list of their own");
+    foil_store_open("apps", "");
+    WAIT(foil_store_state() == FOIL_STORE_READY);
+    check(foil_store_count() == 1 && find("Whole glass") == 0 && find("Snake") < 0, "the apps are one shelf, every .foil and no cartridge");
     foil_store_open("alife", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
     check(foil_store_count() == 1 && find("Whole glass") == 0 && foil_store_item(0)->kind == FOIL_KIND_HOMEBREW, "an app is on the shelf of what it is for");

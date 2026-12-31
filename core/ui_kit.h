@@ -210,6 +210,7 @@ LV_IMAGE_DECLARE(foil_sys_gbc);
 LV_IMAGE_DECLARE(foil_sys_nes);
 LV_IMAGE_DECLARE(foil_sys_w4);
 LV_IMAGE_DECLARE(foil_sys_music);
+LV_IMAGE_DECLARE(foil_sys_apps);
 LV_IMAGE_DECLARE(foil_sys_learn);
 LV_IMAGE_DECLARE(foil_sys_pet);
 LV_IMAGE_DECLARE(foil_sys_explore);

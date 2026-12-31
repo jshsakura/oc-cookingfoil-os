@@ -1160,7 +1160,7 @@ const char *ui_system_words(const foil_game_t *game)
     const foil_engine_t *engine = foil_engine_for(game->file);
     const char *dot = strrchr(game->file, '.');
     if (!strcmp(game->system, "music")) return "Music";
-    if (game->tool) return foil_shelf_name(game->shelf);
+    if (game->tool) return "App";
     if (dot && !strcasecmp(dot, ".bin")) return "Firmware";
     if (strcmp(game->system, "gb") != 0) return engine ? engine->label : "Homebrew";
     return dot && (dot[3] == 'c' || dot[3] == 'C') ? "Game Boy Color" : "Game Boy";
