@@ -1,5 +1,12 @@
 [
-{"version": "0.2.64", "date": "2026-12-31", "on": "both", "title": "바뀐 점 창을 닫아도 화면이 그대로",
+{"version": "0.2.65", "date": "2026-12-31", "on": "both", "title": "끊겨도 이어받는 업데이트, 한 칸이 된 스토어의 앱",
+  "ko": ["스토어의 앱을 한 칸에 모았습니다. 교육, 키우기 같은 종류는 그 안의 단추로 고릅니다.",
+         "업데이트를 받다가 끊겨도 받은 데서부터 이어받습니다. 신호가 약해도 더 오래 기다립니다.",
+         {"on": "round", "text": "업데이트를 받는 동안 화면 테두리에 진행 띠가 나오고, 안내문을 가운데로 맞췄습니다."}],
+  "en": ["The apps of the store share one shelf. Small keys on it pick a kind, such as education or pets.",
+         "An update that breaks off goes on from what came, and a weak network is given more time.",
+         {"on": "round", "text": "A ring round the glass shows how far an update is, and its messages stand in the middle."}]},
+ {"version": "0.2.64", "date": "2026-12-31", "on": "both", "title": "바뀐 점 창을 닫아도 화면이 그대로",
   "ko": ["바뀐 점 창을 X로 닫으면 화면이 까맣게 되던 문제를 고쳤습니다."],
   "en": ["Closing the What's new window with its cross no longer leaves a black screen."]},
  {"version": "0.2.63", "date": "2026-12-31", "on": "both", "title": "앱과 게임을 나누고, 더 넓어진 홈", "ko": ["받은 앱은 앱 화면에, 게임은 게임 화면에 나옵니다.", "스토어의 앱을 교육, 키우기, 탐험, 미디어, 생활로 나눴습니다.", "앱도 '저장하고 종료'와 '저장 없이 종료' 중에서 고릅니다.", "한국어일 때는 한영 자판, 다른 언어일 때는 영어 자판이 나옵니다.", {"on": "tablet", "text": "홈의 큰 카드를 줄이고 위젯을 다섯 칸까지 놓습니다."}, {"on": "tablet", "text": "알림창과 화면 색이 테마를 따르고, 시계 화면의 숫자가 작아졌습니다."}], "en": ["Apps stand with the apps, and games with the games.", "The apps of the store are sorted into education, pets, explore, media and daily life.", "An app, too, can be left with its save or without.", "The keyboard has Korean keys when the device speaks Korean, and only English ones otherwise.", {"on": "tablet", "text": "A smaller large card on the home page, and widgets in five columns."}, {"on": "tablet", "text": "Notices and pages follow the theme, and the digits of the clock are smaller."}]},
