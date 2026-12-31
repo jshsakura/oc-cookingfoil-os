@@ -7,6 +7,7 @@
 
 #include "app.h"
 #include "changes.h"
+#include "chime.h"
 #include "engine.h"
 #include "hangul.h"
 #include "hub.h"
@@ -20,7 +21,7 @@ static void gone(lv_event_t *e)
 }
 static void shut(lv_event_t *e)
 {
-    (void) e;
+    if (lv_event_get_user_data(e)) foil_chime(CHIME_BACK);
     ui_news_shut();
 }
 
@@ -63,7 +64,7 @@ void ui_news_open(void)
     lv_obj_set_style_bg_opa(veil, LV_OPA_60, 0);
     lv_obj_add_flag(veil, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(veil, LV_OBJ_FLAG_GESTURE_BUBBLE);
-    lv_obj_add_event_cb(veil, shut, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(veil, shut, LV_EVENT_CLICKED, veil); /* with anything at all it is heard */
     lv_obj_add_event_cb(veil, gone, LV_EVENT_DELETE, NULL);
 
     lv_obj_t *card = ui_box(veil, 0, 0, w, h, ui.T->card, wide ? R_CARD : 56);
@@ -73,7 +74,7 @@ void ui_news_open(void)
     lv_obj_align(head, LV_ALIGN_TOP_LEFT, P(pad + 4), P(20));
     lv_obj_t *cross = ui_box(card, 0, 0, 40, 40, ui.T->paper, R_PILL);
     ui_press(cross, ui.T->line, NULL);
-    lv_obj_add_event_cb(cross, shut, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(cross, shut, LV_EVENT_CLICKED, cross);
     lv_obj_set_ext_click_area(cross, P(10));
     lv_obj_align(cross, LV_ALIGN_TOP_RIGHT, P(-pad + 4), P(15));
     lv_obj_t *x = ui_icon(cross, &foil_icon_plus, ui.T->ink);
