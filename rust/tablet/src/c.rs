@@ -499,6 +499,7 @@ pub struct foil_store_item_t {
     pub players: u8,
     pub rating: u8,
     pub kind: u8,
+    pub shelf: u8,
     pub sha: [u8; 32usize],
 }
 pub const FOIL_SPOTS: _bindgen_ty_7 = 5;
@@ -1488,11 +1489,7 @@ unsafe extern "C" {
     pub static foil_sys_nes: lv_image_dsc_t;
     pub static foil_sys_w4: lv_image_dsc_t;
     pub static foil_sys_music: lv_image_dsc_t;
-    pub static foil_sys_pet: lv_image_dsc_t;
-    pub static foil_sys_explore: lv_image_dsc_t;
-    pub static foil_sys_media: lv_image_dsc_t;
-    pub static foil_sys_life: lv_image_dsc_t;
-    pub static foil_sys_learn: lv_image_dsc_t;
+    pub static foil_sys_apps: lv_image_dsc_t;
     pub static foil_sys_gba: lv_image_dsc_t;
     pub static foil_sys_snes: lv_image_dsc_t;
     pub static foil_sys_sms: lv_image_dsc_t;

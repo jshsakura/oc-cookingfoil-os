@@ -144,8 +144,7 @@ static bool sounds(const char *ending)
  * and none of them: it is got in the settings. */
 static void add_apps(const char *json, const char *system, struct foil_entry *entries, int *count)
 {
-    const bool songs = !strcmp(system, SONGS), plays = !strcmp(system, PLAYS);
-    const int shelf = app_shelf(system);
+    const bool songs = !strcmp(system, SONGS), plays = !strcmp(system, PLAYS), apps = !strcmp(system, APPS);
     for (const char *g = foil_json_first(foil_json_member(json, "homebrew")); g && *count < STORE_MAX; g = foil_json_next(g)) {
         struct foil_entry e = {0};
         char text[140], hash[70];
@@ -157,9 +156,10 @@ static void add_apps(const char *json, const char *system, struct foil_entry *en
         const bool foil = !strcmp(text, "foil"), song = !strcmp(text, "music");
         const char *ending = foil ? ".foil" : ".wasm";
         if (song != songs || (!foil && !song && strcmp(text, "wasm"))) continue;
-        /* A cartridge is a game; a .foil is an app, on the shelf of what it is for. */
+        /* A cartridge is a game; a .foil is an app, and says what it is for. */
         foil_json_string(foil_json_member(g, "category"), text, sizeof text);
-        if (!song && (foil ? plays || (shelf >= 0 && shelf != foil_shelf_of(text)) : shelf >= 0)) continue;
+        if (!song && (foil ? plays : apps)) continue;
+        e.item.shelf = (uint8_t) (foil ? foil_shelf_of(text) : FOIL_SHELVES);
         e.item.kind = song ? FOIL_KIND_SONG : FOIL_KIND_HOMEBREW;
         const long long size = foil_json_number(foil_json_member(g, "size"));
         if (size <= 0 || size > (foil ? INT32_MAX : song ? SONG_MAX : APP_MAX)) continue; /* a file here is read with a long; whether it fits is asked when it is fetched */
@@ -209,7 +209,7 @@ void url_words(const char *in, char *out, size_t size)
 
 /* ------------------------------------------------------------------ kept lists */
 
-#define KEPT_MAGIC 0x334c5346u /* "FSL3" */
+#define KEPT_MAGIC 0x344c5346u /* "FSL4" */
 #define KEPT_FOR_S (30 * 60)
 #define CLOCK_SET 1735689600 /* 2025: before that the clock was never set and no age is known */
 
@@ -225,7 +225,7 @@ typedef struct {
     uint32_t size;
     uint16_t year;
     uint8_t players, rating;
-    uint8_t kind, sha[32];
+    uint8_t kind, shelf, sha[32];
 } kept_game_t;
 
 /* Is it a list of everything, page after page, or only the head of one? The tablet has the pages to look through. */
@@ -256,7 +256,7 @@ static void keep_list(const char *system, foil_order_t order, const struct foil_
     p += sizeof head;
     for (int i = 0; i < count; i++) {
         const foil_store_item_t *g = &entries[i].item;
-        kept_game_t numbers = {.size = g->size, .year = g->year, .players = g->players, .rating = g->rating, .kind = g->kind};
+        kept_game_t numbers = {.size = g->size, .year = g->year, .players = g->players, .rating = g->rating, .kind = g->kind, .shelf = g->shelf};
         memcpy(numbers.sha, g->sha, sizeof numbers.sha);
         memcpy(p, &numbers, sizeof numbers);
         p += sizeof numbers;
@@ -336,7 +336,7 @@ static struct foil_entry *kept_list(const char *system, foil_order_t order, kept
         if (!good) break;
         memcpy(&numbers, p, sizeof numbers);
         p += sizeof numbers;
-        g->size = numbers.size, g->year = numbers.year, g->players = numbers.players, g->rating = numbers.rating, g->kind = numbers.kind;
+        g->size = numbers.size, g->year = numbers.year, g->players = numbers.players, g->rating = numbers.rating, g->kind = numbers.kind, g->shelf = numbers.shelf;
         memcpy(g->sha, numbers.sha, sizeof g->sha);
         good = word(&p, end, g->id, sizeof g->id) && word(&p, end, g->name, sizeof g->name) &&
                word(&p, end, g->system, sizeof g->system) && word(&p, end, g->file, sizeof g->file) && safe_id(g->id) && safe_name(g->file);
@@ -364,7 +364,7 @@ static void drop_newer(void)
 
 void forget_lists(void)
 {
-    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, PLAYS, "alearn", "apet", "aseek", "amedia", "alife", SONGS, "*"};
+    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, PLAYS, APPS, SONGS, "*"};
     char path[200];
     drop_newer();
     net.look_wanted = false;
@@ -384,7 +384,7 @@ static bool same_games(const struct foil_entry *a, int a_count, const struct foi
     for (int i = 0; i < a_count; i++) {
         const foil_store_item_t *x = &a[i].item, *y = &b[i].item;
         if (strcmp(x->id, y->id) || strcmp(x->name, y->name) || strcmp(x->file, y->file) || x->size != y->size || x->year != y->year ||
-            x->players != y->players || x->rating != y->rating || x->kind != y->kind || memcmp(x->sha, y->sha, sizeof x->sha)) return false;
+            x->players != y->players || x->rating != y->rating || x->kind != y->kind || x->shelf != y->shelf || memcmp(x->sha, y->sha, sizeof x->sha)) return false;
     }
     return true;
 }
@@ -401,23 +401,25 @@ static int only(struct foil_entry *entries, int count, const char *words)
     return left;
 }
 
-/* What each app is for, a file name and its shelf a line: those that are here are put on their shelves by it. */
+/* What each app is for, a file name and its shelf a line: those that are here are told by it what they are. */
 static void keep_shelves(const char *json)
 {
     struct foil_entry *apps = calloc(STORE_MAX, sizeof *apps);
     char path[200], *text = apps ? malloc(STORE_MAX * (sizeof apps->item.file + 3) + 1) : NULL;
     size_t n = 0;
-    for (int shelf = 0; text && shelf < FOIL_SHELVES; shelf++) {
-        int count = 0;
-        add_apps(json, APP_SHELVES[shelf], apps, &count);
-        for (int i = 0; i < count; i++) n += (size_t) sprintf(text + n, "%s\t%d\n", apps[i].item.file, shelf);
-    }
+    int count = 0;
+    if (text) add_apps(json, APPS, apps, &count);
+    for (int i = 0; i < count; i++) if (apps[i].item.shelf < FOIL_SHELVES) n += (size_t) sprintf(text + n, "%s\t%d\n", apps[i].item.file, apps[i].item.shelf);
     if (text) {
         snprintf(path, sizeof path, "%s/config/apps.txt", port_home_dir());
         foil_write_file(path, text, n);
     }
     free(text);
     free(apps);
+    /* Until 0.2.65 each of those had a list of its own. */
+    static const char *const GONE[] = {"aplay", "alearn", "atool", "apet", "aseek", "amedia", "alife"};
+    for (size_t i = 0; i < sizeof GONE / sizeof *GONE; i++)
+        for (int order = FOIL_BY_NAME; order <= FOIL_BY_AGE; order++) kept_path(path, sizeof path, GONE[i], (foil_order_t) order), remove(path);
 }
 
 /* Asks for every app there is, or every song. One answer is all three of the lists, so all three are kept from it. */
