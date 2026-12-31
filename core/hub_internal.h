@@ -111,6 +111,7 @@ typedef struct {
 /* HOMEBREW is all of what the hub gives with its homebrew, which is what looks for a newer one of each. The store shows it
  * as the cartridges, which are games, and the apps, which are every .foil, by what they are for. */
 #define PLAYS "brew" /* the WASM-4 cartridges */
+#define GAMES "games" /* every game this device can run, the cartridges with them: the one shelf of games */
 #define APPS "apps"  /* every .foil, whatever it is for: the one shelf the store shows */
 static const char *const APP_SHELVES[FOIL_SHELVES] = {"alearn", "apet", "aseek", "amedia", "alife"};
 static inline int app_shelf(const char *system)

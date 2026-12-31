@@ -364,7 +364,7 @@ static void drop_newer(void)
 
 void forget_lists(void)
 {
-    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, PLAYS, APPS, "alearn", "apet", "aseek", "amedia", "alife", SONGS, "*"};
+    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, PLAYS, GAMES, APPS, "alearn", "apet", "aseek", "amedia", "alife", SONGS, "*"};
     char path[200];
     drop_newer();
     net.look_wanted = false;
@@ -447,7 +447,8 @@ static int ask_apps(const call_t *c, const char *system, char etag[ETAG_MAX], st
 }
 
 /* Homebrew among the games of a search through everything: from the kept list, or asked for when there is none. */
-static void find_apps(const call_t *c, const char *words, struct foil_entry *entries, int *count)
+/* With `carts`, only the cartridges of them: an app is no game. */
+static void find_apps(const call_t *c, const char *words, struct foil_entry *entries, int *count, bool carts)
 {
     kept_head_t head;
     struct foil_entry *apps = kept_list(HOMEBREW, FOIL_BY_NAME, &head);
@@ -458,7 +459,11 @@ static void find_apps(const call_t *c, const char *words, struct foil_entry *ent
         ask_apps(c, HOMEBREW, etag, apps, &n, &understood, foil_settings.lang);
     }
     n = apps ? only(apps, n, words) : 0;
-    for (int i = 0; i < n && *count < STORE_MAX; i++) entries[(*count)++] = apps[i];
+    for (int i = 0; i < n && *count < STORE_MAX; i++) {
+        const char *dot = strrchr(apps[i].item.file, '.');
+        if (carts && (!dot || strcasecmp(dot, ".wasm"))) continue;
+        entries[(*count)++] = apps[i];
+    }
     free(apps);
 }
 
@@ -505,7 +510,10 @@ static void load_list(bool behind)
     for (int page = 1; !apps && status == 200 && count < STORE_MAX; page++) {
         char path[360];
         /* A shelf is the head of one answer, in the hub's own order. */
-        if (is_shelf(order)) snprintf(path, sizeof path, "/api/retro/games?system=%s&sort=%s&pageSize=%d", system, order == FOIL_BY_RATING ? "rating" : "added", SHELF * 2);
+        const bool every = !strcmp(system, GAMES);
+        if (is_shelf(order) && every) snprintf(path, sizeof path, "/api/retro/games?sort=%s&pageSize=%d", order == FOIL_BY_RATING ? "rating" : "added", SHELF * 2);
+        else if (every) snprintf(path, sizeof path, "/api/retro/games?q=%s&sort=%s&page=%d&pageSize=%d", query, order == FOIL_BY_AGE ? "added" : "name", page, PAGE_SIZE);
+        else if (is_shelf(order)) snprintf(path, sizeof path, "/api/retro/games?system=%s&sort=%s&pageSize=%d", system, order == FOIL_BY_RATING ? "rating" : "added", SHELF * 2);
         /* "*" is every system; only games this device has an engine for are kept either way. */
         else if (!strcmp(system, "*")) snprintf(path, sizeof path, "/api/retro/games?q=%s&sort=name&page=%d&pageSize=%d", query, page, PAGE_SIZE);
         else snprintf(path, sizeof path, "/api/retro/games?system=%s&q=%s&sort=%s&page=%d&pageSize=%d", system, query, order == FOIL_BY_AGE ? "added" : "name", page, PAGE_SIZE);
@@ -524,7 +532,17 @@ static void load_list(bool behind)
         if (page * PAGE_SIZE >= total) break;
     }
     free(a.text);
-    if (words[0] && !strcmp(system, "*") && status == 200 && understood && known) find_apps(&c, words, entries, &count);
+    if (words[0] && !strcmp(system, "*") && status == 200 && understood && known) find_apps(&c, words, entries, &count, false);
+    if (!strcmp(system, GAMES) && status == 200 && understood && known) {
+        /* The cartridges are games too, and stand among the others by the same order. */
+        const int before = count;
+        find_apps(&c, words, entries, &count, true);
+        total += count - before;
+        if (is_shelf(order)) {
+            qsort(entries, (size_t) count, sizeof *entries, order == FOIL_BY_AGE ? by_day : by_likes);
+            if (count > SHELF) count = SHELF;
+        }
+    }
     if (entries && order == FOIL_BY_NAME) qsort(entries, (size_t) count, sizeof *entries, by_name);
 
     lock();

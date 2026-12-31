@@ -40,6 +40,10 @@ const EVERYTHING: &CStr = c"*";
 const MUSIC: &CStr = c"music";
 /// The apps, which are every .foil, on one shelf. Not a kind of file, so the games on the device have no part for them.
 const APPS: &CStr = c"apps";
+/// Every game the device can run, on one shelf. The consoles before it in the list are the parts of the games on the device.
+const ALL_GAMES: &CStr = c"games";
+/// What the store shows, in its order: the games, the apps, the songs.
+const SHELVES: [usize; 3] = [12, 11, 0];
 fn is_apps(id: &CStr) -> bool {
     id == APPS
 }
@@ -58,7 +62,7 @@ const fn system(id: &'static CStr, name: &'static CStr, image: Fixed, file: &'st
     System { id, name, image, file }
 }
 /// What the hub can hold that this device can run.
-pub static SYSTEMS: [System; 12] = [
+pub static SYSTEMS: [System; 13] = [
     system(MUSIC, c"Music", fixed!(foil_sys_music), c""),
     system(c"gb", c"Game Boy", fixed!(foil_sys_gb), c"a.gb"),
     system(c"gbc", c"Game Boy Color", fixed!(foil_sys_gbc), c"a.gbc"),
@@ -71,6 +75,7 @@ pub static SYSTEMS: [System; 12] = [
     system(c"lynx", c"Atari Lynx", fixed!(foil_sys_lynx), c"a.lnx"),
     system(c"brew", c"WASM-4", fixed!(foil_sys_w4), c"a.wasm"),
     system(APPS, c"Apps", fixed!(foil_sys_apps), c""),
+    system(ALL_GAMES, c"Games", fixed!(foil_sys_nes), c""),
 ];
 struct Order {
     by: foil_order_t,
@@ -91,7 +96,7 @@ struct Choice {
     order: foil_order_t,
     page: i32,
 }
-static CHOICE: Kept<Choice> = Kept::new(Choice { system: GAMES, order: FOIL_BY_NAME, page: 0 });
+static CHOICE: Kept<Choice> = Kept::new(Choice { system: SHELVES[0], order: FOIL_BY_NAME, page: 0 });
 
 /// One game on the glass, and what about it can still change.
 #[derive(Clone, Copy)]
@@ -123,7 +128,7 @@ fn query() -> &'static CStr {
     told(unsafe { foil_store_query() })
 }
 fn chosen() -> &'static System {
-    SYSTEMS.get(CHOICE.get().system).unwrap_or(&SYSTEMS[GAMES])
+    SYSTEMS.get(CHOICE.get().system).unwrap_or(&SYSTEMS[SHELVES[0]])
 }
 
 fn is_music() -> bool {
@@ -222,7 +227,7 @@ fn draw_head(pages: i32) {
         lv_obj_get_width(o.0) + 12
     };
     let room = stage().page_w - x - EDGE - parts::KEYS_IN - wide(right) - if tall { 0 } else { wide(orders) };
-    let systems = SYSTEMS.iter().enumerate().filter(|(_, s)| s.id == MUSIC || unsafe { ui_plays((if is_apps(s.id) { c"a.foil" } else { s.file }).as_ptr()) });
+    let systems = SHELVES.iter().map(|&i| (i, &SYSTEMS[i]));
     let strip = parts::strip(x, y, room, systems.map(|(i, s)| Segment {
         image: s.image,
         name: s.name,

@@ -485,7 +485,7 @@ void ui_hub_screen(void)
 static const struct {
     const char *id, *name;
     const lv_image_dsc_t *image;
-} SYSTEMS[] = {{"gb", "Game Boy", &foil_sys_gb}, {"gbc", "Game Boy Color", &foil_sys_gbc}, {"nes", "NES", &foil_sys_nes}, {"brew", "WASM-4", &foil_sys_w4}, {"apps", "Apps", &foil_sys_apps}, {"music", "Music", &foil_sys_music}};
+} SYSTEMS[] = {{"games", "Games", &foil_sys_nes}, {"apps", "Apps", &foil_sys_apps}, {"music", "Music", &foil_sys_music}};
 enum { SYSTEM_COUNT = sizeof SYSTEMS / sizeof *SYSTEMS };
 static int shop; /* which of them is open */
 static int page, art_seen;
@@ -574,7 +574,7 @@ static int own_games(int nth)
     for (int i = 0; i < foil_game_count; i++) {
         const char *system = foil_games[i].system, *id = SYSTEMS[store_at].id;
         const bool color = strstr(foil_games[i].file, ".gbc") != NULL;
-        if (strcmp(system, !strcmp(id, "gbc") ? "gb" : id) || (!strcmp(system, "gb") && color != !strcmp(id, "gbc"))) continue;
+        if (!strcmp(id, "games") ? foil_games[i].tool || !strcmp(system, "music") : strcmp(system, !strcmp(id, "gbc") ? "gb" : id) || (!strcmp(system, "gb") && color != !strcmp(id, "gbc"))) continue;
         if (found++ == nth) return i;
     }
     return nth < 0 ? found : -1;
@@ -640,8 +640,8 @@ static void small_button(lv_obj_t *in, bool on, const char *words, void *action)
 void ui_store_screen(void)
 {
     /* Five of the shelves fit on the arc: the picked one in the middle, two of its neighbours on each side. */
-    enum { PLACES = 5 };
-    static const int16_t PLACE[PLACES][2] = {{74, 141}, {141, 74}, {233, 49}, {325, 74}, {392, 141}};
+    enum { ARC = 5, PLACES = SYSTEM_COUNT < ARC ? SYSTEM_COUNT : ARC, FIRST = (ARC - PLACES) / 2 };
+    static const int16_t PLACE[ARC][2] = {{74, 141}, {141, 74}, {233, 49}, {325, 74}, {392, 141}};
     rim = NULL;
     if (!shelf_ready()) foil_store_shelf(SYSTEMS[store_at].id, shelf_order);
     if (!shelf_ready() || !can_browse()) {
@@ -655,7 +655,7 @@ void ui_store_screen(void)
         const int i = (store_at + at - PLACES / 2 + SYSTEM_COUNT) % SYSTEM_COUNT;
         const bool on = i == store_at;
         enum { side = 72 }; /* the picked one differs by its colour alone */
-        lv_obj_t *disc = ui_box(ui.root, PLACE[at][0] - side / 2, PLACE[at][1] - side / 2, side, side, on ? BUTTER : ui.T->card, R_PILL);
+        lv_obj_t *disc = ui_box(ui.root, PLACE[FIRST + at][0] - side / 2, PLACE[FIRST + at][1] - side / 2, side, side, on ? BUTTER : ui.T->card, R_PILL);
         ui_press(disc, BUTTER_DOWN, ACT(A_SHOP, i));
         lv_obj_center(ui_picture(disc, SYSTEMS[i].image));
     }

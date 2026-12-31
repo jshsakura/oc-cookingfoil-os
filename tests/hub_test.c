@@ -572,6 +572,9 @@ static void homebrew(void)
     foil_store_open("brew", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
     check(foil_store_count() == 3 && find("Whole glass") < 0 && find("Snake") >= 0 && find("Bad sum") >= 0, "the cartridges are a list of their own");
+    foil_store_open("games", "");
+    WAIT(foil_store_state() == FOIL_STORE_READY);
+    check(find("Snake") >= 0 && find("Whole glass") < 0 && foil_store_count() > 3, "the games are one shelf: those of every console and the cartridges, and no app");
     foil_store_open("apps", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
     check(foil_store_count() == 1 && find("Whole glass") == 0 && find("Snake") < 0, "the apps are one shelf, every .foil and no cartridge");
