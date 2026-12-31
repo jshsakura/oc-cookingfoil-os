@@ -1399,7 +1399,9 @@ void ui_on_action(lv_event_t *e)
     lv_obj_get_coords(lv_event_get_target_obj(e), &pressed.box);
     pressed.at = lv_tick_get();
     pressed.any = true;
-    ui_do(lv_event_get_user_data(e));
+    /* A key without an action does what its owner listens for. Taken for a number, NULL would lead to S_NONE, a black glass. */
+    void *action = lv_event_get_user_data(e);
+    if (action) ui_do(action);
 }
 
 void ui_do(void *action)

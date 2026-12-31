@@ -231,13 +231,14 @@ static int charge; /* a port_charge_t, set by `charge N` */
 int port_battery(bool *charging) { *charging = charge != PORT_CHARGE_NONE; return 82; }
 port_charge_t port_charge(void) { return (port_charge_t) charge; }
 uint32_t port_charge_code(void) { return 0x28150802; }
-bool port_external_power(void) { return true; }
+static bool cable = true; /* set by `cable 0|1` */
+bool port_external_power(void) { return cable; }
 void port_clock_set(int64_t seconds) { (void) seconds; }
 static int64_t clock_came;
 void port_clock_ask(void) { clock_came = port_us(); } /* the computer keeps its own */
 int64_t port_clock_came(void) { return clock_came; }
 void port_brightness(int percent) { (void) percent; }
-void port_sleep(void) {}
+void port_sleep(void) { puts("asleep"); }
 void port_wake_at(int64_t us) { (void) us; }
 void port_power_off(void) {}
 bool port_fell(char *out, size_t size) { const char *how = getenv("FOIL_FAKE_FALL"); return how && snprintf(out, size, "%s", how); }
@@ -478,6 +479,9 @@ static int follow_commands(void)
         else if (sscanf(line, "down %d %d", &x, &y) == 2) touch(x, y, true);
         else if (sscanf(line, "freeze %d %d %d %d", &x, &y, &battery, &charging) == 4) foil_ui_freeze(x, y, battery, charging != 0);
         else if (sscanf(line, "charge %d", &x) == 1) charge = x;
+        else if (sscanf(line, "cable %d", &x) == 1) cable = x != 0;
+        else if (!strcmp(line, "news")) ui_news_open();
+        else if (!strcmp(line, "page")) printf("page %s%s\n", foil_ui_screen(), ui_news_is_open() ? " with news" : "");
         else if (sscanf(line, "go %d", &x) == 1) ui_go((screen_t) x);
         else if (sscanf(line, "app %d", &x) == 1) ui_apps_pick(x), ui_go(S_APP);
         else if (sscanf(line, "wait %d", &x) == 1) run(x);
