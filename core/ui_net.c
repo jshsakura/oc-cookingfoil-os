@@ -592,6 +592,7 @@ void ui_store_shelf(int by)
     ui_again();
 }
 
+enum { SHELF_TOP = 200 };
 static void shelf_game(int slot, int x)
 {
     foil_game_t g = {0};
@@ -603,11 +604,11 @@ static void shelf_game(int slot, int x)
     } else {
         g = foil_games[own];
     }
-    lv_obj_t *poster = ui_tile(ui.root, &g, x, 252, SHELF_SIDE, 46);
+    lv_obj_t *poster = ui_tile(ui.root, &g, x, SHELF_TOP, SHELF_SIDE, 46);
     ui_press(poster, ui.T->line, item ? ACT(A_ITEM, slot) : ACT(A_DETAIL, own));
     if (!ui_tile_art(poster, g.file) && item) {
         foil_art_want(item->file, item->id);
-        if (foil_art_waiting(item->file)) ui_spinner(x + SHELF_SIDE / 2 - 20, 252 + SHELF_SIDE / 2 - 20, 40);
+        if (foil_art_waiting(item->file)) ui_spinner(x + SHELF_SIDE / 2 - 20, SHELF_TOP + SHELF_SIDE / 2 - 20, 40);
     }
     if (!item || item->have) {
         const bool newer = item && item->newer;
@@ -617,7 +618,7 @@ static void shelf_game(int slot, int x)
     }
     lv_obj_t *name;
     UI_AS_IS(name = ui_text(ui.root, g.name, &foil_text_20, ui.T->ink));
-    lv_obj_set_pos(name, ui.x + P(x), ui.y + P(252 + SHELF_SIDE + 6));
+    lv_obj_set_pos(name, ui.x + P(x), ui.y + P(SHELF_TOP + SHELF_SIDE + 6));
     lv_obj_set_size(name, P(SHELF_SIDE), lv_font_get_line_height(&foil_text_20));
     lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
@@ -636,11 +637,21 @@ static void small_button(lv_obj_t *in, bool on, const char *words, void *action)
     lv_obj_center(ui_text(b, words, &foil_text_20, on ? INK : ui.T->ink));
 }
 
+/* Which come first: two words and no more, the one that holds is underlined. */
+static void order_word(lv_obj_t *in, bool on, const char *words, void *action)
+{
+    lv_obj_t *t = ui_text(in, words, &foil_text_20, on ? ui.T->ink : ui.T->quiet);
+    if (on) lv_obj_set_style_text_decor(t, LV_TEXT_DECOR_UNDERLINE, 0);
+    lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(t, P(12));
+    lv_obj_add_event_cb(t, ui_on_action, LV_EVENT_CLICKED, action);
+}
+
 void ui_store_screen(void)
 {
-    /* Five of the shelves fit on the arc: the picked one in the middle, two of its neighbours on each side. */
-    enum { PLACES = 5 };
-    static const int16_t PLACE[PLACES][2] = {{74, 141}, {141, 74}, {233, 49}, {325, 74}, {392, 141}};
+    /* One shelf at a time: the picked one, and faint beside it the two a swipe or a press leads to. */
+    static const struct { int16_t x, y, side; } PLACE[] = {{116, 92, 64}, {233, 62, 88}, {350, 92, 64}};
+    enum { PLACES = sizeof PLACE / sizeof *PLACE };
     rim = NULL;
     if (!shelf_ready()) foil_store_shelf(SYSTEMS[store_at].id, shelf_order);
     if (!shelf_ready() || !can_browse()) {
@@ -653,42 +664,42 @@ void ui_store_screen(void)
     for (int at = 0; at < PLACES; at++) {
         const int i = (store_at + at - PLACES / 2 + SYSTEM_COUNT) % SYSTEM_COUNT;
         const bool on = i == store_at;
-        enum { side = 72 }; /* the picked one differs by its colour alone */
-        lv_obj_t *disc = ui_box(ui.root, PLACE[at][0] - side / 2, PLACE[at][1] - side / 2, side, side, on ? BUTTER : ui.T->card, R_PILL);
-        ui_press(disc, BUTTER_DOWN, ACT(A_SHOP, i));
-        lv_obj_center(ui_picture(disc, SYSTEMS[i].image));
+        const int side = PLACE[at].side;
+        lv_obj_t *disc = ui_box(ui.root, PLACE[at].x - side / 2, PLACE[at].y - side / 2, side, side, on ? BUTTER : ui.T->paper, R_PILL);
+        ui_press(disc, on ? BUTTER_DOWN : ui.T->card, ACT(A_SHOP, i));
+        lv_obj_t *mark = ui_picture(disc, SYSTEMS[i].image);
+        lv_obj_center(mark);
+        if (!on) lv_obj_set_style_opa(mark, LV_OPA_60, 0);
     }
-    ui_line(117, 210, SYSTEMS[store_at].name, &foil_bold_25, ui.T->ink);
-    lv_obj_t *all = ui_box(ui.root, 163, 150, 140, 40, ui.T->card, R_PILL);
-    ui_press(all, BUTTER, ACT(A_SHOP, store_at));
-    lv_obj_set_ext_click_area(all, P(6));
-    char words[48];
-    if (ready && foil_store_total()) snprintf(words, sizeof words, ui_word("List %d"), foil_store_total());
-    else snprintf(words, sizeof words, "%s", ui_word("List"));
-    lv_obj_t *in = ui_group(all, 6);
-    lv_obj_add_flag(in, LV_OBJ_FLAG_EVENT_BUBBLE);
-    ui_icon(in, &foil_icon_bars, ui.T->ink);
-    ui_text(in, words, &foil_text_20, ui.T->ink);
-    lv_obj_center(in);
+    ui_line(114, 230, SYSTEMS[store_at].name, &foil_bold_25, ui.T->ink);
+    if (shelf_ready() && !repair(store_at)) {
+        /* All of the shelf, under the few that stand on it. */
+        lv_obj_t *all = ui_box(ui.root, 0, 0, 100, 44, ui.T->card, R_PILL);
+        lv_obj_set_width(all, LV_SIZE_CONTENT);
+        lv_obj_set_style_pad_hor(all, P(22), 0);
+        ui_press(all, BUTTER, ACT(A_SHOP, store_at));
+        lv_obj_set_ext_click_area(all, P(8));
+        char words[48];
+        if (ready && foil_store_total()) snprintf(words, sizeof words, ui_word("List %d"), foil_store_total());
+        else snprintf(words, sizeof words, "%s", ui_word("List"));
+        lv_obj_center(ui_text(all, words, &foil_text_20, ui.T->ink));
+        lv_obj_align(all, LV_ALIGN_TOP_MID, 0, ui.y + P(362));
+    }
 
     const bool again = repair(store_at);
     const int count = again ? own_games(-1) : ready ? shelf_count() : 0;
     if (again) {
         lv_obj_t *line = ui_group(ui.root, 8);
         small_button(line, true, "Pair again", ACT(A_PAIR, 1));
-        lv_obj_align(line, LV_ALIGN_TOP_MID, 0, ui.y + P(count ? 204 : 330));
+        lv_obj_align(line, LV_ALIGN_TOP_MID, 0, ui.y + P(count ? 150 : 330));
         if (!count) ui_words(232, 300, "Pair with the hub once more\nto get homebrew", ui.T->quiet);
     } else if (ready && foil_store_count()) {
-        lv_obj_t *kinds = ui_group(ui.root, 8);
-        small_button(kinds, shelf_order == FOIL_BY_RATING, "Top rated", ACT(A_SHELF, 0));
-        small_button(kinds, shelf_order == FOIL_BY_AGE, music(store_at) ? "New songs" : tools(store_at) ? "New apps" : "New", ACT(A_SHELF, 1));
-        /* Both as wide as the wider one. */
-        lv_obj_update_layout(kinds);
-        const int32_t a = lv_obj_get_width(lv_obj_get_child(kinds, 0)), b = lv_obj_get_width(lv_obj_get_child(kinds, 1));
-        for (int i = 0; i < 2; i++) lv_obj_set_width(lv_obj_get_child(kinds, i), LV_MAX(a, b));
-        lv_obj_align(kinds, LV_ALIGN_TOP_MID, 0, ui.y + P(204));
+        lv_obj_t *kinds = ui_group(ui.root, 26);
+        order_word(kinds, shelf_order == FOIL_BY_RATING, "Top rated", ACT(A_SHELF, 0));
+        order_word(kinds, shelf_order == FOIL_BY_AGE, music(store_at) ? "New songs" : tools(store_at) ? "New apps" : "New", ACT(A_SHELF, 1));
+        lv_obj_align(kinds, LV_ALIGN_TOP_MID, 0, ui.y + P(152));
     } else if (count) {
-        ui_line(212, 300, "On this device", &foil_text_20, ui.T->quiet);
+        ui_line(158, 300, "On this device", &foil_text_20, ui.T->quiet);
     }
     if (foil_store_getting() >= 0) rim = ui_rim(foil_store_progress());
     if (!count && !again) {
@@ -800,8 +811,6 @@ void ui_shop_screen(void)
     if (count > 0) {
         if (page >= pages()) page = pages() - 1;
         for (int slot = 0; slot < PER_PAGE && page * PER_PAGE + slot < count; slot++) card(slot, page * PER_PAGE + slot, getting);
-        ui_box(ui.root, BASE / 2 - 1, CELL_TOP + 6, 2, 2 * CELL_H + CELL_GAP - 12, ui.T->line, 1);
-        ui_box(ui.root, BASE / 2 - CELL_W, BASE / 2 - 1, 2 * CELL_W, 2, ui.T->line, 1);
         if (getting >= 0) rim = ui_rim(foil_store_progress());
         /* Under the cards: the page before, where one is, and the page after. */
         char where[32];
