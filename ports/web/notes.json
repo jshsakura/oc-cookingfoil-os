@@ -1,5 +1,10 @@
 [
-{"version": "0.2.65", "date": "2026-12-31", "on": "both", "title": "끊겨도 이어받는 업데이트, 한 칸이 된 스토어의 앱",
+{"version": "0.2.66", "date": "2026-12-31", "on": "both", "title": "원형 스토어를 한눈에",
+  "ko": [{"on": "round", "text": "스토어 첫 화면을 비웠습니다. 고른 칸 하나만 크게 보이고, 옆으로 밀어 다른 칸으로 갑니다."},
+         {"on": "tablet", "text": "원형의 스토어 화면을 정리한 판입니다. 태블릿은 0.2.65와 같습니다."}],
+  "en": [{"on": "round", "text": "A calmer store: one shelf stands large, and a swipe leads to the next."},
+         {"on": "tablet", "text": "Tidies the store of the round console. On the tablet it is the same as 0.2.65."}]},
+ {"version": "0.2.65", "date": "2026-12-31", "on": "both", "title": "끊겨도 이어받는 업데이트, 한 칸이 된 스토어의 앱",
   "ko": ["스토어의 앱을 한 칸에 모았습니다. 교육, 키우기 같은 종류는 그 안의 단추로 고릅니다.",
          "업데이트를 받다가 끊겨도 받은 데서부터 이어받습니다. 신호가 약해도 더 오래 기다립니다.",
          {"on": "round", "text": "업데이트를 받는 동안 화면 테두리에 진행 띠가 나오고, 안내문을 가운데로 맞췄습니다."}],
