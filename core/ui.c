@@ -795,6 +795,7 @@ bool ui_newer(void)
 }
 static bool ver_checking;
 static int ver_progress = -1; /* what the screen that stands shows */
+static lv_obj_t *ver_words, *ver_rim; /* on the round glass: the number and the ring round it, if there is one. They move without the page being built anew */
 static void update_tick(void);
 static void format_tick(void);
 
@@ -823,7 +824,9 @@ static void settings_ring(void)
     const bool newer = upd.available || upd.progress >= 0;
     char far[16];
     if (upd.progress >= 0) snprintf(far, sizeof far, "%d%%", upd.progress);
-    lv_obj_align(ui_text(mid, upd.progress >= 0 ? far : upd.available ? "New version" : FOIL_VERSION, &foil_text_20, newer ? BUTTER : ui.T->quiet), LV_ALIGN_CENTER, 0, P(18));
+    ver_rim = NULL;
+    ver_words = ui_text(mid, upd.progress >= 0 ? far : upd.available ? "New version" : FOIL_VERSION, &foil_text_20, newer ? BUTTER : ui.T->quiet);
+    lv_obj_align(ver_words, LV_ALIGN_CENTER, 0, P(18));
 }
 
 /* A level in a row: less, how much it is now, more. A press on the rest of it does `action`. */
@@ -991,10 +994,12 @@ static void version_screen(void)
 #endif
     lv_obj_t *l = ui_list("Device");
     if (u.progress >= 0) {
-        char sub[16];
-        snprintf(sub, sizeof sub, "%d%%", u.progress);
         ui_lead(&foil_icon_down);
-        ui_row(l, "Getting", sub, NULL);
+        ver_words = lv_obj_get_child(ui_row(l, "Downloading", "100%", NULL), -1); /* room for the widest it gets */
+        lv_obj_set_width(ver_words, lv_pct(100));
+        lv_obj_set_style_text_align(ver_words, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_label_set_text_fmt(ver_words, "%d%%", u.progress);
+        ver_rim = ui_rim(u.progress);
     } else if (u.available) {
         char sub[48];
         snprintf(sub, sizeof sub, "v%s", u.version);
@@ -2082,7 +2087,19 @@ void foil_ui_tick(void)
     if (now == S_VERSION || now == S_SET) {
         foil_update_t u;
         foil_update_state(&u);
-        if (u.checking != ver_checking || u.progress != ver_progress) ui_again();
+        /* A version that came by the cable: what was kept before it does not tell of it, so the hub is asked, once. */
+        static bool told;
+        if (!told && foil_hub_state() == FOIL_HUB_READY && !u.checking && u.progress < 0) {
+            told = true;
+            if (!ui_news_has(FOIL_VERSION)) foil_update_check();
+        }
+        if (!ui_wide() && u.progress >= 0 && ver_progress >= 0) {
+            if (u.progress != ver_progress) {
+                ver_progress = u.progress;
+                lv_label_set_text_fmt(ver_words, "%d%%", u.progress);
+                ui_rim_set(ver_rim, u.progress);
+            }
+        } else if (u.checking != ver_checking || u.progress != ver_progress) ui_again();
     }
     /* The mark on the way to the settings comes as soon as it is known, but not while something is written. */
     static bool newer;

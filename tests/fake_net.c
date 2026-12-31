@@ -230,8 +230,18 @@ foil_speak_state_t foil_speak_state(void) { if (speaks != FOIL_SPEAK_IDLE && ++s
 const char *foil_speak_why(void) { return ""; }
 
 /* The hub here has nothing newer. */
-void foil_update_check(void) {}
-void foil_update_state(foil_update_t *out) { *out = (foil_update_t) {.ready = !getenv("FOIL_FAKE_CHECKING"), .checking = getenv("FOIL_FAKE_CHECKING") != NULL, .progress = -1, .staged = getenv("FOIL_FAKE_STAGED") != NULL, .available = getenv("FOIL_FAKE_NEWER") != NULL}; if (out->available) snprintf(out->version, sizeof out->version, "%s", getenv("FOIL_FAKE_NEWER")); }
+void foil_update_check(void) { puts("asked for a new version"); }
+/* FOIL_FAKE_PROGRESS=37 stands there; =-20 goes from 0 to 100, one in 20 ms. */
+static int fake_progress(void)
+{
+    static int64_t since;
+    const char *at = getenv("FOIL_FAKE_PROGRESS");
+    if (!at || atoi(at) >= 0) return at ? atoi(at) : -1;
+    if (!since) since = port_us();
+    const int64_t gone = (port_us() - since) / (atoi(at) * -1000LL);
+    return gone > 100 ? 100 : (int) gone;
+}
+void foil_update_state(foil_update_t *out) { *out = (foil_update_t) {.ready = !getenv("FOIL_FAKE_CHECKING"), .checking = getenv("FOIL_FAKE_CHECKING") != NULL, .progress = fake_progress(), .staged = getenv("FOIL_FAKE_STAGED") != NULL, .available = getenv("FOIL_FAKE_NEWER") != NULL}; if (out->available) snprintf(out->version, sizeof out->version, "%s", getenv("FOIL_FAKE_NEWER")); }
 bool foil_update_start(void) { return false; }
 bool foil_update_go(void) { return false; }
 const char *foil_update_settle(void) { return getenv("FOIL_FAKE_UPDATED") ? "The update is in" : NULL; }

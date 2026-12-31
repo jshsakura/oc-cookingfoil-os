@@ -49,7 +49,6 @@ ENGLISH = {
     "다시 찾기": "Look again",
     "새로 고침": "Refresh",
     "다운로드 중": "Downloading",
-    "받는 중": "Getting",
     "연결되었습니다": "Connected.",
     "연결하고 있습니다": "Connecting...",
     "상세": "Details",
