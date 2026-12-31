@@ -241,7 +241,7 @@ static int fake_progress(void)
     const int64_t gone = (port_us() - since) / (atoi(at) * -1000LL);
     return gone > 100 ? 100 : (int) gone;
 }
-void foil_update_state(foil_update_t *out) { *out = (foil_update_t) {.ready = !getenv("FOIL_FAKE_CHECKING"), .checking = getenv("FOIL_FAKE_CHECKING") != NULL, .progress = fake_progress(), .staged = getenv("FOIL_FAKE_STAGED") != NULL, .available = getenv("FOIL_FAKE_NEWER") != NULL}; if (out->available) snprintf(out->version, sizeof out->version, "%s", getenv("FOIL_FAKE_NEWER")); }
+void foil_update_state(foil_update_t *out) { *out = (foil_update_t) {.ready = !getenv("FOIL_FAKE_CHECKING"), .checking = getenv("FOIL_FAKE_CHECKING") != NULL, .progress = fake_progress(), .staged = getenv("FOIL_FAKE_STAGED") != NULL, .available = getenv("FOIL_FAKE_NEWER") != NULL, .error = getenv("FOIL_FAKE_ERROR"), .broken = getenv("FOIL_FAKE_BROKEN") != NULL}; if (out->available) snprintf(out->version, sizeof out->version, "%s", getenv("FOIL_FAKE_NEWER")); }
 bool foil_update_start(void) { return false; }
 bool foil_update_go(void) { return false; }
 const char *foil_update_settle(void) { return getenv("FOIL_FAKE_UPDATED") ? "The update is in" : NULL; }

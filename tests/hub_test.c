@@ -341,6 +341,25 @@ static void mark(const char *name, bool on)
     if (!on) remove(path);
 }
 
+/* Given up in the middle, and asked for once more by hand: what came is not fetched a second time. */
+static void update_goes_on(void)
+{
+    foil_update_settle();
+    foil_update_check();
+    WAIT(!update_now().checking && update_now().ready);
+    mark("stalls", true);
+    foil_update_start();
+    WAIT(update_now().progress < 0);
+    check(!update_now().staged && update_now().error && file_size("update/new.bin") == 100, "an update given up in the middle keeps what came");
+    mark("stalls", false);
+    mark("cuts", true);
+    foil_update_start();
+    WAIT(update_now().progress < 0);
+    check(update_now().staged && !update_now().error && file_size("update/new.bin") == 508 && file_size("went-on") == 0, "and the next press goes on from there");
+    mark("cuts", false);
+    mark("went-on", false);
+}
+
 static int ranges(void)
 {
     char path[300], line[40];
@@ -547,6 +566,7 @@ static void update(void)
     check(!foil_update_settle() && said_good == 5, "and then nothing more");
     update_late();
     update_changes();
+    update_goes_on();
     update_breaks("cuts");
     update_breaks("whole");
 }

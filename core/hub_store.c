@@ -1278,6 +1278,7 @@ static bool image_piece(void *ctx, const uint8_t *data, size_t size)
     i->received += (uint32_t) size;
     lock();
     upd.progress = (int) ((uint64_t) i->received * (unsigned) i->share / i->size);
+    upd.broken = false;
     unlock();
     return true;
 }
@@ -1398,12 +1399,14 @@ static bool look_for_update(bool fetching)
 static void get_update(void)
 {
     const char *error = NULL;
-    static image_t image;
-    image.received = 0;
+    static image_t image; /* what an earlier press brought is gone on from: image_begin() looks whether it is the same version */
     for (int i = 0, all = 0; i < UPDATE_TRIES && all < UPDATE_MOST; i++, all++) {
         bool again = true;
         const uint32_t had = image.received;
         if (all) {
+            lock();
+            upd.broken = true;
+            unlock();
             /* A way that brings something is soon taken again. */
             for (int ms = 0; ms < (i ? UPDATE_PAUSE_MS : UPDATE_PAUSE_MS / 5); ms += 100) {
                 foil_net_use();
@@ -1423,9 +1426,10 @@ static void get_update(void)
         if (!error || !again) break;
         if (image.received > had) i = -1;
     }
-    if (error) drop_update();
+    if (error && !image.received) drop_update();
     lock();
     upd.progress = -1;
+    upd.broken = false;
     upd.error = error;
     upd.staged = !error && upd.available;
     unlock();
@@ -1490,7 +1494,13 @@ const char *foil_update_settle(void)
     lock();
     upd.staged = false;
     unlock();
-    if (!conf_line("step=", step, sizeof step)) return NULL;
+    if (!conf_line("step=", step, sizeof step)) {
+        lock();
+        const bool idle = upd.progress < 0 && !upd_get;
+        unlock();
+        if (idle) drop_update(); /* a part that a cut in power left behind only takes room */
+        return NULL;
+    }
     /* The boot loader went back to this one by itself: the other never got as far as saying that it works. */
     if (conf_line("version=", version, sizeof version) && strcmp(version, FOIL_VERSION)) snprintf(step, sizeof step, "restored");
     drop_update();

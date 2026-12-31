@@ -162,6 +162,7 @@ typedef struct {
     int progress;       /* 0 to 100 while it is fetched and this version is kept; -1 otherwise */
     bool staged;        /* all is on the disk: foil_update_go() */
     const char *error;  /* why it was given up, or NULL */
+    bool broken;        /* the way broke off, and is being taken again from there */
     const char *why;    /* why it could not be asked, when `failed` */
 } foil_update_t;
 
