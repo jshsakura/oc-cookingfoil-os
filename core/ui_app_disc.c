@@ -25,7 +25,7 @@ static struct {
     bool list, asked;
     char want[112];  /* a file to play as soon as it is found */
     bool keys;
-    uint32_t keys_since, drawn_at;
+    uint32_t keys_since, drawn_at, painted;
     uint16_t *plate; /* what the page shows: `pressed`, or NULL */
     uint16_t *pressed; /* the whole glass, FOIL's colours. One for all pages: there is hardly room for two */
     int shown_by; /* so many pages that still stand */
@@ -364,7 +364,7 @@ void ui_disc_tick(bool showing)
         disc.keys = false;
         return ui_again();
     }
-    if (ui_dark || port_revealing() || lv_tick_elaps(disc.drawn_at) < FRAME_MS) return;
+    if (ui_dark || port_revealing() || lv_tick_elaps(disc.drawn_at) < ui_frame_ms(FRAME_MS, disc.painted)) return;
     const bool dressed = foil_music_disc(disc.shown) != NULL;
     const float angle = angle_of(now.ms);
     if (dressed == disc.dressed && fabsf(angle - disc.angle) < .5f) return;
@@ -373,6 +373,7 @@ void ui_disc_tick(bool showing)
     disc.angle = angle;
     draw_label();
     show_time(&now);
+    disc.painted = lv_tick_elaps(disc.drawn_at);
 }
 #else
 bool ui_disc_plays(void) { return false; }

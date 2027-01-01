@@ -521,7 +521,7 @@ static void place(lv_obj_t *o, float deg, int far)
 
 static void lives(lv_timer_t *timer)
 {
-    (void) timer;
+    lv_timer_set_period(timer, ui_frame_ms(40, 0));
     const float t = (float) lv_tick_elaps(f.began) / 1000.f;
     if (f.beads) {
         /* The large one is the second hand. The others run round the other way and draw together and apart. */
@@ -537,7 +537,9 @@ static void lives(lv_timer_t *timer)
         if (f.fall == SKY_CLEAR || f.fall == SKY_NIGHT || f.fall == SKY_PARTLY) {
             /* Glints that come and go where they are. */
             const float lit = sinf(t * (1.2f + (float) (i % 5) * .35f) + (float) i * 2.1f);
-            lv_obj_set_style_bg_opa(f.bit[i], (lv_opa_t) (lit > 0 ? lit * 230 : 0), 0);
+            /* In steps the eye does not see: one that stays as it was, or is out, is not sent to the glass again. */
+            const lv_opa_t now = (lv_opa_t) (lit > 0 ? (int) (lit * 15) * 15 : 0);
+            if (lv_obj_get_style_bg_opa(f.bit[i], 0) != now) lv_obj_set_style_bg_opa(f.bit[i], now, 0);
             continue;
         }
         const bool rain = f.fall == SKY_RAIN || f.fall == SKY_STORM, snow = f.fall == SKY_SNOW;

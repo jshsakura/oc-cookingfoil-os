@@ -386,6 +386,9 @@ void ui_moment(ui_moment_t *out);
 int ui_battery_now(bool *charging);
 port_charge_t ui_charge(void); /* what the charger does, as the battery is drawn */
 bool ui_frozen(void);
+/* How long after the beginning of a picture that moves the next one may begin: `least`, or longer on a chip that is slow
+ * at it, which needs a third of the time for the finger and the sound. `painted`: what it took besides what LVGL does. */
+uint32_t ui_frame_ms(uint32_t least, uint32_t painted);
 extern bool ui_dark; /* the light is out while a song plays: nothing has to move */
 
 /* ---- screens kept in their own files */

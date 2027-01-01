@@ -1,4 +1,11 @@
 [
+{"version": "0.2.74", "date": "2027-01-01", "on": "both", "title": "움직이는 화면이 가벼워졌습니다",
+  "ko": [{"on": "round", "text": "움직이는 시계판이 바뀐 자리만 다시 그립니다. 전에는 바늘 하나가 움직여도 화면 전체를 그렸습니다."},
+         {"on": "round", "text": "음반, 라디오 스피커, 시계판이 한 장을 그린 뒤 쉬는 시간을 둡니다. 그동안 터치와 소리를 처리합니다."},
+         {"on": "tablet", "text": "음악과 라디오 화면에도 같은 방식을 넣었습니다."}],
+  "en": [{"on": "round", "text": "Clocks that move draw only what changed. Before, one moving hand drew the whole glass again."},
+         {"on": "round", "text": "The record, the speaker of the radio and the clocks rest after each picture, which leaves time for the finger and the sound."},
+         {"on": "tablet", "text": "The music and radio screens work the same way."}]},
 {"version": "0.2.73", "date": "2027-01-01", "on": "both", "title": "모니 시계가 사라지지 않습니다",
   "ko": [{"on": "round", "text": "모니 시계에서 모자와 시각이 사라지고 눈만 보이던 것을 고쳤습니다. 메모리가 모자랄 때는 그림을 나누어 풉니다."},
          {"on": "round", "text": "그래도 그림을 풀 수 없으면 숫자 시계를 보여 주고, 1분마다 모니를 다시 불러옵니다."},
