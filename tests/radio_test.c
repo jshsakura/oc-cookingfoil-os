@@ -16,11 +16,18 @@ static const char *answer = "";
 static int state, opened, closed, music_quiet, refuse, loud, chimes;
 static bool speaker;
 static int64_t written;
+static foil_wifi_state_t wifi = FOIL_WIFI_UP;
+static int woken, dropped;
+static size_t left = 8 << 20;
 
 void (*foil_music_comes)(void);
 foil_settings_t foil_settings = {.volume = 100};
 void foil_music_quiet(void) { music_quiet++; if (foil_music_comes) foil_music_comes(); }
-void foil_net_use(void) {}
+void foil_net_use(void) { if (wifi == FOIL_WIFI_ASLEEP) wifi = FOIL_WIFI_UP, woken++; }
+foil_wifi_state_t foil_wifi_state(void) { return wifi; }
+void foil_music_drop(void) { dropped++; foil_music_quiet(); }
+size_t foil_big_left(void) { return left; }
+bool music_thread(void *(*run)(void *), int prio) { assert(prio == SOUND_SPEAKS); return port_net_spawn(run); }
 void foil_chime(foil_chime_t which) { (void) which; chimes++; }
 bool foil_speaker_open(void) { if (refuse) return false; assert(!speaker); opened++; return speaker = true; }
 void foil_speaker_close(void) { assert(speaker); closed++; speaker = false; }
@@ -99,6 +106,16 @@ int main(int count, char **args)
     assert(foil_radio_known());
     UNTIL(now().playing && !now().waiting && now().level > 30);
     assert(strstr(asked, "/24") && !strcmp(streamed, "https://a.example/x.m3u8?a=1&b=2") && speaker && music_quiet);
+
+    assert(!dropped);
+
+    /* After songs of the device the Wi-Fi sleeps and there is little memory: both are seen to before anyone is asked. */
+    foil_radio_quiet();
+    wifi = FOIL_WIFI_ASLEEP, left = 1 << 20, asked[0] = 0;
+    foil_radio_play(3);
+    UNTIL(now().playing && !now().waiting);
+    assert(woken == 1 && dropped == 1 && asked[0]);
+    left = 8 << 20;
 
     /* A hand beside the station: only the empty place is heard, and it is quieter. */
     foil_radio_between(100);

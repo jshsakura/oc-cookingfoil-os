@@ -197,7 +197,7 @@ void foil_music_open(void)
 {
     if (files.up) return;
     files.look = true;
-    files.up = music_thread(run);
+    files.up = music_thread(run, SOUND_LOOKS);
 }
 
 void foil_music_refresh(void)

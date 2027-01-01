@@ -1006,6 +1006,7 @@ void port_sleep(void)
 
 /* The board cannot cut its own power, so off is a sleep with the light out. */
 void port_power_off(void) { port_sleep(); }
+void port_restart(void) { esp_restart(); }
 bool port_fell(char *out, size_t size) { (void) out, (void) size; return false; }
 
 /* ------------------------------------------------------------------------ rest */

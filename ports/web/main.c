@@ -266,6 +266,7 @@ static int64_t wake_at;
 void port_sleep(void) { dark = true; }
 void port_wake_at(int64_t us) { wake_at = us; }
 void port_power_off(void) { dark = true; }
+void port_restart(void) { emscripten_run_script("location.reload()"); }
 bool port_fell(char *out, size_t size) { (void) out, (void) size; return false; }
 void port_net_awake(bool on) { (void) on; }
 void port_random(void *out, size_t size) { for (size_t i = 0; i < size; i++) ((uint8_t *) out)[i] = (uint8_t) rand(); }

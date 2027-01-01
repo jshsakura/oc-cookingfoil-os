@@ -76,6 +76,7 @@ enum { K_GET = 90, K_MORE = 91, MORE_AT = APP_SLOTS };
 static bool more; /* that list is on the glass */
 
 static const ui_app_t *shown = &ui_app_note;
+static const ui_app_t *stands; /* the one whose page was built last */
 enum { K_WAY = 2000 };
 
 static const lv_image_dsc_t *image_of(int i) { return RING[i].image ? RING[i].image : RING[i].way[0]->image; }
@@ -387,6 +388,7 @@ bool ui_app_playing(void) { return shown == &ui_app_music; }
 
 void ui_app_screen(void)
 {
+    stands = shown;
     modes = NULL;
     shown->screen();
     /* On the wide screen the ways are always in the corner, so that they stay in place from one to the next. */
@@ -443,6 +445,7 @@ static void due(const ui_app_t *app, bool showing)
 
 void ui_apps_tick(bool showing)
 {
+    showing = showing && stands == shown;
     if (armed && (!showing || lv_tick_elaps(armed_at) > 3000)) {
         armed = false;
         if (showing) ui_again();
