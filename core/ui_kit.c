@@ -374,11 +374,13 @@ void ui_cap_look(lv_obj_t *o, uint32_t pressed_color)
 /* The one main action of a screen. Everything yellow that can be pressed is this cap. */
 lv_obj_t *ui_button_in(lv_obj_t *parent, int x, int y, int w, int h, const char *words, void *action)
 {
-    ui_box(parent, x, y + CAP_LIFT, w, h, ui_shade(BUTTER, 72), KEY_ROUND);
+    /* On the wide screen it lies flat, as all keys there do. */
+    if (!ui_wide()) ui_box(parent, x, y + CAP_LIFT, w, h, ui_shade(BUTTER, 72), KEY_ROUND);
     lv_obj_t *b = ui_box(parent, x, y, w, h, BUTTER, KEY_ROUND);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(b, P(12));
-    ui_cap_look(b, BUTTER_DOWN);
+    if (ui_wide()) ui_key_look(b, BUTTER_DOWN);
+    else ui_cap_look(b, BUTTER_DOWN);
     lv_obj_add_event_cb(b, ui_on_action, LV_EVENT_CLICKED, action);
     lead_words(b, words, &foil_bold_25, INK);
     return b;
@@ -915,7 +917,7 @@ void ui_rim_set(lv_obj_t *rim, int percent)
 enum { HEAD = 54 };
 /* On the wide screen a page is a card with its heading and keys in its own head: where the card begins, where that
    head ends, and how far in the keys stand (TOP, BODY and KEYS_IN in rust/tablet). */
-enum { WIDE_EDGE = 14, WIDE_BODY = 78, WIDE_IN = 10, WIDE_KEY = 44, WIDE_CARD = 18 /* CARD in rust/tablet/src/lv.rs */ };
+enum { WIDE_EDGE = 14, WIDE_BODY = 78, WIDE_LINE = 2, WIDE_IN = 10, WIDE_KEY = 44, WIDE_CARD = 18 /* CARD in rust/tablet/src/lv.rs */ };
 
 enum { LIST_INSET = 14 };
 int ui_list_width(void) { return ui.page_w - 40 - 2 * LIST_INSET; }
@@ -968,8 +970,18 @@ void ui_wide_back(void)
     lv_obj_set_ext_click_area(k, 14);
 }
 
-static lv_obj_t *head_key;
+static lv_obj_t *head_key, *head_words;
 lv_obj_t *ui_wide_key(void) { return head_key; }
+void ui_wide_head_till(const lv_obj_t *key)
+{
+    lv_area_t words, next;
+    if (!key) head_key = head_words = NULL;
+    if (!head_words) return;
+    lv_obj_update_layout(head_words);
+    lv_obj_get_coords(head_words, &words);
+    lv_obj_get_coords(key, &next);
+    if (words.x2 > next.x1 - WIDE_IN) lv_obj_set_width(head_words, LV_MAX(next.x1 - WIDE_IN - words.x1, 1));
+}
 
 static void wide_head(const char *heading)
 {
@@ -978,10 +990,12 @@ static void wide_head(const char *heading)
     const lv_font_t *font = ui_font(26 * BASE / ui.stage); /* as large as parts.rs draws them */
     const int tall = lv_font_get_line_height(font);
     lv_obj_t *t = ui_text(ui.root, heading, font, ui.T->ink);
+    head_words = t;
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
     const int in = ui_head_back() ? UI_HEAD_BACK : 0;
     lv_obj_set_size(t, ui.page_w - 2 * 42 - WIDE_KEY - in, tall);
     lv_obj_set_pos(t, 42 + in, (WIDE_EDGE + WIDE_BODY - tall) / 2);
+    ui_slab(ui.root, 20, WIDE_BODY, ui.page_w - 40, WIDE_LINE, ui.T->card, 0);
 }
 
 lv_obj_t *ui_list(const char *heading)
@@ -996,9 +1010,9 @@ lv_obj_t *ui_list(const char *heading)
     lv_obj_set_style_pad_bottom(l, P(120), 0);
     lv_obj_set_style_pad_row(l, P(8), 0);
     if (ui_wide()) {
-        lv_obj_set_pos(l, 20 + LIST_INSET, WIDE_BODY);
-        lv_obj_set_size(l, ui_list_width(), ui.page_h - WIDE_BODY - WIDE_EDGE);
-        lv_obj_set_style_pad_top(l, 0, 0);
+        lv_obj_set_pos(l, 20 + LIST_INSET, WIDE_BODY + WIDE_LINE);
+        lv_obj_set_size(l, ui_list_width(), ui.page_h - WIDE_BODY - WIDE_LINE - WIDE_EDGE);
+        lv_obj_set_style_pad_top(l, LIST_INSET, 0);
         lv_obj_set_style_pad_bottom(l, LIST_INSET, 0);
         lv_obj_set_flex_flow(l, LV_FLEX_FLOW_ROW_WRAP);
         lv_obj_set_style_pad_row(l, 12, 0);
@@ -1051,7 +1065,8 @@ void ui_foot(int top)
         return;
     }
     /* No rim for it to run into: a plate around what stands on it. */
-    ui_box(ui.root, 83, top, BASE - 166, 74, ui_frame_tone(), R_PILL);
+    lv_obj_t *plate = ui_box(ui.root, 83, top, BASE - 166, 74, ui.T->card, 0);
+    lv_obj_set_style_radius(plate, WIDE_CARD, 0);
 }
 
 void ui_section(lv_obj_t *list, const char *words)

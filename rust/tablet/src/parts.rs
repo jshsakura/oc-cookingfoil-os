@@ -18,11 +18,17 @@ pub const KEYS_IN: i32 = (HEAD - KEY_TALL) / 2;
 pub fn page(words: &CStr, count: Option<i32>) {
     unsafe { ui_page_card() };
     title(words, count, EDGE, TOP);
+    under_head(EDGE, stage().page_w - 2 * EDGE, BODY);
+}
+/// The line a head ends with, at `y`: what is under it begins, or is cut off, there. Of a card whose things have their colours.
+pub const LINE: i32 = 2;
+pub fn under_head(x: i32, wide: i32, y: i32) {
+    Obj::root().plate(x, y, wide, LINE, theme().card, 0);
 }
 /// What stands under that head.
 pub fn body() -> Obj {
     let page = stage();
-    Obj::root().plate(EDGE, BODY, page.page_w - 2 * EDGE, page.page_h - BODY - TOP, theme().paper, CARD)
+    Obj::root().plate(EDGE, BODY + LINE, page.page_w - 2 * EDGE, page.page_h - BODY - LINE - TOP, theme().paper, CARD)
 }
 /// The keys at the right of the head of a card that ends at `right` and begins at `top`.
 pub fn corner(keys: Obj, right: i32, top: i32) {
@@ -214,7 +220,7 @@ pub fn menu(x: i32, wide: i32, ground: u32, all: impl Iterator<Item = Segment> +
     const IN: i32 = 8;
     const PICTURE: i32 = 32;
     let (t, tall) = (theme(), stage().page_h - 2 * TOP);
-    let card = Obj::root().plate(x, TOP, wide, tall, ground, CARD).flag(LV_OBJ_FLAG_SCROLLABLE);
+    let card = Obj::root().plate(x, TOP, wide, tall, ground, CARD).flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     let pitch = ((tall - 2 * IN) / (all.clone().count() as i32).max(1)).clamp(46, 58);
     let mut chosen = 0;
     for (i, s) in (0..).zip(all) {
@@ -272,8 +278,9 @@ unsafe extern "C" fn ui_tab_menu(images: *const *const lv_image_dsc_t, names: *c
         action: act(A_APP, *keys.add(i as usize)),
     }));
     title(CStr::from_ptr(name), Some(held), x - 4, TOP);
-    Obj::root().plate(x, BODY, wide, 2, theme().card, 0);
-    let list = Obj::root().plate(x + IN, BODY + 2, wide - 2 * IN, page.page_h - TOP - BODY - 2, paper, 0).flag(LV_OBJ_FLAG_SCROLLABLE);
+    under_head(x, wide, BODY);
+    // It is taken hold of between the things on it as well.
+    let list = Obj::root().plate(x + IN, BODY + LINE, wide - 2 * IN, page.page_h - TOP - BODY - LINE, paper, 0).flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_scroll_dir(list.0, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list.0, LV_SCROLLBAR_MODE_OFF);
     set_stage(page);
@@ -318,6 +325,17 @@ pub fn turner(row: Obj, page: i32, pages: i32, to: impl Fn(i32) -> Action) {
     round(row, fixed!(foil_icon_back), key(page - 1));
     row.text_at(Text::<16>::new().num(page + 1, 1).add(b" / ").num(pages, 1).as_ptr(), plain(), theme().quiet);
     round(row, fixed!(foil_icon_next), key(page + 1));
+}
+
+/// The same for the pages that core/ draws: `words` may be none.
+/// # Safety
+/// The picture and the words live as long as the page.
+#[no_mangle]
+unsafe extern "C" fn ui_tab_nothing(image: *const lv_image_dsc_t, head: *const c_char, words: *const c_char) {
+    let page = stage();
+    set_stage(ui_t { stage: BASE, x: 0, y: 0, ..page });
+    nothing(BODY + LINE, Fixed(image.cast()), CStr::from_ptr(head), if words.is_null() { c"".as_ptr() } else { words }, None);
+    set_stage(page);
 }
 
 /// Nothing on the card of the page from `top` down: why, and what can be done about it.

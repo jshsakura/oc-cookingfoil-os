@@ -211,24 +211,24 @@ unsafe extern "C" fn ui_tab_server(address: *const c_char, head: *const c_char, 
     page_stage();
     parts::page(c"File server", None);
     let (t, b) = (theme(), parts::body());
-    let mark = b.plate(0, 0, 96, 96, if on { accent() } else { t.card }, PILL).align(LV_ALIGN_TOP_MID, 0, 60);
-    mark.icon(fixed!(foil_icon_link), if on { INK } else { t.quiet }).center();
-    b.text_at(if on { address } else { head }, bold(30), t.ink).align(LV_ALIGN_TOP_MID, 0, 184);
+    let mark = b.plate(0, 0, 72, 72, if on { accent() } else { t.card }, 22).align(LV_ALIGN_TOP_MID, 0, 72);
+    mark.icon(fixed!(foil_icon_link), if on { INK } else { t.ink }).center();
+    b.text_at(if on { address } else { head }, bold(26), t.ink).align(LV_ALIGN_TOP_MID, 0, 168);
     let words = b.text_at(words, plain(), t.quiet);
     lv_obj_set_width(words.0, stage().page_w - 2 * EDGE - 60);
     lv_obj_set_style_text_align(words.0, LV_TEXT_ALIGN_CENTER, 0);
-    words.align(LV_ALIGN_TOP_MID, 0, 232);
+    words.align(LV_ALIGN_TOP_MID, 0, 212);
     // Where that takes two lines the rest makes way.
     let down = if is_tall() { 34 } else { 0 };
     if !count.is_null() {
         let row = b.row(8);
         row.text(c"Transfers", plain(), t.quiet);
         row.text_at(count, bold(20), t.ink);
-        row.align(LV_ALIGN_TOP_MID, 0, 272 + down);
+        row.align(LV_ALIGN_TOP_MID, 0, 256 + down);
     }
     if !key.is_null() {
         let row = b.row(0);
         parts::pill(row, Some(if on { fixed!(foil_icon_stop) } else { fixed!(foil_icon_net) }), CStr::from_ptr(key), if on { Look::Plain } else { Look::Main }, Action(action));
-        row.align(LV_ALIGN_TOP_MID, 0, 330 + down);
+        row.align(LV_ALIGN_TOP_MID, 0, 308 + down);
     }
 }

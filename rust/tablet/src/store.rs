@@ -57,8 +57,6 @@ fn shelf() -> Shelf {
 const HEAD_2: i32 = 56;
 /// The line under the head by which the apps are told apart.
 const KINDS: i32 = 56;
-/// What parts the head from the list.
-const LINE: i32 = 2;
 const EVERYTHING: &CStr = c"*";
 /// Its songs are no games: no engine runs them, and they are looked through by themselves.
 const MUSIC: &CStr = c"music";
@@ -358,13 +356,13 @@ fn draw_card(list: Obj, slot: i32, at: i32, item: &foil_store_item_t) -> Card {
 
 /// Where the list begins, under the line.
 fn list_top() -> i32 {
-    head_foot() + LINE
+    head_foot() + parts::LINE
 }
 /// The room for the covers: it is pushed up and down.
 fn draw_list() -> Obj {
     let (t, root, shelf) = (theme(), Obj::root(), shelf());
-    root.plate(list_x(), head_foot(), list_wide(), LINE, t.card, 0);
-    let list = root.plate(list_x() + IN, list_top(), list_wide() - 2 * IN, shelf.seen * shelf.step, t.paper, 0).flag(LV_OBJ_FLAG_SCROLLABLE);
+    parts::under_head(list_x(), list_wide(), head_foot());
+    let list = root.plate(list_x() + IN, list_top(), list_wide() - 2 * IN, shelf.seen * shelf.step, t.paper, 0).flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     unsafe {
         lv_obj_set_scroll_dir(list.0, LV_DIR_VER);
         lv_obj_set_scrollbar_mode(list.0, LV_SCROLLBAR_MODE_OFF);
@@ -495,14 +493,18 @@ fn draw_empty(is_right: bool) {
     }
     // Where the covers will be, at their final size: nothing moves when they come.
     let (list, t, side) = (draw_list().unflag(LV_OBJ_FLAG_SCROLLABLE), theme(), shelf().cover);
+    let mut middle = list;
     for slot in 0..shelf().across * shelf().seen {
         let (x, y) = shelf().place(slot);
-        list.plate(x, y, side, side, t.card, side / 6);
+        let cover = list.plate(x, y, side, side, t.card, side / 6);
+        if slot == shelf().seen / 2 * shelf().across + shelf().across / 2 {
+            middle = cover;
+        }
         list.plate(x, y + side + 14, side * 3 / 4, 12, t.card, PILL);
         list.plate(x, y + side + 38, side / 3, 12, t.card, PILL);
     }
-    let ring = list.plate(0, 0, 64, 64, t.paper, PILL).align(LV_ALIGN_CENTER, 0, -HEAD_2 / 2);
-    unsafe { ui_spin(ring.icon(fixed!(foil_icon_again), t.ink).center().0) };
+    // On the cover in the middle, so that it hides no part of what waits.
+    unsafe { ui_spin(middle.icon(fixed!(foil_icon_again), t.ink).center().0) };
 }
 
 /// The hub gives homebrew and songs only to a device paired as what it is.

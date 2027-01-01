@@ -119,7 +119,7 @@ fn draw_list(mut c: Choice) {
     if count == 0 {
         CHOICE.set(START);
         let why = if REFUSED.get() { c"That is not an address. Check it again." } else { c"Add the address of a blog or a news site\nand its new stories gather here" };
-        return parts::nothing(BODY, fixed!(foil_icon_world), c"No RSS yet", why.as_ptr(), Some((fixed!(foil_icon_plus), c"Add address", Key::Add.act(0))));
+        return parts::nothing(BODY + parts::LINE, fixed!(foil_icon_world), c"No RSS yet", why.as_ptr(), Some((fixed!(foil_icon_plus), c"Add address", Key::Add.act(0))));
     }
     c.feed = c.feed.min(count - 1);
     let shown = || (0..unsafe { foil_story_count() }).filter_map(story_of(c.feed));
@@ -199,7 +199,7 @@ fn draw_none(feed: i32) {
         FOIL_FEED_READY => (c"No stories yet", c"New stories will show up here"),
         _ => (c"The stories did not load", c"It will be tried again shortly"),
     };
-    parts::nothing(BODY, fixed!(foil_icon_world), head, words.as_ptr(), None);
+    parts::nothing(BODY + parts::LINE, fixed!(foil_icon_world), head, words.as_ptr(), None);
 }
 
 // ---------------------------------------------------------------- one of them

@@ -755,7 +755,11 @@ fn draw_list((x, y, w, h): (i32, i32, i32, i32), n: &foil_radio_now_t) {
     // The way back stands on the other card: here nothing makes room for it.
     parts::title(c"Radio", Some(listed().count() as i32), x + (x == EDGE) as i32, y);
     // The stations of the whole world: a page in front of this one (core/ui_app_radio_find.c).
-    card.plate(w - IN - CHIP, (HEAD - CHIP) / 2, CHIP, CHIP, t.line, KEY_ROUND).press(t.quiet, act(A_TOOL, FIND)).icon(fixed!(foil_icon_search), t.ink).center();
+    parts::on_card(|| {
+        let keys = Obj::root().row(0);
+        parts::round(keys, fixed!(foil_icon_search), Some(act(A_TOOL, FIND)));
+        parts::corner(keys, x + w, y);
+    });
 
     let count = HOUSES + houses().count() as i32;
     let pitch = (w - 2 * IN + 6) / count;
@@ -777,7 +781,7 @@ fn draw_list((x, y, w, h): (i32, i32, i32, i32), n: &foil_radio_now_t) {
         words.align(LV_ALIGN_CENTER, 0, top / 2);
         return;
     }
-    let list = card.plate(IN, top, w - 2 * IN, h - top - IN, t.card, KEY_ROUND).flag(LV_OBJ_FLAG_SCROLLABLE);
+    let list = card.plate(IN, top, w - 2 * IN, h - top - IN, t.card, KEY_ROUND).flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     unsafe {
         lv_obj_set_scroll_dir(list.0, LV_DIR_VER);
         lv_obj_set_scrollbar_mode(list.0, LV_SCROLLBAR_MODE_OFF);

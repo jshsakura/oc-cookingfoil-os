@@ -177,7 +177,7 @@ static void alarm_screen(void)
         ui_row(l, words, !alarms.one[i].on ? "Off" : alarms.one[i].daily ? "Daily" : "Once", ACT(A_TOOL, i));
     }
     if (alarms.count && !foil_settings.volume) ui_section(l, "Sound is off: alarms only show");
-    if (!alarms.count) ui_app_empty(&foil_icon_alarm, "Press the plus on the right\nto set an alarm");
+    if (!alarms.count) ui_app_empty(&foil_icon_alarm, "No alarms yet", "Press the plus on the right\nto set an alarm");
     ui_app_modes();
     if (alarms.count < ALARMS) ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, L_ADD));
 }
