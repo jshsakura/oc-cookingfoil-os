@@ -4,6 +4,7 @@
 
 pub mod gif;
 pub mod mark;
+pub mod mike;
 pub mod panels;
 pub mod paper;
 pub mod play;

@@ -170,10 +170,16 @@ fn shelf() -> Obj {
     Obj::root().plate(x, y, wide, stage().page_h - y - TOP, theme().card, CARD)
 }
 
+fn head(count: Option<i32>) {
+    let (x, y, _, _) = shelf_at();
+    parts::heard(false, count, x, y);
+}
+
 fn draw_library(count: i32) {
     let root = Obj::root();
     if count == 0 && unsafe { foil_music_ready() } {
-        return draw_none();
+        draw_none();
+        return head(None);
     }
     let mut shown = NOTHING;
     shelf();
@@ -183,7 +189,7 @@ fn draw_library(count: i32) {
             let (x, y) = cover_at(slot);
             root.plate(x, y, COVER, COVER, theme().line, CARD);
         }
-        return;
+        return head(None);
     }
     let pages = (count + PER_PAGE as i32 - 1) / PER_PAGE as i32;
     let page = PAGE.get().clamp(0, pages - 1);
@@ -210,7 +216,8 @@ fn draw_library(count: i32) {
         *card = Card { song: if song.cover && picture.is_null() { at } else { -1 }, tile };
     }
     let (x, y, wide, _) = shelf_at();
-    parts::title(c"Songs", Some(count), x, y);
+    // With the keys to the other pages there is no room for how many there are.
+    head((pages == 1).then_some(count));
     parts::on_card(|| {
         let keys = root.row(8);
         parts::turner(keys, page, pages, |to| Key::Page.act((to > page) as i32));

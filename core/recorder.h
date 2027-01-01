@@ -29,6 +29,9 @@ int foil_rec_ms(void);    /* how far it is */
 int foil_rec_level(void); /* how loud it is, 0 to 100 */
 /* How long a file plays, or 0 when it is not one of these. */
 int foil_rec_length(const char *path);
+/* How loud it is from its beginning to its end in so many steps, 0 to 100 with its loudest at 100. A moment of each step
+ * is listened to, so it takes as long for ten minutes as for one. False when it cannot be read. */
+bool foil_rec_shape(const char *path, uint8_t *levels, int count);
 
 /* The code itself, one block at a time; apart so a test can reach it. */
 enum { FOIL_REC_BLOCK = 256, FOIL_REC_SAMPLES = 505 };

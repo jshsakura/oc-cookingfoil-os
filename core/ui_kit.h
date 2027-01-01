@@ -583,6 +583,14 @@ lv_obj_t *ui_code(lv_obj_t *parent, const char *data, int size);
 const char *ui_note_latest(void);
 /* The things to do: how many there are and are done, one of them, and a tick set or taken away. */
 int ui_todo_count(int *done);
+/* The voice notes for the widget on the home. `open`: the one that plays, or -1. */
+typedef struct { int state, ms, level, count, open; } ui_rec_now_t;
+enum { UI_REC_HEAR = -1, UI_REC_DROP = -2 }; /* records, or ends and keeps it; ends and throws it away. From 0 on: plays that one */
+void ui_rec_now(ui_rec_now_t *now);
+/* Its sound in `count` steps (foil_rec_shape), remembered for the last one that was asked about. */
+bool ui_rec_shape(int i, uint8_t *levels, int count);
+bool ui_rec_note(int i, char *words, int size, int *ms);
+void ui_rec_press(int what);
 const char *ui_todo_item(int index, bool *done);
 void ui_todo_tick(int index);
 /* What is left on the timer in milliseconds, and out of how much. */
@@ -720,8 +728,11 @@ bool ui_tab_news_back(void);
 void ui_tab_radio(void);
 void ui_tab_radio_key(int n);
 void ui_tab_radio_tick(bool showing);
+void ui_tab_voice(bool is_new); /* the page of the voice notes (voice.rs); new when it was just opened */
+void ui_tab_voice_tick(void);
 /* The radio's page for the stations of the whole world (ui_app_radio_find.c). While it is open the radio's keys are its. */
 enum { UI_RADIO_FIND = 1900 }; /* the radio's key that opens it: above its own, below those that change the app */
+enum { UI_WAY = 2000 }; /* A_TOOL from here on: another way of using the same app, by its place among them */
 void ui_radio_find_show(void);
 bool ui_radio_find_open(void);
 bool ui_radio_find_back(void);
