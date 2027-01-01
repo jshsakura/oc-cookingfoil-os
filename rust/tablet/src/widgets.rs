@@ -13,7 +13,7 @@ use crate::lv::*;
 use crate::music;
 use crate::paper::Paper;
 use crate::text::Text;
-use crate::{airs, arts, banner, bits, cards, faces, gadgets, games, house, radio, toys};
+use crate::{airs, arts, banner, bits, cards, faces, gadgets, games, house, radio, toys, voice};
 
 /// A widget at least this high has room for more, and one less wide than NARROW only for one thing.
 const TALL: i32 = 130;
@@ -80,12 +80,11 @@ pub fn face(kind: Kind) -> (Fixed, &'static CStr) {
         Kind::Library => (fixed!(foil_icon_games), c"Library mix"),
         Kind::Wall => (fixed!(foil_icon_grid), c"Cover wall"),
         Kind::Alarm => (fixed!(foil_icon_alarm), c"Alarms"),
-        Kind::Dice => (fixed!(foil_icon_dice), c"Dice"),
         Kind::Paint => (fixed!(foil_icon_paint), c"Paint"),
         Kind::Calc => (fixed!(foil_icon_calc), c"Calculator"),
         Kind::Pomo => (fixed!(foil_icon_tomato), c"Pomodoro"),
         Kind::Watch => (fixed!(foil_icon_watch), c"Stopwatch"),
-        Kind::Record => (fixed!(foil_icon_wave), c"Recorder"),
+        Kind::Record => (fixed!(foil_icon_wave), c"Voice notes"),
         Kind::Term => (fixed!(foil_icon_term), c"Terminal"),
         Kind::Flip => (fixed!(foil_icon_clock), c"Flip clock"),
         Kind::Ring => (fixed!(foil_icon_watch), c"Ring clock"),
@@ -147,7 +146,7 @@ pub fn block(kind: Kind) -> Option<*const theme_t> {
             ACCENT.set(colored(accent(), accent_down(), INK, shade(accent(), 34)));
             ACCENT.at().cast_const()
         }
-        Kind::Dice | Kind::Coin | Kind::Fortune | Kind::Note => {
+        Kind::Coin | Kind::Fortune | Kind::Note => {
             let t = theme();
             TINT.set(colored(mix(t.card, accent(), 26), mix(t.card, accent(), 42), t.ink, mix(t.ink, t.card, 22)));
             TINT.at().cast_const()
@@ -180,7 +179,6 @@ pub fn open(kind: Kind) {
         Kind::News => &raw const ui_app_news,
         Kind::World => &raw const ui_app_world,
         Kind::Alarm => &raw const ui_app_alarm,
-        Kind::Dice => &raw const ui_app_dice,
         Kind::Paint => &raw const ui_app_paint,
         Kind::Calc => &raw const ui_app_calc,
         Kind::Pomo => &raw const ui_app_pomo,
@@ -269,7 +267,7 @@ pub fn stamp(kind: Kind, now: &ui_moment_t) -> u32 {
             Kind::Quick => (foil_settings.volume as u32) << 8 | foil_settings.brightness as u32,
             Kind::Library | Kind::Wall | Kind::Recent => covers(),
             Kind::Poster => bits::poster_stamp() ^ covers() << 8,
-            Kind::Dice | Kind::Coin | Kind::Counter => bits::poke_stamp(kind),
+            Kind::Coin | Kind::Counter => bits::poke_stamp(kind),
             Kind::Fortune => (now.day as u32) << 16 | bits::poke_stamp(kind),
             Kind::Today => (now.day as u32) << 24 ^ covers(),
             Kind::News | Kind::Press => news::widget_stamp() << 1 | (foil_wifi_state() == FOIL_WIFI_UP) as u32,
@@ -288,6 +286,7 @@ pub fn stamp(kind: Kind, now: &ui_moment_t) -> u32 {
             Kind::Hub | Kind::Signal => status::link(),
             Kind::Music | Kind::Cover => music::widget_stamp(),
             Kind::Radio => radio::widget_stamp(),
+            Kind::Record => voice::stamp(),
             Kind::Download => {
                 let at = foil_store_getting();
                 if at < 0 { u32::MAX } else { (at as u32) << 8 | foil_store_progress() as u32 & 0xff }
@@ -402,7 +401,7 @@ pub fn fill(b: Obj, kind: Kind, w: i32, h: i32) -> Action {
         }
         Kind::Fortune => bits::fortune(b, w, h),
         Kind::Coin => bits::coin(b, w, h),
-        Kind::Dice => bits::dice(b, w, h),
+        Kind::Record => voice::widget(b, w, h),
         Kind::Counter => bits::counter(b, w, h),
         Kind::Breath | Kind::Life | Kind::Stars | Kind::Eyes | Kind::Fish | Kind::Bars => {
             toys::put(b, kind, w, h);

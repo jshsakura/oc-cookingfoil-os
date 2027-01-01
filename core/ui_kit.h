@@ -583,6 +583,12 @@ lv_obj_t *ui_code(lv_obj_t *parent, const char *data, int size);
 const char *ui_note_latest(void);
 /* The things to do: how many there are and are done, one of them, and a tick set or taken away. */
 int ui_todo_count(int *done);
+/* The voice notes for the widget on the home. `open`: the one that plays, or -1. */
+typedef struct { int state, ms, level, count, open; } ui_rec_now_t;
+enum { UI_REC_HEAR = -1, UI_REC_DROP = -2 }; /* records, or ends and keeps it; ends and throws it away. From 0 on: plays that one */
+void ui_rec_now(ui_rec_now_t *now);
+bool ui_rec_note(int i, char *words, int size, int *ms);
+void ui_rec_press(int what);
 const char *ui_todo_item(int index, bool *done);
 void ui_todo_tick(int index);
 /* What is left on the timer in milliseconds, and out of how much. */

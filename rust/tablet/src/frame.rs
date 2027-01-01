@@ -117,6 +117,7 @@ extern "C" fn ui_tab_frame(s: screen_t) {
     game::forget();
     music::forget();
     crate::radio::forget();
+    crate::voice::forget();
     let tall = is_tall();
     let page_x = if framed(s) && s != S_MENU && !tall { PAGE } else { 0 };
     let page_w = w - page_x;

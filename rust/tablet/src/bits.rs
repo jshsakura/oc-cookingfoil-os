@@ -275,10 +275,6 @@ fn pokes(kind: Kind) -> Action {
     Do::Poke.action(kind as i32)
 }
 
-pub fn dice(b: Obj, w: i32, h: i32) -> Action {
-    toys::throw(b, Kind::Dice, w, h, count(Kind::Dice) as u32 % 256 % 6 + 1, thrown_at(Kind::Dice));
-    pokes(Kind::Dice)
-}
 pub fn coin(b: Obj, w: i32, h: i32) -> Action {
     let side = count(Kind::Coin) as u32 % 2;
     toys::throw(b, Kind::Coin, w, h, side, thrown_at(Kind::Coin));
