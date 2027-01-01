@@ -585,6 +585,7 @@
 "Looking" "찾는 중"
 "Look for SD card" "SD카드 찾기"
 "Games go to" "게임 저장 위치"
+"Games go here" "게임 저장"
 "Save it where?" "어디에 저장할까요?"
 "Kept on" "저장된 곳"
 "Size" "크기"

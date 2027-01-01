@@ -14,7 +14,7 @@
 #include "ui_kit.h"
 
 enum { MOST = 60, NAME = 48 };
-enum { R_ADD = 1000, R_LENS, R_DROP, R_DELETE };
+enum { R_ADD = 1000, R_LENS, R_DROP, R_DELETE }; /* rust/tablet/src/voice.rs knows them too */
 typedef enum { LIST, HEAR, ONE } page_t;
 
 static FOIL_FAR struct {
@@ -158,8 +158,36 @@ static void follow(void)
     rec.second = now / 1000;
 }
 
+#ifdef FOIL_TABLET
+/* The wide page has the list and what hears side by side, so that a note plays where it stands. */
+static void wide_key(int key)
+{
+    if (key == R_ADD || (key >= 0 && key < rec.count)) {
+        const bool same = rec.page == ONE && key == rec.open && foil_rec_state() == FOIL_REC_PLAYING;
+        end(false); /* what was being heard is a note now, and the first of the list */
+        if (same) return ui_again();
+    }
+    rec_key(key);
+    if (key < 0 || key >= rec.count || rec.page != ONE) return;
+    char path[200];
+    path_of(rec.name[rec.open], path, sizeof path);
+    foil_rec_play(path);
+}
+static void wide_screen(void)
+{
+    const bool is_new = !rec.read;
+    rec.shown = foil_rec_state();
+    if (is_new) rec.page = LIST, look();
+    ui_tab_voice(is_new);
+    ui_app_modes();
+}
+#endif
+
 static void rec_screen(void)
 {
+#ifdef FOIL_TABLET
+    if (ui_wide()) return wide_screen();
+#endif
     char words[64], time[16];
     memset(rec.bars, 0, sizeof rec.bars);
     rec.rim = rec.time = NULL;
@@ -215,6 +243,24 @@ bool ui_rec_note(int i, char *words, int size, int *ms)
     return true;
 }
 
+bool ui_rec_shape(int i, uint8_t *levels, int count)
+{
+    static FOIL_FAR struct {
+        char name[NAME];
+        uint8_t level[160];
+        int count;
+    } last;
+    if (i < 0 || i >= rec.count || count < 1 || count > (int) sizeof last.level) return false;
+    if (last.count != count || strcmp(last.name, rec.name[i])) {
+        char path[200];
+        path_of(rec.name[i], path, sizeof path);
+        last.count = foil_rec_shape(path, last.level, count) ? count : 0;
+        memcpy(last.name, rec.name[i], NAME);
+    }
+    memcpy(levels, last.level, (size_t) last.count);
+    return last.count != 0;
+}
+
 static void leave(void)
 {
     end(false);
@@ -266,16 +312,29 @@ static void rec_tick(bool showing)
     if (state == FOIL_REC_DONE || state != rec.shown) return ui_again();
     if (state != FOIL_REC_HEARING && state != FOIL_REC_PLAYING && state != FOIL_REC_STARTING) return;
     lv_display_trigger_activity(NULL);
+#ifdef FOIL_TABLET
+    if (ui_wide()) return ui_tab_voice_tick();
+#endif
     follow();
 }
 
 static bool rec_back(void)
 {
     if (rec.page == LIST) return false;
+    const bool hears = rec.page == HEAR;
     end(false);
     rec.page = LIST;
+    if (ui_wide() && !hears) return false; /* the list was there all the time */
     ui_again();
     return true;
 }
 
-const ui_app_t ui_app_rec = {&foil_icon_wave, "Voice notes", rec_screen, rec_key, rec_tick, NULL, rec_back, NULL};
+static void any_key(int key)
+{
+#ifdef FOIL_TABLET
+    if (ui_wide()) return wide_key(key);
+#endif
+    rec_key(key);
+}
+
+const ui_app_t ui_app_rec = {&foil_icon_wave, "Voice notes", rec_screen, any_key, rec_tick, NULL, rec_back, NULL};

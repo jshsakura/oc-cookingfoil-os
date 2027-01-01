@@ -3,6 +3,7 @@
 
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "app.h"
@@ -150,6 +151,34 @@ int foil_rec_length(const char *path)
     const int blocks = open_note(path, &f);
     if (blocks) fclose(f);
     return block_ms(blocks);
+}
+
+static int loudness(const int16_t *s, int count);
+
+bool foil_rec_shape(const char *path, uint8_t *levels, int count)
+{
+    FILE *f;
+    const int blocks = open_note(path, &f);
+    if (!blocks) return false;
+    const long from = ftell(f);
+    uint8_t block[FOIL_REC_BLOCK];
+    int16_t *sound = malloc(FOIL_REC_SAMPLES * sizeof *sound);
+    int most = LOUDEST / 12; /* a room in which nobody speaks stays a low line */
+    int *loud = malloc((size_t) count * sizeof *loud);
+    bool good = sound && loud;
+    for (int i = 0; good && i < count; i++) {
+        const long at = (long) ((int64_t) i * blocks / count);
+        good = fseek(f, from + at * FOIL_REC_BLOCK, SEEK_SET) == 0 && fread(block, 1, sizeof block, f) == sizeof block;
+        if (!good) break;
+        foil_rec_unpack(block, sound);
+        loud[i] = loudness(sound, FOIL_REC_SAMPLES);
+        if (loud[i] > most) most = loud[i];
+    }
+    for (int i = 0; good && i < count; i++) levels[i] = (uint8_t) (loud[i] * 100 / most);
+    free(loud);
+    free(sound);
+    fclose(f);
+    return good;
 }
 
 /* ------------------------------------------------------------------ hearing */

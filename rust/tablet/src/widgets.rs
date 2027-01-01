@@ -293,7 +293,7 @@ pub fn stamp(kind: Kind, now: &ui_moment_t) -> u32 {
             }
             Kind::Resume => covers(),
             Kind::Games => covers(),
-            Kind::Storage => (foil_shrink_done() as u32) << 8 ^ games::count() as u32,
+            Kind::Storage => (foil_shrink_done() as u32) << 8 ^ games::count() as u32 ^ (port_card() as u32) << 24,
             _ => 0,
         }
     }
@@ -336,6 +336,7 @@ pub fn fill(b: Obj, kind: Kind, w: i32, h: i32) -> Action {
         Kind::Games => shelf(b, w, h),
         Kind::Fresh | Kind::Best => row(b, w, h, kind),
         Kind::Weather => cards::weather(b, w, h),
+        Kind::Storage if storage_twice(b, w, h) => go(S_STORAGE),
         Kind::Storage | Kind::Hub | Kind::Download | Kind::Timer if !is_narrow => {
             let line = b.inner(w, LINE);
             match kind {
@@ -625,6 +626,38 @@ fn percent_of(all: u64, left: u64) -> i32 {
 // Not among the declarations of c.rs yet: core/ui_kit.h.
 extern "C" {
     fn ui_card_now(all: *mut u64, left: *mut u64) -> bool;
+}
+/// With a card in it: the device and the card, a bar for each, one over the other. False without one.
+fn storage_twice(b: Obj, w: i32, h: i32) -> bool {
+    let (mut all, mut left, mut card_all, mut card_left) = (0u64, 0u64, 0u64, 0u64);
+    if !unsafe { ui_storage_now(&mut all, &mut left); ui_card_now(&mut card_all, &mut card_left) } {
+        return false;
+    }
+    let t = theme();
+    let is_large = h >= 190 && w >= 300;
+    let (font, thick) = if is_large { (bold(22), 14) } else if w >= 300 { (bold(20), 10) } else { (bold(if w < 150 { 16 } else { 18 }), 8) };
+    let side = if w < 150 { 12 } else { 18 };
+    let (long, letters) = (w - 2 * side, unsafe { lv_font_get_line_height(font) });
+    let one = letters + 6 + thick;
+    let pitch = ((h - 2 * one) / 3 + one).min(one + 34);
+    let top = (h - pitch - one) / 2;
+    for (i, (name, all, left)) in (0..).zip([(c"Built-in", all, left), (c"SD card", card_all, card_left)]) {
+        let (y, full) = (top + i * pitch, percent_of(all, left));
+        let in_way = if i == 0 { key_room() } else { 0 };
+        b.line(name.as_ptr(), font, t.ink, side + in_way, y, long - in_way);
+        if w >= 150 {
+            let mut size = [0 as c_char; 24];
+            unsafe { ui_size_words(left, size.as_mut_ptr(), size.len() as i32) };
+            let size = unsafe { CStr::from_ptr(size.as_ptr()) };
+            // How much is free where there is room to say so, else how full it is.
+            let words = if w >= 300 { Text::<48>::new().form(word(c"%s free"), size.to_bytes()) } else { Text::<48>::new().num(full, 1).add(b"%") };
+            let wide = unsafe { ui_text_width(words.as_ptr(), font) };
+            b.text_at(words.as_ptr(), font, t.quiet).pos(w - side - wide, y);
+        }
+        let track = b.plate(side, y + letters + 6, long, thick, t.line, PILL);
+        track.plate(0, 0, (long * full / 100).max(thick), thick, if full >= 90 { ALERT } else { accent() }, PILL);
+    }
+    true
 }
 fn storage(b: Obj, w: i32) -> Action {
     let (mut all, mut left) = (0u64, 0u64);

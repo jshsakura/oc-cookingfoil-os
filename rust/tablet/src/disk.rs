@@ -8,12 +8,18 @@ use crate::lv::*;
 use crate::parts::{self, Look};
 use crate::text::Text;
 
+// Not among the declarations of c.rs: of LVGL.
+extern "C" {
+    fn lv_obj_set_style_clip_corner(obj: *mut lv_obj_t, value: bool, selector: u32);
+}
+
 const GAP: i32 = 12;
-const RING: i32 = 220;
-const THICK: i32 = 30;
 const LEFT_W: i32 = 372;
-/// How high the card with the ring is when it lies over the others.
-const TALL_H: i32 = 290;
+/// How high the card of the two places is when it lies over the other.
+const TALL_H: i32 = HEAD + PLACE + GAP + 3 * KIND + PAD;
+/// One place with its bar; a line that says what a colour is.
+const PLACE: i32 = 126;
+const KIND: i32 = 36;
 
 fn size(bytes: u64) -> Text<24> {
     let mut words = [0 as c_char; 24];
@@ -22,15 +28,11 @@ fn size(bytes: u64) -> Text<24> {
         Text::new().add(CStr::from_ptr(words.as_ptr()).to_bytes())
     }
 }
-fn room(bytes: u64) -> Text<48> {
+fn room_words(bytes: u64) -> Text<48> {
     Text::new().form(word(c"%s free"), size(bytes).bytes())
 }
 fn percent(part: u64, all: u64) -> i32 {
     (part * 100).checked_div(all).unwrap_or(0) as i32
-}
-
-fn piece(on: Obj, from: i32, to: i32, color: u32) {
-    unsafe { ui_tab_piece(on.0, RING, THICK, from, to, color) }
 }
 
 /// # Safety
@@ -39,42 +41,95 @@ fn piece(on: Obj, from: i32, to: i32, color: u32) {
 unsafe extern "C" fn ui_tab_disk(disk: *const ui_disk_t) {
     let d = &*disk;
     page_stage();
-    draw_filled(d);
+    draw_places(d);
     let (x, y) = if is_tall() { (EDGE, TOP + TALL_H + GAP) } else { (EDGE + LEFT_W + GAP, TOP) };
     let wide = stage().page_w - EDGE - x;
-    let y = draw_places(d, x, y, wide);
     draw_clean(d, x, y, wide);
 }
 
-/// The ring, and under it what each colour is.
-fn draw_filled(d: &ui_disk_t) {
-    const ROW: i32 = 36;
+/// What is in the device and what is on the card, one bar over the other, and under them what each colour is. A press on
+/// a place sends the games there from now on.
+fn draw_places(d: &ui_disk_t) {
     let t = theme();
     let tall = is_tall();
     let (wide, high) = if tall { (stage().page_w - 2 * EDGE, TALL_H) } else { (LEFT_W, stage().page_h - 2 * TOP) };
-    let b = Obj::root().plate(EDGE, TOP, wide, high, t.card, CARD);
-    parts::title(c"Storage", None, if tall { EDGE + RING + 26 } else { EDGE }, TOP);
-    let ring = b.plate(if tall { 22 } else { (LEFT_W - RING) / 2 }, if tall { (TALL_H - RING) / 2 } else { HEAD }, RING, RING, t.card, 0).opacity(0);
-    piece(ring, 0, 360, t.line);
-    let mut from = 0;
-    for k in d.kind.iter().filter(|k| k.size > 0 && d.all > 0) {
-        // Something small still has to be seen, and a hair of the ring stays between two.
-        let wide = ((k.size * 360 / d.all) as i32).max(4).min(358 - from);
-        if wide < 2 {
-            break;
+    let on = Obj::root().plate(EDGE, TOP, wide, high, t.card, CARD);
+    parts::title(c"Storage", None, EDGE, TOP);
+    let room = wide - 2 * PAD;
+    let is_alone = d.card == PORT_CARD_NO_SLOT;
+    let w = if tall && !is_alone { (room - GAP) / 2 } else { room };
+    let long = w - 2 * IN;
+    const IN: i32 = 18;
+    const BAR: (i32, i32) = (PLACE - 36, 18);
+    let place = |i: i32, name: &CStr, words: *const c_char, full: Option<i32>, is_on: bool, action: Option<Action>| {
+        let (x, y) = if tall { (PAD + i * (w + GAP), HEAD) } else { (PAD, HEAD + i * (PLACE + GAP)) };
+        let b = on.plate(x, y, w, PLACE, t.line, CARD);
+        if let Some(a) = action {
+            b.press(t.paper, a);
         }
-        piece(ring, from, from + wide - 1, k.color);
-        from += wide;
+        b.line(name.as_ptr(), bold(20), t.ink, IN, 14, long);
+        b.line(words, plain(), t.quiet, IN, 50, long - 60);
+        if let Some(full) = full {
+            let ink = if full > 95 { ALERT } else { t.ink };
+            b.text_at(Text::<8>::new().num(full, 1).add(b"%").as_ptr(), bold(20), ink).align(LV_ALIGN_TOP_RIGHT, -IN, 50);
+            // The bar cuts what is laid on it to its own round ends.
+            let bar = b.plate(IN, BAR.0, long, BAR.1, t.paper, PILL);
+            unsafe { lv_obj_set_style_clip_corner(bar.0, true, 0) };
+            return Some((b, bar, is_on));
+        }
+        None
+    };
+    let goes_here = |b: Obj| {
+        let mark = b.plate(0, 0, 10, 28, accent(), PILL);
+        let words = unsafe { ui_text_width(word(c"Games go here").as_ptr(), bold(16)) };
+        unsafe { lv_obj_set_width(mark.0, words + 24) };
+        mark.text(c"Games go here", bold(16), INK).center();
+        mark.align(LV_ALIGN_TOP_RIGHT, -IN + 6, 12);
+    };
+    let is_in = d.card == PORT_CARD_IN;
+    let on_card = d.on_card && is_in;
+
+    if let Some((b, bar, is_on)) = place(0, c"Built-in", room_words(d.left).as_ptr(), Some(percent(d.all - d.left, d.all)), !on_card, is_in.then(|| act(A_PLACE, 1))) {
+        let mut from = 0;
+        for k in d.kind.iter().filter(|k| k.size > 0 && d.all > 0) {
+            // Something small still has to be seen, and a hair of the bar stays between two.
+            let wide = ((k.size * long as u64 / d.all) as i32).max(6).min(long - from);
+            if wide < 3 {
+                break;
+            }
+            bar.plate(from, 0, wide - 2, BAR.1, k.color, 0);
+            from += wide;
+        }
+        if is_on && is_in {
+            goes_here(b);
+        }
     }
-    let used = Text::<8>::new().num(percent(d.all - d.left, d.all), 1).add(b"%");
-    ring.text_at(used.as_ptr(), bold(50), if d.left < 1 << 20 { ALERT } else { t.ink }).align(LV_ALIGN_CENTER, 0, -12);
-    ring.text_at(room(d.left).as_ptr(), plain(), t.quiet).align(LV_ALIGN_CENTER, 0, 30);
+    let card = match d.card {
+        PORT_CARD_IN => place(1, c"SD card", room_words(d.card_left).as_ptr(), Some(percent(d.card_all - d.card_left, d.card_all)), on_card, Some(act(A_PLACE, 2))),
+        PORT_CARD_NO_SLOT => None,
+        PORT_CARD_LOOKING => place(1, c"SD card", c"Looking".as_ptr(), None, false, None),
+        PORT_CARD_UNREADABLE if d.formats => place(1, c"Format SD card", c"This card cannot be read".as_ptr(), None, false, Some(act(A_CLEAN, UI_DISK_WHATS as i32))),
+        PORT_CARD_UNREADABLE => place(1, c"SD card", c"Only exFAT and FAT32".as_ptr(), None, false, Some(act(A_CARD, 0))),
+        _ => place(1, c"SD card", c"None · tap to look".as_ptr(), None, false, Some(act(A_CARD, 0))),
+    };
+    if let Some((b, bar, is_on)) = card {
+        let full = percent(d.card_all - d.card_left, d.card_all);
+        bar.plate(0, 0, (long * full / 100).max(6), BAR.1, if full > 95 { ALERT } else { accent() }, 0);
+        if is_on {
+            goes_here(b);
+        }
+    }
+
+    let places = if tall || is_alone { 1 } else { 2 };
+    let top = HEAD + places * (PLACE + GAP) + 6;
     for (i, k) in (0..).zip(&d.kind) {
-        let (x, y) = if tall { (RING + 48, HEAD + 6) } else { (24, HEAD + RING + 22) };
-        let y = y + i * ROW;
-        b.plate(x, y + 6, 14, 14, k.color, PILL);
-        b.text(unsafe { CStr::from_ptr(k.name) }, plain(), t.ink).pos(x + 26, y);
-        b.text_at(size(k.size).as_ptr(), bold(18), t.quiet).align(LV_ALIGN_TOP_RIGHT, -24, y);
+        let (col, row, w) = if tall { (i % 2, i / 2, (room - GAP) / 2) } else { (0, i, room) };
+        let (x, y) = (PAD + col * (w + GAP), top + row * KIND);
+        on.plate(x + 10, y + 6, 14, 14, k.color, PILL);
+        on.line(k.name, plain(), t.ink, x + 36, y, w - 36 - 96);
+        let words = size(k.size);
+        let long = unsafe { ui_text_width(words.as_ptr(), bold(18)) };
+        on.text_at(words.as_ptr(), bold(18), t.quiet).pos(x + w - 10 - long, y + 1);
     }
 }
 
@@ -85,43 +140,6 @@ fn captioned(words: &CStr, x: i32, y: i32, wide: i32, high: i32) -> Obj {
     let b = Obj::root().plate(x, y, wide, high, theme().card, CARD);
     b.text(words, bold(20), theme().ink).pos(20, 14);
     b
-}
-
-/// Where games go: inside or on the card. The one that is on has the butter mark.
-fn draw_places(d: &ui_disk_t, x: i32, top: i32, wide: i32) -> i32 {
-    const TALL: i32 = 112;
-    let t = theme();
-    let on = captioned(c"Games go to", x, top, wide, CAPTION + TALL + PAD);
-    let wide = wide - 2 * PAD;
-    let w = if d.card == PORT_CARD_NO_SLOT { wide } else { (wide - GAP) / 2 };
-    let place = |i: i32, name: &CStr, words: *const c_char, full: Option<i32>, is_on: bool, action: Option<Action>| {
-        let b = on.plate(PAD + i * (w + GAP), CAPTION, w, TALL, t.line, CARD);
-        if let Some(a) = action {
-            b.press(t.paper, a);
-        }
-        b.text(name, bold(20), t.ink).pos(20, 16);
-        if is_on {
-            let mark = b.plate(w - 48, 14, 30, 30, accent(), PILL);
-            mark.icon_small(fixed!(foil_icon_check), INK, 15, 0);
-        }
-        b.line(words, plain(), t.quiet, 20, 46, w - 40);
-        if let Some(full) = full {
-            let bar = b.plate(20, 84, w - 40, 10, t.paper, PILL);
-            bar.plate(0, 0, ((w - 40) * full / 100).max(10), 10, if full > 95 { ALERT } else { accent() }, PILL);
-        }
-    };
-    let is_in = d.card == PORT_CARD_IN;
-    let on_card = d.on_card && is_in;
-    place(0, c"Built-in", room(d.left).as_ptr(), Some(percent(d.all - d.left, d.all)), !on_card, is_in.then(|| act(A_PLACE, 1)));
-    match d.card {
-        PORT_CARD_IN => place(1, c"SD card", room(d.card_left).as_ptr(), Some(percent(d.card_all - d.card_left, d.card_all)), on_card, Some(act(A_PLACE, 2))),
-        PORT_CARD_NO_SLOT => {}
-        PORT_CARD_LOOKING => place(1, c"SD card", c"Looking".as_ptr(), None, false, None),
-        PORT_CARD_UNREADABLE if d.formats => place(1, c"Format SD card", c"This card cannot be read".as_ptr(), None, false, Some(act(A_CLEAN, UI_DISK_WHATS as i32))),
-        PORT_CARD_UNREADABLE => place(1, c"SD card", c"Only exFAT and FAT32".as_ptr(), None, false, Some(act(A_CARD, 0))),
-        _ => place(1, c"SD card", c"None · tap to look".as_ptr(), None, false, Some(act(A_CARD, 0))),
-    }
-    top + CAPTION + TALL + PAD + GAP
 }
 
 /// Every way to make room that would make some.
@@ -143,6 +161,7 @@ fn draw_clean(d: &ui_disk_t, x: i32, y: i32, wide: i32) {
     }
     let wide = wide - 2 * PAD;
     let tall = (stage().page_h - TOP - y - CAPTION - PAD - (rows - 1) * GAP) / rows;
+    let tall = tall.min(128);
     let mut n = 0;
     let mut tile = |icon: Fixed, name: &CStr, words: *const c_char, action: Action| {
         let w = if n == count - 1 && n % 2 == 0 { wide } else { (wide - GAP) / 2 };
