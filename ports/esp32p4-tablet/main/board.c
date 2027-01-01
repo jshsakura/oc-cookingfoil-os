@@ -103,8 +103,13 @@ static inline uint16_t *spot(int x, int y) { return seen_on + (high - 1 - y) * w
 
 /* Part of the rows of a turned picture, from its own first row `from` and column `left`, onto the glass. After one quarter its right side comes
  * to lie on top, after three its left. */
+static int whole(int size, int unit, int most) { return LV_MIN((size + unit - 1) / unit * unit, most); }
 static void turn_rows(int from, int h, int left, int w)
 {
+    /* The chip turns blocks of 64 by 32. With too few pixels left over for the last one it waits for more of them
+     * for ever, and we with it, so it gets whole blocks: what lies beside the part is the same picture. */
+    h = whole(h, 32, high), w = whole(w, 64, wide);
+    from = LV_MIN(from, high - h), left = LV_MIN(left, wide - w);
     static ppa_client_handle_t turner;
     static bool asked;
     if (!asked) {
