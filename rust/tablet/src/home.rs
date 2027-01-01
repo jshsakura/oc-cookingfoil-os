@@ -429,6 +429,11 @@ fn glide() {
         if (now.x, now.y, now.w, now.h) == (x, y, go.seen.0, go.seen.1) && !moves_grip {
             continue;
         }
+        // Let go beyond the edge, its grip goes back from a place that no card covers.
+        let (gx, gy) = place(at.grip);
+        if moves_grip && (gx + GRIP > x + go.seen.0 || gy + GRIP > y + go.seen.1) {
+            unsafe { lv_obj_invalidate(at.grip.0) };
+        }
         ways[i] = Some((now, core::mem::replace(&mut go.seen, (now.w, now.h)), moves_grip.then_some(corner)));
         moved[i] = at.obj;
     }

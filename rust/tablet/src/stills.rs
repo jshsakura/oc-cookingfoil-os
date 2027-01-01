@@ -67,12 +67,14 @@ impl Making {
         }
         Some(Making { still: Still { what, size: to, px }, full: (w, h), o: show(), argb, drawn: 0, made: 0 })
     }
-    fn of_widget(kind: Kind, full: Size, to: Size) -> Option<Making> {
+    /// With `is_slow` its covers are unpacked on the side, and go_on() waits for them.
+    fn of_widget(kind: Kind, full: Size, to: Size, is_slow: bool) -> Option<Making> {
+        let wait = if is_slow { ui_art_here } else { ui_art_now };
         Making::begin(Widget(kind), full, to, || {
             // Beside the glass, so that nothing on it has to be drawn again.
-            unsafe { ui_art_now(true) };
+            unsafe { wait(true) };
             let o = crate::home::draw_full(Obj::root(), kind, (-4000, 0, full.0, full.1));
-            unsafe { ui_art_now(false) };
+            unsafe { wait(false) };
             o
         })
     }
@@ -136,7 +138,7 @@ unsafe extern "C" fn make_rows(work: *mut c_void) {
 pub fn make(kind: Kind, size: Size, to: Size) -> bool {
     if !known(kind, to) {
         drop_making();
-        if let Some(m) = Making::of_widget(kind, size, to) {
+        if let Some(m) = Making::of_widget(kind, size, to, false) {
             m.finish();
         }
     }
@@ -151,10 +153,14 @@ pub fn make_slowly(kind: Kind, size: Size, to: Size, ms: u32) -> bool {
         drop_making();
     }
     let Some(mut m) = MAKING.replace(None) else {
-        let m = Making::of_widget(kind, size, to);
+        let m = Making::of_widget(kind, size, to, true);
         MAKING.set(m);
         return m.is_none();
     };
+    if m.drawn == 0 && unsafe { ui_art_comes(m.o.0) } {
+        MAKING.set(Some(m));
+        return false;
+    }
     let began = unsafe { lv_tick_get() };
     while unsafe { lv_tick_get() }.wrapping_sub(began) < ms {
         if m.go_on() {

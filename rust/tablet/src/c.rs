@@ -1701,7 +1701,10 @@ unsafe extern "C" {
     pub fn ui_rows_cover(rows: *mut lv_obj_t);
     pub fn ui_spin(image: *mut lv_obj_t);
     pub fn ui_art_now(now: bool);
+    pub fn ui_art_here(only: bool);
+    pub fn ui_art_comes(in_: *const lv_obj_t) -> bool;
     pub fn ui_art_tick();
+    pub fn ui_net_seen();
     pub fn ui_steady(key: *mut lv_obj_t);
     pub fn ui_code(
         parent: *mut lv_obj_t,

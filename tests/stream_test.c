@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -155,12 +156,29 @@ static int times(const char *line)
     return n;
 }
 
+/* Each case has a server of its own: what one asked for, and how long a live list has run, are not the next one's. */
+static int all(char **argv)
+{
+    static const char *const CASES[] = {"mp3", "aac", "hls", "mp4", "led", "drops", "file", "pause", "denied", "away", "page"};
+    enum { MOST = sizeof CASES / sizeof *CASES };
+    pid_t runs[MOST];
+    int wrong = 0;
+    for (int i = 0; i < MOST; i++) if (!(runs[i] = fork())) execv("/proc/self/exe", (char *[]) {argv[0], argv[1], argv[2], (char *) CASES[i], NULL}), _exit(127);
+    for (int i = 0; i < MOST; i++) {
+        int end = 1;
+        if (runs[i] < 0 || waitpid(runs[i], &end, 0) < 0 || end) wrong++, printf("case %s failed\n", CASES[i]);
+    }
+    printf("%d cases, %d failed\n", MOST, wrong);
+    return wrong != 0;
+}
+
 int main(int argc, char **argv)
 {
     char text[900];
     int two = 0, one = 0;
     if (argc < 4) return puts("stream_test <radio.foil> <tests> <case>"), 2;
     const char *which = argv[3];
+    if (!strcmp(which, "all")) return all(argv);
     strcpy(data, "/tmp/foil-stream-XXXXXX");
     if (!mkdtemp(data)) return 2;
     snprintf(text, sizeof text, "mkdir %s/games %s/config %s/saves && cp '%s' %s/games/radio.foil", data, data, data, argv[1], data);
@@ -175,7 +193,7 @@ int main(int argc, char **argv)
     foil_net_start();
     for (int i = 0; i < 100 && foil_wifi_state() != FOIL_WIFI_UP; i++) usleep(20000);
     heard_t h;
-#define CASE(name) if ((now = name) && (!strcmp(which, name) || !strcmp(which, "all")))
+#define CASE(name) if ((now = name) && !strcmp(which, name))
     if (!strcmp(which, "real") && argc > 5) {
         now = "real";
         snprintf(base, sizeof base, "%s", argv[4]);
