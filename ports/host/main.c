@@ -6,7 +6,7 @@
  * It walks through the interface with real presses, checks that every press lands on the
  * screen it should, and writes a picture of each step. A wrong screen fails the run.
  * With --commands it does what it reads: `go N` and `app N` open a screen or an app, `heap` and `work` say what is
- * held and what drawing has cost.
+ * held and what drawing has cost, `same` whether all that changed was drawn.
  */
 #include <malloc.h>
 #include <pthread.h>
@@ -215,11 +215,15 @@ int64_t port_us(void)
 
 static uint32_t tick(void) { return (uint32_t) (port_us() / 1000); }
 static unsigned flushes;
-static uint64_t flushed; /* places */
+static uint64_t flushed, glass_us; /* places, and what a slow glass took for them */
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     (void) px;
     flushes++, flushed += (uint64_t) lv_area_get_size(a);
+    /* FOIL_SLOW_GLASS: nanoseconds a place, to see here what a slow board makes of it. The round one takes some 800. */
+    static long slow = -1;
+    if (slow < 0) slow = getenv("FOIL_SLOW_GLASS") ? atol(getenv("FOIL_SLOW_GLASS")) : 0;
+    if (slow) usleep((useconds_t) (lv_area_get_size(a) * (uint64_t) slow / 1000)), glass_us += lv_area_get_size(a) * (uint64_t) slow / 1000;
     lv_display_flush_ready(d);
 }
 
@@ -447,9 +451,23 @@ static int follow_commands(void)
             static struct timespec before;
             struct timespec at;
             clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &at);
-            printf("WORK ms=%ld flushes=%u pixels=%llu screen=%s\n", (at.tv_sec - before.tv_sec) * 1000 + (at.tv_nsec - before.tv_nsec) / 1000000, flushes, (unsigned long long) flushed, foil_ui_screen());
+            printf("WORK ms=%ld flushes=%u pixels=%llu glass_ms=%llu screen=%s\n", (at.tv_sec - before.tv_sec) * 1000 + (at.tv_nsec - before.tv_nsec) / 1000000, flushes, (unsigned long long) flushed, (unsigned long long) glass_us / 1000, foil_ui_screen());
             fflush(stdout);
-            before = at, flushes = 0, flushed = 0;
+            before = at, flushes = 0, flushed = glass_us = 0;
+        }
+        else if (!strcmp(line, "same")) {
+            /* is the glass what it would be with all of it drawn anew? What is not was changed and not sent */
+            const size_t dots = (size_t) W * H;
+            uint16_t *was = malloc(dots * 2);
+            lv_refr_now(NULL);
+            memcpy(was, frame, dots * 2);
+            lv_obj_invalidate(lv_screen_active());
+            lv_refr_now(NULL);
+            size_t off = 0;
+            for (size_t i = 0; i < dots; i++) off += was[i] != frame[i];
+            free(was);
+            printf("SAME %zu screen=%s\n", off, foil_ui_screen());
+            fflush(stdout);
         }
         else if (!strcmp(line, "heap")) {
             /* what is asked for and not given back: a number that grows with every visit to a screen is a leak */

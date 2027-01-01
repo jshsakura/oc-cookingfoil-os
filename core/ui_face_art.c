@@ -20,6 +20,7 @@
 #define PALE 0xf2f1ee
 #define QUIET 0xa9a8a3
 
+enum { SQUARE = 32, SQUARES = (BASE + SQUARE - 1) / SQUARE };
 static struct {
     foil_canvas_t c;
     lv_image_dsc_t picture;
@@ -34,6 +35,8 @@ static struct {
     lv_area_t next[8]; /* the squares to lay anew in the next one */
     int nexts, second; /* and up to which second the ring is filled on the ground */
     bool is_laid; /* `lid` is the ground of this picture */
+    bool is_known, is_same; /* `sum` is of what is on the glass, and nothing of it changed */
+    uint32_t sum[SQUARES][SQUARES];
     struct tm now;
 } a;
 
@@ -727,11 +730,45 @@ static void paint(void)
     DRAW[a.kind]();
 }
 
+/* What of a picture that was drawn whole is not as it was: a row of squares at a time, from the first that changed to
+ * the last, and rows that begin and end alike as one. A number for each square is kept, not a second picture. */
+static void compare(void)
+{
+    bool known = a.is_known;
+    lv_area_t *last = NULL;
+    for (int v = 0; v < SQUARES; v++) {
+        const int top = v * SQUARE, foot = LV_MIN(BASE, top + SQUARE);
+        int from = SQUARES, to = -1;
+        for (int u = 0; u < SQUARES; u++) {
+            const int left = u * SQUARE, words = (LV_MIN(BASE, left + SQUARE) - left) / 2;
+            uint32_t sum = 2166136261u;
+            for (int y = top; y < foot; y++) {
+                const uint32_t *px = (const uint32_t *) (const void *) (a.c.px + y * BASE + left);
+                for (int i = 0; i < words; i++) sum = (sum ^ px[i]) * 16777619u, sum ^= sum >> 15;
+            }
+            if (sum != a.sum[v][u]) from = LV_MIN(from, u), to = u;
+            a.sum[v][u] = sum;
+        }
+        if (!known || to < 0) { last = NULL; continue; }
+        const lv_area_t at = {from * SQUARE, top, LV_MIN(BASE, (to + 1) * SQUARE) - 1, foot - 1};
+        if (last && last->x1 == at.x1 && last->x2 == at.x2) last->y2 = at.y2;
+        else a.part[a.parts++] = at, last = &a.part[a.parts - 1];
+    }
+    a.is_known = true;
+    a.is_same = known && !a.parts;
+}
+
 static void draw(void)
 {
     if (!a.c.px) return;
-    a.parts = 0;
+    a.parts = 0, a.is_same = false;
     paint();
+    if (ui.stage == BASE && a.alive) {
+        /* One that says itself what moved leaves the numbers behind. */
+        if (a.parts) a.is_known = false;
+        else compare();
+        if (a.is_same) return;
+    }
     if (!a.parts || ui.stage != BASE) {
         lv_obj_invalidate(a.image);
         return;
@@ -751,7 +788,7 @@ static void step(lv_timer_t *t)
     a.last = lv_tick_get();
     draw();
     /* A chip that is slow at it gets as much time again for the finger and the rest. */
-    lv_timer_set_period(t, LV_CLAMP(TICK, lv_tick_elaps(a.last) * 5 / 2, 250));
+    lv_timer_set_period(t, ui_frame_ms(TICK, lv_tick_elaps(a.last)));
 }
 
 /* Drawn anew, as when the battery says another number, the same picture goes on where it was. */

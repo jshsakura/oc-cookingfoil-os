@@ -190,11 +190,13 @@ void ui_dial_tick(bool showing)
     if (n.at != d.shown.at || n.playing != d.shown.playing || n.waiting != d.shown.waiting || n.failed != d.shown.failed || n.stars != d.shown.stars) return ui_again();
     ui_speaker_tick();
     const float to = place_of(n.at), dt = (float) FRAME_MS / 1000;
-    if (!d.face || ui_dark || port_revealing() || lv_tick_elaps(d.drawn_at) < FRAME_MS || (d.at == to && d.drawn == to)) return;
+    if (!d.face || ui_dark || port_revealing() || lv_tick_elaps(d.drawn_at) < ui_frame_ms(FRAME_MS, 0) || (d.at == to && d.drawn == to)) return;
+    /* It swings over a hair, and is there as soon where the pictures are few. From rest it begins with one step. */
+    for (int past = lv_tick_elaps(d.drawn_at) > 400 ? 1 : (int) lv_tick_elaps(d.drawn_at); past > 0; past -= FRAME_MS) {
+        d.speed += ((to - d.at) * 110 - d.speed * 15) * dt;
+        d.at += d.speed * dt;
+    }
     d.drawn_at = lv_tick_get();
-    /* It swings over a hair. */
-    d.speed += ((to - d.at) * 110 - d.speed * 15) * dt;
-    d.at += d.speed * dt;
     if (fabsf(to - d.at) < .2f && fabsf(d.speed) < 3) d.at = to, d.speed = 0;
     d.drawn = d.at;
     lv_obj_invalidate(d.face);

@@ -49,7 +49,7 @@ lv_obj_t *ui_speaker(lv_obj_t *on, int x, int y, int r)
 
 void ui_speaker_tick(void)
 {
-    if (!s.image || ui_dark || port_revealing() || lv_tick_elaps(s.drawn_at) < FRAME_MS) return;
+    if (!s.image || ui_dark || port_revealing() || lv_tick_elaps(s.drawn_at) < ui_frame_ms(FRAME_MS, 0)) return;
     s.drawn_at = lv_tick_get();
     foil_radio_now_t n;
     foil_radio_now(&n);
@@ -66,11 +66,23 @@ void ui_speaker_tick(void)
         foil_speaker_paint(still, (uint32_t) s.side, (uint32_t) s.side, (float) s.side / 2, (float) s.side / 2, (float) s.r, s.body, 1, (float) at / (STILLS - 1), false);
         s.still[at] = still;
     }
-    memcpy(s.plate, s.still[at], size);
+    /* Only the cone moves, and by a few dots: what is as it was is neither copied nor sent. */
+    int top = s.side, foot = -1, left = s.side, right = -1;
+    for (int y = 0; y < s.side; y++) {
+        uint16_t *to = s.plate + y * s.side;
+        const uint16_t *from = s.still[at] + y * s.side;
+        if (!memcmp(to, from, (size_t) s.side * 2)) continue;
+        int x0 = 0, x1 = s.side - 1;
+        while (to[x0] == from[x0]) x0++;
+        while (to[x1] == from[x1]) x1--;
+        memcpy(to + x0, from + x0, (size_t) (x1 - x0 + 1) * 2);
+        top = LV_MIN(top, y), foot = y, left = LV_MIN(left, x0), right = LV_MAX(right, x1);
+    }
     s.shown = at;
+    if (foot < 0) return;
     lv_area_t area;
     lv_obj_get_coords(s.image, &area);
-    lv_area_increase(&area, s.r - s.side / 2, s.r - s.side / 2);
+    area = (lv_area_t) {area.x1 + left, area.y1 + top, area.x1 + right, area.y1 + foot};
     lv_obj_invalidate_area(s.image, &area);
 }
 #else

@@ -57,8 +57,23 @@ static void more_wait(lv_font_t *font, int size)
     *font = (lv_font_t) {.get_glyph_dsc = more_glyph, .line_height = size, .user_data = (void *) (intptr_t) size};
 }
 
+/* How long the last picture took to get onto the glass. */
+static uint32_t laying_since, laying;
+static void on_laying(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_RENDER_START) laying_since = lv_tick_get();
+    else laying = lv_tick_elaps(laying_since);
+}
+uint32_t ui_frame_ms(uint32_t least, uint32_t painted)
+{
+    const uint32_t needed = (laying + painted) * 3 / 2;
+    return needed < least ? least : needed > 250 ? 250 : needed;
+}
+
 void ui_kit_start(void)
 {
+    lv_display_add_event_cb(lv_display_get_default(), on_laying, LV_EVENT_RENDER_START, NULL);
+    lv_display_add_event_cb(lv_display_get_default(), on_laying, LV_EVENT_RENDER_READY, NULL);
     foil_icons_start();
     static lv_font_t world_20, world_25;
     foil_world_font(&world_20, 20);
