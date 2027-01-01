@@ -79,6 +79,7 @@ enum {
     A_CARRY, /* an app of the library to the card, or back */
     A_PUT, /* where the one in the store goes: 1 inside, 2 on the card */
     A_UPGRADE, /* an app of the library to the newest there is, or UI_ALL_APPS */
+    A_POWER, /* 1 starts the device again, 2 turns it off: at the second press */
 };
 enum { UI_ALL_APPS = 9999 };
 /* The place of the app of the store that is looked at: 1 inside, 2 on the card. */
@@ -631,6 +632,7 @@ typedef struct {
     int theme, turned; /* turned: quarters to the right */
     uint32_t paper[FOIL_THEMES], mark[FOIL_THEMES]; /* what each looks like */
     bool light_by_itself;
+    int power; /* what A_POWER waits for a second press of, or 0 */
 } ui_set_t;
 void ui_tab_settings(const ui_set_t *s);
 /* The time over the whole glass, in one of so many ways. While one is chosen the keys for it stand under it. */

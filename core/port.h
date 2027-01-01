@@ -146,6 +146,8 @@ bool foil_asleep_tick(void);
 void port_wake_at(int64_t us);
 /* Turns the device off. Does not return on a board that can. */
 void port_power_off(void);
+/* Starts it anew. Does not return on a board. */
+void port_restart(void);
 /* Whether the device went down by itself the last time, and how, in a few short lines. Told once. */
 bool port_fell(char *out, size_t size);
 void port_random(void *out, size_t size);

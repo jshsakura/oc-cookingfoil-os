@@ -448,7 +448,7 @@ static bool ready(void)
     }
     horn->epoch = -1;
     if (play.up) return true;
-    return play.up = music_thread(feed) && music_thread(sound);
+    return play.up = music_thread(feed, SOUND_BRINGS) && music_thread(sound, SOUND_UNPACKS);
 }
 
 void foil_music_play(int index)

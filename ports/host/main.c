@@ -240,7 +240,8 @@ int64_t port_clock_came(void) { return clock_came; }
 void port_brightness(int percent) { (void) percent; }
 void port_sleep(void) { puts("asleep"); }
 void port_wake_at(int64_t us) { (void) us; }
-void port_power_off(void) {}
+void port_power_off(void) { puts("off"); }
+void port_restart(void) { puts("restarts"); }
 bool port_fell(char *out, size_t size) { const char *how = getenv("FOIL_FAKE_FALL"); return how && snprintf(out, size, "%s", how); }
 void port_net_awake(bool on) { (void) on; }
 void port_random(void *out, size_t size) { for (size_t i = 0; i < size; i++) ((uint8_t *) out)[i] = (uint8_t) rand(); }

@@ -1,6 +1,7 @@
-/* A thread that unpacks sound: for the player and for core/stream.c. */
+/* The threads of sound: for the player, core/stream.c and core/radio.c. */
+#include "music_thread.h"
+
 #include <pthread.h>
-#include <stdbool.h>
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
 #include "esp_pthread.h"
@@ -9,9 +10,9 @@
 enum { STACK = 32 * 1024 }; /* unpacking a song takes up to 20 of it at once: Opus */
 #endif
 
-bool music_thread(void *(*run)(void *));
-bool music_thread(void *(*run)(void *))
+bool music_thread(void *(*run)(void *), int prio)
 {
+    (void) prio; /* a desk has time for all of them */
     pthread_t thread;
     pthread_attr_t attr;
 #ifdef ESP_PLATFORM
@@ -23,6 +24,7 @@ bool music_thread(void *(*run)(void *))
     mine.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 #endif
     mine.thread_name = "music";
+    mine.prio = prio;
     esp_pthread_set_cfg(&mine);
 #endif
     pthread_attr_init(&attr);

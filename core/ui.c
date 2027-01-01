@@ -903,6 +903,7 @@ static const char *version_key(const foil_update_t *u) { return u->progress >= 0
 static void *version_act(const foil_update_t *u) { return ACT(u->available ? A_OTA_GO : A_OTA_CHECK, 0); }
 #endif
 
+static int power_wanted(void);
 static void settings(void)
 {
     if (!ui_wide()) {
@@ -929,6 +930,7 @@ static void settings(void)
         .room = words, .full = all ? (int) ((all - free_bytes) * 100 / all) : 0,
         .version = FOIL_VERSION, .newer = upd.available ? upd.version : "", .about = version_about(&upd), .key = version_key(&upd), .action = version_act(&upd), .progress = upd.progress,
         .light = lit(), .volume = foil_settings.volume, .light_by_itself = !foil_settings.brightness,
+        .power = power_wanted(),
         .place = foil_settings.place ? foil_settings.place : foil_store_to_card() ? 2 : 1,
     };
     ui_set_t with = s;
@@ -981,6 +983,38 @@ static void settings(void)
     ui_row(l, "Version", FOIL_VERSION_WORDS, ACT(A_GO, S_VERSION));
 }
 
+/* Starting anew and going off ask for a second press. What the first one asked for, for as long as it waits. */
+enum { POWER_ANEW = 1, POWER_OFF, POWER_WAITS_MS = 4000 };
+static int power_asked;
+static uint32_t power_at;
+
+static int power_wanted(void) { return power_asked; }
+static void power_rows(lv_obj_t *l)
+{
+    ui_lead(&foil_icon_again);
+    ui_row(l, "Restart", power_asked == POWER_ANEW ? "Press again" : "", ACT(A_POWER, POWER_ANEW));
+    ui_lead(&foil_icon_power);
+    ui_row(l, "Power off", power_asked == POWER_OFF ? "Press again" : "", ACT(A_POWER, POWER_OFF));
+}
+
+static void power_press(int n)
+{
+    if (power_asked != n) {
+        power_asked = n;
+        power_at = lv_tick_get();
+        return ui_again();
+    }
+    power_asked = 0;
+    /* Whatever plays or waits is put down first. */
+    foil_radio_quiet();
+    foil_music_quiet();
+    foil_chime_hush();
+    foil_play_stop();
+    foil_settings_save();
+    n == POWER_ANEW ? port_restart() : port_power_off();
+    ui_again(); /* a board that only sleeps is back here */
+}
+
 static void version_screen(void)
 {
     foil_update_t u;
@@ -1019,6 +1053,7 @@ static void version_screen(void)
         lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_pad_ver(t, P(6), 0);
     }
+    power_rows(l);
     ui_lead(&foil_icon_globe);
     ui_row(l, "Language", foil_settings.lang ? "English" : "한국어", ACT(A_LANG, 0));
     ui_lead(&foil_icon_bolt);
@@ -1528,6 +1563,7 @@ void ui_do(void *action)
         foil_update_check();
         ui_again();
         break;
+    case A_POWER: power_press(n); break;
     case A_OTA_GO:
         foil_update_start();
         ui_again();
@@ -2083,6 +2119,7 @@ void foil_ui_tick(void)
         cable = in;
     }
     if (ui_game_stale()) ui_again();
+    if (power_asked && lv_tick_elaps(power_at) > POWER_WAITS_MS) power_asked = 0, ui_again();
     if (ui_wide()) {
 #ifdef FOIL_TABLET
         ui_hand_tick(now);
