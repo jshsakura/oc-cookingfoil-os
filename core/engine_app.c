@@ -169,11 +169,7 @@ static bool open_pack(app_t *a, const char *path)
 /* --------------------------------------------------------- what a program may call */
 
 /* The rows of the picture on the glass that were drawn on, as far as the clip goes. */
-#ifdef FOIL_TABLET
-static foil_rows_t rows;
-#else
 static FOIL_FAR foil_rows_t rows;
-#endif
 static void drawing(app_t *a)
 {
     a->drew = true;

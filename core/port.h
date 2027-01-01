@@ -106,6 +106,8 @@ void port_glass_free(int y, int h);
 bool port_glass_shift(int x, int y, int w, int h, int by);
 /* Runs it on both cores at once and returns when both are done. */
 void port_both(void (*work)(void *), void *ctx);
+/* The game's thread does not need it for now: what the other core kept for it may go. */
+void port_both_done(void);
 
 /* 32 kHz stereo. The write waits while the speaker is still busy, which paces the game. */
 bool port_audio_open(void);
