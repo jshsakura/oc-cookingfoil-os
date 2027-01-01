@@ -277,10 +277,14 @@ struct Spare {
     /// The drum without its lines, and in what light.
     bed: Store,
     lit: (Tone, usize, f32),
+    /// What of it stands still, as it lies on its sheet: the longest part of drawing it. It stays when the radio goes,
+    /// for the menu shows it every time it opens.
+    face: Store,
+    faced: (Place, Tone, f32, usize),
     seen: u32,
 }
 const NO_TONE: Tone = Tone { ground: 0, body: 0, is_dark: false };
-static SPARE: Kept<Spare> = Kept::new(Spare { room: Store::NONE, at: NOTHING.at, stock: Stock::NEW, bed: Store::NONE, lit: (NO_TONE, 0, -1.0), seen: 0 });
+static SPARE: Kept<Spare> = Kept::new(Spare { room: Store::NONE, at: NOTHING.at, stock: Stock::NEW, bed: Store::NONE, lit: (NO_TONE, 0, -1.0), face: Store::NONE, faced: (NOTHING.at, NO_TONE, 0.0, 0), seen: 0 });
 /// So long after the last radio went from the glass the memory goes back.
 const SPARE_MS: u32 = 1500;
 fn tidy() {
@@ -311,7 +315,6 @@ fn put_at(on: Obj, (x, y): (i32, i32), (w, h): (i32, i32), at: Place, ground: u3
     let body = Sheet { obj, px: px.as_mut_ptr(), w: w as usize, h: h as usize };
     let tone = tone_on(ground);
     let mut p = body.paper();
-    p.fill(ground);
     if is_page || !is_editing() {
         touches(obj);
         if !is_page {
@@ -323,7 +326,19 @@ fn put_at(on: Obj, (x, y): (i32, i32), (w, h): (i32, i32), at: Place, ground: u3
     if !k.room.take(Stock::room(at)) || k.at != at {
         (k.at, k.stock) = (at, Stock::NEW);
     }
-    k.stock.draw(&mut p, at, tone, hand.look, &Spots::read().marks(), k.room.dots());
+    let face = (at, tone, hand.look.sway, body.w);
+    let is_there = k.face.take(body.w * body.h) && k.faced == face;
+    if is_there {
+        p.px.copy_from_slice(k.face.dots());
+    } else {
+        p.fill(ground);
+        Stock::stand(&mut p, at, tone, hand.look);
+        if k.face.len == p.px.len() {
+            k.face.dots().copy_from_slice(p.px);
+            k.faced = face;
+        }
+    }
+    k.stock.wake(&mut p, at, tone, hand.look, &Spots::read().marks(), k.room.dots());
     if at.near {
         p.round(CARD as f32, ground);
     }

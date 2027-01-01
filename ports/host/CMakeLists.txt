@@ -90,7 +90,8 @@ target_link_options(window_test PRIVATE -fsanitize=address)
 target_link_libraries(window_test m)
 
 file(GLOB_RECURSE LVGL_SRC ${LVGL_DIR}/src/*.c)
-add_library(lvgl STATIC ${LVGL_SRC})
+add_library(lvgl STATIC ${LVGL_SRC} ${ROOT}/core/redraw.c)
+target_link_options(lvgl INTERFACE -Wl,--wrap=lv_display_send_event)
 target_include_directories(lvgl PUBLIC ${LVGL_DIR} ${CMAKE_CURRENT_LIST_DIR})
 target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
 
