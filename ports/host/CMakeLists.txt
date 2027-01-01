@@ -203,7 +203,7 @@ target_compile_options(stream_test PRIVATE -Wall -Wextra)
 target_link_libraries(stream_test engines art CURL::libcurl pthread m)
 
 # The music on the device, with a speaker that counts.
-add_executable(music_test ${ROOT}/tests/music_test.c ${ROOT}/core/chime.c ${ROOT}/core/music.c ${ROOT}/core/music_play.c ${ROOT}/core/music_files.c ${ROOT}/core/music_opus.c ${OPUS_SRC} net.c)
+add_executable(music_test ${ROOT}/tests/music_test.c ${ROOT}/core/chime.c ${ROOT}/core/music.c ${ROOT}/core/music_play.c ${ROOT}/core/slow.c ${ROOT}/core/music_files.c ${ROOT}/core/music_opus.c ${OPUS_SRC} net.c)
 target_compile_definitions(music_test PRIVATE FOIL_TABLET=1 FOIL_TESTS="${ROOT}/tests")
 target_compile_options(music_test PRIVATE -Wall -Wextra)
 target_link_libraries(music_test foil_rust engines art lvgl CURL::libcurl pthread m)
