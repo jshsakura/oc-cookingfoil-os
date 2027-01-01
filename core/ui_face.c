@@ -183,15 +183,20 @@ static void cat_gone(lv_event_t *e)
     foil_cat_picture_free();
 }
 
+static void face_digits(void);
 static void face_hiphop(void)
 {
+    const bool held = cat.image != NULL; /* by the screen that goes */
     if (cat.alive) lv_timer_delete(cat.alive);
     memset(&cat, 0, sizeof cat);
     const lv_image_dsc_t *picture = foil_cat_picture_dsc();
-    if (!picture) return;
+    if (!picture || !foil_cat_picture(&foil_moni[MONI_FACE])) {
+        /* Without his cap the time would be black on black: then the plain clock, and he is asked for again. */
+        if (!held) foil_cat_picture_free();
+        return face_digits();
+    }
     cat.image = lv_image_create(f.all);
     lv_obj_add_event_cb(cat.image, cat_gone, LV_EVENT_DELETE, NULL);
-    cat_wear(MONI_FACE);
     lv_image_set_src(cat.image, picture);
     lv_image_set_pivot(cat.image, 0, 0);
     if (ui.stage != BASE) lv_image_set_scale(cat.image, (uint32_t) (ui.stage * 256 / BASE));
@@ -693,6 +698,7 @@ void ui_face_tick(void)
     if (f.said && !f.resting) ui_speaker_tick();
     const struct tm tm = ui_time();
     if (tm.tm_min == f.shown) return;
+    if (f.kind == F_HIPHOP && !cat.image && f.shown >= 0) return ui_again();
     f.shown = tm.tm_min;
     if (is_art(f.kind)) ui_art_minute();
     char words[48];

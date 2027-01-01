@@ -11,7 +11,7 @@
 #include "../ui/assets/medal.h"
 #include "ui_face_art.h"
 #include "weather.h"
-#include "webp/decode.h"
+#include "cat_picture.h"
 
 #define MID (BASE / 2)
 #define RGB(r, g, b) (uint16_t) (((r) &0xf8) << 8 | ((g) &0xfc) << 3 | (b) >> 3)
@@ -598,10 +598,7 @@ static bool lid_ready(void)
 {
     if (a.lid) return true;
     a.lid = foil_big_alloc(BASE * BASE * 2);
-    uint8_t *rgb = a.lid ? foil_big_alloc(BASE * BASE * 3) : NULL;
-    const bool good = rgb && WebPDecodeRGBInto(foil_medal, foil_medal_size, rgb, BASE * BASE * 3, BASE * 3) != NULL;
-    for (int i = 0; good && i < BASE * BASE; i++) a.lid[i] = (uint16_t) ((rgb[i * 3] * 31 + 127) / 255 << 11 | (rgb[i * 3 + 1] * 63 + 127) / 255 << 5 | (rgb[i * 3 + 2] * 31 + 127) / 255);
-    foil_big_free(rgb);
+    const bool good = a.lid && foil_webp_dots(foil_medal, foil_medal_size, BASE, BASE, a.lid, BASE);
     if (!good) foil_big_free(a.lid), a.lid = NULL;
     return good;
 }
