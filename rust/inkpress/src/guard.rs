@@ -80,8 +80,10 @@ pub fn to_public(url: &[u8], host: &[u8]) -> bool {
 }
 
 /// Header lines, one per LF. `taken` is the name of the one the system adds itself, or empty.
-pub fn headers(lines: &[u8], taken: &[u8]) -> bool {
-    const OURS: [&[u8]; 9] = [b"authorization", b"proxy-authorization", b"host", b"cookie", b"content-length", b"transfer-encoding", b"connection", b"upgrade", b"expect"];
+/// `cookie` is set only when the address is a public https host the app named. A home address
+/// never carries a session.
+pub fn headers(lines: &[u8], taken: &[u8], cookie: bool) -> bool {
+    const OURS: [&[u8]; 8] = [b"authorization", b"proxy-authorization", b"host", b"content-length", b"transfer-encoding", b"connection", b"upgrade", b"expect"];
     if lines.is_empty() {
         return true;
     }
@@ -93,6 +95,7 @@ pub fn headers(lines: &[u8], taken: &[u8]) -> bool {
             && value.first() == Some(&b' ')
             && value.iter().all(|&c| c >= 0x20 && c != 0x7f)
             && !OURS.iter().any(|n| same(name, n))
+            && !(same(name, b"cookie") && !cookie)
             && !(!taken.is_empty() && same(name, taken))
     })
 }
@@ -127,8 +130,8 @@ pub unsafe extern "C" fn foil_guard_public(url: *const u8, host: *const u8) -> b
 /// # Safety
 /// See foil_guard_url.
 #[no_mangle]
-pub unsafe extern "C" fn foil_guard_headers(lines: *const u8, taken: *const u8) -> bool {
-    headers(text(lines), text(taken))
+pub unsafe extern "C" fn foil_guard_headers(lines: *const u8, taken: *const u8, cookie: bool) -> bool {
+    headers(text(lines), text(taken), cookie)
 }
 
 #[cfg(test)]
@@ -172,11 +175,19 @@ mod tests {
 
     #[test]
     fn header_lines_say_only_what_they_may() {
-        assert!(headers(b"", b""));
-        assert!(headers(b"Accept: application/json\nX-Room: 1\n", b"hue-application-key"));
+        assert!(headers(b"", b"", false));
+        assert!(headers(b"Accept: application/json\nX-Room: 1\n", b"hue-application-key", false));
         for bad in ["Accept", "Accept: a\r\nHost: b", "Accept: a\n\nx: y", ": a", "Bad Name: a", "Accept:a", "host: b", "AUTHORIZATION: x", "Cookie: a", "Content-Length: 3", "Transfer-Encoding: chunked"] {
-            assert!(!headers(bad.as_bytes(), b""), "{bad:?}");
+            assert!(!headers(bad.as_bytes(), b"", false), "{bad:?}");
         }
-        assert!(!headers(b"Hue-Application-Key: x", b"hue-application-key"));
+        assert!(!headers(b"Hue-Application-Key: x", b"hue-application-key", false));
+        assert!(headers(b"Cookie: nv=abc", b"", true));
+        let session = format!("Cookie: nv={}\n", "a".repeat(8192));
+        assert!(headers(session.as_bytes(), b"", true));
+        assert!(!headers(session.as_bytes(), b"", false));
+        assert!(headers(b"COOKIE: nv=abc\nAccept: a\n", b"", true));
+        assert!(!headers(b"Cookie: nv=abc\nAuthorization: x", b"", true));
+        assert!(!headers(b"Host: b", b"", true));
+        assert!(!headers(b"Cookie: nv=abc", b"cookie", true));
     }
 }

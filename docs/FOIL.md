@@ -46,8 +46,8 @@
 
 - `foil_config_get("base_url", ...)` 는 주인이 답한 값을 줍니다. 목록은 `targets.#` 가 개수, `targets.0.name` 이 첫 줄의 항목입니다. `url` 의 `default` 는 답이 아니므로 -1 입니다.
 - 토큰(`secret`)은 프로그램에 알려 주지 않습니다. 있는지만 `foil_config_has_auth()` 로 알 수 있고, `foil_http_start()` 에 이름을 주면 시스템이 헤더에 넣습니다. `bind_url` 에 주인이 적은 주소와 scheme, host, port 가 모두 같을 때만 갑니다.
-- 갈 수 있는 곳은 둘뿐입니다. 주인이 답한 `url`(`permissions` 에 `net.local` 필요)과, `allowed_hosts` 에 적은 바깥 이름(https 의 443 만)입니다. 다른 곳은 `FOIL_HTTP_DENIED` 입니다. 리다이렉트는 따라가지 않고 302 를 그대로 줍니다.
-- 요청은 뒤에서 돕니다. 한 번에 둘까지이고, `foil_http_poll()` 로 봅니다. 답은 64KB 까지 받고 `total_len` 이 전체 길이입니다. 200 과 206 이 아니면 본문은 없습니다. 보내는 본문은 16KB 까지입니다.
+- 갈 수 있는 곳은 둘뿐입니다. 주인이 답한 `url`(`permissions` 에 `net.local` 필요)과, `allowed_hosts` 에 적은 바깥 이름(https 의 443 만)입니다. 다른 곳은 `FOIL_HTTP_DENIED` 입니다. 리다이렉트는 따라가지 않고 302 를 그대로 줍니다. `Cookie` 는 바깥 이름으로만 가고, 주인이 답한 주소와 토큰이 가는 요청에는 실리지 않습니다.
+- 요청은 뒤에서 돕니다. 한 번에 둘까지이고, `foil_http_poll()` 로 봅니다. `foil_http_start()` 로 연 답은 2MB 까지 모았다가 넘깁니다. 더 길면 그 2MB 를 두고 멈추고, `total_len` 이 넘긴 길이보다 크면 잘린 것입니다. `foil_http_open()` 으로 연 답은 창이 차면 그 창을 넘기고 같은 창으로 이어서 받아, 본문이 더 길어도 끝까지 옵니다. 창을 받는 동안 폴은 `FOIL_HTTP_MORE` 를 주고, 마지막에 `FOIL_HTTP_DONE` 을 줍니다. 200 과 206 이 아니면 본문은 없습니다. 보내는 본문은 16KB 까지입니다.
 - 주소를 바꾸거나 파일의 `id`, `permissions`, `allowed_hosts`, 토큰을 쓰는 방법이 달라지면 토큰은 지워집니다. 파일을 지우면 설정도 지워집니다.
 - `foil_wol("AA:BB:CC:DD:EE:FF")` 는 컴퓨터를 깨웁니다. `net.wol` 이 필요합니다.
 - 아직 없는 것: 기기 자체 인증서(`allow_self_signed_for`), 폰에서 설정을 넣는 화면.

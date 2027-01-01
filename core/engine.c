@@ -64,6 +64,15 @@ void *foil_big_alloc(size_t size)
 #endif
 }
 
+void *foil_big_realloc(void *p, size_t size)
+{
+#ifdef ESP_PLATFORM
+    return heap_caps_realloc(p, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    return realloc(p, size);
+#endif
+}
+
 void foil_big_free(void *p) { free(p); }
 
 /* The interpreter runs no faster from the chip's own memory (measured on the round

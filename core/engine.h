@@ -91,6 +91,7 @@ extern _Atomic bool foil_spot_give_up;
 
 /* PSRAM on the device, the ordinary heap elsewhere. */
 void *foil_big_alloc(size_t size);
+void *foil_big_realloc(void *p, size_t size);
 void foil_big_free(void *p);
 
 /* The colours a Game Boy game without any of its own is shown in; from any screen, also while one waits. */

@@ -1,5 +1,6 @@
 #include "widget_net.h"
 
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -12,7 +13,10 @@
 #include "hub.h"
 #include "port_net.h"
 
-#define ANSWER_MAX (64 * 1024)
+/* One reply kept whole, for a program that reads it once at the end. The round board's heap is what is left of 8 MB. */
+#define ANSWER_MAX (2u << 20)
+/* A streamed reply reuses this window: the program copies it, then the same bytes take the rest. */
+#define STREAM_WINDOW (64u * 1024u)
 #define FIRST_ROOM (4 * 1024)
 #define LINES 16
 #define WAIT_MS 8000
@@ -26,6 +30,9 @@ struct foil_fetch {
     int status, total;
     uint8_t *answer;
     size_t have, room;
+    bool capped; /* the keep is full, so the rest of this reply was not stored */
+    bool stream; /* hand each full window to the program and keep reading */
+    bool hold;   /* the program has not copied this window yet */
     const char *method, *url, *body;
     size_t size;
     const char *lines[LINES + 2];
@@ -34,6 +41,7 @@ struct foil_fetch {
 
 static pthread_mutex_t guard = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t more = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t room = PTHREAD_COND_INITIALIZER;
 static foil_fetch_t *waiting;
 
 static void done_with(foil_fetch_t *f, size_t all)
@@ -47,26 +55,71 @@ static size_t text_size(const foil_fetch_t *f) { return (size_t) (f->body - f->t
 
 static bool given_up(void *ctx) { return atomic_load(&((foil_fetch_t *) ctx)->dropped); }
 
+static bool grow(foil_fetch_t *f, size_t need)
+{
+    size_t want = f->have + need, room = f->room ? f->room : FIRST_ROOM;
+    uint8_t *bigger;
+    if (want <= f->room) return true;
+    if (want > ANSWER_MAX) return false;
+    while (room < want) {
+        if (room >= ANSWER_MAX / 2) { room = ANSWER_MAX; break; }
+        room *= 2;
+    }
+    if (room < want) return false;
+    bigger = foil_big_realloc(f->answer, room);
+    if (!bigger) return false;
+    f->answer = bigger;
+    f->room = room;
+    return true;
+}
+
+/* The program copies `have` and clears `hold`. Called with `guard` held. */
+static bool wait_take(foil_fetch_t *f)
+{
+    f->hold = true;
+    atomic_store(&f->state, FOIL_HTTP_MORE);
+    while (f->hold && !atomic_load(&f->dropped)) pthread_cond_wait(&room, &guard);
+    return !atomic_load(&f->dropped);
+}
+
+static bool on_stream(foil_fetch_t *f, const uint8_t *data, size_t size)
+{
+    size_t off = 0;
+    if (!f->answer) return false;
+    pthread_mutex_lock(&guard);
+    while (off < size) {
+        size_t room_n, take;
+        if (atomic_load(&f->dropped)) { pthread_mutex_unlock(&guard); return false; }
+        if ((size_t) f->total >= (size_t) INT_MAX) { pthread_mutex_unlock(&guard); return false; }
+        while (f->have >= STREAM_WINDOW) if (!wait_take(f)) { pthread_mutex_unlock(&guard); return false; }
+        room_n = STREAM_WINDOW - f->have;
+        take = size - off;
+        if (take > room_n) take = room_n;
+        if (take > (size_t) INT_MAX - (size_t) f->total) take = (size_t) INT_MAX - (size_t) f->total;
+        if (!take) { pthread_mutex_unlock(&guard); return false; }
+        memcpy(f->answer + f->have, data + off, take);
+        f->have += take;
+        f->total += (int) take;
+        off += take;
+    }
+    pthread_mutex_unlock(&guard);
+    return true;
+}
+
 static bool on_answer(void *ctx, const uint8_t *data, size_t size)
 {
     foil_fetch_t *f = ctx;
+    size_t take = size;
+    if (f->stream) return on_stream(f, data, size);
     if (given_up(f)) return false;
+    if (size > (size_t) INT_MAX - (size_t) f->total) return false;
     f->total += (int) size;
-    if (size > ANSWER_MAX - f->have) size = ANSWER_MAX - f->have;
-    if (f->have + size > f->room) {
-        size_t room = f->room ? f->room : FIRST_ROOM;
-        while (room < f->have + size) room *= 2;
-        uint8_t *bigger = foil_big_alloc(room);
-        if (!bigger) return false;
-        if (f->have) memcpy(bigger, f->answer, f->have);
-        foil_big_free(f->answer);
-        f->answer = bigger;
-        f->room = room;
-    }
-    memcpy(f->answer + f->have, data, size);
-    f->have += size;
-    /* The rest is only counted, and not without end. */
-    return f->total < ANSWER_MAX * 16;
+    if (f->have >= ANSWER_MAX) { f->capped = true; return false; }
+    if (take > ANSWER_MAX - f->have) take = ANSWER_MAX - f->have;
+    if (!grow(f, take)) { f->capped = f->have > 0; return false; }
+    memcpy(f->answer + f->have, data, take);
+    f->have += take;
+    return true;
 }
 
 static bool on_the_air(foil_fetch_t *f)
@@ -101,9 +154,12 @@ static void *work(void *unused)
         f->status = response.status;
 
         pthread_mutex_lock(&guard);
+        if (f->stream && good && !atomic_load(&f->dropped) && f->have > 0) wait_take(f);
         f->working = false;
         const bool alone = atomic_load(&f->dropped);
-        atomic_store(&f->state, good ? FOIL_HTTP_DONE : FOIL_HTTP_ERROR);
+        /* Stopping because the keep is full still delivered the part that fit. A stream has no such stop. */
+        const bool kept = !f->stream && f->capped && f->have > 0 && (f->status == 200 || f->status == 206);
+        atomic_store(&f->state, (good || kept) && !alone ? FOIL_HTTP_DONE : FOIL_HTTP_ERROR);
         pthread_mutex_unlock(&guard);
         if (alone) done_with(f, text_size(f));
     }
@@ -119,7 +175,7 @@ static char *put(char **at, const char *text, size_t size)
     return p;
 }
 
-static foil_fetch_t *start(const char *method, const char *url, const char *lines, const char *auth, const void *body, size_t size)
+static foil_fetch_t *start(const char *method, const char *url, const char *lines, const char *auth, const void *body, size_t size, bool stream)
 {
     static bool spawned;
     if (foil_settings.wifi == FOIL_WIFI_NEVER) return NULL;
@@ -139,6 +195,12 @@ static foil_fetch_t *start(const char *method, const char *url, const char *line
     if (auth[0]) f->lines[n] = put(&at, auth, strlen(auth));
     f->body = put(&at, size ? body : "", size);
     f->size = size;
+    f->stream = stream;
+    if (stream) {
+        f->answer = foil_big_alloc(STREAM_WINDOW);
+        f->room = f->answer ? STREAM_WINDOW : 0;
+        if (!f->answer) { done_with(f, text_size(f)); return NULL; }
+    }
 
     /* A game lets the radio rest. One that asks for something is no such game. */
     foil_net_rest(false);
@@ -161,12 +223,28 @@ static void look(foil_fetch_t *f, foil_http_res_t *out, void *body, size_t max)
 {
     *out = (foil_http_res_t) {.state = atomic_load(&f->state)};
     if (out->state == FOIL_HTTP_PENDING) return;
+    if (!f->stream) {
+        out->status = f->status;
+        if (out->state != FOIL_HTTP_DONE) return;
+        if (max > f->have) max = f->have;
+        if (max && body) memcpy(body, f->answer, max);
+        out->copied_len = (int) max;
+        out->total_len = f->total;
+        return;
+    }
+    pthread_mutex_lock(&guard);
+    out->state = atomic_load(&f->state);
     out->status = f->status;
-    if (out->state != FOIL_HTTP_DONE) return;
-    if (max > f->have) max = f->have;
-    if (max) memcpy(body, f->answer, max);
-    out->copied_len = (int) max;
     out->total_len = f->total;
+    if (out->state == FOIL_HTTP_MORE && f->have && max && body) {
+        size_t n = max < f->have ? max : f->have;
+        memcpy(body, f->answer, n);
+        f->have -= n;
+        if (f->have) memmove(f->answer, f->answer + n, f->have);
+        out->copied_len = (int) n;
+        if (!f->have && f->hold) { f->hold = false; pthread_cond_signal(&room); }
+    }
+    pthread_mutex_unlock(&guard);
 }
 
 static void end(foil_fetch_t *f)
@@ -178,6 +256,7 @@ static void end(foil_fetch_t *f)
     if (*p) *p = f->next;
     const bool busy = f->working;
     if (busy) atomic_store(&f->dropped, true);
+    pthread_cond_broadcast(&room);
     pthread_mutex_unlock(&guard);
     if (!busy) done_with(f, text_size(f));
 }

@@ -637,6 +637,12 @@ static esp_http_client_method_t method_of(const char *name)
 
 static bool exchange(const port_http_request_t *request, port_http_response_t *response, bool *reached)
 {
+    /* One header has to fit in the send buffer. A longer one is dropped and the request still goes out. */
+    int tx = 1024;
+    for (const char *const *h = request->headers; h && *h; h++) {
+        const int need = (int) strlen(*h) + 8;
+        if (need > tx) tx = need;
+    }
     const esp_http_client_config_t config = {
         .url = request->url,
         .method = method_of(request->method),
@@ -646,7 +652,7 @@ static bool exchange(const port_http_request_t *request, port_http_response_t *r
         .user_data = response,
         .user_agent = "CookingFoil-OS",
         .buffer_size = PIECE,
-        .buffer_size_tx = 1024,
+        .buffer_size_tx = tx,
     };
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (!client) return false;

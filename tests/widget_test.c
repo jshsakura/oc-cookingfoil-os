@@ -83,6 +83,17 @@ static void *serve(void *ctx)
                 at += (int) k;
             }
             free(big);
+        } else if (strstr(in, " /cut")) {
+            char block[4096];
+            int left = (2 << 20) + (128 << 10);
+            memset(block, 'q', sizeof block);
+            send(c, head, (size_t) snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n", left), MSG_NOSIGNAL);
+            while (left > 0) {
+                int piece = left > (int) sizeof block ? (int) sizeof block : left;
+                const ssize_t k = send(c, block, (size_t) piece, MSG_NOSIGNAL);
+                if (k <= 0) break;
+                left -= (int) k;
+            }
         } else if (strstr(in, " /away")) {
             send(c, head, (size_t) snprintf(head, sizeof head, "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:%d/caught\r\nContent-Length: 0\r\n\r\n", port2), MSG_NOSIGNAL);
         } else {
@@ -177,6 +188,10 @@ int main(int argc, char **argv)
     CHECK(!foil_conf_may(c, "https://api.weather.example/x", "api_token", "", line, sizeof line) && !line[0], "no token for it");
     CHECK(!foil_conf_may(c, url2, "", "", line, sizeof line) && !foil_conf_may(c, url2, "api_token", "", line, sizeof line), "another port");
     CHECK(!foil_conf_may(c, url, "", "Cookie: x", line, sizeof line), "names");
+    CHECK(!foil_conf_may(c, url, "api_token", "Cookie: x", line, sizeof line) && !line[0], "not beside a token");
+    CHECK(foil_conf_may(c, "https://api.weather.example/x", "", "Cookie: nv=abc", line, sizeof line) && !line[0], "a public host takes a cookie");
+    CHECK(!foil_conf_may(c, "https://api.weather.example/x", "", "Cookie: nv=abc\nAuthorization: x", line, sizeof line), "not with a token header");
+    CHECK(!foil_conf_may(c, "http://api.weather.example/x", "", "Cookie: nv=abc", line, sizeof line), "not in the clear");
     CHECK(!foil_conf_may(c, url, "", "Authorization: x", line, sizeof line), "its own token");
     foil_conf_close(c);
 
@@ -214,7 +229,13 @@ int main(int argc, char **argv)
 
     SAY("targets.0.id", "b");
     play(800);
-    CHECK(said.state == 1 && said.copied == 65536 && said.total == 200000, "big: %d %d", said.copied, said.total);
+    /* 200000 bytes fit in the keep. The program's buffer is 70000, so the copy stops there. */
+    CHECK(said.state == 1 && said.copied == 70000 && said.total == 200000, "big: %d %d", said.copied, said.total);
+
+    /* Longer than the one-shot keep. Each window is copied and the sum is the whole body. */
+    SAY("targets.0.id", "c");
+    play(3000);
+    CHECK(said.state == 1 && said.status == 200 && said.copied == (2 << 20) + (128 << 10) && said.total == said.copied && said.handles[0] == said.copied * 'q' && said.text[0] == 'q' && said.auth >= 34, "cut: %d %d %d %d %d %d", said.state, said.status, said.copied, said.total, said.handles[0], said.auth);
 
     SAY("targets.0.id", "r");
     play(500);
