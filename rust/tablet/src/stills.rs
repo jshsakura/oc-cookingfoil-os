@@ -164,8 +164,9 @@ pub fn make_slowly(kind: Kind, size: Size, to: Size, ms: u32) -> bool {
     let began = unsafe { lv_tick_get() };
     while unsafe { lv_tick_get() }.wrapping_sub(began) < ms {
         if m.go_on() {
+            // To put it on the glass is the work of the next time.
             m.end(true);
-            return true;
+            return false;
         }
     }
     MAKING.set(Some(m));

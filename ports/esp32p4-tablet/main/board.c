@@ -104,6 +104,23 @@ static inline uint16_t *spot(int x, int y) { return seen_on + (high - 1 - y) * w
 
 /* Part of the rows of a turned picture, from its own first row `from` and column `left`, onto the glass. After one quarter its right side comes
  * to lie on top, after three its left. */
+/* The chip turns one part while the next is drawn. Whoever hands over another waits only when so many are on their way. */
+enum { ON_THE_WAY = 2 };
+static SemaphoreHandle_t turns;
+static bool on_turned(ppa_client_handle_t client, ppa_event_data_t *event, void *ctx)
+{
+    (void) client, (void) event, (void) ctx;
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(turns, &woken);
+    return woken == pdTRUE;
+}
+/* Until all that was handed over lies on the glass. */
+static void turned(void)
+{
+    if (!turns) return;
+    for (int i = 0; i < ON_THE_WAY; i++) xSemaphoreTake(turns, portMAX_DELAY);
+    for (int i = 0; i < ON_THE_WAY; i++) xSemaphoreGive(turns);
+}
 static int whole(int size, int unit, int most) { return LV_MIN((size + unit - 1) / unit * unit, most); }
 static void turn_rows(int from, int h, int left, int w)
 {
@@ -114,9 +131,11 @@ static void turn_rows(int from, int h, int left, int w)
     static ppa_client_handle_t turner;
     static bool asked;
     if (!asked) {
-        const ppa_client_config_t client = {.oper_type = PPA_OPERATION_SRM};
+        const ppa_client_config_t client = {.oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = ON_THE_WAY + 1};
+        const ppa_event_callbacks_t told = {.on_trans_done = on_turned};
         asked = true;
-        if (ppa_register_client(&client, &turner) != ESP_OK) turner = NULL;
+        turns = xSemaphoreCreateCounting(ON_THE_WAY, ON_THE_WAY);
+        if (!turns || ppa_register_client(&client, &turner) != ESP_OK || ppa_client_register_event_callbacks(turner, &told) != ESP_OK) turner = NULL;
     }
     static const ppa_srm_rotation_angle_t ANGLE[] = {PPA_SRM_ROTATION_ANGLE_0, PPA_SRM_ROTATION_ANGLE_90, PPA_SRM_ROTATION_ANGLE_180, PPA_SRM_ROTATION_ANGLE_270};
     const ppa_srm_oper_config_t job = {
@@ -127,9 +146,14 @@ static void turn_rows(int from, int h, int left, int w)
         .rotation_angle = ANGLE[quarters],
         .scale_x = 1,
         .scale_y = 1,
-        .mode = PPA_TRANS_MODE_BLOCKING,
+        .mode = PPA_TRANS_MODE_NON_BLOCKING,
     };
-    if (turner && ppa_do_scale_rotate_mirror(turner, &job) == ESP_OK) return;
+    if (turner) {
+        xSemaphoreTake(turns, portMAX_DELAY);
+        if (ppa_do_scale_rotate_mirror(turner, &job) == ESP_OK) return;
+        xSemaphoreGive(turns);
+        turned();
+    }
     for (int y = from; y < from + h; y++) {
         const uint16_t *at = seen_on + y * wide;
         /* Where its first pixel lies on the glass, and how far on the next one. */
@@ -672,6 +696,7 @@ void port_turn(int to)
     if (to && !own) own = heap_caps_aligned_calloc(128, 1, WIDTH * HEIGHT * 2, MALLOC_CAP_SPIRAM);
     if (to && !own) return;
     xSemaphoreTake(panel_lock, portMAX_DELAY);
+    turned();
     quarters = to;
     wide = to & 1 ? HEIGHT : WIDTH;
     high = to & 1 ? WIDTH : HEIGHT;

@@ -1400,8 +1400,26 @@ static void press_sound(int act, int n)
     }
 }
 
+/* Where the finger came down. */
+static lv_point_t came;
+static void on_came(lv_event_t *e) { lv_indev_get_point(lv_event_get_current_target(e), &came); }
+/* At its end a list does not move with the finger any more, and LVGL takes the push for a press on what is under it. */
+static bool was_push(lv_event_t *e)
+{
+    enum { PUSH = 48 };
+    lv_indev_t *in = lv_indev_active();
+    lv_point_t at;
+    if (!ui_wide() || !in || lv_event_get_code(e) != LV_EVENT_CLICKED) return false;
+    lv_indev_get_point(in, &at);
+    if (LV_ABS(at.y - came.y) < PUSH) return false;
+    for (lv_obj_t *o = lv_event_get_target_obj(e); o; o = lv_obj_get_parent(o))
+        if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_dir(o) & LV_DIR_VER && (lv_obj_get_scroll_top(o) > 0 || lv_obj_get_scroll_bottom(o) > 0)) return true;
+    return false;
+}
+
 void ui_on_action(lv_event_t *e)
 {
+    if (was_push(e)) return;
     lv_obj_get_coords(lv_event_get_target_obj(e), &pressed.box);
     pressed.at = lv_tick_get();
     pressed.any = true;
@@ -2259,6 +2277,7 @@ void foil_ui_start(void)
     for (lv_indev_t *in = lv_indev_get_next(NULL); in; in = lv_indev_get_next(in)) {
         /* The glass is small and dense: a finger that only rolls a little is still a press, not a drag. */
         lv_indev_set_scroll_limit(in, (uint8_t) P(TAP_SLACK));
+        lv_indev_add_event_cb(in, on_came, LV_EVENT_PRESSED, NULL);
         lv_indev_set_gesture_min_velocity(in, 0);
         lv_indev_set_gesture_min_distance(in, (uint8_t) P(SWIPE_DISTANCE));
     }

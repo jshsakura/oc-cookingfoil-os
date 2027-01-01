@@ -371,9 +371,14 @@ fn take(i: usize, is_grip: bool) {
     }
     HAND.set(Some(Hand { i, was: DASH.get(), is_grip }));
     if let Some(at) = SHOWN.get().get(i) {
+        // To lay one over the others LVGL would draw the whole board again, and nothing else on it changed.
         unsafe {
+            lv_display_enable_invalidation(core::ptr::null_mut(), false);
             lv_obj_move_to_index(at.obj.0, -1);
             lv_obj_move_to_index(at.grip.0, -1);
+            lv_display_enable_invalidation(core::ptr::null_mut(), true);
+            lv_obj_invalidate(at.obj.0);
+            lv_obj_invalidate(at.grip.0);
         }
     }
 }
@@ -459,6 +464,11 @@ fn glide() {
     if ms.wrapping_sub(RESTS.get()) < 250 {
         return;
     }
+    // What was laid down the last time is drawn in this turn: the next one waits for its own.
+    static LAID: Kept<bool> = Kept::new(false);
+    if LAID.replace(false) {
+        return;
+    }
     let Some((i, it)) = d.items().iter().enumerate().find(|&(i, _)| !shown[i].grip.is_none() && going().get(i).is_some_and(|go| go.seen != shown[i].size)) else {
         return keep_now();
     };
@@ -472,6 +482,7 @@ fn glide() {
         let mut shown = shown;
         shown[i] = draw_widget(i, it);
         SHOWN.set(shown);
+        LAID.set(true);
     }
 }
 fn place(o: Obj) -> (i32, i32) {
@@ -1115,18 +1126,39 @@ extern "C" fn ui_tab_home() {
         let l = board.text(c"Hold the screen to place widgets", plain(), t.quiet);
         if is_tall() { l.align(LV_ALIGN_TOP_MID, 0, plan().down + 120) } else { l.center() };
     }
-    let mut shown = [NOT_SHOWN; MAX];
-    for (i, (it, at)) in d.items().iter().zip(&mut shown).enumerate() {
-        *at = draw_widget(i, it);
-    }
-    SHOWN.set(shown);
+    // As far down as they reach, though those further down come only once what is in sight is there.
+    let foot = d.items().iter().map(|it| { let (_, y, _, h) = place_of(it); y + h }).max().unwrap_or(0);
+    board.plate(0, (foot - 1).max(0), 1, 1, t.paper, 0).opacity(0);
     unsafe {
         lv_obj_update_layout(board.0);
         lv_obj_scroll_to_y(board.0, fit(PUSHED.get()).min(lv_obj_get_scroll_bottom(board.0)).max(0), false);
     }
+    let mut shown = [NOT_SHOWN; MAX];
+    for (i, (it, at)) in d.items().iter().zip(&mut shown).enumerate() {
+        if is_editing() || is_in_sight(it) {
+            *at = draw_widget(i, it);
+        }
+    }
+    SHOWN.set(shown);
+    IS_FRESH.set(true);
     if !is_editing() {
         unsafe { ui_push_watch(board.0, view().0, view().1) };
     }
+}
+
+fn is_in_sight(it: &Item) -> bool {
+    let (from, (_, y, _, h)) = (unsafe { lv_obj_get_scroll_y(BOARD_AT.get().0) }, place_of(it));
+    y < from + board_box().3 && y + h > from
+}
+/// The home was made and is not on the glass yet.
+static IS_FRESH: Kept<bool> = Kept::new(false);
+/// One of those that are not there yet, what is in sight before the others.
+fn bring_one() {
+    let (d, mut shown) = (DASH.get(), SHOWN.get());
+    let missing = || d.items().iter().enumerate().filter(|&(i, _)| shown[i].obj.is_none());
+    let Some((i, it)) = missing().find(|(_, it)| is_in_sight(it)).or_else(|| missing().next()) else { return };
+    shown[i] = draw_widget(i, it);
+    SHOWN.set(shown);
 }
 
 /// What such a press sounds like.
@@ -1294,6 +1326,9 @@ extern "C" fn ui_tab_tick(now: screen_t) {
             tray::tick();
         }
         return glide();
+    }
+    if !IS_FRESH.replace(false) && (pressed || !unsafe { port_revealing() }) {
+        bring_one();
     }
     if pressed {
         // Nothing is taken away under a finger, but what plays goes on.
