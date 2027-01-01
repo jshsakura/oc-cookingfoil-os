@@ -1,4 +1,11 @@
 [
+{"version": "0.2.78", "date": "2027-01-01", "on": "both", "title": "원형이 화면 전체를 더 빨리 내보냅니다",
+  "ko": [{"on": "round", "text": "게임과 앱의 화면을 보낼 때 사본을 만들지 않고 바뀐 곳만 찾아, 화면 전체가 바뀔 때의 부담을 줄였습니다."},
+         {"on": "round", "text": "확대해서 보는 게임에서 바뀐 줄이 가끔 옛 그림으로 남던 문제를 고쳤습니다."},
+         {"on": "tablet", "text": "태블릿은 원형과 번호를 맞춘 판이며 달라진 점은 없습니다."}],
+  "en": [{"on": "round", "text": "What changed in the picture of a game or an app is found without keeping a copy of it, so less is done when the whole screen changes."},
+         {"on": "round", "text": "In an enlarged game a row that changed no longer stays behind as it was now and then."},
+         {"on": "tablet", "text": "Nothing else changed on the tablet: its number moves along with the round one."}]},
 {"version": "0.2.77", "date": "2027-01-01", "on": "both", "title": "앱의 소리가 끊기지 않고 그림이 빨라졌습니다",
   "ko": [{"on": "both", "text": "앱의 목소리와 소리를 그림과 따로 내보냅니다. 전에는 그림 한 장이 늦으면 소리도 끊겼습니다."},
          {"on": "both", "text": "앱이 그리는 그림을 두 코어가 나누어 그립니다."},

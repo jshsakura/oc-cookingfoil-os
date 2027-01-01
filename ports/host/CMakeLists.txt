@@ -181,6 +181,11 @@ target_compile_definitions(widget_test PRIVATE FOIL_TESTS="${ROOT}/tests")
 target_compile_options(widget_test PRIVATE -Wall -Wextra)
 target_link_libraries(widget_test engines art CURL::libcurl pthread m)
 
+add_executable(seen_test ${ROOT}/tests/seen_test.c ${ROOT}/core/seen.c)
+target_include_directories(seen_test PRIVATE ${ROOT}/core)
+target_compile_options(seen_test PRIVATE -Wall -Wextra -g -fsanitize=address,undefined)
+target_link_options(seen_test PRIVATE -fsanitize=address,undefined)
+
 add_executable(sounds_test ${ROOT}/tests/sounds_test.c ${ROOT}/core/sounds.c ${ROOT}/core/source.c)
 target_include_directories(sounds_test PRIVATE ${ROOT}/core)
 target_compile_options(sounds_test PRIVATE -Wall -Wextra)
