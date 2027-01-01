@@ -237,7 +237,9 @@ LV_IMAGE_DECLARE(foil_spot_alarm);
 LV_IMAGE_DECLARE(foil_icon_world);
 LV_IMAGE_DECLARE(foil_spot_world);
 LV_IMAGE_DECLARE(foil_icon_dice);
+LV_IMAGE_DECLARE(foil_icon_disk);
 LV_IMAGE_DECLARE(foil_spot_dice);
+LV_IMAGE_DECLARE(foil_spot_disk);
 LV_IMAGE_DECLARE(foil_icon_plus);
 LV_IMAGE_DECLARE(foil_icon_moon);
 LV_IMAGE_DECLARE(foil_icon_shop);
@@ -744,6 +746,7 @@ bool ui_arranging(int *lifted);
 void ui_arrange_disc(lv_obj_t *disc, int place);
 void ui_chat_speak(void); /* opens it and listens at once */
 void ui_apps_screen(void);
+bool ui_apps_ring(void); /* the round page shows the ring, not the list behind it */
 void ui_app_screen(void);
 void ui_apps_pick(int which);
 void ui_apps_step(int by);

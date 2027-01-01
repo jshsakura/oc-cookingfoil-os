@@ -317,6 +317,8 @@ static void apps_list(void)
     ui_row(l, "Get apps", "", ACT(A_APP, K_GET));
 }
 
+bool ui_apps_ring(void) { return !more; }
+
 void ui_apps_screen(void)
 {
 #ifdef FOIL_TABLET

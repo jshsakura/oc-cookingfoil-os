@@ -720,8 +720,9 @@ bool ui_head_back(void)
 static void back_tab(screen_t s)
 {
     ui_rim_tab(true, &foil_icon_back, ACT(A_BACK, 0));
-    /* And its twin on the right rim goes straight to the menu, when that is more than one step away. */
-    if (!ui_wide() && behind(s) != S_MENU) ui_rim_tab(false, &foil_icon_ring, ACT(A_GO, S_MENU));
+    /* And its twin on the right rim goes straight to the menu, when that is more than one step away. The ring of the
+     * apps has one of its own places there. */
+    if (!ui_wide() && !(s == S_APPS && ui_apps_ring()) && behind(s) != S_MENU) ui_rim_tab(false, &foil_icon_ring, ACT(A_GO, S_MENU));
 }
 
 static void empty(const lv_image_dsc_t *image, const char *title, const char *words)

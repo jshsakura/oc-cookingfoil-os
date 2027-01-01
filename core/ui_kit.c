@@ -301,7 +301,7 @@ lv_obj_t *ui_icon_duo(lv_obj_t *parent, const lv_image_dsc_t *image)
 #define DUO(n) {&foil_icon_##n, &foil_spot_##n}
     static const lv_image_dsc_t *const SPOTS[][2] = {
         DUO(music), DUO(home), DUO(chat), DUO(grid), DUO(games), DUO(media), DUO(slide), DUO(apps), DUO(timer), DUO(tomato), DUO(count), DUO(watch), DUO(light), DUO(term), DUO(calc),
-        DUO(note), DUO(wave), DUO(todo), DUO(cal), DUO(alarm), DUO(world), DUO(dice), DUO(house),
+        DUO(note), DUO(wave), DUO(todo), DUO(cal), DUO(alarm), DUO(world), DUO(dice), DUO(house), DUO(disk),
         DUO(paint), DUO(sun), DUO(globe), DUO(clock), DUO(pad), DUO(sound), DUO(net), DUO(link), DUO(blue), DUO(box), DUO(aim), DUO(spin), DUO(info),
         DUO(sky), DUO(cat_chat), DUO(cat_grid), DUO(cat_games), DUO(cat_slide), DUO(cat_apps),
         DUO(radar_chat), DUO(radar_grid), DUO(radar_games), DUO(radar_slide), DUO(radar_apps),
@@ -481,7 +481,13 @@ lv_obj_t *ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action
                             size, size, on ? BUTTER : ui.T->card, R_PILL);
     ui_press(disc, on ? BUTTER_DOWN : ui.T->line, action);
     lv_obj_set_ext_click_area(disc, P(6));
-    lv_obj_center(on ? ui_icon(disc, image, INK) : ui_icon_duo(disc, image));
+    lv_obj_t *icon = on ? ui_icon(disc, image, INK) : ui_icon_duo(disc, image);
+    lv_obj_center(icon);
+    /* Some are kept large for other pages: on the ring all are alike. */
+    for (lv_obj_t *i = icon; i && image->header.w > 30; i = lv_obj_get_child(i, 0)) {
+        lv_image_set_antialias(i, true);
+        lv_image_set_scale(i, (uint32_t) (256 * 30 / image->header.w));
+    }
     return disc;
 }
 
