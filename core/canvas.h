@@ -21,6 +21,15 @@ void foil_canvas_box(const foil_canvas_t *c, int x, int y, int w, int h, int r, 
 /* The edge of such a box, t thick, drawn inwards. */
 void foil_canvas_frame(const foil_canvas_t *c, int x, int y, int w, int h, int r, int t, uint16_t color);
 void foil_canvas_triangle(const foil_canvas_t *c, int x0, int y0, int x1, int y1, int x2, int y2, uint16_t color);
+/* A part of a ring, clockwise; r0 = 0 is a slice. Kept as what its rows are reckoned from. */
+typedef struct {
+    float x, y, r0, r1;
+    float from_s, from_c, to_s, to_c; /* the sines of the two ends */
+    bool is_whole, is_over;           /* no ends; more than half of it */
+} foil_arc_t;
+/* The middle and the radii in 16ths of a dot, the ends in 64ths of a degree from the top. False: nothing to draw. */
+bool foil_arc(foil_arc_t *a, int x, int y, int r0, int r1, int from, int to);
+void foil_canvas_arc(const foil_canvas_t *c, const foil_arc_t *a, uint16_t color);
 void foil_canvas_line(const foil_canvas_t *c, int x0, int y0, int x1, int y1, int t, uint16_t color);
 
 /* A sheet of pictures (tools/foil/pictures.py writes them; the layout is described there). */

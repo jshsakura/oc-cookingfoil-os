@@ -133,12 +133,12 @@ static long slow_glass(void)
     return slow;
 }
 
-void port_game_present(const uint16_t *fb)
+void port_game_present(const uint16_t *fb, const foil_rows_t *drawn)
 {
     if (!window.zoom) return;
     if (slow_glass()) {
         long dots = (long) window.w * window.h;
-        if (foil_engine_rows) for (int y = dots = 0; y < window.h; y++) if (foil_engine_rows->to[y] > foil_engine_rows->from[y]) dots += foil_engine_rows->to[y] - foil_engine_rows->from[y];
+        if (drawn) for (int y = dots = 0; y < window.h; y++) if (drawn->to[y] > drawn->from[y]) dots += drawn->to[y] - drawn->from[y];
         usleep((useconds_t) (dots * slow_glass() / 1000));
     }
     const int w = window.w * window.zoom / FOIL_ZOOM, h = window.h * window.zoom / FOIL_ZOOM;

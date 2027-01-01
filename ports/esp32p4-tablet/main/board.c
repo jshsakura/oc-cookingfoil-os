@@ -342,7 +342,7 @@ void port_game_window(int x, int y, int src_w, int src_h, int zoom)
 /* The first place that shows source place `i` or a later one. */
 static inline int first_of(int i, int zoom) { return (i * zoom + FOIL_ZOOM - 1) / FOIL_ZOOM; }
 
-void port_game_present(const uint16_t *fb)
+void port_game_present(const uint16_t *fb, const foil_rows_t *drawn)
 {
     enum { TOGETHER = 32 }; /* rows handed to the panel's memory at once */
     const int64_t began = esp_timer_get_time();
@@ -350,7 +350,7 @@ void port_game_present(const uint16_t *fb)
     /* While its screen still opens the game runs unseen, and is drawn whole after that. */
     if (window.zoom && reveal_is_still()) {
         const int w = window.src_w;
-        const foil_rows_t *told = window.stale || window.src_h > FOIL_ROWS_MAX ? NULL : foil_engine_rows;
+        const foil_rows_t *told = window.stale || window.src_h > FOIL_ROWS_MAX ? NULL : drawn;
         int from = 0, to = 0; /* rows written and not yet handed over */
         for (int r = 0; r < window.src_h; r++) {
             const uint16_t *new = fb + (size_t) r * w;

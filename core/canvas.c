@@ -57,7 +57,16 @@ static void span(const foil_canvas_t *c, int y, int left, int right, uint16_t co
     a = a < c->x0 ? c->x0 : a;
     b = b > c->x1 ? c->x1 : b;
     uint16_t *d = c->px + y * c->w + a;
-    if (alpha >= 252) for (int i = b - a; i > 0; i--) *d++ = color;
+    if (alpha >= 252) {
+        /* Two at a time. */
+        typedef uint32_t __attribute__((may_alias)) pair_t;
+        int n = b - a;
+        if (n > 0 && ((uintptr_t) d & 2)) *d++ = color, n--;
+        pair_t *two = (pair_t *) (void *) d;
+        const uint32_t pair = color | (uint32_t) color << 16;
+        for (int i = n >> 1; i > 0; i--) *two++ = pair;
+        if (n > 0 && (n & 1)) *(uint16_t *) (void *) two = color;
+    }
     else for (int i = b - a; i > 0; i--, d++) *d = mix(*d, color, alpha);
 }
 
@@ -68,7 +77,7 @@ static int inset(int row, int h, int r)
     if (from_end >= r) return 0;
     /* The round board takes long over a root, and there is one for each row of each disc: they are worked out once.
      * Two threads may do that at the same time; both write the same. */
-    enum { KNOWN = 128 };
+    enum { KNOWN = 256 };
     static FOIL_FAR uint16_t known[KNOWN * (KNOWN - 1) / 2];
     static _Atomic bool is_known[KNOWN];
     if (r < KNOWN) {
@@ -165,6 +174,60 @@ void foil_canvas_triangle(const foil_canvas_t *c, int x0, int y0, int x1, int y1
     }
 }
 
+bool foil_arc(foil_arc_t *a, int x, int y, int r0, int r1, int from, int to)
+{
+    enum { ROUND = 360 * 64, FAR = FAR_OUT * 16 };
+    if (to <= from || r1 <= 0 || r0 >= r1) return false;
+    const float part = 3.14159265f / 180 / 64, f = (float) (from % ROUND) * part, t = (float) (to % ROUND) * part;
+    const int64_t wide = (int64_t) to - from;
+    *a = (foil_arc_t) {.x = (float) within(x, -FAR, FAR) / 16, .y = (float) within(y, -FAR, FAR) / 16, .r0 = (float) (r0 > 0 ? within(r0, 0, FAR) : 0) / 16, .r1 = (float) within(r1, 0, FAR) / 16,
+                       .from_s = sinf(f), .from_c = cosf(f), .to_s = sinf(t), .to_c = cosf(t), .is_whole = wide >= ROUND, .is_over = wide > ROUND / 2};
+    return true;
+}
+
+/* Of the row `down` under the middle, what lies clockwise of the ray (s, c), or with `other` the other way: *low..*high is cut. */
+static void side(float s, float c, float down, bool other, float *low, float *high)
+{
+    if (other) s = -s, c = -c;
+    if (c > 1e-5f) {
+        const float at = -s * down / c;
+        if (at > *low) *low = at;
+    } else if (c < -1e-5f) {
+        const float at = -s * down / c;
+        if (at < *high) *high = at;
+    } else if (s * down < 0) *high = *low;
+}
+
+static void between(const foil_canvas_t *c, int y, float x, float from, float to, float low, float high, uint16_t color)
+{
+    if (from < low) from = low;
+    if (to > high) to = high;
+    if (to > from) span(c, y, (int) ((x + from) * 256), (int) ((x + to) * 256), color, 255);
+}
+
+void foil_canvas_arc(const foil_canvas_t *c, const foil_arc_t *a, uint16_t color)
+{
+    if (!c->px) return;
+    const float most = a->r1 * a->r1, least = a->r0 * a->r0;
+    int y = (int) floorf(a->y - a->r1), last = (int) ceilf(a->y + a->r1);
+    if (y < c->y0) y = c->y0;
+    if (last > c->y1) last = c->y1;
+    for (; y < last; y++) {
+        const float down = (float) y + .5f - a->y, square = down * down;
+        if (square >= most) continue;
+        const float out = sqrtf(most - square), in = square < least ? sqrtf(least - square) : 0;
+        /* Of more than half a ring it is easier to say what is not there. */
+        float low = -out - 1, high = out + 1;
+        if (!a->is_whole) side(a->from_s, a->from_c, down, a->is_over, &low, &high), side(a->to_s, a->to_c, down, !a->is_over, &low, &high);
+        for (int half = in > 0 ? 0 : 1; half < 2; half++) {
+            const float from = half && in > 0 ? in : -out, to = half ? out : -in;
+            if (a->is_whole || !a->is_over) between(c, y, a->x, from, to, low, high, color);
+            else if (low >= high) between(c, y, a->x, from, to, from, to, color);
+            else between(c, y, a->x, from, to, from, low, color), between(c, y, a->x, from, to, high, to, color);
+        }
+    }
+}
+
 void foil_canvas_line(const foil_canvas_t *c, int x0, int y0, int x1, int y1, int t, uint16_t color)
 {
     if (!c->px || t <= 0) return;
@@ -185,6 +248,32 @@ void foil_canvas_line(const foil_canvas_t *c, int x0, int y0, int x1, int y1, in
     const int64_t a = (int64_t) ((dy > 0 ? low : high) - y0) * n / dy - 1, b = (int64_t) ((dy > 0 ? high : low) - y0) * n / dy + 1;
     if (a > from) from = a > n ? n + 1 : (int) a;
     if (b < to) to = b < 0 ? -1 : (int) b;
+    enum { FINE = 8 };
+    if (t <= FINE) {
+        /* The pen of a fine line, reckoned once: how much of each of its dots is covered, as span() would say. */
+        uint8_t pen[FINE][FINE] = {{0}};
+        for (int r = 0; r < t; r++) {
+            const int left = half ? inset(r, t, half) : 0, right = t * 256 - left, a0 = left >> 8, b0 = right >> 8;
+            if (right <= left) continue;
+            if (a0 == b0) {
+                pen[r][a0] = (uint8_t) ((right - left) * 255 >> 8);
+                continue;
+            }
+            for (int k = a0; k < b0; k++) pen[r][k] = 255;
+            if (left & 255) pen[r][a0] = (uint8_t) ((256 - (left & 255)) * 255 >> 8);
+            if (right & 255) pen[r][b0] = (uint8_t) ((right & 255) * 255 >> 8);
+        }
+        for (int i = from; i <= to; i++) {
+            const int x = x0 + dx * i / n - half, y = y0 + dy * i / n - half;
+            const int k0 = x < c->x0 ? c->x0 - x : 0, k1 = x + t > c->x1 ? c->x1 - x : t, r1 = y + t > c->y1 ? c->y1 - y : t;
+            if (k0 >= k1) continue;
+            for (int r = y < c->y0 ? c->y0 - y : 0; r < r1; r++) {
+                uint16_t *d = c->px + (y + r) * c->w + x;
+                for (int k = k0; k < k1; k++) if (pen[r][k]) d[k] = pen[r][k] >= 252 ? color : mix(d[k], color, pen[r][k]);
+            }
+        }
+        return;
+    }
     for (int i = from; i <= to; i++) {
         const int x = x0 + dx * i / n, y = y0 + dy * i / n;
         if (x + t < c->x0 || y + t < c->y0 || x - t > c->x1 || y - t > c->y1) continue;

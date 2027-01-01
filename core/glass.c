@@ -219,6 +219,39 @@ static uint16_t mix(uint16_t c, uint32_t to, int part)
     return (uint16_t) ((r + (tr - r) * part / 255) << 11 | (g + (tg - g) * part / 255) << 5 | (b + (tb - b) * part / 255));
 }
 
+/* How much of each dot of the battery its level, its line and the sign beside it cover. The round board takes
+ * milliseconds over that, and it is on every picture of an app: it is reckoned when it changes. */
+static FOIL_FAR struct {
+    int percent;
+    bool is_there, coming, paused;
+    uint8_t cover[BATTERY_H][BATTERY_W][3];
+} shape;
+
+static void shape_battery(int percent, bool coming, bool paused)
+{
+    if (shape.is_there && shape.percent == percent && shape.coming == coming && shape.paused == paused) return;
+    shape.is_there = true, shape.percent = percent, shape.coming = coming, shape.paused = paused;
+    const int wide = 26 * (percent > 100 ? 100 : percent) / 100, full = wide < 4 ? 4 : wide;
+    for (int y = 0; y < BATTERY_H; y++) {
+        for (int x = 0; x < BATTERY_W; x++) {
+            const float fx = x + .5f, fy = y + .5f - 9, body = off_box(fx - 17, fy, 17, 9, 6);
+            const float rim = fmaxf(body, -body - 2), nub = off_box(fx - 37.5f, fy, 1.5f, 4, 1.5f);
+            const float in = off_box(fx - 4 - full / 2.f, fy, full / 2.f, 5, full < 6 ? full / 2.f : 3);
+            uint8_t *cover = shape.cover[y][x];
+            cover[0] = (uint8_t) (covered(.5f - in) * 220 / 255);
+            cover[1] = (uint8_t) (covered(.5f - fminf(rim, nub)) * 200 / 255);
+            cover[2] = 0;
+            if (coming && paused) {
+                cover[2] = covered(.5f - off_box(fabsf(fx - 46) - 3, fy, 2, 6, 2));
+            } else if (coming) {
+                const float bx = fx - 46, by = fy;
+                const float a = off_line(bx, by, 2, -5, -3, 1), b = off_line(bx, by, -3, 1, 3, -1), c = off_line(bx, by, 3, -1, -2, 5);
+                cover[2] = covered(1.4f - fminf(a, fminf(b, c)));
+            }
+        }
+    }
+}
+
 /* The shape and the colours of ui_battery(), light or dark as the picture under it asks. */
 void foil_glass_battery(uint16_t *fb, int w, int h, bool corner)
 {
@@ -241,25 +274,14 @@ void foil_glass_battery(uint16_t *fb, int w, int h, bool corner)
     else if (light < 95) battery_dark = false;
     const uint32_t ink = battery_dark ? 0x4a4650 : 0xf2f0ec;
     const uint32_t fill = coming && !paused ? 0x43c46f : percent <= 15 ? 0xd9534f : percent <= 30 ? 0xff7a1a : ink;
-    const int wide = 26 * (percent > 100 ? 100 : percent) / 100, full = wide < 4 ? 4 : wide;
+    shape_battery(percent, coming, paused);
+    const uint8_t *cover = shape.cover[0][0];
     for (int y = 0; y < BATTERY_H; y++) {
         uint16_t *row = fb + (y0 + y) * w + x0;
-        for (int x = 0; x < BATTERY_W; x++) {
-            const float fx = x + .5f, fy = y + .5f - 9, body = off_box(fx - 17, fy, 17, 9, 6);
-            const float rim = fmaxf(body, -body - 2), nub = off_box(fx - 37.5f, fy, 1.5f, 4, 1.5f);
-            const float in = off_box(fx - 4 - full / 2.f, fy, full / 2.f, 5, full < 6 ? full / 2.f : 3);
-            const int line = covered(.5f - fminf(rim, nub)), level_in = covered(.5f - in);
-            if (level_in) row[x] = mix(row[x], fill, level_in * 220 / 255);
-            if (line) row[x] = mix(row[x], ink, line * 200 / 255);
-            if (coming && paused) {
-                const int bar = covered(.5f - off_box(fabsf(fx - 46) - 3, fy, 2, 6, 2));
-                if (bar) row[x] = mix(row[x], 0xff7a1a, bar);
-            } else if (coming) {
-                const float bx = fx - 46, by = fy;
-                const float a = off_line(bx, by, 2, -5, -3, 1), b = off_line(bx, by, -3, 1, 3, -1), c = off_line(bx, by, 3, -1, -2, 5);
-                const int bolt = covered(1.4f - fminf(a, fminf(b, c)));
-                if (bolt) row[x] = mix(row[x], fill, bolt);
-            }
+        for (int x = 0; x < BATTERY_W; x++, cover += 3) {
+            if (cover[0]) row[x] = mix(row[x], fill, cover[0]);
+            if (cover[1]) row[x] = mix(row[x], ink, cover[1]);
+            if (cover[2]) row[x] = mix(row[x], paused ? 0xff7a1a : fill, cover[2]);
         }
     }
     battery_x = x0;

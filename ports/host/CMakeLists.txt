@@ -181,6 +181,11 @@ target_compile_definitions(widget_test PRIVATE FOIL_TESTS="${ROOT}/tests")
 target_compile_options(widget_test PRIVATE -Wall -Wextra)
 target_link_libraries(widget_test engines art CURL::libcurl pthread m)
 
+add_executable(arc_test ${ROOT}/tests/arc_test.c ${ROOT}/core/canvas.c)
+target_include_directories(arc_test PRIVATE ${ROOT}/core)
+target_compile_options(arc_test PRIVATE -Wall -Wextra)
+target_link_libraries(arc_test m)
+
 add_executable(seen_test ${ROOT}/tests/seen_test.c ${ROOT}/core/seen.c)
 target_include_directories(seen_test PRIVATE ${ROOT}/core)
 target_compile_options(seen_test PRIVATE -Wall -Wextra -g -fsanitize=address,undefined)

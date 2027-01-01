@@ -7,7 +7,9 @@
  * unpacks pictures is below the interface. The speaker holds 30 ms: whoever fills it goes before all but a game, and
  * does next to nothing each time. What unpacks for it goes before the interface. */
 /* What speaks for an app goes before its pictures: they run at the same time. */
-enum { SOUND_LOOKS = 3, SOUND_BRINGS = 5, SOUND_UNPACKS = 7, SOUND_SPEAKS = 12, SOUND_MIXES = 19 };
+enum { SOUND_LOOKS = 3, SOUND_BRINGS = 5, SOUND_UNPACKS = 7, GAME_SENDS = 11, SOUND_SPEAKS = 12, SOUND_MIXES = 19 };
 bool music_thread(void *(*run)(void *), int prio);
 /* With a stack of this many bytes. */
 bool music_thread_of(void *(*run)(void *), int prio, int stack);
+/* With a stack in the quick memory, of which there is little. */
+bool music_thread_near(void *(*run)(void *), int prio, int stack);

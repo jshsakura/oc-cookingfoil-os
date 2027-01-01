@@ -180,6 +180,75 @@ static void quieter(int16_t *stereo, int frames)
     for (int i = 0; volume < 100 && i < frames * 2; i++) stereo[i] = (int16_t) (stereo[i] * volume / 100);
 }
 
+/*
+ * The pictures of an app are sent by a thread of their own, most of whose time goes by waiting for the panel: the app
+ * reckons its next one meanwhile. What it draws is only written down at first (sketch.h), so the picture that is going
+ * out is not touched before sent(), which waits for the end of it.
+ */
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t moved;
+    bool up, busy;      /* busy: a picture is going out */
+    bool stamped;       /* the game thread's: the marks of the system are still on it */
+    bool is_told;
+    foil_rows_t rows;
+} sender = {.lock = PTHREAD_MUTEX_INITIALIZER, .moved = PTHREAD_COND_INITIALIZER};
+
+static void *send_pictures(void *unused)
+{
+    (void) unused;
+    pthread_mutex_lock(&sender.lock);
+    for (;;) {
+        while (!sender.busy) pthread_cond_wait(&sender.moved, &sender.lock);
+        pthread_mutex_unlock(&sender.lock);
+        port_game_present(picture, sender.is_told ? &sender.rows : NULL);
+        pthread_mutex_lock(&sender.lock);
+        sender.busy = false;
+        pthread_cond_broadcast(&sender.moved);
+    }
+    return NULL;
+}
+
+static void lift_marks(void)
+{
+    if (engine->fit) foil_glass_key_lift(picture, engine->width);
+    if (layout.bare) foil_glass_battery_lift(picture, engine->width);
+    if (layout.glass) foil_glass_lift(picture, engine->width);
+}
+
+/* The last picture is out, and is again as the game left it. */
+static void sent(void)
+{
+    if (!sender.stamped) return;
+    pthread_mutex_lock(&sender.lock);
+    while (sender.busy) pthread_cond_wait(&sender.moved, &sender.lock);
+    pthread_mutex_unlock(&sender.lock);
+    lift_marks();
+    sender.stamped = false;
+}
+
+static void send_picture(const foil_rows_t *told, bool apart)
+{
+    if (layout.glass) foil_glass_stamp(picture, engine->width, engine->height, pressed, turned);
+    if (layout.bare) foil_glass_battery(picture, engine->width, engine->height, engine->fit != NULL);
+    if (engine->fit) foil_glass_key(picture, engine->width);
+#ifdef __EMSCRIPTEN__
+    apart = false; /* a page has only so many threads, and its glass takes no time */
+#endif
+    if (apart && !sender.up) sender.up = music_thread_near(send_pictures, GAME_SENDS, 4 * 1024);
+    if (!apart || !sender.up) {
+        port_game_present(picture, told);
+        lift_marks();
+        return;
+    }
+    pthread_mutex_lock(&sender.lock);
+    sender.is_told = told != NULL;
+    if (told) sender.rows = *told;
+    sender.busy = sender.stamped = true;
+    pthread_cond_broadcast(&sender.moved);
+    pthread_mutex_unlock(&sender.lock);
+}
+
 /* The thread that speaks for an app. */
 enum { PIECE = 240 }; /* 7.5 ms: what is pressed is heard at once */
 static struct {
@@ -346,11 +415,14 @@ static void *run(void *unused)
 {
     (void) unused;
     foil_sketch_both = port_both;
+    foil_sketch_before = sent;
     int skipped = 0, frames = 0, drawn = 0, still = STILL_MAX, parts = 0;
     int64_t due = 0, second = 0, work = 0, engine_work = 0;
 
     for (;;) {
-        switch (next_command()) {
+        const int asked = next_command();
+        if (asked != CMD_NONE) sent();
+        switch (asked) {
         case CMD_START:
             if (state == FOIL_PLAY_RUNNING || state == FOIL_PLAY_PAUSED) close_game(true);
             foil_shrink_hold(true);
@@ -430,6 +502,7 @@ static void *run(void *unused)
         const int samples = engine->frame(&in, draw ? picture : NULL, apart ? NULL : sound);
         engine_work += port_us() - engine_began;
         if (samples < 0) {
+            sent();
             close_game(true);
             pthread_mutex_lock(&lock);
             state = FOIL_PLAY_FAILED;
@@ -442,15 +515,11 @@ static void *run(void *unused)
             const bool new = !engine->changed || engine->changed();
             if (new || still >= STILL_MAX) {
                 /* What is stamped on it here the engine does not know of, so once a second all of it is looked through. */
-                if (!new || still >= STILL_MAX || ++parts >= 30) foil_engine_rows = NULL, parts = 0;
-                if (layout.glass) foil_glass_stamp(picture, engine->width, engine->height, pressed, turned);
-                if (layout.bare) foil_glass_battery(picture, engine->width, engine->height, engine->fit != NULL);
-                if (engine->fit) foil_glass_key(picture, engine->width);
-                port_game_present(picture);
+                const bool is_all = !new || still >= STILL_MAX || ++parts >= 30;
+                if (is_all) parts = 0;
+                sent(); /* it drew nothing since, or it is no app */
+                send_picture(is_all ? NULL : foil_engine_rows, apart);
                 foil_engine_rows = NULL;
-                if (engine->fit) foil_glass_key_lift(picture, engine->width);
-                if (layout.bare) foil_glass_battery_lift(picture, engine->width);
-                if (layout.glass) foil_glass_lift(picture, engine->width);
                 still = 0;
             } else {
                 still++;

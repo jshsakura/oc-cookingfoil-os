@@ -52,6 +52,10 @@
 - `foil_wol("AA:BB:CC:DD:EE:FF")` 는 컴퓨터를 깨웁니다. `net.wol` 이 필요합니다.
 - 아직 없는 것: 기기 자체 인증서(`allow_self_signed_for`), 폰에서 설정을 넣는 화면.
 
+## 고리와 호 (`"api": 5`)
+
+`foil_arc()` 는 고리의 한 부분을 한 번에 그립니다. `foil_data_size("#api") >= 5` 일 때만 부르면 옛 시스템에서도 켜집니다(`apps/kit.h` 의 `arc()`). 프로그램은 `-O2` 로 만들고, `foil.json` 의 `"optimize"` 로 바꿀 수 있습니다.
+
 ## 인터넷 라디오 (`"api": 3`)
 
 `permissions` 에 `net.stream` 을 적으면 방송 주소를 틀 수 있습니다. 연결, 풀기, 소리 내기는 시스템이 뒤에서 합니다. 보기는 `tests/widgets/radio` 입니다.
