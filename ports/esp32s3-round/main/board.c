@@ -45,6 +45,7 @@
 #include "cell.h"
 #include "engine.h"
 #include "round_glass.h"
+#include "seen.h"
 #include "port.h"
 #include "turn.h"
 #include "port_blue.h"
@@ -684,9 +685,9 @@ static void even_area(lv_event_t *event)
 
 /* ------------------------------------------------------------------------ game */
 
-/* The picture as the panel last got it. Most frames of a game leave most of the screen as
- * it was, and a band that did not change is not sent. */
-static uint16_t *shown;
+/* What the panel last got, a number for each piece of a row (seen.h). Most frames of a game leave most of the screen
+ * as it was, and what did not change is not sent. */
+static uint32_t *shown;
 static size_t shown_size;
 
 /* Called with the panel held, after the interface drew over `area`. */
@@ -726,7 +727,7 @@ void port_game_window(int x, int y, int src_w, int src_h, int zoom)
         window.out_w = out_w & ~1;
         window.out_h = out_h & ~1;
         for (int i = 0; i < window.out_w; i++) column[i] = (uint16_t) (i * FOIL_ZOOM / zoom);
-        const size_t need = (size_t) src_w * (size_t) src_h * 2;
+        const size_t need = (size_t) foil_seen_marks(src_w) * (size_t) src_h * sizeof *shown;
         if (need > shown_size) {
             heap_caps_free(shown);
             shown = heap_caps_malloc(need, MALLOC_CAP_SPIRAM);
@@ -744,6 +745,7 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
     xSemaphoreTake(panel_lock, portMAX_DELAY);
     if (window.zoom) {
         uint16_t *band = strip;
+        int again = -1, again_a = 0, again_b = 0; /* an enlarged row may lie in two bands, and is looked at once */
         for (int top = 0; top < window.out_h; top += GAME_LINES) {
             const int lines = window.out_h - top < GAME_LINES ? window.out_h - top : GAME_LINES;
             const int first = top * FOIL_ZOOM / window.zoom, rows = (top + lines - 1) * FOIL_ZOOM / window.zoom - first + 1;
@@ -752,21 +754,16 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
             int left = 0, right = window.src_w;
             const foil_rows_t *told = window.stale || window.src_h > FOIL_ROWS_MAX ? NULL : foil_engine_rows;
             if (shown) {
-                uint16_t *old = shown + (size_t) first * window.src_w;
-                const uint16_t *new = fb + (size_t) first * window.src_w;
-                if (!window.stale) left = window.src_w, right = 0;
-                for (int r = 0; r < rows; r++, old += window.src_w, new += window.src_w) {
-                    int a = 0, b = window.src_w;
-                    if (!window.stale) {
-                        /* What nobody drew on is not even looked at: reading it is slow too. */
-                        if (told) a = told->from[first + r], b = told->to[first + r];
-                        if (a >= b || memcmp(old + a, new + a, (size_t) (b - a) * 2) == 0) continue;
-                        while (old[a] == new[a]) a++;
-                        while (old[b - 1] == new[b - 1]) b--;
-                        if (a < left) left = a;
-                        if (b > right) right = b;
-                    }
-                    memcpy(old + a, new + a, (size_t) (b - a) * 2);
+                left = window.src_w, right = 0;
+                for (int r = first; r < first + rows; r++) {
+                    /* What nobody drew on is not even looked at: reading it is slow. */
+                    int a = told ? told->from[r] : 0, b = told ? told->to[r] : window.src_w;
+                    if (r == again) a = again_a, b = again_b;
+                    else if (!foil_seen_row(shown + r * foil_seen_marks(window.src_w), fb + r * window.src_w, window.src_w, window.stale, &a, &b)) a = b = 0;
+                    again = r, again_a = a, again_b = b;
+                    if (a >= b) continue;
+                    if (a < left) left = a;
+                    if (b > right) right = b;
                 }
                 if (left >= right) continue;
             }
@@ -794,7 +791,8 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
                     continue;
                 }
                 const uint16_t *src = fb + from * window.src_w;
-                for (int x = 0; x < w; x++) row[x] = __builtin_bswap16(src[column[from_x + x]]);
+                if (window.zoom == FOIL_ZOOM) foil_seen_turn(row, src + from_x, w);
+                else for (int x = 0; x < w; x++) row[x] = __builtin_bswap16(src[column[from_x + x]]);
                 last = from;
             }
             push_off(window.x + from_x, window.y + top, w, lines, band);
