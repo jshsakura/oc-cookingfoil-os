@@ -20,7 +20,7 @@ const FOUR: u8 = 4;
 pub enum Kind {
     Resume, Games, Clock, Weather, Storage, Hub, Download, Chat, Store, Saves, Apps,
     Note, Todo, Timer, Days, Music, News, Fresh, Best, World, Today, Gauges,
-    Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Dice, Paint, Calc,
+    Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Paint, Calc,
     Pomo, Watch, Record, Term, Flip, Ring, Binary, Date, Week, Hours, Weekend,
     Feels, Humid, Wind, Rain, Wear, Cover, Press, Poster, Recent, Battery, Signal,
     Sound, Bright, Theme, Fortune, Coin, Counter, Breath, Life, Stars, Eyes, Fish,
@@ -32,10 +32,10 @@ pub enum Kind {
 }
 use Kind::*;
 
-pub const KINDS: [Kind; 112] = [
+pub const KINDS: [Kind; 111] = [
     Resume, Games, Clock, Weather, Storage, Hub, Download, Chat, Store, Saves, Apps,
     Note, Todo, Timer, Days, Music, News, Fresh, Best, World, Today, Gauges,
-    Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Dice, Paint, Calc,
+    Dial, Moon, Graph, Year, Quick, Library, Wall, Alarm, Paint, Calc,
     Pomo, Watch, Record, Term, Flip, Ring, Binary, Date, Week, Hours, Weekend,
     Feels, Humid, Wind, Rain, Wear, Cover, Press, Poster, Recent, Battery, Signal,
     Sound, Bright, Theme, Fortune, Coin, Counter, Breath, Life, Stars, Eyes, Fish,
@@ -49,13 +49,13 @@ pub const KINDS: [Kind; 112] = [
 /// What is offered, shelf by shelf (tray.rs names them). What only opens an app is on none; one that lies on a
 /// home already stays there.
 pub const SHELVES: [&[Kind]; 6] = [
-    &[House, Lamp, Scenes, Moni, Scene, Photo, Desk, Planets, Todo, Note, Music, Radio, Weather, News, Status, Quick],
+    &[House, Lamp, Scenes, Moni, Scene, Photo, Desk, Planets, Todo, Note, Record, Music, Radio, Weather, News, Status, Quick],
     &[Clock, Flip, Dial, Ring, Date, Week, Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window,
       Days, World, Timer, Year, Hours, Weekend, Binary],
     &[Graph, Rain, Feels, Humid, Wind, Wear, Moon, Fortune, Own1, Own2, Own3, Own4, Own5, Own6, Own7, Own8, Own9, Own10, Own11, Own12],
     &[Resume, Games, Fresh, Recent, Poster, Wall, Library, Today, Best, Cover, Bars],
     &[Sound, Bright, Gauges, Battery, Storage, Download],
-    &[Fish, Stars, Breath, Life, Coin, Dice, Counter],
+    &[Fish, Stars, Breath, Life, Coin, Counter],
 ];
 /// The clocks out of core/ui_face_art.h, in its order.
 pub const ARTS: [Kind; 15] = [Orbs, Core, Cells, Sonar, Glow, Stone, Capsule, Plane, Compass, Scope, Map, Tape, Vinyl, Medal, Window];
@@ -100,7 +100,7 @@ impl Kind {
             Status => (4, 1),
             Foil1 | Foil2 | Foil3 | Foil4 | Foil5 | Foil6 | Foil7 | Foil8
             | Resume | Fresh | Music | Radio | Weather | Note | Days | Today | Dial | Moon | Library | Wall | World | Ring | Date
-            | Humid | Wind | Cover | Poster | Recent | Life | Eyes | Breath | Flip | Timer
+            | Record | Humid | Wind | Cover | Poster | Recent | Life | Eyes | Breath | Flip | Timer
             | Orbs | Core | Cells | Sonar | Glow | Stone | Capsule | Plane | Compass | Scope | Map | Tape | Vinyl | Medal | Window => (2, 3),
             Sound | Bright => (1, 3),
             Lamp | Own1 | Own2 | Own3 | Own4 | Own5 | Own6 | Own7 | Own8 | Own9 | Own10 | Own11 | Own12 | Bars | Storage | Hub | Download | Feels | Rain | Wear | Weekend | Battery | Binary => (2, 2),
@@ -146,7 +146,6 @@ impl Kind {
             Library => "library",
             Wall => "wall",
             Alarm => "alarm",
-            Dice => "dice",
             Paint => "paint",
             Calc => "calc",
             Pomo => "pomo",
@@ -272,7 +271,7 @@ static START: [Item; 15] = [
     // Two glasses full, each eight lines high: what is used all day comes first.
     item(Flip, 0, 0, 3, 3), item(Weather, 3, 0, 2, 3),
     item(Music, 0, 3, 2, 3), item(Timer, 2, 3, 1, 3), item(Sound, 3, 3, 1, 3), item(Bright, 4, 3, 1, 3),
-    item(Radio, 0, 6, 3, 2), item(Dice, 3, 6, 1, 2), item(Moon, 4, 6, 1, 2),
+    item(Radio, 0, 6, 3, 2), item(Record, 3, 6, 1, 2), item(Moon, 4, 6, 1, 2),
     item(Fresh, 0, 8, 3, 3), item(Date, 3, 8, 2, 3),
     item(Week, 0, 11, 5, 2),
     item(Todo, 0, 13, 3, 2), item(Feels, 3, 13, 2, 2),
@@ -574,6 +573,8 @@ fn nearest(from: Item, taken: u128) -> Option<Item> {
 fn parse(line: &[u8]) -> Option<Item> {
     let mut words = line.split(u8::is_ascii_whitespace).filter(|w| !w.is_empty());
     let name = words.next()?;
+    // There was one with dice. Where it lay, one speaks a note now.
+    let name = if name == b"dice" { b"record" } else { name };
     let kind = KINDS.into_iter().find(|k| k.name().as_bytes() == name)?;
     let mut number = || {
         let word = words.next().filter(|w| w.len() <= 2)?;

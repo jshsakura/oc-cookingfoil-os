@@ -1,4 +1,4 @@
-//! Pictures that answer a finger: cells to draw, stars, bars, water, a vane, eyes, dice and a
+//! Pictures that answer a finger: cells to draw, stars, bars, water, a vane, eyes and a
 //! coin. Each is told how much time went by and where the finger is, and nothing else moves it.
 
 use crate::paper::Paper;
@@ -8,7 +8,6 @@ const NIGHT: u32 = 0x12121c;
 const WHITE: u32 = 0xffffff;
 const INK: u32 = 0x16161a;
 const BUTTER: u32 = 0xffc23d;
-const ALERT: u32 = 0xd9534f;
 
 /// The colours of the page it lies on.
 #[derive(Clone, Copy)]
@@ -296,35 +295,6 @@ fn thrown(t: f32) -> f32 {
     1.0 - 0.4 * ease(t, 0.0, 0.18) * (1.0 - ease(t, 0.62, 0.95))
 }
 
-/// A die that shows `n`, `t` of the way through its throw: 1 is where it lies.
-pub fn dice(p: &mut Paper, look: &Look, n: u32, t: f32) {
-    let (w, h) = (p.w as f32, p.h as f32);
-    p.fill(look.card);
-    let left = 1.0 - t;
-    let side = (w.min(h) - 28.0) * thrown(t);
-    let n = if t < 0.7 { (chance((t * 14.0) as u32 * 7 + n) * 6.0) as u32 + 1 } else { n };
-    let turned = left * left * 620.0;
-    // Three jumps, each lower than the one before.
-    let jump = sin(t * 540.0).abs() * left * (h - side).max(0.0) * 0.9;
-    let (x, y) = (w / 2.0, h / 2.0 + (h - 28.0 - side) / 2.0 * (1.0 - ease(t, 0.62, 0.95)) - jump);
-    if t < 1.0 {
-        p.oval(x, h - 12.0, side * 0.5, 7.0, 0x000000, 0.22);
-    }
-    p.tile(x, y, side, side, side / 5.0, turned, WHITE);
-    let spots: &[(f32, f32)] = match n {
-        1 => &[(0.0, 0.0)],
-        2 => &[(-1.0, -1.0), (1.0, 1.0)],
-        3 => &[(-1.0, -1.0), (0.0, 0.0), (1.0, 1.0)],
-        4 => &[(-1.0, -1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, 1.0)],
-        5 => &[(-1.0, -1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (0.0, 0.0)],
-        _ => &[(-1.0, -1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, 0.0), (1.0, 0.0)],
-    };
-    let (c, sn, out) = (cos(turned), sin(turned), side * 0.27);
-    for &(dx, dy) in spots {
-        p.disc(x + (dx * c - dy * sn) * out, y + (dx * sn + dy * c) * out, side * if n == 1 { 0.13 } else { 0.095 }, if n == 1 { ALERT } else { INK });
-    }
-}
-
 /// A coin that lands on its head or its tail.
 pub fn coin(p: &mut Paper, look: &Look, is_head: bool, t: f32) {
     let (w, h) = (p.w as f32, p.h as f32);
@@ -413,7 +383,7 @@ mod tests {
     fn every_picture_fills_a_sheet_of_any_size() {
         let hand = held(-30.0, 500.0, 6);
         for (w, h) in [(154, 111), (111, 480), (984, 480), (40, 40)] {
-            for which in 0..11 {
+            for which in 0..9 {
                 let mut px = vec![0x0821; w * h];
                 let mut p = Paper { px: &mut px, w, h };
                 all(&mut p, which, &hand, 3.3, 0.4);
@@ -446,8 +416,6 @@ mod tests {
             5 => bars(p, &LOOK, hand, s, true),
             6 => wind(p, &LOOK, hand, s, 12.0),
             7 => water(p, &LOOK, hand, s, 0.55),
-            8 => dice(p, &LOOK, 5, t),
-            9 => dice(p, &LOOK, 5, 1.0),
             _ => coin(p, &LOOK, true, t),
         }
     }
@@ -459,7 +427,7 @@ mod tests {
         const W: usize = 230;
         const H: usize = 170;
         let mut whole = vec![0u16; 6 * W * 4 * H];
-        for which in 0..12 {
+        for which in 0..9 {
             for row in 0..2 {
                 let hand = if row == 0 { Hand::AWAY } else { held(160.0, 60.0, 12) };
                 let mut px = vec![0; W * H];

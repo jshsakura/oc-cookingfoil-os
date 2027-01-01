@@ -100,7 +100,7 @@ const GRIP: i32 = 34;
 
 /// What an A_DASH press asks for; what it is about is added in steps of STEP.
 #[derive(Clone, Copy)]
-pub enum Do { Done, Tray, Reset, Open, Drop, Poke, Add, Page, StoreSystem, StoreOrder, StoreSearch, Music, Row, Story, Tick, Front, Still, Arrange, Grid, Leaf, Bring, Sleep, Face, Ask, Stage, Nod, Speak, GameSystem, Shelf, House, Radio }
+pub enum Do { Done, Tray, Reset, Open, Drop, Poke, Add, Page, StoreSystem, StoreOrder, StoreSearch, Music, Row, Story, Tick, Front, Still, Arrange, Grid, Leaf, Bring, Sleep, Face, Ask, Stage, Nod, Speak, GameSystem, Shelf, House, Radio, Record }
 const STEP: i32 = 32;
 impl Do {
     pub const fn action(self, about: i32) -> Action {
@@ -1216,6 +1216,7 @@ extern "C" fn ui_tab_act(n: i32) {
         x if x == Do::StoreSearch as i32 => return store::search(),
         x if x == Do::Music as i32 => return music::widget_key(about),
         x if x == Do::Radio as i32 => return crate::radio::widget_key(about),
+        x if x == Do::Record as i32 => return crate::voice::press(about),
         x if x == Do::Row as i32 => return widgets::open_row(about),
         x if x == Do::Story as i32 => return news::open(about),
         x if x == Do::GameSystem as i32 => {
@@ -1364,6 +1365,7 @@ extern "C" fn ui_tab_tick(now: screen_t) {
     play();
 }
 fn play() {
+    crate::voice::tick();
     cards::tick();
     banner::tick();
     if !unsafe { port_revealing() } {

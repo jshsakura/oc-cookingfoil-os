@@ -177,6 +177,12 @@ static void files(const char *path)
     check(foil_rec_state() == FOIL_REC_DONE, "it ends by itself when the room runs out");
     foil_rec_stop(false);
     check(foil_rec_length(path) == 100 * 505 * 1000 / 16000, "it is as long as what was heard");
+    uint8_t shape[40] = {0};
+    int top = 0;
+    check(foil_rec_shape(path, shape, 40), "it has a shape");
+    for (int i = 0; i < 40; i++) top = shape[i] > top ? shape[i] : top;
+    check(top == 100 || top > 0, "whose loudest is known");
+    check(!foil_rec_shape("/nowhere.wav", shape, 40), "one that is not there has none");
     check(foil_rec_play(path), "it plays");
     wait_for(FOIL_REC_DONE);
     foil_rec_stop(false);

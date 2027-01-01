@@ -87,6 +87,8 @@ use paint::{gif, mark, panels, paper, play, stage, tank, view, vinyl};
 #[cfg(not(test))]
 mod toys;
 #[cfg(not(test))]
+mod voice;
+#[cfg(not(test))]
 mod when;
 #[cfg(not(test))]
 mod widgets;

@@ -433,7 +433,6 @@ fn draw(toy: &Toy, now: &Now) {
         }
         Kind::Bars => play::bars(&mut p, look, hand, s, now.is_loud),
         Kind::Wind => play::wind(&mut p, look, hand, s, now.wind),
-        Kind::Dice => play::dice(&mut p, look, toy.side, if toy.is_flying { flown(toy.thrown) } else { 1.0 }),
         Kind::Coin => play::coin(&mut p, look, toy.side == 0, if toy.is_flying { flown(toy.thrown) } else { 1.0 }),
         _ => play::water(&mut p, look, hand, s, now.wet),
     }
