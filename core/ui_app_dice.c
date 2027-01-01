@@ -62,13 +62,15 @@ static void dice_screen(void)
     dice.sum = ui_line(270, 200, "", ui_font(76), ui.T->ink);
     show();
     /* How many: one choice of three, on the foot. */
-    ui_foot(374);
+    const int foot = ui_wide() ? 368 : 386;
+    if (ui_wide()) lv_obj_set_style_radius(ui_box(ui.root, 139, foot - 6, 188, 64, ui.T->card, KEY_ROUND), 18, 0);
+    else ui_foot(374);
     for (int n = 1; n <= MOST; n++) {
         char words[4];
         snprintf(words, sizeof words, "%d", n);
         const bool on = n == dice.count;
-        lv_obj_t *b = ui_box(ui.root, 145 + (n - 1) * 62, 386, 52, 52, on ? BUTTER : ui.T->paper, KEY_ROUND);
-        ui_press(b, on ? BUTTER_DOWN : ui.T->card, ACT(A_TOOL, n));
+        lv_obj_t *b = ui_box(ui.root, 145 + (n - 1) * 62, foot, 52, 52, on ? BUTTER : ui_wide() ? ui.T->card : ui.T->paper, KEY_ROUND);
+        ui_press(b, on ? BUTTER_DOWN : ui_wide() ? ui.T->line : ui.T->card, ACT(A_TOOL, n));
         lv_obj_center(ui_text(b, words, &foil_bold_25, on ? INK : ui.T->ink));
     }
     ui_rim_tab(false, &foil_icon_again, ACT(A_TOOL, THROW));

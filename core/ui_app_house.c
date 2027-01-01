@@ -165,7 +165,7 @@ static void rooms_screen(void)
             ui_words(190, 300, "The token was refused", ui.T->ink);
             ui_button(118, 250, 230, 60, "Connect again", ACT(A_TOOL, K_AGAIN));
         } else {
-            ui_app_empty(&foil_icon_house, "Nothing is there to show");
+            ui_app_empty(&foil_icon_house, "Nothing is there to show", NULL);
         }
         return;
     }

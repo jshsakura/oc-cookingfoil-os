@@ -29,7 +29,7 @@ static void days_key(int key)
 /* On the tablet every day is a tile, and the month fills the page. */
 static void wide_days(int first, int days, int today, const char *const week[7])
 {
-    enum { X = 34, Y = 78, FOOT = 34, GAP = 8, HEAD = 36, KEYS = 56 };
+    enum { X = 34, Y = UI_WIDE_TOP, FOOT = 34, GAP = 8, HEAD = 36, KEYS = 56 };
     const int weeks = (first + days + 6) / 7, room = ui.page_h - Y - FOOT - KEYS - GAP;
     const int w = (ui.page_w - 2 * X - 6 * GAP) / 7, h = LV_MIN((room - HEAD) / weeks - GAP, 140);
     for (int i = 0; i < 7; i++) {
@@ -119,7 +119,7 @@ static void world_screen(void)
     minute = here.tm_min;
     if (here.tm_year <= 124) {
         ui_head("World clock");
-        ui_app_empty(&foil_icon_world, "Setting the time");
+        ui_app_empty(&foil_icon_world, "Setting the time", NULL);
         return ui_app_modes();
     }
     const int64_t now = mktime(&here);

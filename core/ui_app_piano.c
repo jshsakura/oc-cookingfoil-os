@@ -8,7 +8,8 @@
 #include "music.h"
 #include "ui_kit.h"
 
-enum { AIR = 12, GAP = 6, MOST = 24 };
+/* The card of the page is its own: the keys lie on it, under its head. */
+enum { SIDE = 34, TOP = UI_WIDE_TOP, FOOT = 28, AIR = 12, GAP = 6, MOST = 24 };
 static const uint8_t WHITE[7] = {0, 2, 4, 5, 7, 9, 11};
 /* Halves above C5 to hertz; the speaker is too small for much lower. */
 static const uint16_t HERTZ[MOST] = {523, 554, 587, 622, 659, 698, 740, 784, 831, 880, 932, 988,
@@ -89,14 +90,15 @@ static void lay(int i, int x, int y, int w, int h, bool is_black)
 static void screen(void)
 {
     /* Two octaves: side by side, or one over the other with the higher one above. */
-    const int rows = ui_tall() ? 2 : 1, across = 14 / rows, high = (ui.page_h - AIR * (rows + 1)) / rows;
-    const int step = (ui.page_w - 2 * AIR + GAP) / across;
+    const int rows = ui_tall() ? 2 : 1, across = 14 / rows, high = (ui.page_h - TOP - FOOT - AIR * (rows - 1)) / rows;
+    const int step = (ui.page_w - 2 * SIDE + GAP) / across;
+    ui_head("Piano");
     memset(&p, 0, sizeof p);
     memset(p.under, -1, sizeof p.under);
     foil_music_quiet();
     for (int n = 0; n < 14; n++) {
-        const int octave = n / 7, i = octave * 12 + WHITE[n % 7], y = rows == 2 ? AIR + (1 - octave) * (high + AIR) : AIR;
-        lay(i, AIR + n % across * step, y, step - GAP, high, false);
+        const int octave = n / 7, i = octave * 12 + WHITE[n % 7], y = rows == 2 ? TOP + (1 - octave) * (high + AIR) : TOP;
+        lay(i, SIDE + n % across * step, y, step - GAP, high, false);
         lv_obj_t *dot = ui_box(p.key[i], 0, 0, 1, 1, COLORS[n % 7], R_PILL);
         lv_obj_set_size(dot, 16, 16);
         lv_obj_align(dot, LV_ALIGN_BOTTOM_MID, 0, -62);
@@ -104,8 +106,8 @@ static void screen(void)
     }
     for (int n = 0; n < 14; n++) {
         if (n % 7 == 2 || n % 7 == 6) continue; /* none between Mi and Fa, Ti and Do */
-        const int octave = n / 7, w = step * 6 / 10, y = rows == 2 ? AIR + (1 - octave) * (high + AIR) : AIR;
-        lay(octave * 12 + WHITE[n % 7] + 1, AIR + (n % across + 1) * step - GAP / 2 - w / 2, y, w, high * 56 / 100, true);
+        const int octave = n / 7, w = step * 6 / 10, y = rows == 2 ? TOP + (1 - octave) * (high + AIR) : TOP;
+        lay(octave * 12 + WHITE[n % 7] + 1, SIDE + (n % across + 1) * step - GAP / 2 - w / 2, y, w, high * 56 / 100, true);
     }
     p.stands = true;
 }

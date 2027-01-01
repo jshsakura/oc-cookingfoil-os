@@ -186,7 +186,7 @@ static void screen(void)
     uint16_t *dots = foil_big_alloc((size_t) w * (size_t) h * 2);
     if (!dots) {
         p.dots = NULL, p.sheet = NULL;
-        return ui_app_empty(&foil_icon_paint, "No room left");
+        return ui_app_empty(&foil_icon_paint, "No room left", NULL);
     }
     p.dots = dots, p.w = w, p.h = h, p.x = ui.page_x + AIR, p.y = AIR, p.is_new = false;
     take_up();

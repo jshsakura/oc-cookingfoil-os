@@ -160,14 +160,14 @@ static void rec_screen(void)
             ui_lead(&foil_icon_play);
             ui_row(l, words, time, ACT(A_TOOL, i));
         }
-        if (!rec.count) ui_app_empty(&foil_icon_wave, "Press the microphone\non the right to record");
+        if (!rec.count) ui_app_empty(&foil_icon_wave, "No voice notes yet", "Press the microphone\non the right to record");
         if (rec.count < MOST) ui_rim_tab(false, &foil_icon_mic, ACT(A_TOOL, R_ADD));
         ui_app_modes();
         return;
     }
     if (rec.page == HEAR && rec.shown == FOIL_REC_FAILED) {
         ui_head("Voice notes");
-        return ui_app_empty(&foil_icon_wave, "The microphone did not start");
+        return ui_app_empty(&foil_icon_wave, "The microphone did not start", NULL);
     }
     if (rec.page == HEAR) {
         ui_head("Voice notes");
