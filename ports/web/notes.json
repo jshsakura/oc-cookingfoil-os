@@ -1,5 +1,12 @@
 [
-{"version": "0.2.68", "date": "2027-01-01", "on": "both", "title": "음악이 메모리를 덜 씁니다",
+{"version": "0.2.69", "date": "2027-01-01", "on": "both", "title": "원형 화면이 바로 열립니다",
+  "ko": [{"on": "round", "text": "화면이 바뀔 때 번지고 미끄러지던 효과를 뺐습니다. 다음 화면이 기다림 없이 바로 나옵니다."},
+         {"on": "round", "text": "게임을 열면 단추가 올라오기를 기다리지 않고 바로 시작합니다."},
+         {"on": "round", "text": "효과에 쓰던 메모리를 비워 음악과 라디오가 더 넉넉하게 씁니다."}],
+  "en": [{"on": "round", "text": "Screens no longer spread and slide in. The next one is simply there."},
+         {"on": "round", "text": "A game starts at once and does not wait for its buttons to come up."},
+         {"on": "round", "text": "The memory those effects took is free for music and the radio."}]},
+ {"version": "0.2.68", "date": "2027-01-01", "on": "both", "title": "음악이 메모리를 덜 씁니다",
   "ko": ["음악 목록과 표지가 메모리를 훨씬 덜 씁니다. 곡을 처음 틀 때 메모리가 모자라는 일이 줄어듭니다.",
          "큰 표지 그림이 더 또렷하게 보입니다."],
   "en": ["The list of songs and their covers take far less memory, so that there is room when a song begins.",

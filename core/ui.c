@@ -6,7 +6,6 @@
 #include <time.h>
 
 #include "carry.h"
-#include "come.h"
 #include "foil_app.h"
 #include "widget.h"
 #include "chime.h"
@@ -45,10 +44,7 @@ static const char *const SCREEN_NAMES[] = {"none", "home", "menu", "store", "det
                                            "set", "message", "clock", "storage", "wifi", "hub", "touch", "apps", "app", "shop", "keys", "item", "picks", "clean", "blue", "version", "place", "spots", "spot", "group", "send"};
 
 static screen_t now, wanted;
-#define ARRIVE_MS 160
-/* A press this long ago still says where the next screen comes from. */
-#define PRESS_MS 1500
-static int picked, shown, slide, armed = -1;
+static int picked, shown, armed = -1;
 static int put_at; /* where the app of the store that is looked at goes, 0 where all go */
 static int place_for; /* the game in the hub's list that waits for an answer */
 static char message[160];
@@ -243,22 +239,6 @@ static void status(int y)
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, ui.y + P(y));
 }
 
-static void slide_x(void *o, int32_t x) { lv_obj_set_style_translate_x(o, x, 0); }
-
-/* Lets what just changed on the home screen glide in from the side it came from. */
-void ui_glide(lv_obj_t *o)
-{
-    if (!slide || frozen.on) return;
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, o);
-    lv_anim_set_exec_cb(&a, slide_x);
-    lv_anim_set_values(&a, slide * P(96), 0);
-    lv_anim_set_duration(&a, 280);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-    lv_anim_start(&a);
-}
-
 /* The keyboard goes back to whoever opened it. */
 static screen_t keys_from = S_MENU;
 
@@ -267,8 +247,6 @@ static screen_t trail[8];
 static int depth;
 static bool backing;
 
-/* Which way the next screen comes in; a swipe or a step back sets it, anything else leaves none. */
-static lv_screen_load_anim_t arrive = LV_SCREEN_LOAD_ANIM_NONE;
 /* What was pressed last, on the glass: the next screen grows out of it, and draws together there on the way back. */
 static struct { lv_area_t box; uint32_t at; bool any; } pressed;
 static bool leaving; /* a step back */
@@ -277,9 +255,6 @@ static bool turning; /* the same screen with something else on it */
 static lv_area_t came_from[SCREENS];
 #endif
 
-/* Where the finger was, for what is not a button. */
-static struct { lv_point_t at; uint32_t since; bool any; } touched;
-
 static struct { bool on, at_once; int lifted; } arrange; /* see ui_arranging() */
 static void arrange_press(int place);
 static void *menu_action(int place);
@@ -287,16 +262,15 @@ static void step_game(int by)
 {
     const int next = picked + by;
     if (now != S_HOME || next < 0 || next >= foil_plays()) return;
-    slide = by > 0 ? 1 : -1;
     picked = next;
     ui_again();
 }
 
-static void go(screen_t to, lv_screen_load_anim_t how);
+static void go(screen_t to);
 static void unlock(void)
 {
     unlocked();
-    go(lock_back != S_NONE ? lock_back : S_MENU, LV_SCREEN_LOAD_ANIM_FADE_IN);
+    go(lock_back != S_NONE ? lock_back : S_MENU);
 }
 
 /* The menu key lays the menu over whatever is showing, and the same key lifts it again.
@@ -335,7 +309,6 @@ static void back(void)
         /* Back among the lock screens, where it was asked for. */
         choosing = true;
         lock_back = S_GROUP;
-        arrive = LV_SCREEN_LOAD_ANIM_FADE_IN;
         wanted = S_CLOCK;
         return;
     }
@@ -344,8 +317,7 @@ static void back(void)
     const screen_t to = behind(now);
     backing = now != S_HOME && to != now;
     leaving = to != now;
-    /* A step back fades: nothing travels, the screen before is simply there again. */
-    go(to, LV_SCREEN_LOAD_ANIM_FADE_IN);
+    go(to);
 }
 
 void ui_back(void) { back(); }
@@ -371,11 +343,10 @@ bool ui_game_drop(int index, bool saves)
     return true;
 }
 
-static void go(screen_t to, lv_screen_load_anim_t how)
+static void go(screen_t to)
 {
     if (to == now) return;
     if (to == S_CLOCK) lock_back = S_NONE; /* asked for by hand: it is the clock, and leads home */
-    arrive = how;
     wanted = to;
 }
 
@@ -388,9 +359,6 @@ static void on_swipe(lv_event_t *e)
 {
     (void) e;
     const lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_active());
-    const lv_screen_load_anim_t how = dir == LV_DIR_LEFT ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT
-                                      : dir == LV_DIR_RIGHT ? LV_SCREEN_LOAD_ANIM_MOVE_RIGHT
-                                      : dir == LV_DIR_TOP ? LV_SCREEN_LOAD_ANIM_MOVE_TOP : LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM;
     /* The tablet moves about by its menu; a drag to the right is still the way back. */
     if (ui_wide() && now != S_CLOCK) {
         /* The page stays, so what the finger started on must not take the drag for a press. */
@@ -405,7 +373,7 @@ static void on_swipe(lv_event_t *e)
     case S_HOME:
         if (dir == LV_DIR_LEFT) step_game(1);
         else if (dir == LV_DIR_RIGHT) step_game(-1);
-        else go(dir == LV_DIR_TOP ? S_MENU : S_CLOCK, how);
+        else go(dir == LV_DIR_TOP ? S_MENU : S_CLOCK);
         break;
     case S_MENU:
         /* From below nothing comes: that is how a person reaches for the menu, and this is it. */
@@ -417,7 +385,7 @@ static void on_swipe(lv_event_t *e)
         if (choosing) next_face(dir == LV_DIR_LEFT || dir == LV_DIR_TOP ? 1 : -1);
         else if (dir == LV_DIR_TOP) {
             unlocked();
-            go(lock_back != S_NONE ? lock_back : S_MENU, how);
+            go(lock_back != S_NONE ? lock_back : S_MENU);
         }
         break;
     case S_PLAY: case S_PAUSE: case S_TOUCH: case S_NONE: break;
@@ -561,7 +529,6 @@ void ui_shelf(int count, int at, const foil_game_t *(*game)(int), const lv_image
         lv_obj_t *side = ui_tile(ui.root, n, 170 + d * 204, 130, 126, 52);
         ui_tile_art(side, n->file);
         ui_press(side, ui_tile_color(n->name), ACT(A_PICK, i));
-        ui_glide(side);
     }
     const foil_game_t *g = game(at);
     lv_obj_t *ring = ui_box(ui.root, 135, 94, 196, 196, BUTTER, 38);
@@ -572,8 +539,7 @@ void ui_shelf(int count, int at, const foil_game_t *(*game)(int), const lv_image
     lv_obj_t *go = ui_box(cover, 0, 0, 54, 54, mark_color, R_PILL);
     lv_obj_align(go, LV_ALIGN_BOTTOM_RIGHT, -P(10), -P(10));
     lv_obj_center(ui_icon(go, mark, INK));
-    ui_glide(cover);
-    UI_AS_IS(ui_glide(ui_line(300, 300, g->name, ui_font(31), ui.T->ink)));
+    UI_AS_IS(ui_line(300, 300, g->name, ui_font(31), ui.T->ink));
     if (!ui_wide()) {
         for (int d = -1; d <= 1; d += 2) {
             if (at + d < 0 || at + d >= count) continue;
@@ -603,10 +569,9 @@ static void home(void)
     const foil_game_t *g = &foil_games[at];
     /* The cover is the way in, as it is on the game's own page; what else there is to know sits behind the link. */
     ui_shelf(foil_plays(), at, library_game, &foil_icon_play, BUTTER, ACT(A_PLAY, at));
-    ui_glide(game_chips(g, 346, false));
+    game_chips(g, 346, false);
     ui_lead(&foil_icon_info);
     ui_link(392, "Info", ACT(A_DETAIL, at));
-    slide = 0;
 }
 
 /* The order of the menu and of the apps is changed in place, by pressing two. */
@@ -1099,29 +1064,6 @@ void ui_turn(void)
 }
 #endif
 
-static void see_through(void *o, int32_t opa)
-{
-    /* Whole again, it is as if nothing had been set: a solid thing is drawn faster. */
-    if (opa >= LV_OPA_COVER) lv_obj_remove_local_style_prop(o, LV_STYLE_OPA, 0);
-    else lv_obj_set_style_opa(o, (lv_opa_t) opa, 0);
-}
-
-/* What is on the new screen comes up out of its ground. The old screen is gone at once:
-   drawing both, one through the other, took twice as long and moved at half the pace. */
-static void rise_in(lv_obj_t *root)
-{
-    for (uint32_t i = 0; i < lv_obj_get_child_count(root); i++) {
-        lv_anim_t a;
-        lv_anim_init(&a);
-        lv_anim_set_var(&a, lv_obj_get_child(root, (int32_t) i));
-        lv_anim_set_exec_cb(&a, see_through);
-        lv_anim_set_values(&a, LV_OPA_30, LV_OPA_COVER);
-        lv_anim_set_duration(&a, ARRIVE_MS);
-        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-        lv_anim_start(&a);
-    }
-}
-
 /* The screens that show what the hub sends. The apps say for themselves. */
 static bool needs_network(screen_t s) { return s == S_STORE || s == S_SHOP || s == S_ITEM || s == S_HUB || s == S_SEND; }
 
@@ -1156,26 +1098,6 @@ static void measure(void)
     ui.stage = w < h ? w : h;
     ui.x = (w - ui.stage) / 2;
     ui.y = (h - ui.stage) / 2;
-}
-
-/* The round device goes from the screen that is on to `s` in one way only, there and back: it spreads out of what was
- * touched. True when it does so. */
-static bool come_in(screen_t s)
-{
-    enum { SPOT = 30 }; /* where nothing was pressed that has a size */
-    const int mid = ui.stage / 2;
-    const port_box_t middle = {mid - SPOT, mid - SPOT, mid + SPOT, mid + SPOT};
-    if (ui_wide() || frozen.on || s == S_NONE || s == S_PLAY) return false;
-    /* A game is not drawn by the interface, so it cannot mix with it. */
-    if (now == S_NONE || now == s || now == S_PLAY) return false;
-    const bool fresh = touched.any && lv_tick_elaps(touched.since) < PRESS_MS;
-    const lv_area_t *box = &pressed.box;
-    port_box_t from = middle;
-    /* The button itself, if it was one that brought us here and not a finger on a drawn place. */
-    if (fresh && pressed.any && touched.since - pressed.at < 5) from = (port_box_t) {box->x1, box->y1, box->x2 + 1, box->y2 + 1};
-    else if (fresh) from = (port_box_t) {touched.at.x - SPOT, touched.at.y - SPOT, touched.at.x + SPOT, touched.at.y + SPOT};
-    touched.any = false;
-    return port_come(&from);
 }
 
 #ifdef FOIL_TABLET
@@ -1242,7 +1164,9 @@ static void build(screen_t s)
     if ((s != S_MENU && s != S_APPS) || (now != S_NONE && now != s)) arrange.on = false;
     if (now == S_TOUCH && s != S_TOUCH) ui_touch_leave();
     if (needs_network(s)) foil_net_use();
-    lv_obj_t *old = ui.root;
+#ifdef FOIL_TABLET
+    const bool had = ui.root != NULL;
+#endif
     ui.root = lv_obj_create(NULL);
     lv_obj_remove_style_all(ui.root);
     lv_obj_remove_flag(ui.root, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -1307,20 +1231,15 @@ static void build(screen_t s)
     lv_obj_add_event_cb(ui.root, on_swipe, LV_EVENT_GESTURE, NULL);
 #ifdef FOIL_TABLET
     if (ui_wide() && !frozen.on && s != S_NONE && (now != S_NONE || turning) && (s != S_PLAY || now != S_PLAY)) {
-        open_over(s, old != NULL, was_x, turned);
-        arrive = LV_SCREEN_LOAD_ANIM_NONE;
+        open_over(s, had, was_x, turned);
     }
     turning = false;
 #endif
-    /* A game draws straight onto the panel, so nothing may still be sliding when it starts. */
-    const bool comes = old && !other_way && come_in(s);
     leaving = false;
-    const bool moving = !comes && arrive != LV_SCREEN_LOAD_ANIM_NONE && old && now != S_NONE && now != S_PLAY && s != S_PLAY && !frozen.on;
-    const bool rising = moving && arrive == LV_SCREEN_LOAD_ANIM_FADE_IN;
-    lv_screen_load_anim(ui.root, moving && !rising ? arrive : LV_SCREEN_LOAD_ANIM_NONE, moving && !rising ? ARRIVE_MS : 0, 0, true);
+    /* The round glass shows the next screen at once. Drawing one takes it 150 to 200 ms: whatever moves on top of that
+     * stutters, and what comes late is not beautiful. */
+    lv_screen_load_anim(ui.root, LV_SCREEN_LOAD_ANIM_NONE, 0, 0, true);
     lv_obj_update_layout(ui.root); /* a finger may be read before the first picture is drawn, and has to find the keys in place */
-    if (rising) rise_in(ui.root);
-    arrive = LV_SCREEN_LOAD_ANIM_NONE;
     now = s;
 }
 
@@ -1361,7 +1280,6 @@ static void start_game(int index)
 #ifdef FOIL_TABLET
     foil_widget_opens(g->file);
 #endif
-    port_come_drop();
     if (!foil_play_start(g, &l, true)) return ui_fail(foil_engine_error());
     hush();
     snprintf(foil_settings.last, sizeof foil_settings.last, "%s", g->file);
@@ -1414,7 +1332,7 @@ static void up(void)
     if (now == S_KEYS || now == S_PICKS || now == S_CLEAN || now == S_PLACE || (now == S_APP && ui_app_loose())) return back();
     stop_setup();
     leaving = true;
-    go(now == S_APP ? S_APPS : now == S_ITEM || now == S_SHOP ? S_STORE : (now == S_DETAIL && shown_tool) || (now == S_PAUSE && ui_played_tool()) ? S_APPS : now == S_DETAIL || now == S_SAVES || now == S_PAUSE ? S_HOME : S_SET, LV_SCREEN_LOAD_ANIM_FADE_IN);
+    go(now == S_APP ? S_APPS : now == S_ITEM || now == S_SHOP ? S_STORE : (now == S_DETAIL && shown_tool) || (now == S_PAUSE && ui_played_tool()) ? S_APPS : now == S_DETAIL || now == S_SAVES || now == S_PAUSE ? S_HOME : S_SET);
 }
 #endif
 
@@ -1455,12 +1373,6 @@ void ui_do(void *action)
 {
     const intptr_t code = (intptr_t) action;
     const int n = (int) (code >> 8);
-    lv_indev_t *finger = lv_indev_active();
-    if (finger) {
-        lv_indev_get_point(finger, &touched.at);
-        touched.since = lv_tick_get();
-        touched.any = true;
-    }
     press_sound((int) (code & 0xff), n);
     switch (code & 0xff) {
     case A_GO:
@@ -1494,13 +1406,13 @@ void ui_do(void *action)
             break;
         }
 #endif
-        go(S_APP, LV_SCREEN_LOAD_ANIM_FADE_IN);
+        go(S_APP);
         break;
     case A_TOOL: ui_app_key(n); break;
     case A_OWN:
         if (n == 1) {
             ui_send_open();
-            go(S_SEND, LV_SCREEN_LOAD_ANIM_FADE_IN);
+            go(S_SEND);
             break;
         }
         if (n) ui_send_drop();
@@ -1517,7 +1429,6 @@ void ui_do(void *action)
         break;
     case A_TRIM: ui_touch_press(); ui_again(); break;
     case A_PICK:
-        slide = n > picked ? 1 : -1;
         picked = n;
         wanted = S_HOME;
         anew = true;
@@ -1550,7 +1461,7 @@ void ui_do(void *action)
         break;
     case A_SHELF: ui_store_kind(n); break;
     case A_TICK: ui_picks_tick(n); ui_again(); break;
-    case A_CLEAN: ui_clean_ask(n); go(S_CLEAN, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
+    case A_CLEAN: ui_clean_ask(n); go(S_CLEAN); break;
     case A_SWEEP:
         if (ui_clean_do(n)) back();
         else ui_again();
@@ -1588,7 +1499,7 @@ void ui_do(void *action)
         /* It is chosen on the glass itself; the one it has stays until another is chosen. */
         ui_wifi_ask();
         break;
-    case A_SPOT: ui_spot_pick(n); go(S_SPOT, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
+    case A_SPOT: ui_spot_pick(n); go(S_SPOT); break;
     case A_SPOT_USE:
         if (foil_settings.wifi == FOIL_WIFI_NEVER) {
             foil_settings.wifi = FOIL_WIFI_SAVES;
@@ -1596,13 +1507,13 @@ void ui_do(void *action)
         }
         ui_spot_act(true);
         leaving = true;
-        go(S_WIFI, LV_SCREEN_LOAD_ANIM_FADE_IN);
+        go(S_WIFI);
         break;
-    case A_SPOT_DROP: ui_spot_act(false); leaving = true; go(foil_wifi_spots() && !ui_wide() ? S_SPOTS : S_WIFI, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
+    case A_SPOT_DROP: ui_spot_act(false); leaving = true; go(foil_wifi_spots() && !ui_wide() ? S_SPOTS : S_WIFI); break;
     case A_PAIR:
         if (n) foil_hub_forget(); /* what the hub knows this device as is told only when it is paired anew */
         foil_hub_pair_begin();
-        if (n) go(S_HUB, LV_SCREEN_LOAD_ANIM_FADE_IN);
+        if (n) go(S_HUB);
         else ui_again();
         break;
     case A_HUB_ADDRESS: ui_hub_type(); break;
@@ -1612,7 +1523,7 @@ void ui_do(void *action)
         /* A press on another hour picks it; the lens, or the hour already picked, goes in. */
         if (ui_store_choose(n)) break;
         ui_shop_pick(n);
-        go(S_SHOP, LV_SCREEN_LOAD_ANIM_NONE);
+        go(S_SHOP);
         break;
     case A_FIND:
         if (n == 2) ui_store_find();
@@ -1621,7 +1532,7 @@ void ui_do(void *action)
     case A_PAGE: ui_shop_page(n); break;
     case A_CARRY: carry(n); break;
     case A_PUT: put_at = n; ui_again(); break;
-    case A_ITEM: put_at = 0; ui_item_pick(n); go(S_ITEM, LV_SCREEN_LOAD_ANIM_FADE_IN); break;
+    case A_ITEM: put_at = 0; ui_item_pick(n); go(S_ITEM); break;
     case A_KEY: ui_keys_key(n); break;
     case A_CANCEL: ui_upgrade_stop(); foil_store_cancel(); ui_again(); break;
     case A_UPGRADE: ui_upgrade(n); break;
@@ -1650,7 +1561,7 @@ void ui_do(void *action)
 #ifndef FOIL_TABLET /* which has the choice on the page itself */
         if (!foil_settings.place && port_card() == PORT_CARD_IN && !(foil_store_item(n) && foil_store_item(n)->newer)) {
             place_for = n;
-            go(S_PLACE, LV_SCREEN_LOAD_ANIM_FADE_IN);
+            go(S_PLACE);
             break;
         }
 #endif
@@ -1659,7 +1570,7 @@ void ui_do(void *action)
         break;
     case A_RING:
         group = n;
-        go(S_GROUP, LV_SCREEN_LOAD_ANIM_FADE_IN);
+        go(S_GROUP);
         break;
     case A_THEME: foil_settings.theme = n ? (n - 1) % FOIL_THEMES : (foil_settings.theme + 1) % FOIL_THEMES; goto changed;
     case A_PAD:
@@ -1703,7 +1614,6 @@ void ui_do(void *action)
         /* Chosen by looking: the lock screens themselves, one after another. */
         choosing = true;
         lock_back = ui_wide() ? S_SET : S_GROUP;
-        arrive = LV_SCREEN_LOAD_ANIM_FADE_IN;
         wanted = S_CLOCK;
         break;
     case A_FACE:
@@ -1927,17 +1837,17 @@ void foil_ui_key(foil_key_t key, bool long_press)
     } else if (now == S_MENU) {
         if (under != S_NONE) {
             peeking = leaving = true;
-            go(under, LV_SCREEN_LOAD_ANIM_FADE_IN);
+            go(under);
             under = S_NONE;
         } else if (!ui_wide()) {
-            go(S_CLOCK, LV_SCREEN_LOAD_ANIM_FADE_IN);
+            go(S_CLOCK);
         }
     } else {
         unlocked();
         stop_setup();
         peeking = now != S_CLOCK && now != S_MESSAGE && now != S_TOUCH;
         under = peeking ? now : S_NONE;
-        go(S_MENU, LV_SCREEN_LOAD_ANIM_FADE_IN);
+        go(S_MENU);
     }
 }
 
@@ -2092,7 +2002,7 @@ void foil_ui_tick(void)
         if (wanted == S_KEYS && now != S_KEYS && now != S_NONE) keys_from = now;
         /* From another screen the handheld comes together first and then its picture lights up.
          * Only drawn anew, as for another view, it goes on at once. */
-        const bool arrives = now != S_NONE;
+        const bool arrives = ui_wide() && now != S_NONE;
         ui_play_arrive(arrives);
         build(wanted);
         wanted = now;
