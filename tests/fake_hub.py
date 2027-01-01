@@ -271,7 +271,7 @@ OLD = {"released_at": "2026-11-01T00:00:00.000Z", "votes": {"up": 0, "down": 0}}
 APPS = [app("1", "Snake", "wasm", "cart.wasm", CART), app("2", "가나 게임", "wasm", "cart.wasm", CART + b"2"),
         app("3", "Bad sum", "wasm", "bad.wasm", CART, hash="0" * 64, category="life"), dict(app("4", "Firm", "firmware", "firm.bin", CART, chip="esp32s3"), changes=[{"version": "1.9", "text": "가나\n둘째"}, {"version": "", "text": "x"}, {"version": "1.8", "text": "첫 판"}]),
         app("5", "Too big", "wasm", "big.wasm", bytes(256 * 1024 + 1)), app("6", "Switch app", "app", "x.nro", CART, platform="switch"),
-        app("7", "Whole glass", "foil", "game.foil", FOIL, **OLD, category="life"), app("8", "Too much", "foil", "game.foil", FOIL, **{**OLD, "size": 3 << 30}),
+        app("7", "Whole glass", "foil", "game.foil", FOIL, **OLD, category="life"), app("c", "Tablet only", "foil", "game.foil", FOIL, **OLD, category="life", chip="esp32p4"), app("8", "Too much", "foil", "game.foil", FOIL, **{**OLD, "size": 3 << 30}),
         app("9", "Not one", "foil", "game.bin", FOIL, **OLD), app("a", "Night song", "music", "night.opus", CART, votes={"up": 1, "down": 0}, released_at="2026-12-09T00:00:00.000Z"),
         app("b", "No song", "music", "night.exe", CART, votes={"up": 1, "down": 0}, released_at="2026-12-09T00:00:00.000Z")]
 

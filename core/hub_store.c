@@ -156,6 +156,10 @@ static void add_apps(const char *json, const char *system, struct foil_entry *en
         const bool foil = !strcmp(text, "foil"), song = !strcmp(text, "music");
         const char *ending = foil ? ".foil" : ".wasm";
         if (song != songs || (!foil && !song && strcmp(text, "wasm"))) continue;
+        /* One that says which chip it is for is for no other: the tablet's games do not fit on a round glass. */
+        char chip[32] = "";
+        foil_json_string(foil_json_member(g, "chip"), chip, sizeof chip);
+        if (chip[0] && strcmp(chip, FOIL_CHIP)) continue;
         /* A cartridge is a game; a .foil is an app, and says what it is for. */
         foil_json_string(foil_json_member(g, "category"), text, sizeof text);
         if (!song && (foil ? plays : apps)) continue;

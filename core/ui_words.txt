@@ -1090,3 +1090,4 @@
 "Hungary" "헝가리"
 "Romania" "루마니아"
 "Taiwan" "대만"
+"This app works\nonly on the tablet" "태블릿에서만\n쓸 수 있는 앱입니다"
