@@ -282,9 +282,8 @@ void app_main(void)
 
     char line[LINE];
     for (;;) {
-        const bool coming = board_come();
-        const uint32_t wait = coming ? 1 : lv_timer_handler();
-        if (!coming) foil_ui_tick();
+        const uint32_t wait = lv_timer_handler();
+        foil_ui_tick();
         board_card_tick();
         mtp_hook_tick();
         board_power_note(foil_ui_screen());
@@ -300,6 +299,6 @@ void app_main(void)
             fake_up_at = 0;
         }
         while (xQueueReceive(lines, line, 0) == pdTRUE) command(line);
-        vTaskDelay(pdMS_TO_TICKS(coming ? 1 : wait < 5 ? 5 : wait > 10 ? 10 : wait));
+        vTaskDelay(pdMS_TO_TICKS(wait < 5 ? 5 : wait > 10 ? 10 : wait));
     }
 }
