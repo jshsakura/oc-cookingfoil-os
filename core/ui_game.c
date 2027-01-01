@@ -13,9 +13,10 @@
 #include "hub_art.h"
 #include "music.h"
 #include "ui_kit.h"
+#include "port.h"
 
 static int item_at, seen, art_seen;
-static foil_about_t about;
+static FOIL_FAR foil_about_t about;
 
 lv_obj_t *ui_band(lv_obj_t *list, int tall)
 {

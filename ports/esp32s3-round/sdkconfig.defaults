@@ -164,3 +164,8 @@ CONFIG_LWIP_DHCP_DOES_NOT_CHECK_OFFERED_IP=y
 
 # Covers of songs, core/music.c.
 CONFIG_LV_USE_TJPGD=y
+
+# The code runs out of far memory, and a write to the flash does not take that away: what the system keeps near for
+# such a moment goes there too. Near memory is what the Wi-Fi needs to come up while a game stands still.
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
+CONFIG_RINGBUF_PLACE_ISR_FUNCTIONS_INTO_FLASH=y

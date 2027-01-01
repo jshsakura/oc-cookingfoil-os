@@ -915,6 +915,15 @@ static void app_mix(int16_t *stereo, int frames)
     if (net && net->tune) net->tune_mix(stereo, frames);
 }
 
+static struct { int count, drawn; int64_t update, draw, paint; } spent;
+void foil_app_spent(int *update_us, int *draw_us, int *paint_us)
+{
+    *update_us = spent.count ? (int) (spent.update / spent.count) : 0;
+    *draw_us = spent.drawn ? (int) (spent.draw / spent.drawn) : 0;
+    *paint_us = spent.drawn ? (int) (spent.paint / spent.drawn) : 0;
+    memset(&spent, 0, sizeof spent);
+}
+
 static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
 {
     app_t *a = &front;
@@ -923,15 +932,20 @@ static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
     a->ticks++;
     if (a->moved && !run(a, a->f_resized)) return fail(), -1;
     a->moved = false;
+    int64_t from = now_us();
     if (!run(a, a->f_update)) return fail(), -1;
+    spent.update += now_us() - from, spent.count++;
     a->drew = a->marked = false;
     foil_engine_rows = NULL;
     if (fb) {
         memset(rows.from, 0xff, sizeof rows.from), memset(rows.to, 0, sizeof rows.to);
         a->canvas = (foil_canvas_t){fb, a->slot.width, a->slot.height, 0, 0, a->slot.width, a->slot.height};
         foil_sketch_begin(fb, a->slot.width, a->slot.height);
+        from = now_us();
         const bool good = run(a, a->f_draw);
+        const int64_t drew_at = now_us();
         foil_sketch_end();
+        spent.draw += drew_at - from, spent.paint += now_us() - drew_at, spent.drawn++;
         a->canvas.px = NULL;
         if (!good) return fail(), -1;
         foil_engine_rows = a->slot.height <= FOIL_ROWS_MAX ? &rows : NULL;

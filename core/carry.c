@@ -20,7 +20,7 @@
 #define SPARE (256 * 1024)
 #define STACK 6144
 
-static struct {
+static FOIL_FAR struct {
     char file[112], from[340], to[340], half[350];
     uint32_t size;
 } job; /* written only while nothing runs */

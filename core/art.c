@@ -41,7 +41,7 @@ typedef struct {
     uint32_t used; /* the tick it was last asked for; 0 when the slot holds nothing */
 } slot_t;
 
-static slot_t slots[FOIL_ART_CACHE];
+static FOIL_FAR slot_t slots[FOIL_ART_CACHE];
 /* Posters cut to the sizes screens show. Memory once taken stays with their size for good. */
 #define CUTS 64
 static FOIL_FAR slot_t cuts[CUTS];
@@ -377,7 +377,7 @@ const lv_image_dsc_t *foil_art(const char *key) { return shelve(key, NULL); }
 
 /* ------------------------------------------------------------------ unpacked on the side */
 
-static struct {
+static FOIL_FAR struct {
     enum { AHEAD_IDLE, AHEAD_WORKS, AHEAD_DONE, AHEAD_FAILED } state;
     char path[400], name[FOIL_ART_NAME];
     uint16_t *pixels;

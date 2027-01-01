@@ -86,3 +86,7 @@ typedef struct {
 } foil_app_net_t;
 /* Said once, before anything is opened. Without it nothing goes out. */
 void foil_app_net(const foil_app_net_t *net);
+
+/* What a turn of the open app took on average since the last time this was asked: its update(), its draw(), which only
+ * writes down what is to be drawn, and the drawing itself. */
+void foil_app_spent(int *update_us, int *draw_us, int *paint_us);

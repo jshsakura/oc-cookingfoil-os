@@ -40,6 +40,7 @@
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "engine.h"
+#include "foil_app.h"
 #include "guarded.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_crc.h"
@@ -48,6 +49,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "esp_freertos_hooks.h"
+#include "xtensa_context.h"
 #include "lvgl.h"
 #include "mtp_hook.h"
 #include "net_console.h"
@@ -88,10 +91,15 @@ static void take_file(const char *line)
     while (good && got < size) {
         printf("PUT %u\n", got);
         const unsigned n = size - got < sizeof piece ? size - got : sizeof piece;
-        for (unsigned have = 0; good && have < n;) {
-            const int r = usb_serial_jtag_read_bytes(piece + have, n - have, pdMS_TO_TICKS(3000));
-            good = r > 0;
-            if (good) have += (unsigned) r;
+        /* Now and then a packet is lost on the way: the piece is asked for again. */
+        for (unsigned have = 0, asked = 1; good && have < n;) {
+            const int r = usb_serial_jtag_read_bytes(piece + have, n - have, pdMS_TO_TICKS(700));
+            if (r > 0) {
+                have += (unsigned) r;
+            } else if ((good = ++asked < 8)) {
+                have = 0;
+                printf("PUT %u\n", got);
+            }
         }
         good = good && fwrite(piece, 1, n, f) == n;
         crc = esp_rom_crc32_le(crc, piece, n);
@@ -124,7 +132,13 @@ static void serial_task(void *unused)
 {
     (void) unused;
     char line[LINE];
-    while (fgets(line, sizeof line, stdin)) {
+    for (;;) {
+        /* A reading that went wrong once is no end: without this the board never heard a word again. */
+        if (!fgets(line, sizeof line, stdin)) {
+            clearerr(stdin);
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
         line[strcspn(line, "\r\n")] = 0;
         if (line[0]) mtp_hook_heard();
         if (!strcmp(line, "wake")) {
@@ -139,11 +153,13 @@ static void serial_task(void *unused)
             xQueueSend(lines, line, 0);
         }
     }
-    vTaskDelete(NULL);
 }
 
 static void print_stat(void)
 {
+    int update, draw, paint;
+    foil_app_spent(&update, &draw, &paint);
+    if (update) printf("APP update_us=%d draw_us=%d paint_us=%d\n", update, draw, paint);
     int fps = 0, drawn = 0, work = 0;
     bool charging = false;
     foil_play_stats(&fps, &drawn, &work);
@@ -175,6 +191,52 @@ static void bench(void)
     printf("BENCH loop_ms=%d far_ms=%d\n", loop_ms, far_ms);
 }
 
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS && CONFIG_FREERTOS_USE_TRACE_FACILITY
+/* What each thread had of a core since this was asked last, and how much of its stack it never used. For a build made to measure. */
+static void print_tasks(void)
+{
+    enum { MOST = 40 };
+    static EXT_RAM_BSS_ATTR TaskStatus_t now[MOST];
+    static EXT_RAM_BSS_ATTR struct { TaskHandle_t task; uint32_t ran; } was[MOST];
+    static uint32_t was_all;
+    uint32_t all = 0;
+    const int n = uxTaskGetSystemState(now, MOST, &all);
+    for (int i = 0; i < n; i++) {
+        uint32_t before = 0;
+        for (int k = 0; k < MOST; k++) if (was[k].task == now[i].xHandle) before = was[k].ran;
+        const uint32_t part = (now[i].ulRunTimeCounter - before) / ((all - was_all) / 1000 + 1);
+        printf("TASK %-16s prio=%2d core=%2d permille=%4u stack_left=%u\n", now[i].pcTaskName, (int) now[i].uxCurrentPriority,
+               now[i].xCoreID == tskNO_AFFINITY ? -1 : (int) now[i].xCoreID, (unsigned) part, (unsigned) now[i].usStackHighWaterMark);
+    }
+    memset(was, 0, sizeof was);
+    for (int i = 0; i < n; i++) was[i].task = now[i].xHandle, was[i].ran = now[i].ulRunTimeCounter;
+    was_all = all;
+}
+
+/* Where a core is, a thousand times a second for three seconds: the host finds the lines (addr2line). */
+enum { LOOKS = 3000 };
+static EXT_RAM_BSS_ATTR uint32_t seen_at[LOOKS];
+static volatile int looks = LOOKS;
+static IRAM_ATTR void look(void)
+{
+    if (looks >= LOOKS) return;
+    const XtExcFrame *frame = *(const XtExcFrame *const *) xTaskGetCurrentTaskHandleForCore(xPortGetCoreID());
+    seen_at[looks++] = (uint32_t) frame->pc;
+}
+static void print_looks(int core)
+{
+    looks = 0;
+    esp_register_freertos_tick_hook_for_cpu(look, core);
+    while (looks < LOOKS) vTaskDelay(20);
+    esp_deregister_freertos_tick_hook_for_cpu(look, core);
+    for (int i = 0; i < LOOKS; i++) printf(i % 20 ? " %x" : "\nLOOK %x", (unsigned) seen_at[i]);
+    puts("");
+}
+#else
+static void print_tasks(void) { puts("this build does not count"); }
+static void print_looks(int core) { (void) core, print_tasks(); }
+#endif
+
 static int64_t fake_up_at;
 
 static void command(const char *line)
@@ -191,6 +253,12 @@ static void command(const char *line)
     else if (sscanf(line, "app %d", &x) == 1) ui_apps_pick(x), ui_go(S_APP);
     else if (!strncmp(line, "play ", 5)) {
         for (int i = 0; i < foil_game_count; i++) if (!strcmp(foil_games[i].file, line + 5)) ui_play_game(i, false);
+    }
+    else if (!strcmp(line, "leave")) {
+        /* The game goes, and what it kept stays as it was before this sitting. */
+        foil_play_drop();
+        foil_net_rest(false);
+        ui_go(S_HOME);
     }
     else if (!strncmp(line, "radio ", 6)) {
         /* radio N: plays the station; radio -1: silence. */
@@ -213,6 +281,8 @@ static void command(const char *line)
     else if (!strncmp(line, "time ", 5)) port_clock_set(atoll(line + 5));
     else if (!strcmp(line, "stat")) print_stat();
     else if (!strcmp(line, "bench")) bench();
+    else if (!strcmp(line, "tasks")) print_tasks();
+    else if (sscanf(line, "looks %d", &x) == 1) print_looks(x != 0);
     else if (!strcmp(line, "speed")) guarded_speed(port_data_dir());
     else if (!strcmp(line, "speed card") && port_card_dir()) guarded_speed(port_card_dir());
     else if (!strcmp(line, "files")) print_files();
@@ -277,6 +347,15 @@ static void command(const char *line)
     if (strcmp(line, "stat") != 0) printf("OK %s\n", line);
 }
 
+/* Free storage is erased ahead only while nothing runs that has to keep time. */
+static void storage_tick(void)
+{
+    const char *at = foil_ui_screen();
+    foil_radio_now_t radio;
+    foil_radio_now(&radio);
+    guarded_busy(radio.playing || !strcmp(at, "play") || !strcmp(at, "pause"));
+}
+
 static uint32_t tick(void) { return (uint32_t) (esp_timer_get_time() / 1000); }
 
 void app_main(void)
@@ -311,6 +390,7 @@ void app_main(void)
     for (;;) {
         const uint32_t wait = lv_timer_handler();
         foil_ui_tick();
+        storage_tick();
         board_card_tick();
         mtp_hook_tick();
         board_power_note(foil_ui_screen());

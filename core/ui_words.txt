@@ -956,6 +956,7 @@
 "Installed now" "지금 버전"
 "Lock screen time" "잠금 화면 시간"
 "%d s" "%d초"
+"%d min" "%d분"
 "Games, apps and music\nfrom the store" "스토어에서 게임, 앱, 음악 받기"
 "A copy of every save" "세이브 사본 보관"
 "New versions of the device" "기기 새 버전 받기"

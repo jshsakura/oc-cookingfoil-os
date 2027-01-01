@@ -49,7 +49,7 @@ typedef struct {
 } about_t;
 _Static_assert(sizeof(head_t) == 52 && sizeof(about_t) == 88, "the file says how they lie");
 
-static struct {
+static FOIL_FAR struct {
     char name[FILES][32];
     about_t about[KINDS];
     foil_engine_t engine[KINDS];

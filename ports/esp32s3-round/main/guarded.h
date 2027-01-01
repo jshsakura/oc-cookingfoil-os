@@ -9,6 +9,8 @@ void guarded_mount(const char *place, wl_handle_t *handle);
  * Between hold and go nothing is, and no write is under way: for the chip going to sleep. */
 void guarded_hold(void);
 void guarded_go(void);
+/* A game runs or something is heard: nothing is erased ahead. */
+void guarded_busy(bool on);
 
 /* Tells on the console how fast files under `folder` are read and written. Its own files, which it takes away again. */
 void guarded_speed(const char *folder);

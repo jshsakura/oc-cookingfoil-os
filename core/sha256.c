@@ -27,8 +27,8 @@ static void mix(foil_sha256_t *s)
     for (int i = 0; i < 64; i++) {
         const uint32_t one = v[7] + (turn(v[4], 6) ^ turn(v[4], 11) ^ turn(v[4], 25)) + ((v[4] & v[5]) ^ (~v[4] & v[6])) + K[i] + w[i];
         const uint32_t two = (turn(v[0], 2) ^ turn(v[0], 13) ^ turn(v[0], 22)) + ((v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]));
-        memmove(v + 1, v, 7 * sizeof *v);
-        v[4] += one;
+        /* One by one: memmove() of the boards goes byte by byte where the two lie over one another. */
+        v[7] = v[6], v[6] = v[5], v[5] = v[4], v[4] = v[3] + one, v[3] = v[2], v[2] = v[1], v[1] = v[0];
         v[0] = one + two;
     }
     for (int i = 0; i < 8; i++) s->state[i] += v[i];
