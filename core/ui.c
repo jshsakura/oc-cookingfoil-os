@@ -712,8 +712,8 @@ static bool installing;
 bool ui_head_back(void)
 {
     const screen_t s = ui_building();
-    const bool talks = s == S_APP && ui_app_talking() && ui_chat_inside();
-    return ui_wide() && (!ui.top || talks) && !installing && s != S_NONE && s != S_MENU && s != S_PLAY && s != S_PAUSE && s != S_CLOCK && s != S_TOUCH &&
+    const bool deeper = s == S_APP && ((ui_app_talking() && ui_chat_inside()) || (ui_app_playing() && ui_radio_find_open()));
+    return ui_wide() && (!ui.top || deeper) && !installing && s != S_NONE && s != S_MENU && s != S_PLAY && s != S_PAUSE && s != S_CLOCK && s != S_TOUCH &&
            s != S_MESSAGE && s != S_KEYS;
 }
 

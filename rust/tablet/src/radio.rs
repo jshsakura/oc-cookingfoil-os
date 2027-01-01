@@ -9,6 +9,7 @@ use crate::frame::{is_tall, page_stage, EDGE, HEAD, TOP};
 use crate::home::{holds_still, is_editing, Do};
 use crate::juke::PASTELS;
 use crate::lv::*;
+use crate::music::SHELF as SHELF_W;
 use crate::paper::Paper;
 use crate::parts;
 use crate::text::Text;
@@ -684,10 +685,12 @@ extern "C" fn ui_tab_radio() {
     SEEN.set(stamp(&n));
     let (page, t) = (stage(), theme());
     let tall = is_tall();
-    let deck = if tall { (EDGE, TOP, page.page_w - 2 * EDGE, 348) } else { (EDGE, TOP, 418, page.page_h - 2 * TOP) };
+    // As the songs and their player lie, so that the one takes the place of the other.
+    let left = EDGE + SHELF_W + 12;
+    let deck = if tall { (EDGE, TOP, page.page_w - 2 * EDGE, 348) } else { (left, TOP, page.page_w - EDGE - left, page.page_h - 2 * TOP) };
     draw_deck(Obj::root().plate(deck.0, deck.1, deck.2, deck.3, t.card, CARD), deck.2, deck.3, &n);
-    let (x, y) = if tall { (EDGE, TOP + deck.3 + 12) } else { (EDGE + deck.2 + 12, TOP) };
-    draw_list((x, y, page.page_w - EDGE - x, page.page_h - TOP - y), &n);
+    let (y, wide) = if tall { (TOP + deck.3 + 12, deck.2) } else { (TOP, SHELF_W) };
+    draw_list((EDGE, y, wide, page.page_h - TOP - y), &n);
 }
 
 /// The portable with its station, its fine dial and its keys: one under the other, or side by side where it is wide.
@@ -696,7 +699,7 @@ fn draw_deck(on: Obj, w: i32, h: i32, n: &foil_radio_now_t) {
     let t = theme();
     let is_flat = w > h;
     let picture = if is_flat { (278, 200) } else { (362, 260) };
-    put(on, if is_flat { (20, 14) } else { (28, 14) }, picture, t.card, true);
+    put(on, if is_flat { (20, 14) } else { ((w - picture.0) / 2, 14) }, picture, t.card, true);
     let (x, y, room) = if is_flat { (318, 20, w - 318 - 20) } else { (28, 284, w - 56) };
     let (state, ink) = doing(n);
     let beside = room - STAR - 10;
@@ -752,8 +755,7 @@ fn draw_list((x, y, w, h): (i32, i32, i32, i32), n: &foil_radio_now_t) {
     let (t, shelf) = (theme(), SHELF.get());
     let card = Obj::root().plate(x, y, w, h, t.card, CARD);
     let listed = || stations().filter(|&(i, s)| is_listed(n, shelf, i, s));
-    // The way back stands on the other card: here nothing makes room for it.
-    parts::title(c"Radio", Some(listed().count() as i32), x + (x == EDGE) as i32, y);
+    parts::heard(true, Some(listed().count() as i32), x, y);
     // The stations of the whole world: a page in front of this one (core/ui_app_radio_find.c).
     parts::on_card(|| {
         let keys = Obj::root().row(0);
@@ -781,10 +783,11 @@ fn draw_list((x, y, w, h): (i32, i32, i32, i32), n: &foil_radio_now_t) {
         words.align(LV_ALIGN_CENTER, 0, top / 2);
         return;
     }
-    let list = card.plate(IN, top, w - 2 * IN, h - top - IN, t.card, KEY_ROUND).flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    let list = card.plate(IN, top, w - 2 * IN, h - top, t.card, 0).flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     unsafe {
         lv_obj_set_scroll_dir(list.0, LV_DIR_VER);
         lv_obj_set_scrollbar_mode(list.0, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_style_pad_bottom(list.0, IN, 0);
     }
     let wide = w - 2 * IN;
     for (row, (i, s)) in listed().enumerate() {

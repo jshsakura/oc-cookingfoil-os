@@ -79,7 +79,6 @@ static const struct {
     APP(weather, sky, FOR_LIFE),
     APP(calc, calc, FOR_TOOLS),
     APP(news, news, FOR_LIFE),
-    APP(radio, radio, FOR_MEDIA),
     APP(ftp, files, FOR_TOOLS),
     APP(term, term, FOR_TOOLS),
     APP(dice, dice, FOR_TOOLS),
@@ -95,7 +94,6 @@ static bool more; /* that list is on the glass */
 
 static const ui_app_t *shown = &ui_app_note;
 static const ui_app_t *stands; /* the one whose page was built last */
-enum { K_WAY = 2000 };
 
 static const lv_image_dsc_t *image_of(int i) { return RING[i].image ? RING[i].image : RING[i].way[0]->image; }
 
@@ -113,9 +111,6 @@ static int place_of(const ui_app_t *app)
 static void show(const ui_app_t *app)
 {
     shown = app;
-#ifdef FOIL_TABLET
-    if (ui_wide() && app == &ui_app_radio) return; /* the music in the dock stays the music */
-#endif
     const int place = place_of(app);
     for (int w = 0; place >= 0 && w < WAYS; w++) {
         if (RING[place].way[w] == app) used[place] = (uint8_t) w;
@@ -361,7 +356,7 @@ void ui_app_modes(void)
             names[w] = RING[place].way[w]->name;
             on = RING[place].way[w] == shown ? w : on;
         }
-        modes = ui_tab_modes(images, names, ways, on, K_WAY);
+        modes = ui_tab_modes(images, names, ways, on, UI_WAY);
         return;
     }
 #endif
@@ -370,7 +365,7 @@ void ui_app_modes(void)
         const ui_app_t *app = RING[place].way[w];
         const bool on = app == shown;
         lv_obj_t *b = ui_box(ui.root, BASE / 2 - (ways * STEP - (STEP - SIDE)) / 2 + w * STEP, FOOT + 12, SIDE, SIDE, on ? BUTTER : ui.T->paper, R_PILL);
-        ui_press(b, on ? BUTTER_DOWN : ui.T->card, ACT(A_TOOL, K_WAY + w));
+        ui_press(b, on ? BUTTER_DOWN : ui.T->card, ACT(A_TOOL, UI_WAY + w));
         lv_obj_center(on ? ui_icon(b, app->image, INK) : ui_icon_duo(b, app->image));
         lv_obj_set_ext_click_area(b, P(5));
     }
@@ -435,7 +430,7 @@ bool ui_app_housing(void) { return shown == &ui_app_house; }
 #ifdef FOIL_TABLET
 bool ui_app_hands(void) { return shown == &ui_app_paint || shown == &ui_app_piano; }
 bool ui_app_setting(void) { return shown == ui_app_set_page(); }
-bool ui_app_playing(void) { return shown == &ui_app_music; }
+bool ui_app_playing(void) { return shown == &ui_app_music || shown == &ui_app_radio; } /* one place of the dock, with a switch between them */
 #endif
 
 void ui_app_screen(void)
@@ -451,8 +446,8 @@ void ui_app_screen(void)
 
 void ui_app_key(int n)
 {
-    if (n >= K_WAY) {
-        show(RING[place_of(shown)].way[n - K_WAY]);
+    if (n >= UI_WAY) {
+        show(RING[place_of(shown)].way[n - UI_WAY]);
 #ifdef FOIL_TABLET
         if (ui_wide()) return ui_turn();
 #endif

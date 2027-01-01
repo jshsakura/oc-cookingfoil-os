@@ -722,6 +722,7 @@ void ui_tab_radio_key(int n);
 void ui_tab_radio_tick(bool showing);
 /* The radio's page for the stations of the whole world (ui_app_radio_find.c). While it is open the radio's keys are its. */
 enum { UI_RADIO_FIND = 1900 }; /* the radio's key that opens it: above its own, below those that change the app */
+enum { UI_WAY = 2000 }; /* A_TOOL from here on: another way of using the same app, by its place among them */
 void ui_radio_find_show(void);
 bool ui_radio_find_open(void);
 bool ui_radio_find_back(void);
