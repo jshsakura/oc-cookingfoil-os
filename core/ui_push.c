@@ -2,14 +2,15 @@
  * Pushing a tall page up and down. Drawing all of it anew for every step takes a tenth of a second on the tablet,
  * so what is on the glass already is moved there, and only the strip that came into sight is drawn.
  */
-#ifdef FOIL_TABLET
+#if defined FOIL_TABLET || defined FOIL_MUSIC
 
 #include <string.h>
 
 #include "port.h"
+#include "round_glass.h"
 #include "ui_kit.h"
 
-enum { REST_MS = 120 };
+enum { REST_MS = 120, HELD_MS = 2500 /* how long the round board keeps the picture of a list that stands */ };
 
 static struct {
     lv_obj_t *page;
@@ -20,6 +21,16 @@ static struct {
     bool stained;      /* something asked to be drawn while it moved, and may lie where it was */
     uint32_t moved;
 } push;
+
+static bool shift(int x, int y, int w, int h, int by)
+{
+    if (!ui_wide()) return foil_round_shift(x, y, w, h, by);
+#ifdef FOIL_TABLET
+    return port_glass_shift(x, y, w, h, by);
+#else
+    return false;
+#endif
+}
 
 static bool strip(lv_area_t *a, int from, int rows)
 {
@@ -37,7 +48,7 @@ static void on_scroll(lv_event_t *e)
     push.at = now;
     push.moved = lv_tick_get();
     lv_obj_get_coords(push.page, &a);
-    if (!by || LV_ABS(by) >= all || !port_glass_shift(a.x1, push.top, lv_area_get_width(&a), all, -by)) {
+    if (!by || LV_ABS(by) >= all || !shift(a.x1, push.top, lv_area_get_width(&a), all, -by)) {
         push.above = push.below = 0;
         return;
     }
@@ -65,7 +76,12 @@ static void on_ask(lv_event_t *e)
 }
 
 static void on_drawn(lv_event_t *e) { (void) e, push.above = push.below = 0; }
-static void on_gone(lv_event_t *e) { if (lv_event_get_target(e) == push.page) push.page = NULL, push.swallow = false; }
+static void on_gone(lv_event_t *e)
+{
+    if (lv_event_get_target(e) != push.page) return;
+    push.page = NULL, push.swallow = false;
+    if (!ui_wide()) foil_round_let_go();
+}
 
 void ui_push_watch(lv_obj_t *page, int top, int foot)
 {
@@ -85,8 +101,32 @@ void ui_push_watch(lv_obj_t *page, int top, int foot)
     lv_obj_add_event_cb(page, on_gone, LV_EVENT_DELETE, NULL);
 }
 
+/* A list of the round glass is pushed. What stands on it, a foot with its keys, is where it ends. */
+static void on_first(lv_event_t *e)
+{
+    lv_obj_t *page = lv_event_get_target(e), *on = lv_obj_get_parent(page);
+    lv_area_t a, b;
+    lv_obj_get_coords(page, &a);
+    int top = a.y1 + (int) (intptr_t) lv_event_get_user_data(e), foot = a.y2 + 1;
+    for (int i = lv_obj_get_index(page) + 1; i < (int) lv_obj_get_child_count(on); i++) {
+        lv_obj_t *o = lv_obj_get_child(on, i);
+        lv_obj_get_coords(o, &b);
+        if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) || b.x1 > a.x2 || b.x2 < a.x1 || b.y1 >= foot || b.y2 < top) continue;
+        if (b.y1 > (top + foot) / 2) foot = b.y1;
+        else return;
+    }
+    foot = (foot - top) & ~1, foot += top;
+    if (push.page != page) ui_push_watch(page, top, foot);
+    else push.top = top, push.foot = foot;
+}
+
+void ui_push_list(lv_obj_t *list, int top) { lv_obj_add_event_cb(list, on_first, LV_EVENT_SCROLL_BEGIN, (void *) (intptr_t) top); }
+
 void ui_push_tick(void)
 {
+    static uint32_t rested;
+    if (push.moved) rested = push.moved;
+    if (push.page && !ui_wide() && rested && lv_tick_elaps(rested) > HELD_MS) foil_round_let_go(), rested = 0;
     if (!push.page || !push.moved || lv_tick_elaps(push.moved) < REST_MS) return;
     push.moved = 0;
     if (push.stained) lv_obj_invalidate(push.page);

@@ -951,7 +951,7 @@ lv_obj_t *ui_list(const char *heading)
     }
     lv_obj_set_scroll_dir(l, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(l, LV_SCROLLBAR_MODE_OFF);
-    if (!ui_wide()) ui_head(heading);
+    if (!ui_wide()) ui_head(heading), ui_push_list(l, P(HEAD));
     return l;
 }
 

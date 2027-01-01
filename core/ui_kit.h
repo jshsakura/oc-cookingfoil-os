@@ -597,6 +597,8 @@ void ui_tab_home(void);
  * moves what is on the glass (ui_push.c). */
 void ui_push_watch(lv_obj_t *page, int top, int foot);
 void ui_push_tick(void);
+/* The same for a list of the round glass, `top` rows of which lie under its heading. */
+void ui_push_list(lv_obj_t *list, int top);
 void ui_sinks(lv_obj_t *key); /* a clear key: its ground shows while it is held */
 bool ui_app_playing(void); /* the media is on the glass */
 void ui_tab_games(void);
