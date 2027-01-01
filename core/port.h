@@ -70,6 +70,9 @@ const uint8_t *port_asset(const char *name, size_t *size);
 
 /* Fingers on the glass right now, in screen pixels. Safe from any thread. */
 int port_touch(port_point_t *points, int max);
+/* How many fingers have come down so far, and where the last of them did. A quick tap can come and go while a game draws
+ * one picture: whoever asks sees that there was one. */
+unsigned port_touch_came(port_point_t *at);
 /* How the touch chip's answer is corrected: x * trim[0] / 1000 + trim[1], y * trim[2] / 1000 + trim[3]. */
 void port_touch_trim(const int trim[4]);
 

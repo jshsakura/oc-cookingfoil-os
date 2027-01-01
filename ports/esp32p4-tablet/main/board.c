@@ -524,6 +524,9 @@ int port_touch(port_point_t *points, int max)
     return n;
 }
 
+/* The pictures of this board are quick enough to see every tap. */
+unsigned port_touch_came(port_point_t *at) { *at = (port_point_t) {-1, -1}; return 0; }
+
 /* ------------------------------------------------------------------- interface */
 
 /* rust/tablet/src/reveal.rs */
@@ -564,31 +567,36 @@ static bool open_further(uint32_t ms)
     return more;
 }
 
-/* The other core's share of a picture. */
-static struct {
+/* The other core's share of a picture: one helper for who calls from the first core, the interface, and one for who
+ * calls from the second, a game. Both may at once. */
+typedef struct {
     TaskHandle_t task, asked;
     void (*work)(void *);
     void *ctx;
-} other;
+} helper_t;
 
-static void other_task(void *ctx)
+static void help(void *ctx)
 {
-    (void) ctx;
+    helper_t *h = ctx;
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        other.work(other.ctx);
-        xTaskNotifyGive(other.asked);
+        h->work(h->ctx);
+        xTaskNotifyGive(h->asked);
     }
 }
 
 void port_both(void (*work)(void *), void *ctx)
 {
-    if (!other.task) xTaskCreatePinnedToCore(other_task, "draw", 10240, NULL, uxTaskPriorityGet(NULL), &other.task, !xPortGetCoreID());
-    if (!other.task) return work(ctx);
-    other.asked = xTaskGetCurrentTaskHandle();
-    other.work = work;
-    other.ctx = ctx;
-    xTaskNotifyGive(other.task);
+    static helper_t helpers[2];
+    const int core = xPortGetCoreID();
+    helper_t *h = &helpers[core];
+    /* That of a game goes before the interface, which has little to do meanwhile. */
+    if (!h->task) xTaskCreatePinnedToCore(help, "draw", core ? 8192 : 10240, h, core ? 10 : uxTaskPriorityGet(NULL), &h->task, !core);
+    if (!h->task) return work(ctx);
+    h->asked = xTaskGetCurrentTaskHandle();
+    h->work = work;
+    h->ctx = ctx;
+    xTaskNotifyGive(h->task);
     work(ctx);
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }

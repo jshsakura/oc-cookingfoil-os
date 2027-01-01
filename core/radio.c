@@ -1,4 +1,5 @@
 #include "radio.h"
+#include "slow.h"
 #include "radio_find.h"
 
 #include <pthread.h>
@@ -369,6 +370,7 @@ static void *sound(void *unused)
                 let();
                 continue;
             }
+            foil_slow_voice("radio");
         }
         hiss(&air, to, knock, block);
         hold();
@@ -379,7 +381,9 @@ static void *sound(void *unused)
         r.level = level > r.level ? level : r.level - (r.level + 15) / 16;
         let();
         for (int i = 0; i < BLOCK * 2; i++) block[i] = (int16_t) (block[i] * foil_settings.volume / 100);
+        foil_slow_sound(BLOCK);
         port_audio_write(block, BLOCK);
+        foil_slow_sounded();
     }
     return NULL;
 }

@@ -71,7 +71,7 @@ static const model_t MODEL_175C = {"1.75C", 1, 2, 16}, MODEL_175 = {"1.75", 39, 
 static const model_t *model = &MODEL_175C;
 
 #define UI_LINES 24
-#define GAME_LINES 32
+#define GAME_LINES 16 /* two such bands: one is made while the other goes out */
 #define TOUCH_POLL_MS 8
 #define PANEL_HZ (80 * 1000 * 1000)
 #define SHOT_SENT_BYTES ((SIZE * SIZE + 7) / 8)
@@ -459,6 +459,20 @@ static void push(int x, int y, int w, int h, const void *pixels)
     }
 }
 
+/* The same in two halves, so that the next piece can be made meanwhile: whoever sends one waits for the one before. */
+static bool flying;
+static void push_wait(void)
+{
+    if (flying) xSemaphoreTake(panel_done, pdMS_TO_TICKS(500));
+    flying = false;
+}
+static void push_off(int x, int y, int w, int h, const void *pixels)
+{
+    push_wait();
+    keep_shot(x, y, w, h, pixels);
+    flying = esp_lcd_panel_draw_bitmap(panel, x, y, x + w, y + h, pixels) == ESP_OK;
+}
+
 static void panel_command(uint8_t command)
 {
     esp_lcd_panel_io_tx_param(panel_io, (0x02 << 24) | (command << 8), NULL, 0);
@@ -634,7 +648,7 @@ static void panel_end(void)
 }
 static const foil_round_panel_t PANEL = {panel_begin, panel_room, panel_send, panel_end};
 
-static uint16_t *strip; /* room for GAME_LINES rows on their way to the panel */
+static uint16_t *strip; /* room for two bands of GAME_LINES rows on their way to the panel */
 
 /* Only the tablet has screens that grow. */
 bool port_revealing(void) { return false; }
@@ -729,6 +743,7 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
     const int64_t began = esp_timer_get_time();
     xSemaphoreTake(panel_lock, portMAX_DELAY);
     if (window.zoom) {
+        uint16_t *band = strip;
         for (int top = 0; top < window.out_h; top += GAME_LINES) {
             const int lines = window.out_h - top < GAME_LINES ? window.out_h - top : GAME_LINES;
             const int first = top * FOIL_ZOOM / window.zoom, rows = (top + lines - 1) * FOIL_ZOOM / window.zoom - first + 1;
@@ -763,16 +778,17 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
                 const foil_turned_t t = foil_turned(quarters, SIZE, window.x + from_x, window.y + top, w, lines);
                 for (int y = 0; y < lines; y++) {
                     const uint16_t *src = fb + (top + y) * FOIL_ZOOM / window.zoom * window.src_w;
-                    uint16_t *to = strip + t.first + y * t.down;
+                    uint16_t *to = band + t.first + y * t.down;
                     for (int x = 0; x < w; x++, to += t.along) *to = __builtin_bswap16(src[column[from_x + x]]);
                 }
-                push(t.x, t.y, t.w, t.h, strip);
+                push_off(t.x, t.y, t.w, t.h, band);
+                band = band == strip ? strip + GAME_MAX_W * GAME_LINES : strip;
                 continue;
             }
             int last = -1;
             for (int y = 0; y < lines; y++) {
                 const int from = (top + y) * FOIL_ZOOM / window.zoom;
-                uint16_t *row = strip + y * w;
+                uint16_t *row = band + y * w;
                 if (from == last) {
                     memcpy(row, row - w, (size_t) w * 2);
                     continue;
@@ -781,8 +797,10 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
                 for (int x = 0; x < w; x++) row[x] = __builtin_bswap16(src[column[from_x + x]]);
                 last = from;
             }
-            push(window.x + from_x, window.y + top, w, lines, strip);
+            push_off(window.x + from_x, window.y + top, w, lines, band);
+            band = band == strip ? strip + GAME_MAX_W * GAME_LINES : strip;
         }
+        push_wait();
         window.stale = false;
     }
     xSemaphoreGive(panel_lock);
@@ -790,6 +808,37 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
 }
 
 int board_present_us(void) { return present_us; }
+
+/* The other core's share of a picture. */
+static struct {
+    TaskHandle_t task, asked;
+    void (*work)(void *);
+    void *ctx;
+} other;
+
+static void other_task(void *ctx)
+{
+    (void) ctx;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        other.work(other.ctx);
+        xTaskNotifyGive(other.asked);
+    }
+}
+
+/* From the game's thread only. */
+void port_both(void (*work)(void *), void *ctx)
+{
+    /* Before the interface, which stands still meanwhile, and after the speaker and what comes from the air. */
+    if (!other.task) xTaskCreatePinnedToCore(other_task, "draw", 4096, NULL, 10, &other.task, !xPortGetCoreID());
+    if (!other.task) return work(ctx);
+    other.asked = xTaskGetCurrentTaskHandle();
+    other.work = work;
+    other.ctx = ctx;
+    xTaskNotifyGive(other.task);
+    work(ctx);
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+}
 
 /* ----------------------------------------------------------------------- touch */
 
@@ -838,6 +887,7 @@ static port_point_t seen[4];
 static int seen_count;
 /* A quick tap can come and go while a picture is being drawn. It waits here until the interface asks. */
 static port_point_t tap_at;
+static unsigned came; /* fingers so far */
 static bool tapped;
 static int64_t tap_when;
 static volatile bool touch_quiet;
@@ -873,7 +923,7 @@ static void touch_poll(void)
     }
     xSemaphoreGive(touch_bus);
     xSemaphoreTake(touch_lock, portMAX_DELAY);
-    if (count && !seen_count) tapped = true, tap_at = now[0], tap_when = esp_timer_get_time();
+    if (count && !seen_count) tapped = true, tap_at = now[0], tap_when = esp_timer_get_time(), came++;
     memcpy(seen, now, sizeof(seen));
     seen_count = count;
     if (count) fake.on = false;
@@ -902,6 +952,16 @@ int port_touch(port_point_t *points, int max)
         }
     }
     xSemaphoreGive(touch_lock);
+    return n;
+}
+
+unsigned port_touch_came(port_point_t *at)
+{
+    xSemaphoreTake(touch_lock, portMAX_DELAY);
+    *at = tap_at;
+    const unsigned n = came;
+    xSemaphoreGive(touch_lock);
+    foil_turn_back(quarters, SIZE, &at->x, &at->y);
     return n;
 }
 
@@ -1240,7 +1300,7 @@ void board_start(void)
     printf("BOARD %s, %u MB\n", model->name, (unsigned) (flash >> 20));
     /* Taken before anything else can break the memory into pieces: a game that cannot
      * get this later would run with sound and no picture. */
-    strip = heap_caps_malloc(GAME_MAX_W * GAME_LINES * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    strip = heap_caps_malloc(GAME_MAX_W * GAME_LINES * 2 * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     assert(strip);
     const gpio_config_t boot = {.pin_bit_mask = BIT64(PIN_BOOT), .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
     gpio_config(&boot);

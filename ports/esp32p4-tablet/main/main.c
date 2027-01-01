@@ -53,6 +53,7 @@
 #include "lvgl.h"
 #include "core_file.h"
 #include "net_console.h"
+#include "slow.h"
 #include "port.h"
 #include "port_pad.h"
 #include "sdkconfig.h"
@@ -259,6 +260,7 @@ static void command(const char *line)
     else if (!strncmp(line, "pads pick ", 10)) port_pad_pick(atoi(line + 10));
     else if (!strcmp(line, "pads find")) port_pad_search(true);
     else if (!strcmp(line, "files")) print_files();
+    else if (!strncmp(line, "pace", 4)) foil_slow_say(line[4] != 0);
     else if (!strcmp(line, "scan")) foil_library_scan();
     else if (!strncmp(line, "drop ", 5)) {
         const char *dot = strrchr(line, '.');

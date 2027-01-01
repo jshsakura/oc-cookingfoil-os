@@ -172,7 +172,7 @@ def pictures(folder, spec):
 
 ABOUT = ("api", "id", "kind", "category", "version", "name", "summary", "views", "shapes", "refresh_sec", "permissions", "allowed_hosts", "config_schema")
 ABOUT_MAX = 16 * 1024
-API = 3
+API = 4
 
 
 def about(spec):

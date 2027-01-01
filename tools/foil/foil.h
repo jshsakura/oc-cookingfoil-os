@@ -128,5 +128,13 @@ FOIL_IN(stream_stop) void foil_stream_stop(void);
 /* WAITS while it connects and whenever too little has come; ERROR after several attempts, or for what cannot be played. */
 FOIL_IN(stream_state) int foil_stream_state(void);
 
+/* ---- since 4, which a program asks for with foil_data_size("#api") >= 4: an older system answers 0 there. Without
+ * "api": 4 in foil.json it is then still played by that one, as long as it does not call this. */
+
+/* Unpacks a sheet of pictures behind the scenes: foil_picture_open() holds everything up for a moment, up to a third of
+ * a second for a large one. 1: it is there, and the next foil_picture_open() of it takes no time. 0: not yet, ask again at
+ * the next update(). One at a time; the one before that was not opened is given up. */
+FOIL_IN(picture_ahead) int foil_picture_ahead(const char *name);
+
 /* Wakes a computer: "AA:BB:CC:DD:EE:FF". Needs "net.wol". */
 FOIL_IN(wol) int foil_wol(const char *mac);

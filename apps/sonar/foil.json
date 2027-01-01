@@ -2,7 +2,7 @@
   "api": 2,
   "id": "sonar",
   "category": "explore",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "name": {
     "ko": "잠수함 소나",
     "en": "Submarine Sonar"

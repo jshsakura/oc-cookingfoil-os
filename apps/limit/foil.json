@@ -2,7 +2,7 @@
   "api": 2,
   "id": "limit",
   "category": "life",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "name": {
     "ko": "한계 타이머",
     "en": "Limit Timer"

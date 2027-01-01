@@ -1,5 +1,10 @@
+/*
+ * Two threads meet here. What is played is said by the game's, which also brings it in from the file; the speaker's
+ * only takes what lies ready, so a picture that takes long to draw leaves no hole in the sound.
+ */
 #include "sounds.h"
 
+#include <pthread.h>
 #include <string.h>
 
 #include "engine.h"
@@ -8,7 +13,12 @@
 #define TONES 4
 #define BLOCK_MAX 1024
 #define AHEAD (32 * 1024) /* packed: two seconds at 32 kHz */
-#define SIP (4 * 1024)    /* read at once while it plays */
+#define SIP (4 * 1024)    /* read at once while it plays: a quarter of a second at the least */
+#define FIRST (8 * 1024)  /* and before it begins */
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static void hold(void) { pthread_mutex_lock(&lock); }
+static void let(void) { pthread_mutex_unlock(&lock); }
 
 static struct {
     uint32_t phase, step, noise;
@@ -18,8 +28,9 @@ static struct {
 static struct {
     foil_source_t *f;
     uint32_t from, size, at; /* the samples in the file, and how far they were played */
-    uint32_t fed;            /* and read: what lies between is in `ahead`, or nowhere without the memory for it */
-    int held, taken;
+    uint32_t fed;            /* and read: what lies between is in the ring */
+    uint8_t *ring;
+    uint32_t room, in, out;  /* of the ring; how much ever came and went */
     int block, rate, volume;
     bool again;
     int have, next; /* samples unpacked, and the one that plays now */
@@ -29,18 +40,22 @@ static struct {
 /* One block of each, unpacked. */
 static FOIL_FAR int16_t unpacked[FOIL_SOUNDS][BLOCK_MAX * 2];
 static uint8_t *ahead[FOIL_SOUNDS];
+static FOIL_FAR uint8_t spare[FOIL_SOUNDS][SIP]; /* when there is no memory for that */
 
 void foil_sounds_reset(void)
 {
+    hold();
     memset(tones, 0, sizeof tones);
     memset(waves, 0, sizeof waves);
     for (int i = 0; i < FOIL_SOUNDS; i++) foil_big_free(ahead[i]), ahead[i] = NULL;
+    let();
 }
 
 void foil_sounds_tone(int hertz, int ms, int volume, int shape)
 {
     if (hertz < 20 || hertz > 12000 || ms <= 0 || volume <= 0) return;
     int which = 0;
+    hold();
     for (int i = 1; i < TONES; i++) if (tones[i].left < tones[which].left) which = i;
     const int frames = (ms > 5000 ? 5000 : ms) * (FOIL_RATE / 1000);
     tones[which].phase = 0;
@@ -49,6 +64,7 @@ void foil_sounds_tone(int hertz, int ms, int volume, int shape)
     tones[which].left = tones[which].all = frames;
     tones[which].volume = volume > 100 ? 100 : volume;
     tones[which].shape = shape;
+    let();
 }
 
 static uint32_t le(const uint8_t *p, int n)
@@ -56,6 +72,30 @@ static uint32_t le(const uint8_t *p, int n)
     uint32_t v = 0;
     for (int i = n - 1; i >= 0; i--) v = v << 8 | p[i];
     return v;
+}
+
+/* Brings in up to `much` more, round to the beginning again when it is played so. The file is read without the lock:
+ * the speaker never looks at the free part of the ring. */
+static void feed(int which, uint32_t much)
+{
+    while (much) {
+        hold();
+        foil_source_t *f = waves[which].f;
+        uint32_t n = f ? waves[which].room - (waves[which].in - waves[which].out) : 0;
+        let();
+        if (waves[which].fed >= waves[which].size && waves[which].again) waves[which].fed = 0;
+        const uint32_t at = waves[which].in % (waves[which].room ? waves[which].room : 1), rest = waves[which].size - waves[which].fed;
+        if (n > much) n = much;
+        if (n > rest) n = rest;
+        if (n > waves[which].room - at) n = waves[which].room - at;
+        if (!n) return;
+        const bool good = foil_source_read(f, waves[which].from + waves[which].fed, waves[which].ring + at, n);
+        hold();
+        if (good) waves[which].in += n, waves[which].fed += n, much -= n;
+        else waves[which].f = NULL;
+        let();
+        if (!good) return;
+    }
 }
 
 bool foil_sounds_play(int which, foil_source_t *f, uint32_t at, uint32_t size, int volume, bool again)
@@ -75,10 +115,17 @@ bool foil_sounds_play(int which, foil_source_t *f, uint32_t at, uint32_t size, i
             rate = (int) le(chunk + 4, 4), block = (int) le(chunk + 12, 2);
         } else if (!memcmp(chunk, "data", 4)) {
             if (block < 8 || block > BLOCK_MAX || rate < 4000 || rate > FOIL_RATE || n < 8) return false;
+            if (!ahead[which]) ahead[which] = foil_big_alloc(AHEAD);
+            /* Nobody else looks at one that does not play. */
             memset(&waves[which], 0, sizeof waves[which]);
-            waves[which].f = f, waves[which].from = at + pos, waves[which].size = n;
+            waves[which].from = at + pos, waves[which].size = n;
             waves[which].block = block, waves[which].rate = rate, waves[which].again = again;
             waves[which].volume = volume < 0 ? 0 : volume > 100 ? 100 : volume;
+            waves[which].ring = ahead[which] ? ahead[which] : spare[which], waves[which].room = ahead[which] ? AHEAD : SIP;
+            hold();
+            waves[which].f = f;
+            let();
+            feed(which, FIRST);
             return true;
         }
         if (size - pos < n + (n & 1)) return false;
@@ -89,53 +136,34 @@ bool foil_sounds_play(int which, foil_source_t *f, uint32_t at, uint32_t size, i
 
 void foil_sounds_stop(int which)
 {
-    if (which >= 0 && which < FOIL_SOUNDS) waves[which].f = NULL;
+    if (which < 0 || which >= FOIL_SOUNDS) return;
+    hold();
+    waves[which].f = NULL;
+    let();
 }
 
-bool foil_sounds_playing(int which) { return which >= 0 && which < FOIL_SOUNDS && waves[which].f; }
-
-/* Until so much is held, round to the beginning again when it is played so. */
-static bool feed(int which, int much)
+bool foil_sounds_playing(int which)
 {
-    if (!ahead[which]) {
-        if (!(ahead[which] = foil_big_alloc(AHEAD))) return false;
-        waves[which].fed = waves[which].at;
-    }
-    memmove(ahead[which], ahead[which] + waves[which].taken, (size_t) (waves[which].held - waves[which].taken));
-    waves[which].held -= waves[which].taken;
-    waves[which].taken = 0;
-    while (waves[which].held < much) {
-        if (waves[which].fed >= waves[which].size) {
-            if (!waves[which].again) break;
-            waves[which].fed = 0;
-        }
-        uint32_t n = waves[which].size - waves[which].fed;
-        if (n > (uint32_t) (much - waves[which].held)) n = (uint32_t) (much - waves[which].held);
-        if (!foil_source_read(waves[which].f, waves[which].from + waves[which].fed, ahead[which] + waves[which].held, n)) return false;
-        waves[which].held += (int) n;
-        waves[which].fed += n;
-    }
-    return true;
+    hold();
+    const bool is = which >= 0 && which < FOIL_SOUNDS && waves[which].f;
+    let();
+    return is;
 }
 
 void foil_sounds_ahead(void)
 {
-    for (int i = 0; i < FOIL_SOUNDS; i++) if (waves[i].f) feed(i, AHEAD);
+    for (int i = 0; i < FOIL_SOUNDS; i++) feed(i, AHEAD);
 }
 
-/* The next bytes, wherever they are. */
-static bool take(int which, uint8_t *out, uint32_t n)
+void foil_sounds_feed(void)
 {
-    if (waves[which].held - waves[which].taken < (int) n && !feed(which, SIP) && !ahead[which])
-        return foil_source_read(waves[which].f, waves[which].from + waves[which].at, out, n);
-    if (waves[which].held - waves[which].taken < (int) n) return false;
-    memcpy(out, ahead[which] + waves[which].taken, n);
-    waves[which].taken += (int) n;
-    return true;
+    for (int i = 0; i < FOIL_SOUNDS; i++) feed(i, SIP);
 }
 
-/* Unpacks the next block. False at the end. */
-static bool next_block(int which)
+enum { GOT, LATE, OVER };
+
+/* Unpacks the next block. LATE: it is not there yet. */
+static int next_block(int which)
 {
     static const int8_t turn[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
     static const int16_t steps[89] = {
@@ -145,12 +173,17 @@ static bool next_block(int which)
         20350, 22385, 24623, 27086, 29794, 32767};
     uint8_t in[BLOCK_MAX];
     if (waves[which].at >= waves[which].size) {
-        if (!waves[which].again) return false;
+        if (!waves[which].again) return OVER;
         waves[which].at = 0;
     }
     uint32_t n = waves[which].size - waves[which].at;
     if (n > (uint32_t) waves[which].block) n = (uint32_t) waves[which].block;
-    if (n < 5 || !take(which, in, n)) return false;
+    if (n < 5) return OVER;
+    if (waves[which].in - waves[which].out < n) return LATE;
+    const uint32_t from = waves[which].out % waves[which].room, part = n < waves[which].room - from ? n : waves[which].room - from;
+    memcpy(in, waves[which].ring + from, part);
+    memcpy(in + part, waves[which].ring, n - part);
+    waves[which].out += n;
     waves[which].at += n;
     int value = (int16_t) le(in, 2), index = in[2] > 88 ? 88 : in[2], made = 0;
     int16_t *out = unpacked[which];
@@ -171,7 +204,7 @@ static bool next_block(int which)
     }
     waves[which].have = made;
     waves[which].next = 0;
-    return true;
+    return GOT;
 }
 
 static void add(int16_t *s, int v)
@@ -183,14 +216,14 @@ static void add(int16_t *s, int v)
 void foil_sounds_mix(int16_t *stereo, int frames)
 {
     memset(stereo, 0, (size_t) frames * 2 * sizeof *stereo);
+    hold();
     for (int w = 0; w < FOIL_SOUNDS; w++) {
         if (!waves[w].f) continue;
         const uint32_t step = ((uint32_t) waves[w].rate << 16) / FOIL_RATE;
         for (int i = 0; i < frames; i++) {
-            if (waves[w].next >= waves[w].have && !next_block(w)) {
-                waves[w].f = NULL;
-                break;
-            }
+            const int is = waves[w].next < waves[w].have ? GOT : next_block(w);
+            if (is == OVER) waves[w].f = NULL;
+            if (is != GOT) break;
             /* Halfway values between two samples keep the hiss of a low rate down. */
             const int to = unpacked[w][waves[w].next];
             const int v = (waves[w].last + (int) ((to - waves[w].last) * (int64_t) waves[w].part >> 16)) * waves[w].volume / 100;
@@ -221,4 +254,5 @@ void foil_sounds_mix(int16_t *stereo, int frames)
             add(&stereo[i * 2 + 1], v);
         }
     }
+    let();
 }

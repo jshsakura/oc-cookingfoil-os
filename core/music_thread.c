@@ -6,20 +6,21 @@
 #include "esp_heap_caps.h"
 #include "esp_pthread.h"
 #include "sdkconfig.h"
-
-enum { STACK = 32 * 1024 }; /* unpacking a song takes up to 20 of it at once: Opus */
 #endif
 
-bool music_thread(void *(*run)(void *), int prio)
+/* Unpacking a song takes up to 20 KB of it at once: Opus. */
+bool music_thread(void *(*run)(void *), int prio) { return music_thread_of(run, prio, 32 * 1024); }
+
+bool music_thread_of(void *(*run)(void *), int prio, int stack)
 {
-    (void) prio; /* a desk has time for all of them */
+    (void) prio, (void) stack; /* a desk has time for all of them */
     pthread_t thread;
     pthread_attr_t attr;
 #ifdef ESP_PLATFORM
     esp_pthread_cfg_t before;
     if (esp_pthread_get_cfg(&before) != ESP_OK) before = esp_pthread_get_default_config();
     esp_pthread_cfg_t mine = esp_pthread_get_default_config();
-    mine.stack_size = STACK;
+    mine.stack_size = (size_t) stack;
 #if CONFIG_SPIRAM_XIP_FROM_PSRAM /* only then is the far memory there while the flash is written */
     mine.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 #endif
@@ -29,7 +30,7 @@ bool music_thread(void *(*run)(void *), int prio)
 #endif
     pthread_attr_init(&attr);
 #ifdef ESP_PLATFORM
-    pthread_attr_setstacksize(&attr, STACK);
+    pthread_attr_setstacksize(&attr, (size_t) stack);
 #endif
     const bool made = pthread_create(&thread, &attr, run, NULL) == 0;
     pthread_attr_destroy(&attr);

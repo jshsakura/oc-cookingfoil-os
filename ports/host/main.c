@@ -23,6 +23,8 @@
 #include "lvgl.h"
 #include "net_console.h"
 #include "pad.h"
+#include "engine.h"
+#include "slow.h"
 #include "port.h"
 #include "port_net.h"
 #include "pad.h"
@@ -38,6 +40,7 @@ static int failures, shot_number;
 static pthread_mutex_t finger_lock = PTHREAD_MUTEX_INITIALIZER;
 static port_point_t finger;
 static bool finger_down;
+static unsigned fingers_came;
 
 static struct {
     int x, y, w, h, zoom;
@@ -108,14 +111,36 @@ int port_touch(port_point_t *points, int max)
     return n;
 }
 
+unsigned port_touch_came(port_point_t *at)
+{
+    pthread_mutex_lock(&finger_lock);
+    *at = finger;
+    const unsigned n = fingers_came;
+    pthread_mutex_unlock(&finger_lock);
+    return n;
+}
+
 void port_game_window(int x, int y, int src_w, int src_h, int zoom)
 {
     window.x = x, window.y = y, window.w = src_w, window.h = src_h, window.zoom = zoom;
 }
 
+/* FOIL_SLOW_GLASS: nanoseconds a place, to see here what a slow board makes of it. The round one takes some 800. */
+static long slow_glass(void)
+{
+    static long slow = -1;
+    if (slow < 0) slow = getenv("FOIL_SLOW_GLASS") ? atol(getenv("FOIL_SLOW_GLASS")) : 0;
+    return slow;
+}
+
 void port_game_present(const uint16_t *fb)
 {
     if (!window.zoom) return;
+    if (slow_glass()) {
+        long dots = (long) window.w * window.h;
+        if (foil_engine_rows) for (int y = dots = 0; y < window.h; y++) if (foil_engine_rows->to[y] > foil_engine_rows->from[y]) dots += foil_engine_rows->to[y] - foil_engine_rows->from[y];
+        usleep((useconds_t) (dots * slow_glass() / 1000));
+    }
     const int w = window.w * window.zoom / FOIL_ZOOM, h = window.h * window.zoom / FOIL_ZOOM;
     for (int y = 0; y < h; y++) {
         if (window.y + y < 0 || window.y + y >= H) continue;
@@ -127,7 +152,7 @@ void port_game_present(const uint16_t *fb)
     }
 }
 
-/* A speaker that plays at exactly 32 kHz and holds a twentieth of a second. */
+/* A speaker that plays at exactly 32 kHz and holds 30 ms, as those of the boards do. */
 static int64_t speaker_empty_at;
 static int speaker_rate = FOIL_RATE;
 bool port_audio_open_at(int rate) { speaker_empty_at = 0; speaker_rate = rate; return true; }
@@ -138,7 +163,7 @@ void port_audio_write(const int16_t *stereo, int frames)
     const int64_t now = port_us();
     if (speaker_empty_at < now) speaker_empty_at = now;
     speaker_empty_at += frames * 1000000LL / speaker_rate;
-    if (speaker_empty_at - now > 50000) usleep((useconds_t) (speaker_empty_at - now - 50000));
+    if (speaker_empty_at - now > 30000) usleep((useconds_t) (speaker_empty_at - now - 30000));
 }
 void port_audio_close(void) {}
 void port_reveal(const port_box_t *from, const port_box_t *to, bool closing) { (void) from, (void) to, (void) closing; }
@@ -249,9 +274,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     if (!later) sent += lv_area_get_size(a);
     if (banded && !later) for (int y = a->y1, w = lv_area_get_width(a); y <= a->y2; y++) memcpy(frame + y * W + a->x1, px + (size_t) (y - a->y1) * (size_t) w * 2, (size_t) w * 2);
     flushes++, flushed += (uint64_t) lv_area_get_size(a);
-    /* FOIL_SLOW_GLASS: nanoseconds a place, to see here what a slow board makes of it. The round one takes some 800. */
-    static long slow = -1;
-    if (slow < 0) slow = getenv("FOIL_SLOW_GLASS") ? atol(getenv("FOIL_SLOW_GLASS")) : 0;
+    const long slow = slow_glass();
     if (slow) usleep((useconds_t) (lv_area_get_size(a) * (uint64_t) slow / 1000)), glass_us += lv_area_get_size(a) * (uint64_t) slow / 1000;
     lv_display_flush_ready(d);
 }
@@ -282,6 +305,7 @@ static void touch(int x, int y, bool down)
     pthread_mutex_lock(&finger_lock);
     finger.x = (int16_t) ((W - stage) / 2 + x * stage / 466);
     finger.y = (int16_t) ((H - stage) / 2 + y * stage / 466);
+    if (down && !finger_down) fingers_came++;
     finger_down = down;
     pthread_mutex_unlock(&finger_lock);
 }
@@ -484,6 +508,10 @@ static int follow_commands(void)
             fflush(stdout);
             before = at, flushes = frames = 0, flushed = sent = glass_us = 0, drawn_us = drawn_worst = 0;
         }
+        else if (sscanf(line, "play %299s", name) == 1) {
+            for (int i = 0; i < foil_game_count; i++) if (!strcmp(foil_games[i].file, name)) ui_play_game(i, false);
+        }
+        else if (!strncmp(line, "pace", 4)) foil_slow_say(line[4] != 0), fflush(stdout);
         else if (!strcmp(line, "cost")) {
             /* the least that drawing all of this screen takes here, of a few times */
             int64_t least = INT64_MAX;

@@ -5,20 +5,27 @@
  * thread that calls the engine. Sound sets the speed: the speaker takes samples at an
  * exact rate and the write waits for room, so the game cannot drift from the sound.
  * When the chip falls behind, pictures are skipped and the game itself keeps its pace.
+ *
+ * An app is no machine whose sound comes out of its frames: it says what is to be heard. That is mixed by a thread
+ * of its own (speak), which a picture that takes long cannot hold up, and the clock sets the speed of the app.
  */
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "turbo.h"
 #include "app.h"
 #include "chime.h"
 #include "glass.h"
+#include "sketch.h"
+#include "slow.h"
 #include "port.h"
 #include "rom.h"
 #include "music.h"
+#include "music_thread.h"
 
 #define MAX_SKIP 3
 #define STILL_MAX 30
@@ -68,12 +75,19 @@ static bool four_keys(const foil_play_layout_t *l, const port_point_t *p, uint32
     return held != 0;
 }
 
+static bool held_back; /* what was pressed before the game stood on the glass was not meant for it */
+
 /* Fingers to buttons. The cross is read by direction from its centre, so a thumb can
    slide between directions and hold a diagonal. */
 static void read_touch(foil_input_t *in)
 {
     port_point_t points[5];
-    const int n = port_touch(points, 5);
+    int n = port_touch(points, 5);
+    static unsigned came;
+    port_point_t at;
+    const unsigned now = port_touch_came(&at);
+    if (!n && now != came && !held_back) points[n++] = at;
+    came = now, held_back = false;
     in->x = in->y = -1;
     if (engine->fit) {
         /* It has all of the glass but the corner with the key of the system. */
@@ -160,6 +174,64 @@ static void drop_this_sitting(void)
     rename(was, live);
 }
 
+static void quieter(int16_t *stereo, int frames)
+{
+    const int volume = foil_settings.volume;
+    for (int i = 0; volume < 100 && i < frames * 2; i++) stereo[i] = (int16_t) (stereo[i] * volume / 100);
+}
+
+/* The thread that speaks for an app. */
+enum { PIECE = 240 }; /* 7.5 ms: what is pressed is heard at once */
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t moved;
+    bool up, on, busy;
+} voice = {.lock = PTHREAD_MUTEX_INITIALIZER, .moved = PTHREAD_COND_INITIALIZER};
+
+static void *speak(void *unused)
+{
+    (void) unused;
+    static FOIL_FAR int16_t block[PIECE * 2];
+    pthread_mutex_lock(&voice.lock);
+    for (;;) {
+        if (!voice.on) {
+            voice.busy = false;
+            pthread_cond_broadcast(&voice.moved);
+            pthread_cond_wait(&voice.moved, &voice.lock);
+            continue;
+        }
+        voice.busy = true;
+        pthread_mutex_unlock(&voice.lock);
+        engine->mix(block, PIECE);
+        quieter(block, PIECE);
+        foil_slow_sound(PIECE);
+        port_audio_write(block, PIECE);
+        foil_slow_sounded();
+        pthread_mutex_lock(&voice.lock);
+    }
+    return NULL;
+}
+
+/* After this nobody asks the engine for sound any more. */
+static void hush(void)
+{
+    pthread_mutex_lock(&voice.lock);
+    voice.on = false;
+    while (voice.busy) pthread_cond_wait(&voice.moved, &voice.lock);
+    pthread_mutex_unlock(&voice.lock);
+}
+
+static void speak_up(void)
+{
+    foil_slow_sound(0);
+    if (!engine->mix) return;
+    pthread_mutex_lock(&voice.lock);
+    if (!voice.up) voice.up = music_thread_of(speak, SOUND_MIXES, 8 * 1024);
+    voice.on = voice.up;
+    pthread_cond_broadcast(&voice.moved);
+    pthread_mutex_unlock(&voice.lock);
+}
+
 /* A game that stands still has given the speaker back already. */
 static bool speaker(bool on)
 {
@@ -167,7 +239,9 @@ static bool speaker(bool on)
     if (on && !held_now) {
         foil_music_quiet();
         held_now = foil_speaker_open();
+        if (held_now) speak_up();
     } else if (!on && held_now) {
+        hush();
         foil_speaker_close();
         held_now = false;
     }
@@ -224,6 +298,7 @@ static void close_game(bool keep)
     if (keep) keep_spot();
     else if (engine->forget) engine->forget();
     owed = false;
+    hush(); /* it may be reading from what is closed here */
     engine->close();
     if (keep) keep_first_spot_done();
     else drop_this_sitting();
@@ -270,6 +345,7 @@ static void finish_command(int new_state)
 static void *run(void *unused)
 {
     (void) unused;
+    foil_sketch_both = port_both;
     int skipped = 0, frames = 0, drawn = 0, still = STILL_MAX, parts = 0;
     int64_t due = 0, second = 0, work = 0, engine_work = 0;
 
@@ -317,7 +393,8 @@ static void *run(void *unused)
         case CMD_SHOW:
             if (state == FOIL_PLAY_RUNNING) apply_layout();
             foil_glass_begin();
-            held = false;
+            held = false, held_back = true;
+            foil_slow_sound(0);
             due = second = port_us();
             frames = drawn = 0;
             work = engine_work = 0;
@@ -349,7 +426,8 @@ static void *run(void *unused)
         turned = turbo.on;
         const int64_t engine_began = port_us();
         stored = false;
-        const int samples = engine->frame(&in, draw ? picture : NULL, sound);
+        const bool apart = voice.on; /* the sound goes its own way */
+        const int samples = engine->frame(&in, draw ? picture : NULL, apart ? NULL : sound);
         engine_work += port_us() - engine_began;
         if (samples < 0) {
             close_game(true);
@@ -382,17 +460,21 @@ static void *run(void *unused)
         } else {
             skipped++;
         }
-        work += port_us() - began;
+        const int64_t took = port_us() - began;
+        work += took;
+        foil_slow_frame(game_path, (int) took, draw);
         due += engine->frame_us;
-        if (samples > 0) {
-            const int volume = foil_settings.volume;
-            if (volume < 100) {
-                for (int i = 0; i < samples * 2; i++) sound[i] = (int16_t) (sound[i] * volume / 100);
-            }
+        if (apart) {
+            const int64_t early = due - port_us();
+            if (early > 0) usleep((useconds_t) early);
+        } else if (samples > 0) {
+            quieter(sound, samples);
+            foil_slow_sound(samples);
             /* The speaker sets the pace. When it makes us wait we are ahead of it, however
              * the two clocks have drifted, so there is nothing to catch up. */
             const int64_t before = port_us();
             port_audio_write(sound, samples);
+            foil_slow_sounded();
             if (port_us() - before > SPEAKER_WAIT_US) due = port_us();
         }
         const int64_t now = port_us();
@@ -440,6 +522,7 @@ bool foil_play_start(const foil_game_t *game, const foil_play_layout_t *where, b
     foil_save_path(game, save_path, sizeof save_path);
     layout = *where;
     want_resume = resume;
+    foil_slow_open(game_path);
     keys = 0;
     send(CMD_START);
     return state == FOIL_PLAY_RUNNING;

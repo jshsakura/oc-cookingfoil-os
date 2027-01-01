@@ -10,6 +10,23 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Those of the library reckon in doubles, which the round board does not have: a drawing of arcs spent most of its time
+ * there. These are right to the millionth, which is far less than a dot. */
+static inline float k_wave(float x) /* the sine, of -pi/2 to pi/2 */
+{
+    const float y = x * x;
+    return x * (1 + y * (-.16666667f + y * (.0083333310f + y * (-.00019840874f + y * 2.7525562e-6f))));
+}
+static inline float k_sin(float x)
+{
+    const float turns = floorf(x * .31830989f + .5f);
+    const int odd = (int) turns & 1;
+    x = (x - turns * 3.140625f) - turns * 9.6765359e-4f;
+    return odd ? -k_wave(x) : k_wave(x);
+}
+#define sinf(x) k_sin(x)
+#define cosf(x) k_sin((x) + 1.5707964f)
+
 #define MID (SIDE / 2)
 #define LEN(a) ((int) (sizeof(a) / sizeof *(a)))
 
