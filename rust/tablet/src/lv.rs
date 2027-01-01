@@ -205,9 +205,9 @@ impl Obj {
         // The butter half is a picture of its own on the ink one, and is not scaled with it.
         let spot = unsafe { c::lv_obj_get_child(i.0, 0) };
         if !spot.is_null() {
-            Obj(spot).scale(scale);
+            Obj(spot).shrink(scale);
         }
-        i.scale(scale).align(LV_ALIGN_LEFT_MID, middle_x - w / 2, y)
+        i.shrink(scale).align(LV_ALIGN_LEFT_MID, middle_x - w / 2, y)
     }
     /// Other colours for a picture in two tones: it stands on butter.
     pub fn tint(self, ink: u32, spot: u32) {
@@ -226,7 +226,7 @@ impl Obj {
         let (w, h) = unsafe { (c::lv_image_get_src_width(i.0), c::lv_image_get_src_height(i.0)) };
         let large = w.max(h);
         if large > TALL {
-            i.scale(SCALE_ONE * TALL as u32 / large as u32);
+            i.shrink(SCALE_ONE * TALL as u32 / large as u32);
         }
         i.align(LV_ALIGN_LEFT_MID, middle_x - w / 2, y)
     }
@@ -251,6 +251,11 @@ impl Obj {
     }
     pub fn pos(self, x: i32, y: i32) -> Obj {
         unsafe { c::lv_obj_set_pos(self.0, x, y) };
+        self
+    }
+    /// Smaller than it is: each size is worked out once. What grows or turns has to be scaled.
+    pub fn shrink(self, scale: u32) -> Obj {
+        unsafe { c::ui_shrink(self.0, scale) };
         self
     }
     pub fn scale(self, scale: u32) -> Obj {

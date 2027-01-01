@@ -1,4 +1,11 @@
 [
+{"version": "0.2.83", "date": "2027-01-02", "on": "both", "title": "모든 화면이 한 번 더 빨라졌습니다",
+  "ko": [{"on": "both", "text": "화면을 여는 계산을 태블릿은 15~28%, 원형은 10~19% 줄였습니다."},
+         {"on": "both", "text": "무언가 바뀔 때마다 화면의 모든 것을 훑어보던 일을 없앴습니다."},
+         {"on": "tablet", "text": "작은 아이콘을 한 번만 줄여 두고 다시 씁니다."}],
+  "en": [{"on": "both", "text": "Opening a page takes 15 to 28% less work on the tablet and 10 to 19% less on the round device."},
+         {"on": "both", "text": "A change no longer makes it look through everything on the page."},
+         {"on": "tablet", "text": "Small icons are made once and used again."}]},
 {"version": "0.2.82", "date": "2027-01-01", "on": "both", "title": "스토어가 더 빨리 열립니다",
   "ko": [{"on": "tablet", "text": "스토어를 열 때 보이는 줄부터 먼저 만들고 나머지는 이어서 채웁니다."},
          {"on": "both", "text": "작은 아이콘을 놓을 때마다 화면 전체의 자리를 다시 계산하던 일을 없앴습니다."},

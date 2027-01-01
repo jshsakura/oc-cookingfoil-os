@@ -58,4 +58,5 @@
 #define LV_USE_LOG 1
 #define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
 #define LV_LOG_PRINTF 1
+#define LV_OBJ_STYLE_CACHE 1 /* as the boards have it */
 #endif
