@@ -427,10 +427,10 @@ bool ui_app_swipe(int by) { return shown == &ui_app_house && ui_house_swipe(by);
 
 bool ui_app_talking(void) { return shown == &ui_app_chat; }
 bool ui_app_housing(void) { return shown == &ui_app_house; }
+bool ui_app_playing(void) { return shown == &ui_app_music || shown == &ui_app_radio; } /* one place of the dock, with a switch between them */
 #ifdef FOIL_TABLET
 bool ui_app_hands(void) { return shown == &ui_app_paint || shown == &ui_app_piano; }
 bool ui_app_setting(void) { return shown == ui_app_set_page(); }
-bool ui_app_playing(void) { return shown == &ui_app_music || shown == &ui_app_radio; } /* one place of the dock, with a switch between them */
 #endif
 
 void ui_app_screen(void)
