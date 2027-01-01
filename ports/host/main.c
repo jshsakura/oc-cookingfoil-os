@@ -19,6 +19,7 @@
 
 #include "app.h"
 #include "ui_kit.h"
+#include "round_glass.h"
 #include "lvgl.h"
 #include "net_console.h"
 #include "pad.h"
@@ -213,12 +214,40 @@ int64_t port_us(void)
     return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
 }
 
-static uint32_t tick(void) { return (uint32_t) (port_us() / 1000); }
+static uint32_t stopped; /* the moment the clock of LVGL stands at while two pictures are compared */
+static uint32_t tick(void) { return stopped ? stopped : (uint32_t) (port_us() / 1000); }
 static unsigned flushes;
 static uint64_t flushed, glass_us; /* places, and what a slow glass took for them */
+static bool banded; /* FOIL_GLASS: drawn in pieces of 24 rows, as on the round board. "round" leaves the corners out, "square" does not */
+static unsigned frames;
+static int64_t drawn_since, drawn_us, drawn_worst;
+static int64_t work_us(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
+static void on_drawing(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_RENDER_START) { drawn_since = work_us(); return; }
+    const int64_t took = work_us() - drawn_since;
+    frames++, drawn_us += took;
+    if (took > drawn_worst) drawn_worst = took;
+}
+static uint64_t sent;
+static void no_wait(void) {}
+static uint16_t *panel_room(void) { static uint16_t dots[FOIL_ROUND_DOTS]; return dots; }
+static void panel_send(int x, int y, int w, int h, const uint16_t *dots)
+{
+    for (int i = 0; i < h; i++) memcpy(frame + (y + i) * W + x, dots + i * w, (size_t) w * 2);
+    sent += (uint64_t) w * (uint64_t) h;
+}
+static const foil_round_panel_t PANEL = {no_wait, panel_room, panel_send, no_wait};
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
-    (void) px;
+    const bool later = banded && foil_round_take(a, (const uint16_t *) (const void *) px);
+    if (!later) sent += lv_area_get_size(a);
+    if (banded && !later) for (int y = a->y1, w = lv_area_get_width(a); y <= a->y2; y++) memcpy(frame + y * W + a->x1, px + (size_t) (y - a->y1) * (size_t) w * 2, (size_t) w * 2);
     flushes++, flushed += (uint64_t) lv_area_get_size(a);
     /* FOIL_SLOW_GLASS: nanoseconds a place, to see here what a slow board makes of it. The round one takes some 800. */
     static long slow = -1;
@@ -451,22 +480,42 @@ static int follow_commands(void)
             static struct timespec before;
             struct timespec at;
             clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &at);
-            printf("WORK ms=%ld flushes=%u pixels=%llu glass_ms=%llu screen=%s\n", (at.tv_sec - before.tv_sec) * 1000 + (at.tv_nsec - before.tv_nsec) / 1000000, flushes, (unsigned long long) flushed, (unsigned long long) glass_us / 1000, foil_ui_screen());
+            printf("WORK ms=%ld flushes=%u pixels=%llu sent=%llu glass_ms=%llu frames=%u draw_us=%lld worst_us=%lld screen=%s\n", (at.tv_sec - before.tv_sec) * 1000 + (at.tv_nsec - before.tv_nsec) / 1000000, flushes, (unsigned long long) flushed, (unsigned long long) sent, (unsigned long long) glass_us / 1000, frames, (long long) drawn_us, (long long) drawn_worst, foil_ui_screen());
             fflush(stdout);
-            before = at, flushes = 0, flushed = glass_us = 0;
+            before = at, flushes = frames = 0, flushed = sent = glass_us = 0, drawn_us = drawn_worst = 0;
+        }
+        else if (!strcmp(line, "cost")) {
+            /* the least that drawing all of this screen takes here, of a few times */
+            int64_t least = INT64_MAX;
+            for (int i = 0; i < 12; i++) {
+                drawn_us = 0;
+                lv_obj_invalidate(lv_screen_active());
+                lv_refr_now(NULL);
+                if (drawn_us < least) least = drawn_us;
+            }
+            printf("COST %lld screen=%s\n", (long long) least, foil_ui_screen());
+            fflush(stdout);
         }
         else if (!strcmp(line, "same")) {
             /* is the glass what it would be with all of it drawn anew? What is not was changed and not sent */
             const size_t dots = (size_t) W * H;
             uint16_t *was = malloc(dots * 2);
+            stopped = tick();
+            lv_refr_now(NULL);
             lv_refr_now(NULL);
             memcpy(was, frame, dots * 2);
             lv_obj_invalidate(lv_screen_active());
             lv_refr_now(NULL);
+            stopped = 0;
             size_t off = 0;
-            for (size_t i = 0; i < dots; i++) off += was[i] != frame[i];
+            int first = -1;
+            for (size_t i = 0; i < dots; i++) {
+                const int x = 2 * (int) (i % (size_t) W) + 1 - W, y = 2 * (int) (i / (size_t) W) + 1 - H;
+                if (was[i] == frame[i] || (banded && x * x + y * y > W * W)) continue; /* past the round glass */
+                if (!off++) first = (int) i;
+            }
             free(was);
-            printf("SAME %zu screen=%s\n", off, foil_ui_screen());
+            printf("SAME %zu from %d,%d screen=%s\n", off, first % W, first / W, foil_ui_screen());
             fflush(stdout);
         }
         else if (!strcmp(line, "heap")) {
@@ -547,6 +596,13 @@ int main(int argc, char **argv)
     lv_display_t *display = lv_display_create(W, H);
     lv_display_set_flush_cb(display, flush);
     lv_display_set_buffers(display, frame, NULL, (uint32_t) W * H * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
+    if (getenv("FOIL_GLASS") && W == H) {
+        banded = true;
+        lv_display_set_buffers(display, malloc((size_t) W * 48), malloc((size_t) W * 48), (uint32_t) W * 48, LV_DISPLAY_RENDER_MODE_PARTIAL);
+        if (!strcmp(getenv("FOIL_GLASS"), "round")) foil_round_glass(display, &PANEL);
+    }
+    lv_display_add_event_cb(display, on_drawing, LV_EVENT_RENDER_START, NULL);
+    lv_display_add_event_cb(display, on_drawing, LV_EVENT_RENDER_READY, NULL);
     lv_indev_t *pointer = lv_indev_create();
     lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(pointer, read_finger);

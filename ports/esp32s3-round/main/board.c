@@ -44,6 +44,7 @@
 #include "lvgl.h"
 #include "cell.h"
 #include "engine.h"
+#include "round_glass.h"
 #include "port.h"
 #include "turn.h"
 #include "port_blue.h"
@@ -614,6 +615,25 @@ static void IRAM_ATTR flush_turned(lv_display_t *display, const lv_area_t *area,
     lv_display_flush_ready(display);
 }
 
+/* What goes out past LVGL, in turns out of the display's own two buffers, which lie idle then. */
+static bool going; /* one of them is on its way */
+static int turn;
+static void panel_wait(void) { if (going) xSemaphoreTake(panel_done, pdMS_TO_TICKS(500)), going = false; }
+static void panel_begin(void) { xSemaphoreTake(panel_lock, portMAX_DELAY); }
+static uint16_t *panel_room(void) { return (turn ^= 1) ? ui_buffer : ui_other; }
+static void panel_send(int x, int y, int w, int h, const uint16_t *dots)
+{
+    panel_wait();
+    keep_shot(x, y, w, h, dots);
+    going = esp_lcd_panel_draw_bitmap(panel, x, y, x + w, y + h, dots) == ESP_OK;
+}
+static void panel_end(void)
+{
+    panel_wait();
+    xSemaphoreGive(panel_lock);
+}
+static const foil_round_panel_t PANEL = {panel_begin, panel_room, panel_send, panel_end};
+
 static uint16_t *strip; /* room for GAME_LINES rows on their way to the panel */
 
 /* Only the tablet has screens that grow. */
@@ -624,6 +644,7 @@ static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
     const int w = lv_area_get_width(area), h = lv_area_get_height(area);
     if (quarters) return flush_turned(display, area, (const uint16_t *) pixels);
     lv_draw_sw_rgb565_swap(pixels, (uint32_t) (w * h));
+    if (foil_round_take(area, (const uint16_t *) pixels)) return lv_display_flush_ready(display);
     /* Not waited for: the next piece is drawn into the other buffer while this one goes
      * out, and on_sent() lets go of the panel. */
     xSemaphoreTake(panel_lock, portMAX_DELAY);
@@ -671,6 +692,7 @@ void port_turn(int to)
     window.stale = true;
     lv_display_set_buffers(ui_display, ui_buffer, quarters ? NULL : ui_other, SIZE * UI_LINES * 2, LV_DISPLAY_RENDER_MODE_PARTIAL);
     xSemaphoreGive(panel_lock);
+    foil_round_plain(quarters);
     lv_obj_invalidate(lv_screen_active());
 }
 
@@ -939,6 +961,7 @@ void board_display(void)
     lv_display_set_buffers(display, buffer, other, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, flush);
     lv_display_add_event_cb(display, even_area, LV_EVENT_INVALIDATE_AREA, NULL);
+    foil_round_glass(display, &PANEL);
     lv_display_add_event_cb(display, on_render, LV_EVENT_RENDER_START, NULL);
     lv_display_add_event_cb(display, on_render, LV_EVENT_RENDER_READY, NULL);
     lv_indev_t *pointer = lv_indev_create();

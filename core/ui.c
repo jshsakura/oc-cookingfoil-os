@@ -1976,6 +1976,7 @@ static bool finger_first(void)
 
 void foil_ui_tick(void)
 {
+    if (!ui_wide()) ui_push_tick();
     card_tick();
     carry_tick();
     if (needs_network(now)) foil_net_use();
