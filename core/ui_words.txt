@@ -1091,3 +1091,6 @@
 "Romania" "루마니아"
 "Taiwan" "대만"
 "This app works\nonly on the tablet" "태블릿에서만\n쓸 수 있는 앱입니다"
+"Speed log" "속도 기록"
+"Opens in %d ms" "여는 데 %dms"
+"Sound gaps: %d, up to %d ms" "소리 끊김 %d번, 길게는 %dms"

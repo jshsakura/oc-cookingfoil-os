@@ -1,4 +1,5 @@
 /* Recordings of programs: heard the same whether they are read ahead or not, and without the file while it is busy. */
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,8 +44,16 @@ static void play(foil_source_t *f, uint32_t size, bool again, int ahead_every, i
     CHECK(foil_sounds_play(FOIL_SOUND_MUSIC, f, 0, size + 48, 80, again), "it is played");
     for (int i = 0; i < TICKS; i++) {
         if (ahead_every && i % ahead_every == 3) foil_sounds_ahead();
+        foil_sounds_feed();
         foil_sounds_mix(out[i], FRAMES);
     }
+}
+
+/* The speaker's thread takes it while the game's is held up by a picture now and then. */
+static void *listen(void *out)
+{
+    for (int i = 0; i < TICKS; i++) foil_sounds_mix(((int16_t (*)[FRAMES * 2]) out)[i], FRAMES), usleep(1000);
+    return NULL;
 }
 
 int main(void)
@@ -64,8 +73,23 @@ int main(void)
         is_full = true;
         foil_sounds_reset();
         foil_sounds_play(FOIL_SOUND_MUSIC, f, 0, SIZES[k] + 48, 80, again);
-        for (int i = 0; i < TICKS; i++) is_full = i < 20, foil_sounds_mix(got[i], FRAMES);
+        for (int i = 0; i < TICKS; i++) is_full = i < 20, foil_sounds_feed(), foil_sounds_mix(got[i], FRAMES);
         CHECK(!memcmp(want, got, sizeof want), "the same sound, with memory from the middle on");
+        foil_source_close(f);
+    }
+    {
+        enum { size = 200000 };
+        foil_source_t *f = wave(size);
+        play(f, size, true, 0, want);
+        foil_sounds_reset();
+        foil_sounds_play(FOIL_SOUND_MUSIC, f, 0, size + 48, 80, true);
+        for (int i = 0; i < 8; i++) foil_sounds_feed();
+        pthread_t ear;
+        pthread_create(&ear, NULL, listen, got);
+        for (int i = 0; i < 1200; i++) foil_sounds_feed(), foil_sounds_playing(FOIL_SOUND_MUSIC), usleep(i % 40 ? 200 : 15000);
+        pthread_join(ear, NULL);
+        CHECK(!memcmp(want, got, sizeof want), "the same sound from another thread, with a picture that takes long now and then");
+        foil_sounds_reset();
         foil_source_close(f);
     }
     /* A second and a half without the file. */
@@ -74,7 +98,7 @@ int main(void)
     play(f, size, true, 0, want);
     foil_sounds_reset();
     foil_sounds_play(FOIL_SOUND_MUSIC, f, 0, size + 48, 80, true);
-    for (int i = 0; i < 50; i++) foil_sounds_mix(got[i], FRAMES);
+    for (int i = 0; i < 50; i++) foil_sounds_feed(), foil_sounds_mix(got[i], FRAMES);
     foil_sounds_ahead();
     fseek(f->file, 0, SEEK_SET);
     for (int i = 50; i < 95; i++) foil_sounds_mix(got[i], FRAMES);

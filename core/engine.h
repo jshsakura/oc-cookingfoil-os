@@ -60,6 +60,9 @@ typedef struct {
     /* Runs one frame. `fb` may be NULL to skip drawing. Returns stereo frames in `audio`,
        or -1 when the game stopped with an error. */
     int (*frame)(const foil_input_t *in, uint16_t *fb, int16_t *audio);
+    /* For one whose sound does not come out of its frames: writes the next `frames` of it at any time, also from another
+       thread while frame() runs, but not while open() or close() do. Then frame() is called without `audio` and returns 0. */
+    void (*mix)(int16_t *stereo, int frames);
     /* Whether the last frame() drew anything new. NULL: always. */
     bool (*changed)(void);
     /* Writes battery saves, and the exact spot when `spot` is set. */

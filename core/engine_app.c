@@ -23,6 +23,8 @@
 #include "guard.h"
 #include "hub_json.h"
 #include "sha256.h"
+#include "music_thread.h"
+#include "sketch.h"
 #include "sounds.h"
 #include "squeeze.h"
 #include "wasm_host.h"
@@ -184,34 +186,127 @@ static void drawing(app_t *a)
         if (c->x1 > rows.to[y]) rows.to[y] = (uint16_t) c->x1;
     }
 }
-static void n_clip(wasm_exec_env_t e, int x, int y, int w, int h) { app_t *a = of(e); a->marked = false; foil_canvas_clip(&a->canvas, x, y, w, h); }
+static void n_clip(wasm_exec_env_t e, int x, int y, int w, int h) { app_t *a = of(e); a->marked = false; foil_canvas_clip(&a->canvas, x, y, w, h); if (!a->is_card) foil_sketch_clip(x, y, w, h); }
 static void n_box(wasm_exec_env_t e, int x, int y, int w, int h, int r, int color, int alpha)
 {
     app_t *a = of(e);
     drawing(a);
-    foil_canvas_box(&a->canvas, x, y, w, h, r, (uint16_t) color, alpha);
+    if (a->is_card) foil_canvas_box(&a->canvas, x, y, w, h, r, (uint16_t) color, alpha);
+    else foil_sketch_box(x, y, w, h, r, (uint16_t) color, alpha);
 }
 static void n_frame(wasm_exec_env_t e, int x, int y, int w, int h, int r, int t, int color)
 {
     app_t *a = of(e);
     drawing(a);
-    foil_canvas_frame(&a->canvas, x, y, w, h, r, t, (uint16_t) color);
+    if (a->is_card) foil_canvas_frame(&a->canvas, x, y, w, h, r, t, (uint16_t) color);
+    else foil_sketch_frame(x, y, w, h, r, t, (uint16_t) color);
 }
 static void n_triangle(wasm_exec_env_t e, int x0, int y0, int x1, int y1, int x2, int y2, int color)
 {
     app_t *a = of(e);
     drawing(a);
-    foil_canvas_triangle(&a->canvas, x0, y0, x1, y1, x2, y2, (uint16_t) color);
+    if (a->is_card) foil_canvas_triangle(&a->canvas, x0, y0, x1, y1, x2, y2, (uint16_t) color);
+    else foil_sketch_triangle(x0, y0, x1, y1, x2, y2, (uint16_t) color);
 }
 static void n_line(wasm_exec_env_t e, int x0, int y0, int x1, int y1, int t, int color)
 {
     app_t *a = of(e);
     drawing(a);
-    foil_canvas_line(&a->canvas, x0, y0, x1, y1, t, (uint16_t) color);
+    if (a->is_card) foil_canvas_line(&a->canvas, x0, y0, x1, y1, t, (uint16_t) color);
+    else foil_sketch_line(x0, y0, x1, y1, t, (uint16_t) color);
 }
 
 static foil_picture_t *picture(const app_t *a, int h) { return h >= 1 && h <= PICTURES ? a->pictures[h - 1] : NULL; }
 static foil_letters_t *font(const app_t *a, int h) { return h >= 1 && h <= LETTERS ? a->letters[h - 1] : NULL; }
+
+/* One sheet that is unpacked behind the scenes, for the one on the glass. */
+#ifndef __EMSCRIPTEN__
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t moved;
+    bool up, wanted, over;
+    char path[280];
+    piece_t piece;
+    foil_picture_t *picture;
+} early = {.lock = PTHREAD_MUTEX_INITIALIZER, .moved = PTHREAD_COND_INITIALIZER};
+
+static void *unpack_early(void *unused)
+{
+    (void) unused;
+    pthread_mutex_lock(&early.lock);
+    for (;;) {
+        if (!early.wanted || early.over) {
+            pthread_cond_wait(&early.moved, &early.lock);
+            continue;
+        }
+        pthread_mutex_unlock(&early.lock);
+        /* Its own file: the other one is in use. */
+        foil_source_t from = {.file = fopen(early.path, "rb"), .size = UINT32_MAX};
+        uint8_t *data = from.file ? take_once(&from, &early.piece) : NULL;
+        if (from.file) fclose(from.file);
+        foil_picture_t *p = data ? foil_picture_open(data, early.piece.size) : NULL;
+        pthread_mutex_lock(&early.lock);
+        early.picture = p;
+        early.over = true;
+        pthread_cond_broadcast(&early.moved);
+    }
+    return NULL;
+}
+
+/* With the lock held: what is under way is waited for, and it is the caller's. */
+static foil_picture_t *early_take(void)
+{
+    while (early.wanted && !early.over) pthread_cond_wait(&early.moved, &early.lock);
+    foil_picture_t *p = early.wanted ? early.picture : NULL;
+    early.wanted = early.over = false;
+    early.picture = NULL;
+    return p;
+}
+
+static void early_drop(void)
+{
+    pthread_mutex_lock(&early.lock);
+    foil_picture_close(early_take());
+    pthread_mutex_unlock(&early.lock);
+}
+
+static int n_picture_ahead(wasm_exec_env_t e, const char *name)
+{
+    app_t *a = of(e);
+    const piece_t *p = find(a, name);
+    if (!p || a->is_card) return 1;
+    int good = 1;
+    pthread_mutex_lock(&early.lock);
+    if (!early.wanted || early.piece.at != p->at) {
+        if (early.wanted && !early.over) good = 0;
+        else {
+            foil_picture_close(early_take());
+            if (!early.up) early.up = music_thread_of(unpack_early, SOUND_BRINGS, 6 * 1024);
+            if (early.up) {
+                snprintf(early.path, sizeof early.path, "%s", a->file.path);
+                early.piece = *p;
+                early.wanted = true, good = 0;
+                pthread_cond_broadcast(&early.moved);
+            }
+        }
+    } else good = early.over;
+    pthread_mutex_unlock(&early.lock);
+    return good;
+}
+
+static foil_picture_t *early_of(const piece_t *p)
+{
+    foil_picture_t *is = NULL;
+    pthread_mutex_lock(&early.lock);
+    if (early.wanted && early.piece.at == p->at) is = early_take();
+    pthread_mutex_unlock(&early.lock);
+    return is;
+}
+#else
+static void early_drop(void) {}
+static int n_picture_ahead(wasm_exec_env_t e, const char *name) { of(e), (void) name; return 1; }
+static foil_picture_t *early_of(const piece_t *p) { (void) p; return NULL; }
+#endif
 
 /* A handle, or 0 when there is no such picture or no room for it. */
 static int n_picture_open(wasm_exec_env_t e, const char *name)
@@ -220,7 +315,9 @@ static int n_picture_open(wasm_exec_env_t e, const char *name)
     const piece_t *p = find(a, name);
     for (int i = 0; p && i < PICTURES; i++) {
         if (a->pictures[i]) continue;
+        if (!a->is_card && (a->pictures[i] = early_of(p))) return i + 1;
         uint8_t *data = take(a, p);
+        if (!data && !a->is_card) early_drop(), data = take(a, p);
         a->pictures[i] = data ? foil_picture_open(data, p->size) : NULL;
         return a->pictures[i] ? i + 1 : 0;
     }
@@ -229,6 +326,7 @@ static int n_picture_open(wasm_exec_env_t e, const char *name)
 static void n_picture_close(wasm_exec_env_t e, int h)
 {
     app_t *a = of(e);
+    if (!a->is_card) foil_sketch_settle(); /* it may be among what is still to be drawn */
     foil_picture_close(picture(a, h));
     if (picture(a, h)) a->pictures[h - 1] = NULL;
 }
@@ -244,7 +342,8 @@ static void n_picture(wasm_exec_env_t e, int h, int frame, int x, int y, int sca
 {
     app_t *a = of(e);
     drawing(a);
-    foil_canvas_picture(&a->canvas, picture(a, h), frame, x, y, scale, flip != 0, tint);
+    if (a->is_card) foil_canvas_picture(&a->canvas, picture(a, h), frame, x, y, scale, flip != 0, tint);
+    else foil_sketch_picture(picture(a, h), frame, x, y, scale, flip != 0, tint);
 }
 
 static int n_letters_open(wasm_exec_env_t e, const char *name)
@@ -265,12 +364,14 @@ static void n_text(wasm_exec_env_t e, int h, const char *text, int x, int y, int
 {
     app_t *a = of(e);
     drawing(a);
-    foil_canvas_text(&a->canvas, font(a, h), text, x, y, scale, (uint16_t) color);
+    if (a->is_card) foil_canvas_text(&a->canvas, font(a, h), text, x, y, scale, (uint16_t) color);
+    else foil_sketch_text(font(a, h), text, x, y, scale, (uint16_t) color);
 }
 
 static int n_data_size(wasm_exec_env_t e, const char *name)
 {
     app_t *a = of(e);
+    if (!strcmp(name, "#api")) return FOIL_API;
     const piece_t *p = find(a, name);
     return p ? (int) p->size : 0;
 }
@@ -511,6 +612,7 @@ static NativeSymbol natives[] = {
     NATIVE("triangle", n_triangle, "(iiiiiii)"),
     NATIVE("line", n_line, "(iiiiii)"),
     NATIVE("picture_open", n_picture_open, "($)i"),
+    NATIVE("picture_ahead", n_picture_ahead, "($)i"),
     NATIVE("picture_close", n_picture_close, "(i)"),
     NATIVE("picture_frames", n_picture_frames, "(i)i"),
     NATIVE("picture_size", n_picture_size, "(i)i"),
@@ -610,7 +712,7 @@ static void shut(app_t *a)
     if (a->instance) wasm_runtime_deinstantiate(a->instance);
     if (a->module) wasm_runtime_unload(a->module);
     /* It reads from the file that is closed here. */
-    if (!a->is_card) foil_sounds_reset();
+    if (!a->is_card) foil_sounds_reset(), early_drop();
     if (!a->is_card && net && net->tune) net->tune_off();
     foil_big_free(a->heard);
     for (int i = 0; i < PICTURES; i++) foil_picture_close(a->pictures[i]);
@@ -801,6 +903,12 @@ static bool app_open(const char *path, const char *save)
     return open_front(path, save);
 }
 
+static void app_mix(int16_t *stereo, int frames)
+{
+    foil_sounds_mix(stereo, frames);
+    if (net && net->tune) net->tune_mix(stereo, frames);
+}
+
 static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
 {
     app_t *a = &front;
@@ -815,7 +923,9 @@ static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
     if (fb) {
         memset(rows.from, 0xff, sizeof rows.from), memset(rows.to, 0, sizeof rows.to);
         a->canvas = (foil_canvas_t){fb, a->slot.width, a->slot.height, 0, 0, a->slot.width, a->slot.height};
+        foil_sketch_begin(fb, a->slot.width, a->slot.height);
         const bool good = run(a, a->f_draw);
+        foil_sketch_end();
         a->canvas.px = NULL;
         if (!good) return fail(), -1;
         foil_engine_rows = a->slot.height <= FOIL_ROWS_MAX ? &rows : NULL;
@@ -824,8 +934,9 @@ static int app_frame(const foil_input_t *in, uint16_t *fb, int16_t *audio)
     if (a->kept_dirty && a->ticks % KEEP_EVERY == 0 && store_apart(a)) a->kept_dirty = false;
     /* 32000 / 30 is not whole. */
     const int frames = a->ticks % 3 ? 1067 : 1066;
-    foil_sounds_mix(audio, frames);
-    if (net && net->tune) net->tune_mix(audio, frames);
+    foil_sounds_feed();
+    if (!audio) return 0;
+    app_mix(audio, frames);
     return frames;
 }
 
@@ -845,8 +956,14 @@ static bool app_store(bool spot)
 static bool app_changed(void) { return front.drew; }
 static bool app_resume(void) { return false; }
 
+/* A page has only so many threads, and its speaker a longer ring of its own. */
+#ifdef __EMSCRIPTEN__
+#define MIX NULL
+#else
+#define MIX app_mix
+#endif
 #define ENGINE \
-    .id = "app", .label = "App", .extensions = "foil", .frame_us = 33333, .uses_touch = true, .frame = app_frame, .changed = app_changed, \
+    .id = "app", .label = "App", .extensions = "foil", .frame_us = 33333, .uses_touch = true, .frame = app_frame, .mix = MIX, .changed = app_changed, \
     .store = app_store, .resume = app_resume, .forget = app_forget, .close = app_close
 const foil_engine_t foil_engine_app = {ENGINE, .width = SIDE, .height = SIDE, .open = app_open};
 

@@ -10,7 +10,7 @@
 #include "engine.h"
 
 /* The newest interface this system speaks: "api" in app.json. */
-#define FOIL_API 3
+#define FOIL_API 4
 #define FOIL_ABOUT_MAX (16 * 1024)
 
 enum { FOIL_SHAPE_ROUND, FOIL_SHAPE_RECT };

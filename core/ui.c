@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "carry.h"
+#include "slow.h"
 #include "foil_app.h"
 #include "widget.h"
 #include "chime.h"
@@ -41,7 +42,7 @@ static const theme_t THEMES[FOIL_THEMES] = {
 static const uint32_t ACCENTS[FOIL_THEMES] = {GOLD, GOLD, 0x88c0d0, 0xcba6f7, 0xa7c080, 0xff94b4, 0x4ee07a, 0xf2a35a};
 static const char *const THEME_NAMES[FOIL_THEMES] = {"Default", "Dark", "Navy", "Purple", "Green", "Pink", "Radar", "Cat"};
 static const char *const SCREEN_NAMES[] = {"none", "home", "menu", "store", "detail", "play", "pause", "saves",
-                                           "set", "message", "clock", "storage", "wifi", "hub", "touch", "apps", "app", "shop", "keys", "item", "picks", "clean", "blue", "version", "place", "spots", "spot", "group", "send"};
+                                           "set", "message", "clock", "storage", "wifi", "hub", "touch", "apps", "app", "shop", "keys", "item", "picks", "clean", "blue", "version", "place", "spots", "spot", "group", "send", "slow"};
 
 static screen_t now, wanted;
 static int picked, shown, armed = -1;
@@ -1025,6 +1026,37 @@ static void version_screen(void)
     ui_row(l, "Battery number", (const char *const[]) {"20% or less", "Always", "Hidden"}[foil_settings.charge], ACT(A_CHARGE, 0));
     ui_lead(&foil_icon_aim);
     ui_row(l, "Touch calibration", "", ACT(A_GO, S_TOUCH));
+    ui_lead(&foil_icon_clock);
+    ui_row(l, "Speed log", "", ACT(A_GO, S_SLOW));
+}
+
+/* What was slow since the device was started, for whoever is asked why: the worst first. */
+static void slow_screen(void)
+{
+    lv_obj_t *l = ui_list("Speed log");
+    foil_slow_t list[12];
+    const int n = foil_slow_list(list, 12);
+    for (int i = 0; i < n; i++) {
+        const foil_slow_t *p = &list[i];
+        char words[160];
+        snprintf(words, sizeof words, "%d ms", p->worst_ms);
+        ui_row(l, p->name, words, NULL);
+        size_t at = 0;
+        if (p->open_ms) at = (size_t) snprintf(words, sizeof words, ui_word("Opens in %d ms"), p->open_ms);
+        if (p->holes) at += (size_t) snprintf(words + at, sizeof words - at, "%s", at ? "\n" : ""), at += (size_t) snprintf(words + at, sizeof words - at, ui_word("Sound gaps: %d, up to %d ms"), p->holes, p->hole_ms);
+        if (!at) continue;
+        lv_obj_t *t = ui_text(l, words, &foil_text_20, ui.T->quiet);
+        lv_obj_set_width(t, lv_pct(100));
+        lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+    }
+    if (!n) ui_row(l, "Nothing yet", "", NULL);
+}
+
+static void on_picture(lv_event_t *e)
+{
+    static int64_t began;
+    if (lv_event_get_code(e) == LV_EVENT_RENDER_START) began = port_us();
+    else if (now != S_PLAY && now != S_NONE) foil_slow_frame(SCREEN_NAMES[now], (int) (port_us() - began), true);
 }
 
 static uint32_t passing_until; /* a message that goes by itself: when, or 0 */
@@ -1214,11 +1246,12 @@ static void build(screen_t s)
     case S_BLUE: ui_blue_screen(); break;
 #endif
     case S_VERSION: version_screen(); break;
+    case S_SLOW: slow_screen(); break;
     case S_TOUCH: ui_touch_screen(); break;
     default: message_screen(); break;
     }
     switch (s) {
-    case S_HOME: case S_STORE: case S_SAVES: case S_SET: case S_GROUP: case S_SEND: case S_STORAGE: case S_PLACE: case S_PICKS: case S_CLEAN: case S_WIFI: case S_SPOTS: case S_SPOT: case S_HUB: case S_BLUE: case S_VERSION: case S_MESSAGE: case S_APPS: {
+    case S_HOME: case S_STORE: case S_SAVES: case S_SET: case S_GROUP: case S_SEND: case S_STORAGE: case S_PLACE: case S_PICKS: case S_CLEAN: case S_WIFI: case S_SPOTS: case S_SPOT: case S_HUB: case S_BLUE: case S_VERSION: case S_SLOW: case S_MESSAGE: case S_APPS: {
         if (!(s == S_MESSAGE && (installing || passing_until))) back_tab(s);
         break;
     }
@@ -1795,6 +1828,7 @@ static screen_t behind(screen_t s)
     switch (s) {
     case S_HOME: return S_MENU;
     case S_STORE: case S_SAVES: case S_SET: return S_MENU;
+    case S_SLOW: return S_VERSION;
     case S_STORAGE: case S_WIFI: case S_HUB: case S_BLUE: case S_VERSION: case S_TOUCH: case S_GROUP: return S_SET;
     case S_PICKS: case S_CLEAN: return S_STORAGE;
     case S_SPOTS: return S_WIFI;
@@ -2221,6 +2255,8 @@ void foil_ui_start(void)
         lv_indev_set_gesture_min_distance(in, (uint8_t) P(SWIPE_DISTANCE));
     }
     ui_kit_start();
+    lv_display_add_event_cb(lv_display_get_default(), on_picture, LV_EVENT_RENDER_START, NULL);
+    lv_display_add_event_cb(lv_display_get_default(), on_picture, LV_EVENT_RENDER_READY, NULL);
     /* Before anything is read, the arrangement of the tablet's home among it. */
     const int mended = foil_clean_mend();
     if (mended) printf("MENDED %d\n", mended);

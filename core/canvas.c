@@ -1,9 +1,11 @@
 #include "canvas.h"
 
 #include <math.h>
+#include <stdatomic.h>
 #include <string.h>
 
 #include "engine.h"
+#include "port.h"
 
 #ifdef ESP_PLATFORM
 #include "esp_attr.h"
@@ -64,6 +66,22 @@ static int inset(int row, int h, int r)
 {
     const int from_end = row < h - 1 - row ? row : h - 1 - row;
     if (from_end >= r) return 0;
+    /* The round board takes long over a root, and there is one for each row of each disc: they are worked out once.
+     * Two threads may do that at the same time; both write the same. */
+    enum { KNOWN = 128 };
+    static FOIL_FAR uint16_t known[KNOWN * (KNOWN - 1) / 2];
+    static _Atomic bool is_known[KNOWN];
+    if (r < KNOWN) {
+        uint16_t *of = known + r * (r - 1) / 2;
+        if (!atomic_load_explicit(&is_known[r], memory_order_acquire)) {
+            for (int i = 0; i < r; i++) {
+                const float up = (float) (r - i) - .5f;
+                of[i] = (uint16_t) (((float) r - sqrtf((float) (r * r) - up * up)) * 256);
+            }
+            atomic_store_explicit(&is_known[r], true, memory_order_release);
+        }
+        return of[from_end];
+    }
     const float up = (float) (r - from_end) - .5f;
     return (int) (((float) r - sqrtf((float) (r * r) - up * up)) * 256);
 }
@@ -116,6 +134,23 @@ void foil_canvas_triangle(const foil_canvas_t *c, int x0, int y0, int x1, int y1
         if (p[i][1] < top) top = p[i][1];
         if (p[i][1] > bottom) bottom = p[i][1];
     }
+    /* The round board has no division of 64 bits; on a glass nothing is so large that it takes one. */
+    bool is_small = true;
+    for (int i = 0; i < 3; i++) is_small = is_small && p[i][0] > -1024 && p[i][0] < 2048 && p[i][1] > -1024 && p[i][1] < 1024;
+    if (is_small) {
+        for (int y = top < c->y0 ? c->y0 : top; y < bottom && y < c->y1; y++) {
+            int left = INT32_MAX, right = INT32_MIN;
+            for (int i = 0; i < 3; i++) {
+                const int *a = p[i], *b = p[(i + 1) % 3];
+                if ((a[1] <= y) == (b[1] <= y)) continue;
+                const int x = a[0] * 256 + (b[0] - a[0]) * ((y - a[1]) * 256 + 128) / (b[1] - a[1]);
+                if (x < left) left = x;
+                if (x > right) right = x;
+            }
+            if (left < right) span(c, y, left, right, color, 255);
+        }
+        return;
+    }
     for (int y = top < c->y0 ? c->y0 : top; y < bottom && y < c->y1; y++) {
         /* Where the middle of this row crosses the sides. */
         int64_t left = INT32_MAX, right = INT32_MIN;
@@ -144,7 +179,13 @@ void foil_canvas_line(const foil_canvas_t *c, int x0, int y0, int x1, int y1, in
     }
     /* Round pens along the longer way: a line is short and seldom, so this is quick enough. */
     const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, n = ax > ay ? ax : ay;
-    for (int i = 0; i <= n; i++) {
+    /* Only the pens that may reach into the clip. */
+    int from = 0, to = n;
+    const int low = c->y0 - t - 2, high = c->y1 + t + 2;
+    const int64_t a = (int64_t) ((dy > 0 ? low : high) - y0) * n / dy - 1, b = (int64_t) ((dy > 0 ? high : low) - y0) * n / dy + 1;
+    if (a > from) from = a > n ? n + 1 : (int) a;
+    if (b < to) to = b < 0 ? -1 : (int) b;
+    for (int i = from; i <= to; i++) {
         const int x = x0 + dx * i / n, y = y0 + dy * i / n;
         if (x + t < c->x0 || y + t < c->y0 || x - t > c->x1 || y - t > c->y1) continue;
         foil_canvas_box(c, x - half, y - half, t, t, half, color, 255);
@@ -362,7 +403,7 @@ typedef struct {
 struct foil_letters {
     uint8_t *data;
     const letter_t *letter;
-    int count, height;
+    int count, height, over, under;
     bool is_fine; /* sixteen steps of ink instead of four */
 };
 
@@ -381,6 +422,10 @@ foil_letters_t *foil_letters_open(uint8_t *data, size_t size)
         }
         if (sound && (f = foil_big_alloc(sizeof *f)) != NULL) {
             *f = (foil_letters_t){.data = data, .letter = l, .count = head[0], .height = head[1], .is_fine = is_fine};
+            for (int i = 0; i < f->count; i++) {
+                if (l[i].y < f->over) f->over = l[i].y;
+                if (l[i].y + l[i].h > f->under) f->under = l[i].y + l[i].h;
+            }
             return f;
         }
     }
@@ -396,6 +441,7 @@ void foil_letters_close(foil_letters_t *f)
 }
 
 int foil_letters_height(const foil_letters_t *f) { return f->height; }
+void foil_letters_reach(const foil_letters_t *f, int *over, int *under) { *over = f->over, *under = f->under; }
 
 static uint32_t next_code(const char **text)
 {

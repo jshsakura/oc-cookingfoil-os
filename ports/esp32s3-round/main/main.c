@@ -47,6 +47,7 @@
 #include "lvgl.h"
 #include "mtp_hook.h"
 #include "net_console.h"
+#include "slow.h"
 #include "port.h"
 
 /* Long enough for a network name and its password. */
@@ -191,6 +192,7 @@ static void command(const char *line)
     else if (!strcmp(line, "speed card") && port_card_dir()) guarded_speed(port_card_dir());
     else if (!strcmp(line, "files")) print_files();
     else if (!strcmp(line, "card")) board_card_print();
+    else if (!strncmp(line, "pace", 4)) foil_slow_say(line[4] != 0);
     else if (!strcmp(line, "scan")) foil_library_scan();
     else if (!strncmp(line, "drop ", 5)) {
         /* One game by its file name, with what it saved. */

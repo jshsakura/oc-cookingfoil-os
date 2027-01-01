@@ -52,12 +52,8 @@ static void tick(void)
     longer();
     next = ms + 1500;
 }
-static void paint(void)
+static void scene(int glow, int party)
 {
-    static int was_lit = -2, was_state = -1, was_at = -1, stale;
-    const int glow = lit >= 0 && ms - lit_at < 320 ? lit : -1, party = ms - good < 1200;
-    if (glow == was_lit && state == was_state && was_at == len && !party && !stale && !fresh) return;
-    was_lit = glow, was_state = state, was_at = len, stale = party;
     fill(RGB(30, 28, 48));
     for (int i = 0; i < 8; i++) {
         const float a = (float) (i * 45);
@@ -69,6 +65,35 @@ static void paint(void)
     if (state == 1 || state == 2) number(big, len, MID, 206, RGB(50, 46, 70));
     else foil_triangle(MID - 16, MID - 24, MID - 16, MID + 24, MID + 28, MID, RGB(90, 80, 130));
     if (party) stars(ms - good);
+}
+/* One bell alone: the box round it. */
+static void bell(int i, int glow)
+{
+    const float a = (float) (i * 45);
+    int x0 = SIDE, y0 = SIDE, x1 = 0, y1 = 0;
+    for (int k = -2; k <= 2; k++) for (int far = 0; far < 2; far++) {
+        const int x = px(a + (float) k * 11.5f, far ? 235 : 80), y = py(a + (float) k * 11.5f, far ? 235 : 80);
+        if (x - 3 < x0) x0 = x - 3;
+        if (y - 3 < y0) y0 = y - 3;
+        if (x + 4 > x1) x1 = x + 4;
+        if (y + 4 > y1) y1 = y + 4;
+    }
+    foil_clip(x0, y0, x1 - x0, y1 - y0);
+    scene(glow, 0);
+}
+static void paint(void)
+{
+    static int was_lit = -2, was_state = -1, was_at = -1, stale;
+    const int glow = lit >= 0 && ms - lit_at < 320 ? lit : -1, party = ms - good < 1200;
+    if (glow == was_lit && state == was_state && was_at == len && !party && !stale && !fresh) return;
+    const int whole = party || stale || fresh;
+    if (whole) foil_clip(0, 0, SIDE, SIDE), scene(glow, party);
+    else {
+        if (glow != was_lit && was_lit >= 0) bell(was_lit, glow);
+        if (glow != was_lit && glow >= 0) bell(glow, glow);
+        if (state != was_state || len != was_at) foil_clip(MID - 68, MID - 68, 136, 136), scene(glow, 0);
+    }
+    was_lit = glow, was_state = state, was_at = len, stale = party;
 }
 static int look(int i) { return i ? state == 3 ? which + 1 : 0 : kept.best * 100 + (state == 3 ? 0 : len); }
 static void card(int i)

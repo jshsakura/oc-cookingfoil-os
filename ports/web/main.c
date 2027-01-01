@@ -85,6 +85,8 @@ int port_touch(port_point_t *points, int max)
     return n;
 }
 
+unsigned port_touch_came(port_point_t *at) { *at = (port_point_t) {-1, -1}; return 0; }
+
 void port_game_window(int x, int y, int src_w, int src_h, int zoom)
 {
     window.x = x, window.y = y, window.w = src_w, window.h = src_h, window.zoom = zoom;

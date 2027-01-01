@@ -38,6 +38,8 @@ typedef struct foil_letters foil_letters_t;
 foil_letters_t *foil_letters_open(uint8_t *data, size_t size);
 void foil_letters_close(foil_letters_t *f);
 int foil_letters_height(const foil_letters_t *f);
+/* From the top of a line: where the highest of them begins, and the row below the lowest. */
+void foil_letters_reach(const foil_letters_t *f, int *over, int *under);
 /* The width of the first line of `text`. */
 int foil_letters_width(const foil_letters_t *f, const char *text, int scale);
 /* A line break starts a new line below. */

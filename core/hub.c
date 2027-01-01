@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "hub_art.h"
+#include "slow.h"
 #include "port_blue.h"
 #include "card.h"
 #include "hub_chat.h"
@@ -197,7 +198,7 @@ static int exchange(const call_t *c, const char *method, const char *path, const
 {
     char url[400], device[90], token[120], secret[90], type[60], known[ETAG_MAX + 20], range[40];
     snprintf(url, sizeof url, "%s%s", c->base, path);
-    const char *headers[8];
+    const char *headers[9];
     int n = 0;
     headers[n++] = foil_settings.lang ? "Accept-Language: en" : "Accept-Language: ko";
     if (body) {
@@ -221,6 +222,14 @@ static int exchange(const call_t *c, const char *method, const char *path, const
     if (from) {
         snprintf(range, sizeof range, "Range: bytes=%lu-", (unsigned long) from);
         headers[n++] = range;
+    }
+    /* How fast this device is in the hand, with the question that is asked now and then anyway. */
+    static const char PACE[] = "X-Device-Pace: ";
+    static FOIL_FAR char pace[700];
+    if (!body && !from && !strcmp(path, "/api/homebrew")) {
+        memcpy(pace, PACE, sizeof PACE);
+        foil_slow_words(pace + sizeof PACE - 1, sizeof pace - sizeof PACE + 1);
+        if (pace[sizeof PACE - 1]) headers[n++] = pace;
     }
     headers[n] = NULL;
     const port_http_request_t request = {.method = method, .url = url, .headers = headers, .body = body ? body->data : NULL,
