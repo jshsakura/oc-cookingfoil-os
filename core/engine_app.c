@@ -564,6 +564,7 @@ bool foil_app_about(const char *path, foil_about_app_t *out)
     piece_t p;
     memset(out, 0, sizeof *out);
     out->api = 1;
+    out->round = true;
     FILE *f = fopen(path, "rb");
     const bool good = f && fread(head, 1, 12, f) == 12 && !memcmp(head, "FOILAPP1", 8);
     if (good) memcpy(&count, head + 8, 2);
@@ -581,7 +582,9 @@ bool foil_app_about(const char *path, foil_about_app_t *out)
             foil_json_string(foil_json_member(text, "category"), word, sizeof word);
             out->shelf = foil_shelf_of(word);
             out->compact = lists(foil_json_member(text, "views"), "compact");
-            out->rect = lists(foil_json_member(text, "shapes"), "rect");
+            const char *shapes = foil_json_member(text, "shapes");
+            out->rect = lists(shapes, "rect");
+            out->round = !out->rect || lists(shapes, "round");
             const long long every = foil_json_number(foil_json_member(text, "refresh_sec"));
             out->refresh_sec = every < 0 ? 0 : every > 86400 ? 86400 : (int) every;
             const char *name = foil_json_member(text, "name");
@@ -865,6 +868,11 @@ static void glass_fit(int w, int h)
 
 static bool has_corners;
 void foil_app_has_corners(bool corners) { has_corners = corners; }
+bool foil_app_is_foreign(const char *path)
+{
+    foil_about_app_t about;
+    return !has_corners && foil_engine_for(path) == &foil_engine_app && foil_app_about(path, &about) && !about.round;
+}
 
 const foil_engine_t *foil_engine_of(const char *path)
 {

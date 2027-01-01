@@ -30,11 +30,14 @@ typedef struct {
     bool widget;        /* "kind" */
     int shelf;          /* "category": foil_shelf_t */
     bool compact, rect; /* it has a picture for a card; it takes a glass with corners */
+    bool round;         /* it takes a round one: any that does not say what it takes does */
     int refresh_sec;    /* 0: it did not say */
     char name[2][72];   /* Korean, English */
 } foil_about_app_t;
 /* False when the file is no .foil. */
 bool foil_app_about(const char *path, foil_about_app_t *out);
+/* It is made for glasses of another shape than this device has: on the round one only the middle of it would be seen. */
+bool foil_app_is_foreign(const char *path);
 
 /* The glass of this device has corners: a program that takes one gets all of it (foil_engine_of()).
  * Said once, before anything is opened. */

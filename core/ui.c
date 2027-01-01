@@ -1275,6 +1275,7 @@ static void start_game(int index)
     const foil_engine_t *e = foil_engine_of(path);
     foil_play_layout_t l;
     if (!e) return ui_fail("This file cannot run");
+    if (foil_app_is_foreign(path)) return ui_fail("This app works\nonly on the tablet");
     ui_play_layout(e, &l);
     shown = picked = index;
 #ifdef FOIL_TABLET

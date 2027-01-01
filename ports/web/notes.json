@@ -1,4 +1,7 @@
 [
+{"version": "0.2.76", "date": "2027-01-01", "on": "round", "title": "태블릿 전용 앱은 원형에 나오지 않습니다",
+  "ko": [{"on": "round", "text": "네모난 화면에 맞춘 앱이 원형에서 가운데만 잘려 보이던 것을 막았습니다. 스토어에 나오지 않고, 이미 받은 것은 열 때 알려 줍니다."}],
+  "en": [{"on": "round", "text": "Apps made for a screen with corners no longer open on the round glass with only their middle seen. The store leaves them out, and one that is here already says so when opened."}]},
 {"version": "0.2.75", "date": "2027-01-01", "on": "both", "title": "원형의 목록이 부드럽게 밀립니다",
   "ko": [{"on": "round", "text": "설정, 저장공간, 버전 같은 목록을 밀 때 새로 나타난 줄만 그립니다. 전에는 한 걸음마다 목록 전체를 다시 그렸습니다."},
          {"on": "round", "text": "둥근 유리 밖이라 보이지 않는 네 모서리는 그리지도 보내지도 않습니다."},
