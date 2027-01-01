@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "gnuboy.h"
+#include "port.h"
 
 static char sram_path[280], spot_path[280];
 static int16_t *sound;
@@ -22,7 +23,7 @@ static void on_audio(void *buffer, size_t length)
     sound_frames += frames;
 }
 
-static int16_t mix[1500];
+static FOIL_FAR int16_t mix[1500];
 
 /* What a Game Boy Color would pick for the game, then the first machine's green, the pocket
    model's grey, and sets the Color has built in, named in ui_play.c after their ground. */

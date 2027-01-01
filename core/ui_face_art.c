@@ -12,6 +12,7 @@
 #include "ui_face_art.h"
 #include "weather.h"
 #include "cat_picture.h"
+#include "port.h"
 
 #define MID (BASE / 2)
 #define RGB(r, g, b) (uint16_t) (((r) &0xf8) << 8 | ((g) &0xfc) << 3 | (b) >> 3)
@@ -21,7 +22,7 @@
 #define QUIET 0xa9a8a3
 
 enum { SQUARE = 32, SQUARES = (BASE + SQUARE - 1) / SQUARE };
-static struct {
+static FOIL_FAR struct {
     foil_canvas_t c;
     lv_image_dsc_t picture;
     lv_obj_t *image;

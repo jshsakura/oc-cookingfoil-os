@@ -20,6 +20,7 @@
 #include "hangul.h"
 #include "chime.h"
 #include "ui_kit.h"
+#include "port.h"
 
 enum { LETTERS = 26, K_SHIFT = 40, K_BACK, K_SPACE, K_DIGITS, K_LANG, K_DONE };
 enum { KOREAN, ENGLISH };
@@ -58,7 +59,7 @@ enum { WIDE_X = 34, WIDE_FIELD_Y = 78, WIDE_FIELD_H = 72, WIDE_PAD = 30 };
 #define WIDE_SIDE (ui_tall() ? 73 : 122)
 #define WIDE_TOP (dock.on ? dock.top : ui_tall() ? ui.page_h - 4 * (WIDE_H + WIDE_GAP) - 18 : 162)
 
-static struct {
+static FOIL_FAR struct {
     hangul_t line;
     char text[400], title[64];
     void (*done)(const char *text);

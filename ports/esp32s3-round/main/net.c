@@ -140,7 +140,10 @@ static bool driver_on(void)
 {
     if (driver_up) return true;
     const wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
+    const unsigned had = (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     const esp_err_t err = esp_wifi_init(&config);
+    printf("NET driver %s, %u bytes inside before, %u after, %u in one piece\n", err == ESP_OK ? "up" : "down", had,
+           (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "the radio did not start: %s, %u bytes free inside", esp_err_to_name(err),
                  (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL));

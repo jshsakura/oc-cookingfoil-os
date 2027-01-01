@@ -179,8 +179,7 @@ static bool write_ready(foil_guard_t *g, uint32_t sector, const void *from)
 /* `c` is about to be written in a long row of them. Those behind it are free, so the whole block is erased with it. */
 static bool erase_block(foil_guard_t *g, unsigned c)
 {
-    enum { ROW = 4 }; /* a save is shorter, and would erase a block for nothing */
-    if (!g->flash->erase_block || g->run < ROW || c + FOIL_GUARD_BLOCK > g->clusters + 2) return false;
+    if (!g->flash->erase_block || c + FOIL_GUARD_BLOCK > g->clusters + 2) return false;
     for (unsigned i = c + 1; i < c + FOIL_GUARD_BLOCK; i++) if (link_in(g, g->table, i) || bit(g->held, i) || bit(g->blank, i)) return false;
     if (!g->flash->erase_block(g->data_from + c - 2)) return false;
     for (unsigned i = c + 1; i < c + FOIL_GUARD_BLOCK; i++) set(g->blank, i, true);
@@ -195,7 +194,8 @@ bool foil_guard_write(foil_guard_t *g, uint32_t sector, const void *from)
             bool was_blank = bit(g->blank, c);
             g->run = c == g->last + 1 ? g->run + 1 : 0;
             g->last = c;
-            if (!was_blank && !is_folder(g, from)) was_blank = erase_block(g, c);
+            enum { ROW = 4 }; /* a save is shorter, and would erase a block for nothing */
+            if (!was_blank && g->run >= ROW && !is_folder(g, from)) was_blank = erase_block(g, c);
             set(g->held, c, true);
             set(g->blank, c, false);
             /* A folder whose place was blank loses nothing when it is cut: it is not named anywhere yet. */
@@ -245,7 +245,7 @@ bool foil_guard_step(foil_guard_t *g)
         if (looked++ == LOOK) return true;
         if (!f->read(sector, g->old)) return false;
         const bool was_blank = is_all(g->old, 0xff, SIZE);
-        if (!was_blank && !f->erase(sector)) return false;
+        if (!was_blank && !erase_block(g, c) && !f->erase(sector)) return false;
         set(g->blank, c, true);
         if (!was_blank) return true;
     }

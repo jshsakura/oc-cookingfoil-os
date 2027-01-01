@@ -16,6 +16,7 @@
 #include "framebuffer.h"
 #include "util.h"
 #include "wasm_host.h"
+#include "port.h"
 
 #define SIZE 160
 #define MEMORY_BYTES 65536
@@ -36,7 +37,7 @@ static wasm_exec_env_t exec;
 static wasm_function_inst_t update;
 static uint8_t *memory;
 static char disk_path[280];
-static uint8_t disk[DISK_MAX];
+static FOIL_FAR uint8_t disk[DISK_MAX];
 static int disk_size;
 static bool disk_dirty;
 

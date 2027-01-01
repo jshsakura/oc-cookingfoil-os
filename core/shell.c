@@ -39,7 +39,7 @@ static atomic_int new_cols, new_rows;
 
 /* Written by foil_shell_open() before the thread starts and read only by the thread,
    apart from the fingerprint, which is complete before the state says to show it. */
-static struct {
+static FOIL_FAR struct {
     const foil_shell_link_t *link;
     char host[128], user[64], password[128];
     int port, cols, rows;

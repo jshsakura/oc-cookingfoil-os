@@ -144,7 +144,13 @@ static void serial_task(void *unused)
 {
     (void) unused;
     char line[LINE];
-    while (fgets(line, sizeof line, stdin)) {
+    for (;;) {
+        /* A reading that went wrong once is no end: without this the board never heard a word again. */
+        if (!fgets(line, sizeof line, stdin)) {
+            clearerr(stdin);
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
         line[strcspn(line, "\r\n")] = 0;
         if (!strcmp(line, "wake")) {
             /* The interface is not listening while the screen sleeps, so this one acts here. */
@@ -160,7 +166,6 @@ static void serial_task(void *unused)
             xQueueSend(lines, line, 0);
         }
     }
-    vTaskDelete(NULL);
 }
 
 static void print_stat(void)
@@ -366,6 +371,15 @@ static bool is_idle(void)
     return foil_play_state() == FOIL_PLAY_IDLE && foil_store_getting() < 0 && foil_carry_percent() < 0 && !song.playing && !radio.playing;
 }
 
+/* Free storage is erased ahead only while nothing runs that has to keep time. */
+static void storage_tick(void)
+{
+    const char *at = foil_ui_screen();
+    foil_radio_now_t radio;
+    foil_radio_now(&radio);
+    guarded_busy(radio.playing || !strcmp(at, "play") || !strcmp(at, "pause"));
+}
+
 static uint32_t tick(void) { return (uint32_t) (esp_timer_get_time() / 1000); }
 
 void app_main(void)
@@ -400,6 +414,7 @@ void app_main(void)
     for (;;) {
         const uint32_t wait = lv_timer_handler();
         foil_ui_tick();
+        storage_tick();
         const bool opening = board_reveal();
         store_card_tick(is_idle());
         switch (board_key()) {

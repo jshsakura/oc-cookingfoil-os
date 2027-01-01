@@ -541,7 +541,7 @@ static uint32_t crc32_of(const uint8_t *data, int size)
 static void print_row(int row)
 {
     static const char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    static char text[SIZE * 2 * 4 / 3 + 8];
+    static FOIL_FAR char text[SIZE * 2 * 4 / 3 + 8];
     const uint8_t *data;
     int size = SIZE * 2;
     if (row < SIZE) {

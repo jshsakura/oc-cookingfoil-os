@@ -828,7 +828,8 @@ static void group_screen(void)
         row_step(l, "Brightness", foil_settings.brightness ? percent : "Auto", ACT(A_BRIGHT, -1), ACT(A_BRIGHT, 1), ACT(A_BRIGHT, 2));
         ui_lead(&foil_icon_clock);
         ui_row(l, "Lock screen", ui_face_name(foil_settings.rest_clock ? foil_settings.lock : -1), ACT(A_REST, 0));
-        snprintf(percent, sizeof percent, ui_word("%d s"), foil_settings.stay);
+        if (foil_settings.stay < 60) snprintf(percent, sizeof percent, ui_word("%d s"), foil_settings.stay);
+        else snprintf(percent, sizeof percent, ui_word("%d min"), foil_settings.stay / 60);
         ui_lead(&foil_icon_watch);
         ui_row(l, "Lock screen time", percent, ACT(A_STAY, 0));
         ui_lead(&foil_icon_spin);
@@ -1640,7 +1641,7 @@ void ui_do(void *action)
         next_view();
         goto changed;
     case A_STAY: {
-        static const int16_t STAYS[] = {10, 20, 30, 60};
+        static const int16_t STAYS[] = {20, 60, 120, 300};
         int i = 0;
         while (i < 4 && STAYS[i] <= foil_settings.stay) i++;
         foil_settings.stay = STAYS[i % 4];
@@ -2145,6 +2146,7 @@ void foil_ui_tick(void)
     const bool desk = now == S_CLOCK && !choosing && lock_back == S_NONE;
     const bool locked = now == S_CLOCK && !choosing && !desk;
     uint32_t after_ms = ui_wide() ? (uint32_t) foil_settings.dark * 60000 : locked ? (uint32_t) foil_settings.stay * 1000 : plugged ? REST_AFTER_MS : REST_AFTER_BAT_MS;
+    if (!ui_wide() && !locked && after_ms < (uint32_t) foil_settings.stay * 1000) after_ms = (uint32_t) foil_settings.stay * 1000;
     if (after_ms && after_ms < REST_READING_MS && ui_news_is_open()) after_ms = REST_READING_MS;
     foil_radio_now_t radio;
     foil_radio_now(&radio);

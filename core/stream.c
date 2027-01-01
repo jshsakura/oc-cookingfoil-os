@@ -439,7 +439,7 @@ static void *take_in(void *unused)
 
 typedef struct {
     uint8_t work[WORK];
-    size_t have;
+    size_t from, have; /* what is still to be unpacked lies from `from` on */
     int16_t sound[SOUND_MOST], out[LEVELLED * 2];
     int run;
     uint8_t kind;
@@ -449,11 +449,13 @@ typedef struct {
 /* With the lock held: as much of the ring as there is room for. */
 static void fill(unpack_t *u)
 {
+    /* Moved to the front only when little is left: after every piece of sound it took longer than some of the unpacking. */
+    if (u->have < WORK / 2) memmove(u->work, u->work + u->from, u->have), u->from = 0;
     size_t n = s.in - s.out;
-    if (n > WORK - u->have) n = WORK - u->have;
+    if (n > WORK - u->from - u->have) n = WORK - u->from - u->have;
     while (n) {
         const size_t at = s.out % RING, part = n < RING - at ? n : RING - at;
-        memcpy(u->work + u->have, s.ring + at, part);
+        memcpy(u->work + u->from + u->have, s.ring + at, part);
         u->have += part, s.out += part, n -= part;
     }
     tell();
@@ -501,7 +503,7 @@ static void *unpack(void *unused)
                 tell();
                 continue;
             }
-            u->have = 0, u->run = s.run, u->is_known = false;
+            u->from = u->have = 0, u->run = s.run, u->is_known = false;
             memset(level, 0, foil_level_size());
         }
         fill(u);
@@ -517,8 +519,8 @@ static void *unpack(void *unused)
         }
         const size_t seen = s.in;
         let();
-        const tune_t t = foil_tune_next(decoder, u->work, u->have, ended, u->sound);
-        memmove(u->work, u->work + t.used, u->have - t.used);
+        const tune_t t = foil_tune_next(decoder, u->work + u->from, u->have, ended, u->sound);
+        u->from += t.used;
         u->have -= t.used;
         moved_t m = {0};
         bool good = true;
@@ -529,6 +531,12 @@ static void *unpack(void *unused)
             let();
         }
         hold();
+        if (!t.used && !t.frames && u->from) {
+            /* There may be more that only found no room behind this. */
+            memmove(u->work, u->work + u->from, u->have), u->from = 0;
+            tell();
+            continue;
+        }
         /* More has to come first. */
         if (!t.used && !t.frames && !ended && s.ring && s.in == seen && !s.over && s.epoch == u->run) pthread_cond_wait(&s.moved, &s.lock);
         if (!t.used && !t.frames && (ended || u->have == WORK)) u->have = 0; /* no more can come behind it */

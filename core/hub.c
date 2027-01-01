@@ -625,7 +625,7 @@ static void step_wifi(int64_t now, bool blue)
 }
 
 enum { SEEN_MAX = 20 };
-static struct {
+static FOIL_FAR struct {
     foil_look_t state;
     bool wanted;
     int count;
@@ -634,7 +634,7 @@ static struct {
 
 static void step_look(void)
 {
-    static port_wifi_seen_t seen[SEEN_MAX]; /* only the net's thread */
+    static FOIL_FAR port_wifi_seen_t seen[SEEN_MAX]; /* only the net's thread */
     lock();
     const bool wanted = look.wanted && !net.setup_wanted && !net.setup_open && !net.resting;
     if (wanted) look.wanted = false;

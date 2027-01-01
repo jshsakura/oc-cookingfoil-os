@@ -44,7 +44,10 @@ static FROM_48: Curve = curve(0.92 * 32.0 / 48.0);
 
 /// All zeros is one that has heard nothing yet.
 pub struct Level {
-    before: [[f32; 2]; TAPS],
+    /// The last ones, each of them twice, TAPS apart: from `at` on they lie in order, and none is ever moved along. Moving
+    /// them for every one that came took half of a core of the round board.
+    before: [[f32; 2]; 2 * TAPS],
+    at: u32,
     part: u32, // of the way to the next one, in 2^32ths
     due: u32,  // so many have to come in first
 }
@@ -62,8 +65,10 @@ impl Level {
         loop {
             while self.due > 0 {
                 let Some(new) = from.get(used * 2..used * 2 + 2) else { return (used, made) };
-                self.before.copy_within(1.., 0);
-                self.before[TAPS - 1] = [f32::from(new[0]), f32::from(new[1])];
+                let (new, at) = ([f32::from(new[0]), f32::from(new[1])], self.at as usize % TAPS);
+                self.before[at] = new;
+                self.before[at + TAPS] = new;
+                self.at = (at as u32 + 1) % TAPS as u32;
                 used += 1;
                 self.due -= 1;
             }
@@ -72,10 +77,11 @@ impl Level {
             let rest = (self.part & 0x03ff_ffff) as f32 / 67_108_864.0;
             let (a, b) = (&table[at], &table[at + 1]);
             let (mut left, mut right) = (0.0, 0.0);
-            for i in 0..TAPS {
-                let by = a[i] + (b[i] - a[i]) * rest;
-                left += self.before[i][0] * by;
-                right += self.before[i][1] * by;
+            let from = self.at as usize % TAPS;
+            for ((heard, a), b) in self.before[from..from + TAPS].iter().zip(a).zip(b) {
+                let by = a + (b - a) * rest;
+                left += heard[0] * by;
+                right += heard[1] * by;
             }
             to[0] = left as i16;
             to[1] = right as i16;

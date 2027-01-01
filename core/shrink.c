@@ -36,7 +36,7 @@ static int holds; /* under the gate */
 static _Atomic bool look = true;
 static _Atomic int finished;
 
-static struct {
+static FOIL_FAR struct {
     char name[NAME];
     FILE *in, *out;
     size_t size, block, count, at;
@@ -47,7 +47,7 @@ static struct {
     int64_t began;
 } job;
 /* What was looked at since the last look(), by its number. */
-static uint32_t seen[SEEN];
+static FOIL_FAR uint32_t seen[SEEN];
 static int seen_count;
 
 void foil_shrink_look(void) { look = true; }

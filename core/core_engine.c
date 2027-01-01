@@ -11,13 +11,14 @@
 
 #include "keep.h"
 #include "rom.h"
+#include "port.h"
 
 #define ROOM 16             /* what the memory of a core stands on */
 #define QUICK_MOST (256u << 10)
 #define BIG_MOST (16u << 20)
 #define KINDS 16
 
-static foil_engine_t engines[KINDS];
+static FOIL_FAR foil_engine_t engines[KINDS];
 static const foil_core_t *cores[KINDS];
 static int count;
 

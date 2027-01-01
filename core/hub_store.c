@@ -13,6 +13,7 @@
 #include "changes.h"
 #include "hub_internal.h"
 #include "sha256.h"
+#include "port.h"
 
 
 #define STORE_MAX 256
@@ -698,7 +699,7 @@ static bool stop_fetch(void *ctx)
 #endif
 /* Without a network for this long it is given up. */
 #define FETCH_LATE_MS (40 * FETCH_PAUSE_MS)
-static struct {
+static FOIL_FAR struct {
     bool on, card;
     struct foil_entry e;
     fetch_t f;

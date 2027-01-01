@@ -55,7 +55,7 @@ static _Atomic int stat_fps, stat_drawn, stat_us, stat_engine_us;
 
 static uint16_t *picture;
 static size_t picture_size;
-static int16_t sound[FOIL_MAX_AUDIO * 2];
+static FOIL_FAR int16_t sound[FOIL_MAX_AUDIO * 2];
 
 static bool inside(const foil_rect_t *r, const port_point_t *p, int slack)
 {

@@ -215,7 +215,8 @@ static struct {
     int16_t *groove;
     hand_t needle;     /* where in the groove, counted since the stream began */
     uint8_t work[WORK];
-    size_t have, used, front; /* front: of the used, what stood before the first sound */
+    size_t from, have, used, front; /* front: of the used, what stood before the first sound */
+    bool short_of; /* the last step found too little for a piece of sound */
     int16_t sound[MUSIC_MOST], out[PLAIN_PIECE * 2];
     int epoch;
     uint8_t kind;
@@ -299,10 +300,13 @@ static bool unpack(void)
     if (there >= BEGIN || play.ended) play.dry = false;
     if (play.dry || horn->over) return false;
     if (!there && !play.ended && horn->have < ENOUGH) return play.dry = true, false;
-    size_t n = there < WORK - horn->have ? there : WORK - horn->have;
+    /* Moved to the front only when little is left, or when what is there is not enough for a piece. */
+    if (horn->have < WORK / 2 || horn->short_of) memmove(horn->work, horn->work + horn->from, horn->have), horn->from = 0;
+    const size_t room = WORK - horn->from - horn->have;
+    size_t n = there < room ? there : room;
     while (n) {
         const size_t at = play.out % RING, part = n < RING - at ? n : RING - at;
-        memcpy(horn->work + horn->have, play.ring + at, part);
+        memcpy(horn->work + horn->from + horn->have, play.ring + at, part);
         horn->have += part;
         play.out += part;
         n -= part;
@@ -313,8 +317,9 @@ static bool unpack(void)
     const bool ended = play.ended && play.in == play.out;
     horn->busy = true;
     let();
-    const tune_t t = (horn->kind == FOIL_TUNE_OPUS ? foil_opus_next : foil_tune_next)(horn->decoder, horn->work, horn->have, ended, horn->sound);
-    memmove(horn->work, horn->work + t.used, horn->have - t.used);
+    const tune_t t = (horn->kind == FOIL_TUNE_OPUS ? foil_opus_next : foil_tune_next)(horn->decoder, horn->work + horn->from, horn->have, ended, horn->sound);
+    horn->short_of = !t.used && !t.frames;
+    horn->from += t.used;
     horn->have -= t.used;
     hold();
     horn->busy = false;
@@ -386,7 +391,7 @@ static void *sound(void *ctx)
         }
         if (play.epoch != horn->epoch) {
             horn->epoch = play.epoch;
-            horn->have = horn->used = 0;
+            horn->from = horn->have = horn->used = 0;
             horn->rate = 0;
             horn->over = false;
             *n = (hand_t) {.seed = 1};

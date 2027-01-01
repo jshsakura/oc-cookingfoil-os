@@ -120,7 +120,7 @@ lv_font_t *ui_font(int size)
     static FOIL_FAR struct {
 #else
     enum { MADE = 24 };
-    static struct {
+    static FOIL_FAR struct {
 #endif
         int size;
         lv_font_t *font, more, world;
