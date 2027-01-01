@@ -565,7 +565,10 @@ lv_obj_t *ui_rows(lv_obj_t *parent, int w, int h, ui_rows_t *draw, const void *c
 void ui_rows_cover(lv_obj_t *rows); /* it leaves nothing to be seen of what lies under it, which then is not drawn */
 void ui_spin(lv_obj_t *image); /* it goes round until it is gone: something is awaited */
 void ui_art_now(bool now); /* covers are waited for from here on, or no longer */
+void ui_art_here(bool only); /* only those on the device are waited for */
+bool ui_art_comes(const lv_obj_t *in); /* is one of them still to come in this? */
 void ui_art_tick(void);
+void ui_net_seen(void); /* a network screen is being drawn from what is known now */
 void ui_steady(lv_obj_t *key); /* it keeps its size while it is held */
 /* A square code a phone reads, `size` pixels across with its white edge. */
 lv_obj_t *ui_code(lv_obj_t *parent, const char *data, int size);

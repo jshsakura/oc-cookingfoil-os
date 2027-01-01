@@ -32,6 +32,9 @@ static int stamp(void)
            (foil_store_getting() + 1) << 12 | foil_store_count() << 20 | (int) foil_blue_state() << 28;
 }
 
+/* Called before it reads: what changes while it is drawn is still seen as new. */
+void ui_net_seen(void) { stamp_shown = stamp(); }
+
 bool ui_net_busy(void)
 {
     const screen_t s = ui_now();

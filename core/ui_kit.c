@@ -563,6 +563,17 @@ static FOIL_FAR struct {
 } late[LATE];
 static bool all_now; /* a page is being taken as a picture, which it is only once */
 void ui_art_now(bool now) { all_now = now; }
+/* The same, but the picture waits for the covers that are on the device; for the others it does not. */
+static bool only_here;
+void ui_art_here(bool only) { only_here = only; }
+bool ui_art_comes(const lv_obj_t *in)
+{
+    for (int i = 0; i < LATE; i++) {
+        if (!late[i].tile || !late[i].here) continue;
+        for (const lv_obj_t *o = late[i].tile; o; o = lv_obj_get_parent(o)) if (o == in) return true;
+    }
+    return false;
+}
 
 static void ring_on(int i, bool on)
 {
@@ -607,7 +618,7 @@ static void late_end(lv_obj_t *tile)
 
 static bool art_later(lv_obj_t *tile, const char *key, bool here)
 {
-    if (all_now || ui_frozen() || strlen(key) >= sizeof late[0].key) return false;
+    if (all_now || (only_here && !here) || ui_frozen() || strlen(key) >= sizeof late[0].key) return false;
     int at = -1;
     for (int i = LATE - 1; i >= 0; i--) {
         if (late[i].tile == tile) {

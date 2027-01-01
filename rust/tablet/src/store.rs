@@ -516,6 +516,8 @@ extern "C" fn ui_tab_store() {
             }
         }
     }
+    // What was asked for just now changed what is known: without this the same page would be drawn twice.
+    unsafe { ui_net_seen() };
     page_stage();
     let right = is_right_list();
     if needs_repair() {
