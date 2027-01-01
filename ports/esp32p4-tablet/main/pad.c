@@ -9,6 +9,7 @@
  * and a pad such as Xbox Wireless tells that only to who has paired. Nor does it hear a pad that names no protocol.
  */
 #include <stdatomic.h>
+#include "usb_pad.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -72,7 +73,7 @@ void ble_store_config_init(void);
 port_pad_state_t port_pad_state(void) { return (port_pad_state_t) atomic_load(&state); }
 const char *port_pad_name(void) { return mine.name; }
 int port_pad_battery(void) { return atomic_load(&battery); }
-uint32_t port_pad_held(void) { return atomic_load(&held); }
+uint32_t port_pad_held(void) { return atomic_load(&held) | usb_pad_held(); }
 uint32_t port_pad_says(uint16_t *code)
 {
     portENTER_CRITICAL(&words_lock);
@@ -679,6 +680,7 @@ void port_pad_power(bool go)
 /* "pads": what the air says, for whoever has no pad at hand. */
 void pad_tell(void)
 {
+    usb_pad_status(atomic_load(&held));
     printf("PADS state=%d known=%s battery=%d held=%05x near=%d", port_pad_state(), mine.name[0] ? mine.name : "-", port_pad_battery(), (unsigned) port_pad_held(), nears);
     for (int i = 0; port_pad_found(i); i++) printf(" [%s]", port_pad_found(i));
     putchar('\n');
