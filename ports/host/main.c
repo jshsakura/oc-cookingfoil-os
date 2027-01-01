@@ -21,7 +21,6 @@
 #include "ui_kit.h"
 #include "lvgl.h"
 #include "net_console.h"
-#include "come.h"
 #include "pad.h"
 #include "port.h"
 #include "port_net.h"
@@ -143,46 +142,7 @@ void port_audio_write(const int16_t *stereo, int frames)
 void port_audio_close(void) {}
 void port_reveal(const port_box_t *from, const port_box_t *to, bool closing) { (void) from, (void) to, (void) closing; }
 
-/* What the glass of the round device shows: the same as `frame` but while a screen comes in, as on the board. */
-static struct {
-    enum { COME_STILL, COME_DRAWING, COME_MOVING } state;
-    foil_come_t shape;
-    int64_t began;
-    uint16_t *glass, *before;
-} come;
-bool port_revealing(void) { return come.state != COME_STILL; }
-static void come_piece(void *ctx, int x, int y, int w, int h)
-{
-    (void) ctx;
-    if ((x | y | w | h) & 1 || w * h > W * FOIL_COME_BAND) abort(); /* the panel would not take it */
-    int first;
-    if (!foil_come_trim(come.before + y * W + x, frame + y * W + x, 1, W, w, h, &first, &w)) return;
-    x += first;
-    for (int row = 0; row < h; row++) {
-        uint16_t *to = come.glass + (y + row) * W + x;
-        foil_come_row(&come.shape, x, y + row, w, to, 1, come.before + (y + row) * W + x, frame + (y + row) * W + x, 1, false);
-    }
-}
-static void come_tick(void)
-{
-    if (come.state != COME_MOVING) return;
-    port_point_t finger_at;
-    const int part = foil_come_part(&come.shape, port_us() - come.began, port_touch(&finger_at, 1) > 0);
-    foil_come_step(&come.shape, part, come_piece, NULL);
-    if (part >= 1000) come.state = COME_STILL;
-}
-void port_come_drop(void) {}
-bool port_come(const port_box_t *from)
-{
-    if (W != H || !round_screen || getenv("FOIL_NO_COME")) return false;
-    if (!come.glass) come.glass = malloc((size_t) W * H * 2);
-    if (!come.before) come.before = malloc((size_t) W * H * 2);
-    if (come.state != COME_MOVING) memcpy(come.glass, frame, (size_t) W * H * 2);
-    memcpy(come.before, come.glass, (size_t) W * H * 2);
-    foil_come_begin(&come.shape, W, from->x1, from->y1, from->x2, from->y2);
-    come.state = COME_DRAWING;
-    return true;
-}
+bool port_revealing(void) { return false; }
 /* A picture on a screen is always the right way up, so only its shape changes. */
 void port_turn(int quarters)
 {
@@ -260,7 +220,6 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     (void) px;
     flushes++, flushed += (uint64_t) lv_area_get_size(a);
-    if (come.state == COME_DRAWING && lv_display_flush_is_last(d)) come.state = COME_MOVING, come.began = port_us();
     lv_display_flush_ready(d);
 }
 
@@ -278,11 +237,8 @@ static void run(int ms)
 {
     const int64_t until = port_us() + ms * 1000LL;
     while (port_us() < until) {
-        come_tick();
-        if (come.state != COME_MOVING) {
-            lv_timer_handler();
-            foil_ui_tick();
-        }
+        lv_timer_handler();
+        foil_ui_tick();
         usleep(4000);
     }
 }
@@ -505,7 +461,7 @@ static int follow_commands(void)
         else if (sscanf(line, "save %299s", name) == 1) {
             FILE *f = fopen(name, "wb");
             const uint16_t size[2] = {(uint16_t) W, (uint16_t) H};
-            if (!f || fwrite(size, 2, 2, f) != 2 || fwrite(come.state == COME_STILL ? frame : come.glass, 2, (size_t) W * H, f) != (size_t) W * H) {
+            if (!f || fwrite(size, 2, 2, f) != 2 || fwrite(frame, 2, (size_t) W * H, f) != (size_t) W * H) {
                 printf("could not write %s\n", name);
                 return 1;
             }

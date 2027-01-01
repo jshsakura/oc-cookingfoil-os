@@ -16,7 +16,7 @@ use crate::text::Text;
 
 /// The menu down the left, and the card beside it.
 fn menu_wide() -> i32 {
-    if is_tall() { 210 } else { 212 }
+    parts::MENU
 }
 fn list_x() -> i32 {
     EDGE + menu_wide() + GAP

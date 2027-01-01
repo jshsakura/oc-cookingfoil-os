@@ -398,7 +398,6 @@ void ui_play_tick(void);
 void ui_pause_screen(void);
 void ui_tab_pause(const char *picture, const char *colors, int next_color); /* rust/tablet/src/pause.rs */
 void ui_store_screen(void);
-void ui_glide(lv_obj_t *o);
 void ui_shelf(int count, int at, const foil_game_t *(*game)(int), const lv_image_dsc_t *mark, uint32_t mark_color, void *press);
 /* The store: S_STORE picks a system, S_SHOP is that system's games. */
 void ui_shop_screen(void);
@@ -609,6 +608,7 @@ void ui_tab_tick(screen_t now);
 void ui_tab_sky(void);
 void ui_tab_sky_key(int n);
 bool ui_tab_sky_back(void);
+lv_obj_t *ui_tab_menu(const lv_image_dsc_t *const *images, const char *const *names, const int *keys, int count, int on, const char *name, int held);
 lv_obj_t *ui_tab_modes(const lv_image_dsc_t *const *images, const char *const *names, int count, int on, int first_key);
 /* What the page of the storage shows; ui_storage.c counts it, rust/tablet draws it. */
 enum { UI_DISK_KINDS = 6, UI_DISK_WHATS = 8 };

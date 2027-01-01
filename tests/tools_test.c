@@ -9,7 +9,6 @@
 #include "../core/app.h"
 #include "../core/chats.h"
 #include "../core/chime.h"
-#include "come.h"
 #include "../core/turn.h"
 #include "../core/hangul.h"
 #include "../core/port.h"
@@ -48,26 +47,6 @@ static void wait_for(foil_rec_state_t state)
     }
 }
 
-/* A screen that comes in: whatever is sent fits the panel, little is sent twice, and at the
- * end all of the round glass shows the new one at its own place. */
-static uint32_t came[466 * 466];
-static int came_wrong, came_sent;
-static foil_come_t coming_in;
-static void came_piece(void *ctx, int x, int y, int w, int h)
-{
-    (void) ctx;
-    came_wrong += ((x | y | w | h) & 1) || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > 466 || y + h > 466 || h > 24;
-    if (came_wrong) return;
-    came_sent += w * h;
-    static uint16_t old[466], new[466], out[466];
-    memset(old, 0x11, sizeof old);
-    memset(new, 0xee, sizeof new);
-    for (int row = 0; row < h; row++) {
-        uint32_t *at = &came[(y + row) * 466 + x];
-        foil_come_row(&coming_in, x, y + row, w, out, 1, old, new, 1, true);
-        for (int i = 0; i < w; i++) at[i] = out[i] == 0xeeee ? 2 + (uint32_t) ((y + row) * 466 + x + i) : 1;
-    }
-}
 static uint32_t plain_keys;
 /* Presses the game sees of `key` in so many frames of `pad`. */
 static int presses(foil_turbo_t *t, uint32_t pad, int frames, uint32_t key)
@@ -105,41 +84,6 @@ static void turbo(void)
     presses(&t, FOIL_PAD_A, 8, FOIL_PAD_A);
     check(t.on == FOIL_PAD_A, "nor ends it");
     plain_keys = 0;
-}
-
-static void coming(void)
-{
-    static const int places[][4] = {{203, 203, 263, 263}, {-10, 203, 50, 263}, {60, 300, 406, 372}, {0, 0, 466, 466}, {301, 77, 302, 78}, {430, 280, 500, 460}};
-    int missing = 0, most = 0;
-    {
-        for (int p = 0; p < 6; p++) {
-            memset(came, 0, sizeof came);
-            foil_come_begin(&coming_in, 466, places[p][0], places[p][1], places[p][2], places[p][3]);
-            for (int part = 0; part < 1000 + 60; part += 60) { /* about sixty pictures a second */
-                came_sent = 0;
-                foil_come_step(&coming_in, part, came_piece, NULL);
-                if (came_sent > most) most = came_sent;
-            }
-            for (int y = 0; y < 466; y++) {
-                for (int x = 0; x < 466; x++) {
-                    const int dx = 2 * x - 465, dy = 2 * y - 465;
-                    if (dx * dx + dy * dy < 465 * 465) missing += came[y * 466 + x] != 2 + (uint32_t) (y * 466 + x);
-                }
-            }
-        }
-    }
-    printf("COME missing=%d sent=%d%% of the glass at most\n", missing, most * 100 / (466 * 466));
-    check(!came_wrong, "a screen comes in by pieces the panel takes");
-    check(most < 466 * 466, "and no step sends as much as the whole picture");
-    check(!missing, "at the end all of it is there");
-    foil_come_begin(&coming_in, 466, 200, 200, 260, 260);
-    check(foil_come_part(&coming_in, 1000, true) < 1000, "the finger that asked for it does not cut it short");
-    check(foil_come_part(&coming_in, 2000, false) < 1000 && foil_come_part(&coming_in, 3000, true) == 1000, "the next one does");
-    uint16_t before[3][10] = {0}, next[3][10] = {0};
-    int first, count;
-    check(!foil_come_trim(before[0], next[0], 1, 10, 10, 3, &first, &count), "two pictures that are the same send nothing");
-    next[1][3] = next[2][6] = 7;
-    check(foil_come_trim(before[0], next[0], 1, 10, 10, 3, &first, &count) && first == 2 && count == 6, "or only the columns that differ");
 }
 
 /* A picture sent in pieces to a glass held four ways: put together it is the whole one turned, and a finger comes back
@@ -318,7 +262,6 @@ static void chats(void)
 int main(int argc, char **argv)
 {
     turning();
-    coming();
     turbo();
     chimes(argc > 2 ? argv[2] : NULL);
     chats();

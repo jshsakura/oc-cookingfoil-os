@@ -726,7 +726,7 @@ lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t colo
     lv_obj_set_pos(fill, 2, 2);
     lv_obj_set_size(fill, wide < 4 ? 4 : wide, P(18) - 8);
     ui_box(g, 0, 0, 3, 8, color, 2);
-    /* The bolt stands beside the battery, where it can be read at any level, and the level breathes. */
+    /* The bolt stands beside the battery, where it can be read at any level, and on the tablet the level breathes. */
     if (charging && !paused) ui_icon(g, &foil_icon_bolt, COMING);
     if (paused) {
         /* Two bars where the bolt would be: the cable is in and nothing comes. */
@@ -734,7 +734,7 @@ lv_obj_t *ui_battery(lv_obj_t *parent, int percent, bool charging, uint32_t colo
         lv_obj_set_style_bg_opa(bars, LV_OPA_TRANSP, 0);
         for (int i = 0; i < 2; i++) ui_box(bars, 2 + i * 6, 1, 4, 12, LOW, 2);
     }
-    if (is == PORT_CHARGE_GOING && percent < 100 && !ui_frozen() && ui_now() != S_PLAY) {
+    if (is == PORT_CHARGE_GOING && percent < 100 && ui_wide() && !ui_frozen() && ui_now() != S_PLAY) {
         lv_anim_t a;
         lv_anim_init(&a);
         lv_anim_set_var(&a, fill);
