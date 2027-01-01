@@ -648,7 +648,6 @@
 "Play songs" "노래 듣기"
 "Music" "음악"
 "Media" "미디어"
-"Songs" "노래"
 "Ask the AI" "AI에게 물어보세요"
 "Moni" "모니"
 "Network and storage" "연결과 저장 공간"

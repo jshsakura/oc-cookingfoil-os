@@ -306,6 +306,22 @@ unsafe extern "C" fn ui_tab_modes(images: *const *const lv_image_dsc_t, names: *
     row.0
 }
 
+/// UI_WAY of core/ui_kit.h.
+const WAY: i32 = 2000;
+/// What is heard is the songs or the radio: the switch between them, in the head of the card at (x, y).
+pub fn heard(is_radio: bool, count: Option<i32>, x: i32, y: i32) {
+    on_card(|| {
+        let row = Obj::root().row(12).pos(x + (HEAD - TALL) / 2, y);
+        unsafe { lv_obj_set_height(row.0, HEAD) };
+        segments(row, [(fixed!(foil_icon_music), c"Music"), (fixed!(foil_icon_radio), c"Radio")].into_iter().zip(0..).map(|((image, name), i)| {
+            Segment { image, name, is_chosen: is_radio == (i == 1), is_picture: false, action: act(A_TOOL, WAY + i) }
+        }));
+        if let Some(n) = count {
+            unsafe { ui_chip(row.0, Text::<16>::new().num(n, 1).as_ptr(), theme().card, theme().ink) };
+        }
+    });
+}
+
 /// A square key with only a picture. Without an action it is there and quiet, so nothing beside it moves.
 pub fn round(row: Obj, icon: Fixed, action: Option<Action>) {
     let t = theme();
