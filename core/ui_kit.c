@@ -4,7 +4,10 @@
 #include "hub_art.h"
 #include "world.h"
 #include "ui_kit.h"
+#include "src/core/lv_refr_private.h"
+#include "src/display/lv_display_private.h"
 #include "src/draw/lv_draw_private.h"
+#include "src/misc/lv_area_private.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -1360,22 +1363,89 @@ void ui_digit_box(const lv_font_t *font, int *top, int *tall)
     *top = font->line_height - font->base_line - g.ofs_y - g.box_h;
 }
 
-lv_obj_t *ui_still(lv_obj_t *parent, const uint16_t *pixels, int w, int h)
+typedef struct {
+    ui_rows_t *draw;
+    const void *ctx;
+} own_rows_t;
+
+static void free_rows(lv_event_t *e) { lv_free(lv_event_get_user_data(e)); }
+static void draw_rows(lv_event_t *e)
 {
-    lv_obj_t *o = show_pixels(parent, pixels, w, h, LV_COLOR_FORMAT_RGB565A8);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    const own_rows_t *own = lv_event_get_user_data(e);
+    lv_area_t box, seen;
+    lv_obj_get_coords(lv_event_get_target(e), &box);
+    if (layer->color_format != LV_COLOR_FORMAT_RGB565 || !lv_area_intersect(&seen, &box, &layer->_clip_area)) return;
+    /* What lies under it has to be there first. */
+    while (layer->draw_task_head) {
+        lv_draw_dispatch_wait_for_request();
+        lv_draw_dispatch_layer(lv_refr_get_disp_refreshing(), layer);
+    }
+    uint16_t *to = lv_draw_buf_goto_xy(layer->draw_buf, (uint32_t) (seen.x1 - layer->buf_area.x1), (uint32_t) (seen.y1 - layer->buf_area.y1));
+    const lv_area_t part = {seen.x1 - box.x1, seen.y1 - box.y1, seen.x2 - box.x1, seen.y2 - box.y1};
+    own->draw(own->ctx, to, (int) (layer->draw_buf->header.stride / 2), &part, lv_area_get_width(&box), lv_area_get_height(&box));
+}
+
+static void covers(lv_event_t *e)
+{
+    lv_area_t box;
+    lv_obj_get_coords(lv_event_get_target(e), &box);
+    lv_event_set_cover_res(e, lv_area_is_in(lv_event_get_cover_area(e), &box, 0) ? LV_COVER_RES_COVER : LV_COVER_RES_NOT_COVER);
+}
+void ui_rows_cover(lv_obj_t *rows) { lv_obj_add_event_cb(rows, covers, LV_EVENT_COVER_CHECK, NULL); }
+
+lv_obj_t *ui_rows(lv_obj_t *parent, int w, int h, ui_rows_t *draw, const void *ctx)
+{
+    own_rows_t *own = lv_malloc(sizeof *own);
+    *own = (own_rows_t) {draw, ctx};
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(o, w, h);
+    lv_obj_add_event_cb(o, draw_rows, LV_EVENT_DRAW_MAIN, own);
+    lv_obj_add_event_cb(o, free_rows, LV_EVENT_DELETE, own);
     return o;
+}
+
+void ui_look_rows(lv_obj_t *o, uint32_t *pixels, int w, int h, int from, int rows)
+{
+    const uint32_t stride = (uint32_t) w * 4;
+    lv_draw_buf_t to;
+    if (lv_draw_buf_init(&to, (uint32_t) w, (uint32_t) h, LV_COLOR_FORMAT_ARGB8888, stride, pixels, stride * (uint32_t) h) != LV_RESULT_OK) return;
+    if (!from) lv_obj_update_layout(o);
+    memset(pixels + from * w, 0, stride * (uint32_t) rows);
+    lv_layer_t layer;
+    lv_layer_init(&layer);
+    layer.draw_buf = &to;
+    layer.color_format = LV_COLOR_FORMAT_ARGB8888;
+    lv_obj_get_coords(o, &layer.buf_area);
+    layer.buf_area.x2 = layer.buf_area.x1 + w - 1, layer.buf_area.y2 = layer.buf_area.y1 + h - 1;
+    layer._clip_area = layer.buf_area;
+    layer._clip_area.y1 += from, layer._clip_area.y2 = layer._clip_area.y1 + rows - 1;
+    layer.phy_clip_area = layer._clip_area;
+    /* As lv_snapshot_take_to_draw_buf() does it. */
+    lv_display_t *was = lv_refr_get_disp_refreshing(), *display = lv_obj_get_display(o);
+    lv_layer_t *head = display->layer_head;
+    lv_draw_unit_send_event(NULL, LV_EVENT_CHILD_CREATED, &layer);
+    display->layer_head = &layer;
+    lv_refr_set_disp_refreshing(display);
+    lv_obj_redraw(&layer, o);
+    layer.all_tasks_added = true;
+    while (layer.draw_task_head) {
+        lv_draw_dispatch_wait_for_request();
+        lv_draw_dispatch();
+    }
+    display->layer_head = head;
+    lv_refr_set_disp_refreshing(was);
+    lv_draw_unit_send_event(NULL, LV_EVENT_SCREEN_LOAD_START, &layer);
+    lv_draw_unit_send_event(NULL, LV_EVENT_CHILD_DELETED, &layer);
 }
 
 uint32_t *ui_look(lv_obj_t *o, int w, int h)
 {
-    const uint32_t stride = (uint32_t) w * 4, size = stride * (uint32_t) h;
-    uint32_t *pixels = foil_big_alloc(size);
-    lv_draw_buf_t to;
-    if (pixels && lv_draw_buf_init(&to, (uint32_t) w, (uint32_t) h, LV_COLOR_FORMAT_ARGB8888, stride, pixels, size) == LV_RESULT_OK &&
-        lv_snapshot_take_to_draw_buf(o, LV_COLOR_FORMAT_ARGB8888, &to) == LV_RESULT_OK) return pixels;
-    foil_big_free(pixels);
-    return NULL;
+    uint32_t *pixels = foil_big_alloc((size_t) w * (size_t) h * 4);
+    if (pixels) ui_look_rows(o, pixels, w, h, 0, h);
+    return pixels;
 }
 
 static void turn_image(void *o, int32_t by) { lv_image_set_rotation(o, by); }

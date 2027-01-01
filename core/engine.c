@@ -4,6 +4,7 @@
 
 #include <ctype.h>
 #include <stdarg.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -162,4 +163,39 @@ bool foil_write_file(const char *path, const void *data, size_t size)
         return false;
     }
     return foil_replace_file(temp, path);
+}
+
+typedef struct {
+    size_t size;
+    char path[280];
+    uint8_t data[];
+} apart_t;
+
+static void *write_apart(void *ctx)
+{
+    apart_t *a = ctx;
+    foil_write_file(a->path, a->data, a->size);
+    foil_big_free(a);
+    return NULL;
+}
+
+void foil_write_apart(const char *path, const void *data, size_t size)
+{
+    static pthread_t thread;
+    static bool up;
+    if (up) pthread_join(thread, NULL);
+    up = false;
+    apart_t *a = foil_big_alloc(sizeof *a + size);
+    if (!a) return (void) foil_write_file(path, data, size);
+    a->size = size;
+    snprintf(a->path, sizeof a->path, "%s", path);
+    memcpy(a->data, data, size);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+#ifdef ESP_PLATFORM
+    pthread_attr_setstacksize(&attr, 6 * 1024);
+#endif
+    up = pthread_create(&thread, &attr, write_apart, a) == 0;
+    pthread_attr_destroy(&attr);
+    if (!up) write_apart(a);
 }

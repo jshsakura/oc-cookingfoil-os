@@ -53,37 +53,35 @@ impl Picture<'_> {
 }
 
 /// A picture as LVGL draws one for keeps, every pixel 0xAARRGGBB, brought to another size: its colours in 565, and
-/// apart from them how solid each pixel is. Every pixel is mixed of the four it lies between.
-pub fn shrink(px: &[u32], (w, h): (usize, usize), to: &mut [u16], solid: &mut [u8], (tw, th): (usize, usize)) {
+/// apart from them how solid each pixel is. Every pixel is mixed of the four it lies between. This is its row `y`.
+pub fn shrink(px: &[u32], (w, h): (usize, usize), to: &mut [u16], solid: &mut [u8], (tw, th): (usize, usize), y: usize) {
     // From the middle of a pixel to the middle of a pixel, in 256ths.
     let source = |i: usize, n: usize, all: usize| {
         let at = (((2 * i + 1) * all * 128 / n) as i32 - 128).clamp(0, (all as i32 - 1) * 256) as usize;
         (at >> 8, (at >> 8).max(((at >> 8) + 1).min(all - 1)), (at & 255) as u32)
     };
-    for y in 0..th {
-        let (y0, y1, down) = source(y, th, h);
-        let (one, other) = (&px[y0 * w..][..w], &px[y1 * w..][..w]);
-        for x in 0..tw {
-            let (x0, x1, right) = source(x, tw, w);
-            let mix = [
-                (one[x0], (256 - right) * (256 - down)),
-                (one[x1], right * (256 - down)),
-                (other[x0], (256 - right) * down),
-                (other[x1], right * down),
-            ];
-            // What is not solid has no colour of its own to add.
-            let (mut a, mut sum) = (0u32, [0u32; 3]);
-            for (p, part) in mix {
-                let own = (p >> 24) * part >> 8; // at most 255 * 256
-                a += own;
-                for (s, shift) in sum.iter_mut().zip([16, 8, 0]) {
-                    *s += (p >> shift & 255) * own;
-                }
+    let (y0, y1, down) = source(y, th, h);
+    let (one, other) = (&px[y0 * w..][..w], &px[y1 * w..][..w]);
+    for x in 0..tw {
+        let (x0, x1, right) = source(x, tw, w);
+        let mix = [
+            (one[x0], (256 - right) * (256 - down)),
+            (one[x1], right * (256 - down)),
+            (other[x0], (256 - right) * down),
+            (other[x1], right * down),
+        ];
+        // What is not solid has no colour of its own to add.
+        let (mut a, mut sum) = (0u32, [0u32; 3]);
+        for (p, part) in mix {
+            let own = (p >> 24) * part >> 8; // at most 255 * 256
+            a += own;
+            for (s, shift) in sum.iter_mut().zip([16, 8, 0]) {
+                *s += (p >> shift & 255) * own;
             }
-            let [r, g, b] = sum.map(|s| if a == 0 { 0 } else { (s / a).min(255) });
-            to[y * tw + x] = ((r >> 3) << 11 | (g >> 2) << 5 | b >> 3) as u16;
-            solid[y * tw + x] = ((a + 128) >> 8).min(255) as u8;
         }
+        let [r, g, b] = sum.map(|s| if a == 0 { 0 } else { (s / a).min(255) });
+        to[x] = ((r >> 3) << 11 | (g >> 2) << 5 | b >> 3) as u16;
+        solid[x] = ((a + 128) >> 8).min(255) as u8;
     }
 }
 
@@ -91,6 +89,13 @@ pub fn shrink(px: &[u32], (w, h): (usize, usize), to: &mut [u16], solid: &mut [u
 mod tests {
     use super::*;
     const PAPER: u16 = 9999;
+    fn shrunk(px: &[u32], size: (usize, usize), (tw, th): (usize, usize)) -> (Vec<u16>, Vec<u8>) {
+        let (mut to, mut solid) = (vec![0u16; tw * th], vec![0u8; tw * th]);
+        for (y, (to, solid)) in to.chunks_mut(tw).zip(solid.chunks_mut(tw)).enumerate() {
+            shrink(px, size, to, solid, (tw, th), y);
+        }
+        (to, solid)
+    }
     fn drawn(w: usize, h: usize, middle: (i32, i32), scale: i32) -> Vec<u16> {
         let px: Vec<u16> = (0..w * h).map(|i| i as u16 % 9000).collect();
         let p = Picture { px: &px, w, h, middle, paper: PAPER };
@@ -127,16 +132,14 @@ mod tests {
     }
     #[test]
     fn shrunk_a_plain_picture_stays_plain_and_solid() {
-        let (mut to, mut solid) = (vec![0u16; 86 * 43], vec![0u8; 86 * 43]);
-        shrink(&[0xffff_ffff; 100 * 50], (100, 50), &mut to, &mut solid, (86, 43));
+        let (to, solid) = shrunk(&[0xffff_ffff; 100 * 50], (100, 50), (86, 43));
         assert!(to.iter().all(|&c| c == 0xffff) && solid.iter().all(|&a| a == 255));
     }
     #[test]
     fn what_is_not_there_does_not_darken_the_edge() {
         // Left half white, right half nothing.
         let px: Vec<u32> = (0..40 * 40).map(|i| if i % 40 < 20 { 0xffff_ffff } else { 0 }).collect();
-        let (mut to, mut solid) = (vec![0u16; 33 * 33], vec![0u8; 33 * 33]);
-        shrink(&px, (40, 40), &mut to, &mut solid, (33, 33));
+        let (to, solid) = shrunk(&px, (40, 40), (33, 33));
         assert!(to.iter().zip(&solid).all(|(&c, &a)| a == 0 || c == 0xffff));
         assert!(solid[0] == 255 && solid[32] == 0 && solid.iter().any(|&a| a > 0 && a < 255));
     }

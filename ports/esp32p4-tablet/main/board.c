@@ -682,16 +682,38 @@ void board_reveal_stat(int *steps, int *worst_us) { *steps = reveal.steps, *wors
 
 static int64_t flush_us; /* of the picture being drawn, the part spent handing it to the panel */
 
+/* What LVGL drew comes to lie on the panel turned about: both cores take its rows by turns. */
+typedef struct {
+    const uint16_t *from;
+    uint16_t *to;
+    int w, h;
+    atomic_int next;
+} strip_t;
+
+static void strip_rows(void *ctx)
+{
+    strip_t *s = ctx;
+    for (int y; (y = atomic_fetch_add(&s->next, 1)) < s->h;) {
+        const uint16_t *from = s->from + (y + 1) * s->w;
+        uint16_t *to = s->to - y * wide;
+        int n = s->w;
+        if (n && ((uintptr_t) to & 2)) *to++ = *--from, n--;
+        for (; n >= 2; n -= 2, to += 2) {
+            from -= 2;
+            *(uint32_t *) to = (uint32_t) from[0] << 16 | from[1];
+        }
+        if (n) *to = *--from;
+    }
+}
+
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
     const int64_t began = esp_timer_get_time();
     const int w = lv_area_get_width(area), h = lv_area_get_height(area);
-    const uint16_t *from = (const uint16_t *) pixels;
     xSemaphoreTake(panel_lock, portMAX_DELAY);
-    for (int y = 0; y < h; y++, from += w) {
-        uint16_t *to = (reveal.state == STILL ? seen_on : reveal.next) + (spot(area->x2, area->y1 + y) - seen_on);
-        for (int x = 0; x < w; x++) to[x] = from[w - 1 - x];
-    }
+    strip_t strip = {.from = (const uint16_t *) pixels, .to = (reveal.state == STILL ? seen_on : reveal.next) + (spot(area->x2, area->y1) - seen_on), .w = w, .h = h};
+    if (w * h < 4000) strip_rows(&strip);
+    else port_both(strip_rows, &strip);
     if (reveal.state == OPENING) foil_reveal_open(reveal.shape, area->x1, area->y1, area->x2, area->y2, uncover, NULL);
     sync_rows(area->y1, h);
     game_covered(area);
