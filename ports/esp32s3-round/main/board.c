@@ -838,6 +838,13 @@ void port_both(void (*work)(void *), void *ctx)
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }
 
+/* It has done all it was asked for, and waits. */
+void port_both_done(void)
+{
+    if (other.task) vTaskDelete(other.task);
+    other.task = NULL;
+}
+
 /* ----------------------------------------------------------------------- touch */
 
 static struct {

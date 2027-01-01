@@ -42,4 +42,8 @@ static bool make(void *(*run)(void *), int prio, int stack, bool near)
 }
 
 bool music_thread_of(void *(*run)(void *), int prio, int stack) { return make(run, prio, stack, false); }
-bool music_thread_near(void *(*run)(void *), int prio, int stack) { return make(run, prio, stack, true); }
+#ifdef FOIL_TABLET
+bool music_thread_quick(void *(*run)(void *), int prio, int stack) { return make(run, prio, stack, false); }
+#else
+bool music_thread_quick(void *(*run)(void *), int prio, int stack) { return make(run, prio, stack, true); }
+#endif

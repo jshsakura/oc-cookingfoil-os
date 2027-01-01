@@ -48,6 +48,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "lvgl.h"
 #include "port.h"
 #include "port_pad.h"
@@ -591,7 +592,9 @@ void port_both(void (*work)(void *), void *ctx)
     const int core = xPortGetCoreID();
     helper_t *h = &helpers[core];
     /* That of a game goes before the interface, which has little to do meanwhile. */
-    if (!h->task) xTaskCreatePinnedToCore(help, "draw", core ? 8192 : 10240, h, core ? 10 : uxTaskPriorityGet(NULL), &h->task, !core);
+    /* Its stack is in the far memory: the near one has to hold the network's, and a game is open for long. */
+    if (!h->task && core) xTaskCreatePinnedToCoreWithCaps(help, "draw", 8192, h, 10, &h->task, !core, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    else if (!h->task) xTaskCreatePinnedToCore(help, "draw", 10240, h, uxTaskPriorityGet(NULL), &h->task, !core);
     if (!h->task) return work(ctx);
     h->asked = xTaskGetCurrentTaskHandle();
     h->work = work;
@@ -600,6 +603,7 @@ void port_both(void (*work)(void *), void *ctx)
     work(ctx);
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }
+void port_both_done(void) {}
 
 static struct { int64_t began; int frames, all_us, worst_us; } live;
 

@@ -193,6 +193,7 @@ bool port_glass_shift(int x, int y, int w, int h, int by)
     return true;
 }
 void port_both(void (*work)(void *), void *ctx) { work(ctx); }
+void port_both_done(void) {}
 
 /* The PC hears a file: raw 16 kHz mono samples named by FOIL_MIC, then silence. */
 static FILE *mic;

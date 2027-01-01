@@ -11,5 +11,5 @@ enum { SOUND_LOOKS = 3, SOUND_BRINGS = 5, SOUND_UNPACKS = 7, GAME_SENDS = 11, SO
 bool music_thread(void *(*run)(void *), int prio);
 /* With a stack of this many bytes. */
 bool music_thread_of(void *(*run)(void *), int prio, int stack);
-/* With a stack in the quick memory, of which there is little. */
-bool music_thread_near(void *(*run)(void *), int prio, int stack);
+/* With a stack in the near memory where that is what makes it quick, on the round board: let it end when its work does. */
+bool music_thread_quick(void *(*run)(void *), int prio, int stack);

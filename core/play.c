@@ -190,22 +190,27 @@ static struct {
     pthread_cond_t moved;
     bool up, busy;      /* busy: a picture is going out */
     bool stamped;       /* the game thread's: the marks of the system are still on it */
-    bool is_told;
-    foil_rows_t rows;
+    bool is_told, is_over;
 } sender = {.lock = PTHREAD_MUTEX_INITIALIZER, .moved = PTHREAD_COND_INITIALIZER};
+
+static FOIL_FAR foil_rows_t sender_rows;
 
 static void *send_pictures(void *unused)
 {
     (void) unused;
     pthread_mutex_lock(&sender.lock);
     for (;;) {
-        while (!sender.busy) pthread_cond_wait(&sender.moved, &sender.lock);
+        while (!sender.busy && !sender.is_over) pthread_cond_wait(&sender.moved, &sender.lock);
+        if (sender.is_over) break;
         pthread_mutex_unlock(&sender.lock);
-        port_game_present(picture, sender.is_told ? &sender.rows : NULL);
+        port_game_present(picture, sender.is_told ? &sender_rows : NULL);
         pthread_mutex_lock(&sender.lock);
         sender.busy = false;
         pthread_cond_broadcast(&sender.moved);
     }
+    sender.up = false;
+    pthread_cond_broadcast(&sender.moved);
+    pthread_mutex_unlock(&sender.lock);
     return NULL;
 }
 
@@ -227,6 +232,19 @@ static void sent(void)
     sender.stamped = false;
 }
 
+/* No app is open any more: what its pictures were drawn and sent with goes, for the near memory is short. */
+static void dismiss(void)
+{
+    sent();
+    pthread_mutex_lock(&sender.lock);
+    sender.is_over = true;
+    pthread_cond_broadcast(&sender.moved);
+    while (sender.up) pthread_cond_wait(&sender.moved, &sender.lock);
+    sender.is_over = false;
+    pthread_mutex_unlock(&sender.lock);
+    port_both_done();
+}
+
 static void send_picture(const foil_rows_t *told, bool apart)
 {
     if (layout.glass) foil_glass_stamp(picture, engine->width, engine->height, pressed, turned);
@@ -235,7 +253,7 @@ static void send_picture(const foil_rows_t *told, bool apart)
 #ifdef __EMSCRIPTEN__
     apart = false; /* a page has only so many threads, and its glass takes no time */
 #endif
-    if (apart && !sender.up) sender.up = music_thread_near(send_pictures, GAME_SENDS, 4 * 1024);
+    if (apart && !sender.up) sender.up = music_thread_quick(send_pictures, GAME_SENDS, 4 * 1024);
     if (!apart || !sender.up) {
         port_game_present(picture, told);
         lift_marks();
@@ -243,7 +261,7 @@ static void send_picture(const foil_rows_t *told, bool apart)
     }
     pthread_mutex_lock(&sender.lock);
     sender.is_told = told != NULL;
-    if (told) sender.rows = *told;
+    if (told) sender_rows = *told;
     sender.busy = sender.stamped = true;
     pthread_cond_broadcast(&sender.moved);
     pthread_mutex_unlock(&sender.lock);
@@ -368,6 +386,7 @@ static void close_game(bool keep)
     else if (engine->forget) engine->forget();
     owed = false;
     hush(); /* it may be reading from what is closed here */
+    dismiss();
     engine->close();
     if (keep) keep_first_spot_done();
     else drop_this_sitting();

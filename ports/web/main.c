@@ -198,6 +198,7 @@ bool port_glass_shift(int x, int y, int w, int h, int by)
     return true;
 }
 void port_both(void (*work)(void *), void *ctx) { work(ctx); }
+void port_both_done(void) {}
 bool port_mic_open(void) { return false; }
 int port_mic_read(int16_t *mono, int frames) { (void) mono, (void) frames; return 0; }
 void port_mic_close(void) {}
