@@ -103,12 +103,15 @@ FOIL_IN(config_has_auth) int foil_config_has_auth(const char *key);
  * in "permissions"), or over https to one of "allowed_hosts". `auth` names a token to send along, which
  * works only for the address it is bound to. `lines` are "Name: value", one per \n. No text is NULL:
  * nothing is "". Returns a handle, 0 when there is no room now, or FOIL_HTTP_DENIED. */
-enum { FOIL_HTTP_PENDING = 0, FOIL_HTTP_DONE = 1, FOIL_HTTP_ERROR = -1, FOIL_HTTP_DENIED = -2 };
+enum { FOIL_HTTP_PENDING = 0, FOIL_HTTP_DONE = 1, FOIL_HTTP_ERROR = -1, FOIL_HTTP_DENIED = -2, FOIL_HTTP_MORE = 2 };
 typedef struct {
     int32_t state, status;         /* status is 200 and so on, once it is done */
-    int32_t copied_len, total_len; /* total_len is more when it did not fit; 64 KB are kept at most */
+    int32_t copied_len, total_len; /* total_len counts bytes that have arrived */
 } foil_http_res_t;
 FOIL_IN(http_start) int foil_http_start(const char *method, const char *url, const char *auth, const char *lines, const void *body, uint32_t size);
+/* Same arguments. The reply is handed over one window at a time, then the window is reused, so a long
+ * body still arrives whole. Poll returns FOIL_HTTP_MORE with each piece, then FOIL_HTTP_DONE. */
+FOIL_IN(http_open) int foil_http_open(const char *method, const char *url, const char *auth, const char *lines, const void *body, uint32_t size);
 /* foil_http_poll(handle, &res, sizeof res, body, sizeof body). Returns the state. */
 FOIL_IN(http_poll) int foil_http_poll(int handle, void *res, uint32_t res_size, void *body, uint32_t max);
 FOIL_IN(http_close) void foil_http_close(int handle);

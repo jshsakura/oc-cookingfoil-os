@@ -437,7 +437,7 @@ static void ask(int index)
     if (!stand_in(o->url, url, sizeof url, true)) return;
     /* "Name: value" is a header line of its own, anything else the usual kind. */
     if (o->token[0]) snprintf(line, sizeof line, "%s%s", strstr(o->token, ": ") ? "" : "Authorization: Bearer ", o->token);
-    own.fetch = foil_widget_net()->start("GET", url, "Accept: application/json, text/plain, */*", line, NULL, 0);
+    own.fetch = foil_widget_net()->start("GET", url, "Accept: application/json, text/plain, */*", line, NULL, 0, false);
     memset(line, 0, sizeof line);
     own.asks = index;
     o->next_at = port_us() + AGAIN_US;

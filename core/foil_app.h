@@ -56,7 +56,7 @@ bool foil_app_card(const char *path, const char *save, int w, int h, uint16_t *p
                    foil_card_answer_t *out, const _Atomic bool *give_up);
 
 /* ---- the network, for a program that may use it */
-enum { FOIL_HTTP_PENDING = 0, FOIL_HTTP_DONE = 1, FOIL_HTTP_ERROR = -1, FOIL_HTTP_DENIED = -2 };
+enum { FOIL_HTTP_PENDING = 0, FOIL_HTTP_DONE = 1, FOIL_HTTP_ERROR = -1, FOIL_HTTP_DENIED = -2, FOIL_HTTP_MORE = 2 };
 enum { FOIL_STREAM_OFF = 0, FOIL_STREAM_WAITS = 1, FOIL_STREAM_PLAYS = 2, FOIL_STREAM_ERROR = -1, FOIL_STREAM_DENIED = -2 };
 /* The same as in tools/foil/foil.h. */
 typedef struct {
@@ -68,7 +68,8 @@ typedef struct {
 typedef struct foil_fetch foil_fetch_t;
 typedef struct {
     /* `lines` are header lines, one per LF, and `auth` is one more. All of it is copied. */
-    foil_fetch_t *(*start)(const char *method, const char *url, const char *lines, const char *auth, const void *body, size_t size);
+    /* `stream`: one window is filled, the program copies it, and the same window takes the rest. */
+    foil_fetch_t *(*start)(const char *method, const char *url, const char *lines, const char *auth, const void *body, size_t size, bool stream);
     void (*look)(foil_fetch_t *f, foil_http_res_t *out, void *body, size_t max);
     /* Also in the middle: nobody hears the answer any more. */
     void (*end)(foil_fetch_t *f);

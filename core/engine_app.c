@@ -51,7 +51,8 @@
 #define KEEP_EVERY 1800
 #define FETCHES 2
 #define URL_MAX 1024
-#define LINES_MAX 1024
+/* A session cookie and the same value on its own line. Percent-encoding triples one of them. The bytes are copied on the heap, not the game thread. */
+#define LINES_MAX (36 * 1024)
 #define BODY_MAX (16 * 1024)
 /* Addresses of streams that were read in the owner's own lists. */
 #define HEARD_MOST 2048
@@ -443,7 +444,7 @@ static int n_stream_start(wasm_exec_env_t e, const char *url)
 static void n_stream_stop(wasm_exec_env_t e) { if (!of(e)->is_card && net && net->tune) net->tune_off(); }
 static int n_stream_state(wasm_exec_env_t e) { return !of(e)->is_card && net && net->tune ? net->tune_state() : FOIL_STREAM_OFF; }
 
-static int n_http_start(wasm_exec_env_t e, const char *method, const char *url, const char *auth, const char *lines, const uint8_t *body, uint32_t size)
+static int n_http_begin(wasm_exec_env_t e, const char *method, const char *url, const char *auth, const char *lines, const uint8_t *body, uint32_t size, bool stream)
 {
     static const char *const METHODS[] = {"GET", "POST", "PUT", "PATCH", "DELETE"};
     app_t *a = of(e);
@@ -453,10 +454,18 @@ static int n_http_start(wasm_exec_env_t e, const char *method, const char *url, 
     for (size_t i = 0; i < sizeof METHODS / sizeof *METHODS; i++) known |= !strcmp(method, METHODS[i]);
     if (!c || !known || strlen(url) > URL_MAX || strlen(lines) > LINES_MAX || size > BODY_MAX || !foil_conf_may(c, url, auth, lines, line, sizeof line)) return FOIL_HTTP_DENIED;
     int h = 0;
-    for (int i = 0; net && i < FETCHES && !h; i++) if (!a->fetches[i] && (a->fetches[i] = net->start(method, url, lines, line, body, size))) h = i + 1;
+    for (int i = 0; net && i < FETCHES && !h; i++) if (!a->fetches[i] && (a->fetches[i] = net->start(method, url, lines, line, body, size, stream))) h = i + 1;
     if (h) a->owned[h - 1] = foil_conf_owns(c, url) && foil_conf_permits(c, "net.stream"), a->looked[h - 1] = 0;
     memset(line, 0, sizeof line);
     return h;
+}
+static int n_http_start(wasm_exec_env_t e, const char *method, const char *url, const char *auth, const char *lines, const uint8_t *body, uint32_t size)
+{
+    return n_http_begin(e, method, url, auth, lines, body, size, false);
+}
+static int n_http_open(wasm_exec_env_t e, const char *method, const char *url, const char *auth, const char *lines, const uint8_t *body, uint32_t size)
+{
+    return n_http_begin(e, method, url, auth, lines, body, size, true);
 }
 static foil_fetch_t *fetch(const app_t *a, int h) { return h >= 1 && h <= FETCHES ? a->fetches[h - 1] : NULL; }
 static int n_http_poll(wasm_exec_env_t e, int h, uint8_t *res, uint32_t res_size, uint8_t *body, uint32_t max)
@@ -530,6 +539,7 @@ static NativeSymbol natives[] = {
     NATIVE("config_get", n_config_get, "($*~)i"),
     NATIVE("config_has_auth", n_config_has_auth, "($)i"),
     NATIVE("http_start", n_http_start, "($$$$*~)i"),
+    NATIVE("http_open", n_http_open, "($$$$*~)i"),
     NATIVE("http_poll", n_http_poll, "(i*~*~)i"),
     NATIVE("http_close", n_http_close, "(i)"),
     NATIVE("wol", n_wol, "($)i"),
