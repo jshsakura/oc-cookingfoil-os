@@ -557,8 +557,12 @@ void ui_wide_back(void);
 #define UI_HEAD_BACK 52
 /* What a thing without a shadow looks like, w * h pixels of 0xAARRGGBB; to be given back with foil_big_free(). */
 uint32_t *ui_look(lv_obj_t *o, int w, int h);
-/* A picture of w * h pixels in 565 and behind them how solid each is. They stay the caller's. */
-lv_obj_t *ui_still(lv_obj_t *parent, const uint16_t *pixels, int w, int h);
+/* The same, so many of its rows at a time from the top on, into pixels that are the caller's. */
+void ui_look_rows(lv_obj_t *o, uint32_t *pixels, int w, int h, int from, int rows);
+/* What draws itself straight into the strip LVGL is at: `part` of what is w * h now, to `to`, whose rows lie `stride` pixels apart. */
+typedef void ui_rows_t(const void *ctx, uint16_t *to, int stride, const lv_area_t *part, int w, int h);
+lv_obj_t *ui_rows(lv_obj_t *parent, int w, int h, ui_rows_t *draw, const void *ctx);
+void ui_rows_cover(lv_obj_t *rows); /* it leaves nothing to be seen of what lies under it, which then is not drawn */
 void ui_spin(lv_obj_t *image); /* it goes round until it is gone: something is awaited */
 void ui_art_now(bool now); /* covers are waited for from here on, or no longer */
 void ui_art_tick(void);
@@ -604,6 +608,7 @@ void ui_tab_tick(screen_t now);
 void ui_tab_sky(void);
 void ui_tab_sky_key(int n);
 bool ui_tab_sky_back(void);
+lv_obj_t *ui_tab_menu(const lv_image_dsc_t *const *images, const char *const *names, const int *keys, int count, int on, const char *name, int held);
 lv_obj_t *ui_tab_modes(const lv_image_dsc_t *const *images, const char *const *names, int count, int on, int first_key);
 /* What the page of the storage shows; ui_storage.c counts it, rust/tablet draws it. */
 enum { UI_DISK_KINDS = 6, UI_DISK_WHATS = 8 };

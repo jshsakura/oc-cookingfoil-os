@@ -108,6 +108,8 @@
 "CookingFoil" "쿠킹호일"
 "See all" "모두 보기"
 "All" "전체"
+"Time" "시간"
+"Tools" "도구"
 "On device" "받음"
 "Try another name" "다른 이름으로 찾아보세요"
 "Add widget" "위젯 추가"

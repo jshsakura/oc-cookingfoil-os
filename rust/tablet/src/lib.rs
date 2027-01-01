@@ -56,6 +56,8 @@ mod pause;
 // The PC's tests use it; without the glass nothing else does.
 #[cfg_attr(test, allow(dead_code))]
 mod moves;
+#[cfg_attr(test, allow(dead_code))]
+mod rings;
 #[cfg(not(test))]
 mod music;
 #[cfg(not(test))]

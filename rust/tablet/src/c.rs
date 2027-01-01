@@ -884,6 +884,16 @@ pub const BLUE_ASK: _bindgen_ty_27 = 1;
 pub const BLUE_STOP: _bindgen_ty_27 = 2;
 pub const BLUE_FORGET: _bindgen_ty_27 = 3;
 pub type _bindgen_ty_27 = core::ffi::c_uint;
+pub type ui_rows_t = ::core::option::Option<
+    unsafe extern "C" fn(
+        ctx: *const core::ffi::c_void,
+        to: *mut u16,
+        stride: core::ffi::c_int,
+        part: *const lv_area_t,
+        w: core::ffi::c_int,
+        h: core::ffi::c_int,
+    ),
+>;
 pub const UI_DISK_KINDS: _bindgen_ty_28 = 6;
 pub const UI_DISK_WHATS: _bindgen_ty_28 = 8;
 pub type _bindgen_ty_28 = core::ffi::c_uint;
@@ -1202,6 +1212,11 @@ unsafe extern "C" {
         data: *const core::ffi::c_void,
         size: usize,
     ) -> bool;
+    pub fn foil_write_apart(
+        path: *const core::ffi::c_char,
+        data: *const core::ffi::c_void,
+        size: usize,
+    );
     pub fn foil_big_alloc(size: usize) -> *mut core::ffi::c_void;
     pub fn foil_big_free(p: *mut core::ffi::c_void);
     pub fn foil_feed_open();
@@ -1668,12 +1683,22 @@ unsafe extern "C" {
     pub fn ui_image_pixels(image: *const lv_image_dsc_t) -> *const u16;
     pub fn ui_head_back() -> bool;
     pub fn ui_look(o: *mut lv_obj_t, w: core::ffi::c_int, h: core::ffi::c_int) -> *mut u32;
-    pub fn ui_still(
-        parent: *mut lv_obj_t,
-        pixels: *const u16,
+    pub fn ui_look_rows(
+        o: *mut lv_obj_t,
+        pixels: *mut u32,
         w: core::ffi::c_int,
         h: core::ffi::c_int,
+        from: core::ffi::c_int,
+        rows: core::ffi::c_int,
+    );
+    pub fn ui_rows(
+        parent: *mut lv_obj_t,
+        w: core::ffi::c_int,
+        h: core::ffi::c_int,
+        draw: ui_rows_t,
+        ctx: *const core::ffi::c_void,
     ) -> *mut lv_obj_t;
+    pub fn ui_rows_cover(rows: *mut lv_obj_t);
     pub fn ui_spin(image: *mut lv_obj_t);
     pub fn ui_art_now(now: bool);
     pub fn ui_art_tick();

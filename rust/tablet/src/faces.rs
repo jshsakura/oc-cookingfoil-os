@@ -35,10 +35,12 @@ pub fn told(b: Obj, w: i32, h: i32, words: *const c_char, under: &CStr, ink: u32
 pub fn flip(b: Obj, w: i32, h: i32) -> Action {
     let (t, now) = (theme(), moment());
     let (card, tall) = ((w - 36) / 2, h - 28);
+    // One size for both, whatever they say.
+    let size = fit(c"00".as_ptr(), card - 4, tall);
     for (i, v) in [now.hour, now.minute].into_iter().enumerate() {
         let c = b.plate(14 + i as i32 * (card + 8), 14, card, tall, t.paper, 18);
         let words = if now.set { Text::<8>::new().num(v as i32, 2) } else { Text::new().add(b"--") };
-        big(c, words.as_ptr(), t.ink, (0, 0), (card - 12, tall));
+        c.text_at(words.as_ptr(), bold(size), t.ink).center();
         c.plate(0, tall / 2 - 1, card, 3, t.card, 0);
     }
     go(S_CLOCK)

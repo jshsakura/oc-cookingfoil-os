@@ -209,6 +209,79 @@ pub fn strip(x: i32, y: i32, room: i32, all: impl Iterator<Item = Segment>) -> i
     room
 }
 
+/// All there is to choose from, one under the other with its name: a card down the left of the page.
+pub fn menu(x: i32, wide: i32, ground: u32, all: impl Iterator<Item = Segment> + Clone) {
+    const IN: i32 = 8;
+    const PICTURE: i32 = 32;
+    let (t, tall) = (theme(), stage().page_h - 2 * TOP);
+    let card = Obj::root().plate(x, TOP, wide, tall, ground, CARD).flag(LV_OBJ_FLAG_SCROLLABLE);
+    let pitch = ((tall - 2 * IN) / (all.clone().count() as i32).max(1)).clamp(46, 58);
+    let mut chosen = 0;
+    for (i, s) in (0..).zip(all) {
+        let (own_ground, ink, down) = if s.is_chosen { (accent(), INK, accent_down()) } else { (ground, t.ink, t.card) };
+        chosen = if s.is_chosen { i } else { chosen };
+        let k = card.plate(IN, IN + i * pitch, wide - 2 * IN, pitch - 2, own_ground, KEY_ROUND).press(down, s.action).steady();
+        if s.is_picture {
+            let picture = k.picture(s.image);
+            let own = unsafe { lv_image_get_src_width(picture.0) };
+            picture.scale(SCALE_ONE * PICTURE as u32 / own.max(1) as u32).align(LV_ALIGN_LEFT_MID, 26 - own / 2, 0);
+        } else {
+            let icon = if s.is_chosen { k.icon(s.image, ink) } else { k.icon_duo(s.image) };
+            let own = unsafe { lv_image_get_src_width(icon.0) };
+            // Most are of one size; a larger one is brought down to it.
+            if own > PICTURE {
+                let scale = SCALE_ONE * PICTURE as u32 / own as u32;
+                let spot = unsafe { lv_obj_get_child(icon.0, 0) };
+                if !spot.is_null() {
+                    Obj(spot).scale(scale);
+                }
+                icon.scale(scale);
+            }
+            icon.align(LV_ALIGN_LEFT_MID, 26 - own / 2, 0);
+        }
+        let font = bold(18);
+        k.line(s.name.as_ptr(), font, ink, 52, (pitch - 2 - unsafe { lv_font_get_line_height(font) }) / 2, wide - 2 * IN - 58);
+    }
+    unsafe {
+        lv_obj_set_scroll_dir(card.0, LV_DIR_VER);
+        lv_obj_set_scrollbar_mode(card.0, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_update_layout(card.0);
+        let room = lv_obj_get_scroll_bottom(card.0).max(0);
+        lv_obj_scroll_to_y(card.0, (chosen * pitch - tall / 2).clamp(0, room), false);
+    }
+}
+
+/// The page the store and the apps have in common: down the left all there is to choose from, beside it a card with the
+/// `name` of what is on it, and under that the room that is pushed up and down, which is given back. The colours are
+/// those of things on a card already (ui_on_card).
+/// # Safety
+/// `images`, `names` and `keys` hold `count` of each, and the names live as long as the system.
+#[no_mangle]
+unsafe extern "C" fn ui_tab_menu(images: *const *const lv_image_dsc_t, names: *const *const c_char, keys: *const i32, count: i32, on: i32, name: *const c_char, held: i32) -> *mut lv_obj_t {
+    const IN: i32 = 14;
+    let (page, paper) = (stage(), theme().paper);
+    set_stage(ui_t { stage: BASE, x: 0, y: 0, ..page });
+    let x = EDGE + MENU + 12;
+    let wide = page.page_w - EDGE - x;
+    Obj::root().plate(x, TOP, wide, page.page_h - 2 * TOP, paper, CARD);
+    menu(EDGE, MENU, paper, (0..count).map(|i| Segment {
+        image: Fixed((*images.add(i as usize)).cast()),
+        name: CStr::from_ptr(*names.add(i as usize)),
+        is_chosen: i == on,
+        is_picture: false,
+        action: act(A_APP, *keys.add(i as usize)),
+    }));
+    title(CStr::from_ptr(name), Some(held), x - 4, TOP);
+    Obj::root().plate(x, BODY, wide, 2, theme().card, 0);
+    let list = Obj::root().plate(x + IN, BODY + 2, wide - 2 * IN, page.page_h - TOP - BODY - 2, paper, 0).flag(LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(list.0, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(list.0, LV_SCROLLBAR_MODE_OFF);
+    set_stage(page);
+    list.0
+}
+/// How wide that menu is.
+pub const MENU: i32 = 212;
+
 /// The ways of using one app, at the head of its page. Its own key stands left of them.
 /// # Safety
 /// `images` and `names` hold `count` of each, and the names live as long as the system.
@@ -249,9 +322,12 @@ pub fn turner(row: Obj, page: i32, pages: i32, to: impl Fn(i32) -> Action) {
 
 /// Nothing on the card of the page from `top` down: why, and what can be done about it.
 pub fn nothing(top: i32, icon: Fixed, head: &CStr, words: *const c_char, key: Option<(Fixed, &CStr, Action)>) {
+    nothing_in(EDGE, stage().page_w - EDGE * 2, top, icon, head, words, key);
+}
+/// The same on a card that takes only a part of the width.
+pub fn nothing_in(x: i32, wide: i32, top: i32, icon: Fixed, head: &CStr, words: *const c_char, key: Option<(Fixed, &CStr, Action)>) {
     let t = theme();
-    let wide = stage().page_w - EDGE * 2;
-    let b = Obj::root().plate(EDGE, top, wide, stage().page_h - top - TOP, t.paper, CARD);
+    let b = Obj::root().plate(x, top, wide, stage().page_h - top - TOP, t.paper, CARD);
     b.plate(0, 0, 72, 72, t.card, 22).align(LV_ALIGN_CENTER, 0, -92).icon_duo(icon).center();
     b.text(head, bold(26), t.ink).align(LV_ALIGN_CENTER, 0, -26);
     let words = b.text_at(words, plain(), t.quiet);

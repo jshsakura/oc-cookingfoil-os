@@ -88,6 +88,9 @@ void foil_engine_fail(const char *format, ...);
 uint8_t *foil_read_file(const char *path, size_t max, size_t *size);
 /* Writes beside the target and renames, so a cut in power keeps the old file. */
 bool foil_write_file(const char *path, const void *data, size_t size);
+/* The same by a thread of its own: flash can take a second, and nothing on the glass should wait for it. They come to lie
+   there in the order they were asked for. From one thread only. */
+void foil_write_apart(const char *path, const void *data, size_t size);
 bool foil_replace_file(const char *temp, const char *path);
 /* For the exact spot, which takes seconds: a write in pieces that fails as soon as
  * foil_spot_give_up is set. The spot stored before stays, and a later pause stores anew. */

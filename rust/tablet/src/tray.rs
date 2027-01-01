@@ -133,7 +133,7 @@ pub fn draw(d: &Dash, (x, y, w, h): (i32, i32, i32, i32)) {
             b.on(code, touched, n);
         }
         let mut now = Tile { kind, obj: b, has_picture: false };
-        if stills::known(kind, picture_of(kind).1).is_some() {
+        if stills::known(kind, picture_of(kind).1) {
             now.has_picture = show(&now);
         }
         *tile = Some(now);
@@ -210,9 +210,11 @@ fn picture_of(kind: Kind) -> ((i32, i32), (i32, i32)) {
 }
 fn show(t: &Tile) -> bool {
     let (full, to) = picture_of(t.kind);
-    let Some(s) = stills::of(t.kind, full, to) else { return false };
+    if !stills::make(t.kind, full, to) {
+        return false;
+    }
     unsafe { lv_obj_delete(lv_obj_get_child(t.obj.0, 0)) }; // the mark that stood for it
-    let o = s.on(t.obj).pos((SIZE.get().0 - to.0) / 2, (SIZE.get().1 - to.1) / 2);
+    let o = stills::on(t.obj, t.kind, to).pos((SIZE.get().0 - to.0) / 2, (SIZE.get().1 - to.1) / 2);
     unsafe { lv_obj_move_to_index(o.0, 0) };
     true
 }
@@ -293,9 +295,10 @@ unsafe extern "C" fn touched(e: *mut c_void) {
 fn ghost(kind: Kind) -> Obj {
     let (full, to) = picture_of(kind);
     let b = Obj::root().plate(0, 0, to.0, to.1, theme().line, CARD).unflag(LV_OBJ_FLAG_CLICKABLE).outline(accent(), 3);
-    match stills::of(kind, full, to) {
-        Some(s) => s.on(b).pos(-3, -3),
-        None => b.icon(widgets::face(kind).0, theme().ink).center(),
-    };
+    if stills::make(kind, full, to) {
+        stills::on(b, kind, to).pos(-3, -3);
+    } else {
+        b.icon(widgets::face(kind).0, theme().ink).center();
+    }
     b
 }

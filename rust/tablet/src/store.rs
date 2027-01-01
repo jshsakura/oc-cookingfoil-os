@@ -1,47 +1,64 @@
-//! The store on one page: which system, in what order, and two rows of covers at a time.
+//! The store on one page: down the left all there is to look through, and beside it the covers, which are pushed up.
 //!
-//! The list itself is kept by core/hub_store.c. Only what is on the glass is asked for as a picture,
-//! and a picture that lands is laid on its own tile: the page is not drawn again for it.
+//! The list itself is kept by core/hub_store.c. Only the rows that are on the glass, and one more either way, are
+//! made: they come and go as the list is pushed. A picture that lands is laid on its own tile, and the page is not
+//! drawn again for it.
 
 use core::ffi::{c_char, CStr};
 
 use crate::c::*;
-use crate::frame::{is_tall, page_stage, EDGE, TOP};
+use crate::frame::{is_tall, page_stage, BODY, EDGE, TOP};
 use crate::games::cover;
 use crate::home::{Do, GAP};
 use crate::lv::*;
 use crate::parts::{self, Look, Segment};
 use crate::text::Text;
 
-/// Two rows of six, or three of four.
-const PER_PAGE: usize = 12;
-const LEFT: i32 = EDGE + 13;
+/// The menu down the left, and the card beside it.
+fn menu_wide() -> i32 {
+    parts::MENU
+}
+fn list_x() -> i32 {
+    EDGE + menu_wide() + GAP
+}
+fn list_wide() -> i32 {
+    stage().page_w - EDGE - list_x()
+}
+const IN: i32 = 14;
+/// How the covers stand in the list, counted from its own corner.
 struct Shelf {
     across: i32,
     cover: i32,
     pitch: i32,
     step: i32,
-    top: i32,
+    /// How many rows the room has. They fill it, so that none is cut off where the list rests.
+    seen: i32,
 }
+/// Under a cover its name and its size, and over it as much as there is at the least from the line.
+const WORDS_H: i32 = 56;
+const OVER: i32 = 14;
 impl Shelf {
     fn place(&self, slot: i32) -> (i32, i32) {
-        (LEFT + slot % self.across * self.pitch, self.top + slot / self.across * self.step)
+        (slot % self.across * self.pitch, slot / self.across * self.step + OVER)
+    }
+    fn rows(&self, count: i32) -> i32 {
+        (count + self.across - 1) / self.across
     }
 }
 fn shelf() -> Shelf {
-    let (across, step, top) = if is_tall() { (4, 244, 94 + HEAD_2) } else { (6, 244, 92) };
-    let (step, top) = match (has_kinds(), is_tall()) {
-        (true, true) => (step, top + KINDS),
-        (true, false) => (222, top + KINDS - 6),
-        _ => (step, top),
-    };
-    let pitch = (stage().page_w - 2 * LEFT + GAP) / across;
-    Shelf { across, cover: pitch - GAP, pitch, step, top }
+    let across = if is_tall() { 2 } else { 4 };
+    let pitch = (list_wide() - 2 * IN + GAP) / across;
+    let cover = pitch - GAP;
+    let room = stage().page_h - TOP - list_top();
+    let seen = (room / (cover + WORDS_H + OVER)).max(1);
+    Shelf { across, cover, pitch, step: room / seen, seen }
 }
 /// The second line of the head, on a glass that stands.
-const HEAD_2: i32 = 64;
+const HEAD_2: i32 = 56;
 /// The line under the head by which the apps are told apart.
-const KINDS: i32 = 50;
+const KINDS: i32 = 56;
+/// What parts the head from the list.
+const LINE: i32 = 2;
 const EVERYTHING: &CStr = c"*";
 /// Its songs are no games: no engine runs them, and they are looked through by themselves.
 const MUSIC: &CStr = c"music";
@@ -101,32 +118,54 @@ static ORDERS: [Order; 2] = [
 struct Choice {
     system: usize,
     order: foil_order_t,
-    page: i32,
     /// Of the apps, which are looked at.
     kind: u8,
 }
-static CHOICE: Kept<Choice> = Kept::new(Choice { system: GAMES, order: FOIL_BY_NAME, page: 0, kind: ANY });
+static CHOICE: Kept<Choice> = Kept::new(Choice { system: GAMES, order: FOIL_BY_NAME, kind: ANY });
+
+/// How far the list is pushed up. It is still there after a look at one of them.
+static PUSHED: Kept<i32> = Kept::new(0);
 
 /// One game on the glass, and what about it can still change.
 #[derive(Clone, Copy)]
 struct Card {
+    /// Its place among those that are looked at, and in the list that is held.
+    slot: i32,
     item: i32,
+    all: Obj,
     tile: Obj,
     note: Obj,
     wants_art: bool,
 }
-const NO_CARD: Card = Card { item: -1, tile: Obj::NONE, note: Obj::NONE, wants_art: false };
+const NO_CARD: Card = Card { slot: -1, item: -1, all: Obj::NONE, tile: Obj::NONE, note: Obj::NONE, wants_art: false };
+/// None is taken away while a finger is down, for it may be the one under it: there is room for all that one push
+/// can bring.
+const CARDS: usize = 64;
+static HELD: Afar<[Card; CARDS]> = Afar::new();
+fn cards() -> &'static mut [Card] {
+    HELD.at([NO_CARD; CARDS]).map_or(&mut [], |all| unsafe { &mut *all })
+}
 #[derive(Clone, Copy)]
 struct Shown {
-    cards: [Card; PER_PAGE],
+    list: Obj,
+    /// How far down one is, at the edge of the card.
+    mark: Obj,
+    /// Where the list was, and since when.
+    at: i32,
+    since: u32,
+    /// How many are looked at, of how many that are held.
+    count: i32,
+    held: i32,
     art: i32,
     progress: i32,
 }
-const NOTHING: Shown = Shown { cards: [NO_CARD; PER_PAGE], art: 0, progress: -1 };
+const NOTHING: Shown = Shown { list: Obj::NONE, mark: Obj::NONE, at: 0, since: 0, count: 0, held: 0, art: 0, progress: -1 };
 static SHOWN: Kept<Shown> = Kept::new(NOTHING);
 
 pub fn forget() {
-    SHOWN.set(NOTHING);
+    if !SHOWN.replace(NOTHING).list.is_none() {
+        cards().fill(NO_CARD);
+    }
 }
 
 /// The text a C function points at.
@@ -167,10 +206,11 @@ fn ask() {
 }
 
 pub fn pick_system(at: i32) {
+    PUSHED.set(0);
     if at >= KIND {
-        return CHOICE.set(Choice { kind: (at - KIND) as u8, page: 0, ..CHOICE.get() });
+        return CHOICE.set(Choice { kind: (at - KIND) as u8, ..CHOICE.get() });
     }
-    CHOICE.set(Choice { system: (at as usize).min(SYSTEMS.len() - 1), page: 0, kind: ANY, ..CHOICE.get() });
+    CHOICE.set(Choice { system: (at as usize).min(SYSTEMS.len() - 1), kind: ANY, ..CHOICE.get() });
     ask();
 }
 /// The store as it is entered from the apps: on the shelf of those that are no games.
@@ -185,15 +225,13 @@ pub fn open_music() {
 }
 pub fn pick_order(at: i32) {
     let order = ORDERS.get(at as usize).map_or(FOIL_BY_NAME, |o| o.by);
-    CHOICE.set(Choice { order, page: 0, ..CHOICE.get() });
+    PUSHED.set(0);
+    CHOICE.set(Choice { order, ..CHOICE.get() });
     ask();
-}
-pub fn turn_to(page: i32) {
-    CHOICE.set(Choice { page, ..CHOICE.get() });
 }
 
 unsafe extern "C" fn found(text: *const c_char) {
-    turn_to(0);
+    PUSHED.set(0);
     if CStr::from_ptr(text).is_empty() {
         ask();
     } else {
@@ -219,63 +257,70 @@ fn can_browse() -> bool {
     }
 }
 
-/// All there is to choose, on one line: the machine, the order, the page and a name to look for.
-fn draw_head(pages: i32) {
+/// The two cards of the page: what there is to look through, and the head of the list beside it. From here on the
+/// colours are those of things on a card.
+fn draw_head(count: Option<i32>) {
     let (root, choice, searching) = (Obj::root(), CHOICE.get(), !query().is_empty());
-    // On two lines where one is too short: what is looked through, and under it how.
-    let tall = is_tall();
-    let right = root.row(8);
-    if tall {
-        let pages_row = root.row(8);
-        parts::turner(pages_row, choice.page, pages, |to| Do::StorePage.action(to));
-        parts::corner(pages_row, stage().page_w - EDGE, TOP + HEAD_2);
-    } else {
-        parts::turner(right, choice.page, pages, |to| Do::StorePage.action(to));
-    }
-    parts::round(right, fixed!(foil_icon_search), Some(Do::StoreSearch.action(0)));
-    parts::corner(right, stage().page_w - EDGE, TOP);
-
-    let (x, y) = (EDGE + 10, TOP + 6);
-    let orders = root.row(12);
-    if searching {
-        parts::pill(orders, Some(fixed!(foil_icon_stop)), query(), Look::Chosen, Do::StoreSystem.action(choice.system as i32));
-    } else {
-        // One key: it says how they are ordered, and the next touch orders them the other way.
-        let at = ORDERS.iter().position(|o| o.by == choice.order).unwrap_or(0);
-        parts::pill(orders, Some(ORDERS[at].image), ORDERS[at].name, Look::Raised, Do::StoreOrder.action(((at + 1) % ORDERS.len()) as i32));
-    }
-    let wide = |o: Obj| unsafe {
-        lv_obj_update_layout(o.0);
-        lv_obj_get_width(o.0) + 12
-    };
-    let room = stage().page_w - x - EDGE - parts::KEYS_IN - wide(right) - if tall { 0 } else { wide(orders) };
     let systems = SYSTEMS.iter().enumerate().filter(|(_, s)| s.id == MUSIC || unsafe { ui_plays((if is_apps(s.id) { c"a.foil" } else { s.file }).as_ptr()) });
-    let strip = parts::strip(x, y, room, systems.map(|(i, s)| Segment {
+    let (x, wide, page) = (list_x(), list_wide(), stage());
+    root.plate(x, TOP, wide, page.page_h - 2 * TOP, theme().card, CARD);
+    let paper = theme().card;
+    unsafe { ui_on_card() };
+    parts::menu(EDGE, menu_wide(), paper, systems.map(|(i, s)| Segment {
         image: s.image,
         name: s.name,
         is_chosen: !searching && i == choice.system,
         is_picture: true,
         action: Do::StoreSystem.action(i as i32),
     }));
-    if tall { orders.pos(x, y + HEAD_2) } else { orders.pos(x + strip + 12, y + 4) };
+
+    parts::title(if searching { c"Search" } else { chosen().name }, count, x - 4, TOP);
+    let keys = root.row(8);
+    let orders = if is_tall() { root.row(8) } else { keys };
+    if searching {
+        parts::pill(orders, Some(fixed!(foil_icon_stop)), query(), Look::Raised, Do::StoreSystem.action(choice.system as i32));
+    } else {
+        // One key: it says how they are ordered, and the next touch orders them the other way.
+        let at = ORDERS.iter().position(|o| o.by == choice.order).unwrap_or(0);
+        parts::pill(orders, Some(ORDERS[at].image), ORDERS[at].name, Look::Raised, Do::StoreOrder.action(((at + 1) % ORDERS.len()) as i32));
+    }
+    parts::round(keys, fixed!(foil_icon_search), Some(Do::StoreSearch.action(0)));
+    parts::corner(keys, page.page_w - EDGE, TOP);
+    if is_tall() {
+        orders.pos(x + IN, TOP + HEAD_2 + 4);
+    }
 }
 
 /// One line of words: all of them, and what those that are there are for.
 fn draw_kinds(count: i32) {
     let there = |kind: u8| (0..count).any(|at| unsafe { foil_store_item(at).as_ref() }.is_some_and(|it| it.shelf == kind));
-    let wide = stage().page_w - LEFT - EDGE - parts::KEYS_IN;
-    let line = Obj::root().plate(LEFT, 80 + if is_tall() { HEAD_2 } else { 0 }, wide, 46, theme().card, 0).opacity(0).flag(LV_OBJ_FLAG_SCROLLABLE);
+    let wide = list_wide() - 2 * IN;
+    let line = Obj::root().plate(list_x() + IN, head_foot() - KINDS, wide, 46, theme().card, 0).opacity(0).flag(LV_OBJ_FLAG_SCROLLABLE);
     let row = line.row(8);
     let chosen = CHOICE.get().kind;
-    let key = |name: &CStr, kind: u8| parts::pill(row, None, name, if kind == chosen { Look::Chosen } else { Look::Raised }, Do::StoreSystem.action(KIND + kind as i32));
+    let mut at = None;
+    let mut keys = 0;
+    let mut key = |name: &CStr, kind: u8| {
+        parts::pill(row, None, name, if kind == chosen { Look::Chosen } else { Look::Raised }, Do::StoreSystem.action(KIND + kind as i32));
+        at = if kind == chosen { Some(keys) } else { at };
+        keys += 1;
+    };
     key(c"All", ANY);
     (0u8..).zip(FOR).filter(|(kind, _)| there(*kind)).for_each(|(kind, name)| key(name, kind));
     unsafe {
         lv_obj_set_scroll_dir(line.0, LV_DIR_HOR);
         lv_obj_set_scrollbar_mode(line.0, LV_SCROLLBAR_MODE_OFF);
         lv_obj_update_layout(line.0);
-        if lv_obj_get_width(row.0) > wide {
+        let whole = lv_obj_get_width(row.0);
+        if whole > wide {
             line.unflag(LV_OBJ_FLAG_GESTURE_BUBBLE);
+            // The one that was chosen is in sight.
+            if let Some(at) = at {
+                let (mut k, mut all) = (lv_area_t { x1: 0, y1: 0, x2: 0, y2: 0 }, lv_area_t { x1: 0, y1: 0, x2: 0, y2: 0 });
+                lv_obj_get_coords(lv_obj_get_child(row.0, at), &mut k);
+                lv_obj_get_coords(row.0, &mut all);
+                lv_obj_scroll_to_x(line.0, ((k.x1 + k.x2) / 2 - all.x1 - wide / 2).clamp(0, whole - wide), false);
+            }
         }
     }
 }
@@ -299,21 +344,114 @@ fn note(card: &Card, item: &foil_store_item_t) {
     }
 }
 
-fn draw_card(slot: i32, at: i32, item: &foil_store_item_t) -> Card {
-    let (root, t) = (Obj::root(), theme());
-    let (shelf, side) = (shelf(), shelf().cover);
+fn draw_card(list: Obj, slot: i32, at: i32, item: &foil_store_item_t) -> Card {
+    let (t, shelf) = (theme(), shelf());
     let (x, y) = shelf.place(slot);
+    let side = shelf.cover;
+    let all = list.plate(x, y, side, side + WORDS_H, t.card, 0).opacity(0);
     let is_song = item.kind as u32 == FOIL_KIND_SONG;
-    let (tile, has_art) = if is_song { crate::songs::sleeve(root, item, x, y, side) } else { cover(root, &as_game(item), x, y, side, 54) };
+    let (tile, has_art) = if is_song { crate::songs::sleeve(all, item, 0, 0, side) } else { cover(all, &as_game(item), 0, 0, side, 54) };
     tile.press(shade(unsafe { ui_tile_color(item.name.as_ptr()) }, 85), act(A_ITEM, at));
     if !has_art {
         unsafe { foil_art_want(item.file.as_ptr(), item.id.as_ptr()) };
     }
-    root.own_line(item.name.as_ptr(), plain(), t.ink, x, y + side + 6, side);
-    let words = root.line(c"".as_ptr(), plain(), t.quiet, x, y + side + 30, side);
-    let card = Card { item: at, tile, note: words, wants_art: !has_art };
+    all.own_line(item.name.as_ptr(), plain(), t.ink, 0, side + 6, side);
+    let words = all.line(c"".as_ptr(), plain(), t.quiet, 0, side + 30, side);
+    let card = Card { slot, item: at, all, tile, note: words, wants_art: !has_art };
     note(&card, item);
     card
+}
+
+/// Where the list begins, under the line.
+fn list_top() -> i32 {
+    head_foot() + LINE
+}
+/// The room for the covers: it is pushed up and down.
+fn draw_list() -> Obj {
+    let (t, root, shelf) = (theme(), Obj::root(), shelf());
+    root.plate(list_x(), head_foot(), list_wide(), LINE, t.card, 0);
+    let list = root.plate(list_x() + IN, list_top(), list_wide() - 2 * IN, shelf.seen * shelf.step, t.paper, 0).flag(LV_OBJ_FLAG_SCROLLABLE);
+    unsafe {
+        lv_obj_set_scroll_dir(list.0, LV_DIR_VER);
+        lv_obj_set_scrollbar_mode(list.0, LV_SCROLLBAR_MODE_OFF);
+    }
+    list
+}
+/// The mark at the edge that tells where in the list one is; none where all of it is seen.
+fn draw_mark(rows: i32) -> Obj {
+    let shelf = shelf();
+    if rows <= shelf.seen {
+        return Obj::NONE;
+    }
+    let tall = (mark_way() * shelf.seen / rows).max(36);
+    Obj::root().plate(list_x() + list_wide() - 9, list_top() + OVER, 4, tall, theme().card, PILL).unflag(LV_OBJ_FLAG_CLICKABLE)
+}
+fn mark_way() -> i32 {
+    let shelf = shelf();
+    shelf.seen * shelf.step - 2 * OVER
+}
+fn place_mark(shown: &Shown) {
+    if shown.mark.is_none() {
+        return;
+    }
+    let shelf = shelf();
+    let most = ((shelf.rows(shown.count) - shelf.seen) * shelf.step).max(1);
+    let free = mark_way() - unsafe { lv_obj_get_height(shown.mark.0) };
+    shown.mark.pos(list_x() + list_wide() - 9, list_top() + OVER + PUSHED.get().clamp(0, most) * free / most);
+}
+/// A list that was let go comes to rest with a whole row at its head.
+const RESTS_MS: u32 = 60;
+fn settle(shown: &mut Shown) {
+    let (now, at, step) = (unsafe { lv_tick_get() }, PUSHED.get(), shelf().step);
+    if at != shown.at || is_touched() {
+        (shown.at, shown.since) = (at, now);
+    } else if at % step != 0 && now.wrapping_sub(shown.since) > RESTS_MS {
+        shown.since = now;
+        unsafe { lv_obj_scroll_to_y(shown.list.0, (at + step / 2) / step * step, true) };
+    }
+}
+
+fn is_touched() -> bool {
+    unsafe {
+        let mut finger = lv_indev_get_next(core::ptr::null_mut());
+        while !finger.is_null() {
+            if lv_indev_get_state(finger) == LV_INDEV_STATE_PRESSED {
+                return true;
+            }
+            finger = lv_indev_get_next(finger);
+        }
+    }
+    false
+}
+
+/// Makes the rows that came into sight, and takes away those that left it.
+fn fill(shown: &Shown) {
+    let shelf = shelf();
+    let tall = stage_tall(shown.list);
+    let pushed = PUSHED.get();
+    let first = (pushed / shelf.step - 1).max(0) * shelf.across;
+    let end = (((pushed + tall) / shelf.step + 2) * shelf.across).min(shown.count);
+    let is_near = |slot: i32| (first..end).contains(&slot);
+    let cards = cards();
+    if !is_touched() {
+        for card in cards.iter_mut().filter(|c| c.slot >= 0 && !is_near(c.slot)) {
+            unsafe { lv_obj_delete(card.all.0) };
+            *card = NO_CARD;
+        }
+    }
+    if (first..end).all(|slot| cards.iter().any(|c| c.slot == slot)) {
+        return;
+    }
+    for (slot, at) in (first..end).zip(looked_at(shown.held).skip(first as usize)) {
+        if cards.iter().any(|c| c.slot == slot) {
+            continue;
+        }
+        let (Some(free), Some(item)) = (cards.iter_mut().find(|c| c.slot < 0), unsafe { foil_store_item(at).as_ref() }) else { continue };
+        *free = draw_card(shown.list, slot, at, item);
+    }
+}
+fn stage_tall(list: Obj) -> i32 {
+    unsafe { lv_obj_get_height(list.0) }
 }
 
 /// A game of the hub, in the form the covers and the names of systems are asked with.
@@ -326,7 +464,7 @@ pub fn as_game(item: &foil_store_item_t) -> foil_game_t {
 
 /// Where the head ends and a card may begin.
 fn head_foot() -> i32 {
-    crate::frame::BODY + if is_tall() { HEAD_2 } else { 0 }
+    BODY + if is_tall() { HEAD_2 } else { 0 } + if has_kinds() { KINDS } else { 0 }
 }
 
 fn draw_empty(is_right: bool) {
@@ -334,34 +472,33 @@ fn draw_empty(is_right: bool) {
     let again = Some((fixed!(foil_icon_again), c"Try again", act(A_REFRESH, 0)));
     let icon = fixed!(foil_icon_shop);
     if is_right && state == FOIL_STORE_FAILED {
-        return parts::nothing(head_foot(), icon, c"The list did not arrive", unsafe { foil_hub_error() }, again);
+        return parts::nothing_in(list_x(), list_wide(), head_foot(), icon, c"The list did not arrive", unsafe { foil_hub_error() }, again);
     }
     if is_right && state == FOIL_STORE_READY {
         if !query().is_empty() {
             let none = if is_music() { c"No song by that name" } else if is_apps(chosen().id) { c"No app by that name" } else { c"No game by that name" };
-            return parts::nothing(head_foot(), icon, none, c"Try another name".as_ptr(), None);
+            return parts::nothing_in(list_x(), list_wide(), head_foot(), icon, none, c"Try another name".as_ptr(), None);
         }
         if is_music() {
-            return parts::nothing(head_foot(), icon, c"No songs to get", c"The hub has no songs\nfor you yet".as_ptr(), again);
+            return parts::nothing_in(list_x(), list_wide(), head_foot(), icon, c"No songs to get", c"The hub has no songs\nfor you yet".as_ptr(), again);
         }
         if is_apps(chosen().id) {
-            return parts::nothing(head_foot(), icon, c"No apps to get", c"The hub has no apps\nfor you yet".as_ptr(), again);
+            return parts::nothing_in(list_x(), list_wide(), head_foot(), icon, c"No apps to get", c"The hub has no apps\nfor you yet".as_ptr(), again);
         }
-        return parts::nothing(head_foot(), icon, c"No games to get", c"Add Game Boy or custom\ngames on the hub".as_ptr(), again);
+        return parts::nothing_in(list_x(), list_wide(), head_foot(), icon, c"No games to get", c"Add Game Boy or custom\ngames on the hub".as_ptr(), again);
     }
     if !is_right && unsafe { foil_store_getting() } >= 0 {
-        return parts::nothing(head_foot(), icon, c"Downloading", c"The list loads when\nthe download is done".as_ptr(), None);
+        return parts::nothing_in(list_x(), list_wide(), head_foot(), icon, c"Downloading", c"The list loads when\nthe download is done".as_ptr(), None);
     }
     // Where the covers will be, at their final size: nothing moves when they come.
-    let (root, t, side) = (Obj::root(), theme(), shelf().cover);
-    for slot in 0..PER_PAGE as i32 {
+    let (list, t, side) = (draw_list().unflag(LV_OBJ_FLAG_SCROLLABLE), theme(), shelf().cover);
+    for slot in 0..shelf().across * shelf().seen {
         let (x, y) = shelf().place(slot);
-        root.plate(x, y, side, side, t.card, side / 6);
-        root.plate(x, y + side + 14, side * 3 / 4, 12, t.card, PILL);
-        root.plate(x, y + side + 40, side / 3, 12, t.card, PILL);
+        list.plate(x, y, side, side, t.card, side / 6);
+        list.plate(x, y + side + 14, side * 3 / 4, 12, t.card, PILL);
+        list.plate(x, y + side + 38, side / 3, 12, t.card, PILL);
     }
-    let page = stage();
-    let ring = root.plate(0, 0, 64, 64, t.paper, PILL).align(LV_ALIGN_TOP_MID, 0, (page.page_h + head_foot()) / 2 - 32);
+    let ring = list.plate(0, 0, 64, 64, t.paper, PILL).align(LV_ALIGN_CENTER, 0, -HEAD_2 / 2);
     unsafe { ui_spin(ring.icon(fixed!(foil_icon_again), t.ink).center().0) };
 }
 
@@ -388,12 +525,11 @@ extern "C" fn ui_tab_store() {
         }
     }
     page_stage();
-    unsafe { ui_page_card() };
     let right = is_right_list();
     if needs_repair() {
-        draw_head(0);
+        draw_head(None);
         let pair = (fixed!(foil_icon_link), c"Connect again", act(A_PAIR, 1));
-        return parts::nothing(head_foot(), fixed!(foil_icon_link), chosen().name, c"Pair with the hub once more\nto get homebrew".as_ptr(), Some(pair));
+        return parts::nothing_in(list_x(), list_wide(), head_foot(), fixed!(foil_icon_link), chosen().name, c"Pair with the hub once more\nto get homebrew".as_ptr(), Some(pair));
     }
     // Read before the covers are looked for: one that lands meanwhile still counts as new.
     let art = unsafe { foil_art_arrivals() };
@@ -402,34 +538,49 @@ extern "C" fn ui_tab_store() {
     if count > 0 && looked_at(count).next().is_none() {
         CHOICE.set(Choice { kind: ANY, ..CHOICE.get() });
     }
-    let all = looked_at(count);
-    let pages = (all.clone().count() as i32 + PER_PAGE as i32 - 1) / PER_PAGE as i32;
-    turn_to(CHOICE.get().page.clamp(0, (pages - 1).max(0)));
-    draw_head(pages);
+    let seen = looked_at(count).count() as i32;
+    draw_head((count > 0).then_some(seen));
     if count == 0 {
         return draw_empty(right);
     }
     if has_kinds() {
         draw_kinds(count);
     }
-    let first = CHOICE.get().page as usize * PER_PAGE;
-    let mut cards = [NO_CARD; PER_PAGE];
-    for (slot, (at, card)) in all.skip(first).zip(&mut cards).enumerate() {
-        if let Some(item) = unsafe { foil_store_item(at).as_ref() } {
-            *card = draw_card(slot as i32, at, item);
-        }
+    let shelf = shelf();
+    let list = draw_list();
+    // As tall as all of them, though most are not there.
+    list.plate(0, shelf.rows(seen) * shelf.step - 1, 1, 1, theme().card, 0).opacity(0);
+    unsafe {
+        lv_obj_update_layout(list.0);
+        PUSHED.set((PUSHED.get() / shelf.step * shelf.step).clamp(0, lv_obj_get_scroll_bottom(list.0).max(0)));
+        lv_obj_scroll_to_y(list.0, PUSHED.get(), false);
     }
-    SHOWN.set(Shown { cards, art, progress: unsafe { foil_store_progress() } });
+    let shown = Shown { list, mark: draw_mark(shelf.rows(seen)), at: PUSHED.get(), since: 0, count: seen, held: count, art, progress: unsafe { foil_store_progress() } };
+    SHOWN.set(shown);
+    cards().fill(NO_CARD);
+    fill(&shown);
+    place_mark(&shown);
 }
 
 /// Called all the time while the store is on the glass.
 pub fn tick() {
     let mut shown = SHOWN.get();
+    // A list that came anew is drawn anew in a moment: these places are no longer its own.
+    if shown.list.is_none() || unsafe { foil_store_state() != FOIL_STORE_READY || foil_store_count() != shown.held } {
+        return;
+    }
+    PUSHED.set(unsafe { lv_obj_get_scroll_y(shown.list.0) }.max(0));
+    if PUSHED.get() != shown.at {
+        place_mark(&shown);
+    }
+    fill(&shown);
+    settle(&mut shown);
+    SHOWN.set(shown);
     let (art, progress) = unsafe { (foil_art_arrivals(), foil_store_progress()) };
     if shown.art == art && shown.progress == progress {
         return;
     }
-    for card in shown.cards.iter_mut().filter(|card| card.item >= 0) {
+    for card in cards().iter_mut().filter(|card| card.slot >= 0) {
         let Some(item) = (unsafe { foil_store_item(card.item).as_ref() }) else { continue };
         if card.wants_art && shown.art != art {
             card.wants_art = !unsafe { ui_tile_art(card.tile.0, item.file.as_ptr()) };
