@@ -5,6 +5,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "app.h"
@@ -21,6 +22,8 @@
 #define FIRST_ROOM (4 * 1024)
 #define LINES 16
 #define WAIT_MS 8000
+/* A program that stands still keeps the one thread from everybody else for no longer than this. */
+#define TAKE_S 30
 #define RADIO_TRIES 60 /* of 200 ms: a radio that slept has to join first */
 
 struct foil_fetch {
@@ -77,10 +80,13 @@ static bool grow(foil_fetch_t *f, size_t need)
 /* The program copies `have` and clears `hold`. Called with `guard` held. */
 static bool wait_take(foil_fetch_t *f)
 {
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += TAKE_S;
     f->hold = true;
     atomic_store(&f->state, FOIL_HTTP_MORE);
-    while (f->hold && !atomic_load(&f->dropped)) pthread_cond_wait(&room, &guard);
-    return !atomic_load(&f->dropped);
+    while (f->hold && !atomic_load(&f->dropped)) if (pthread_cond_timedwait(&room, &guard, &until)) break;
+    return !f->hold && !atomic_load(&f->dropped);
 }
 
 static bool on_stream(foil_fetch_t *f, const uint8_t *data, size_t size)
@@ -181,11 +187,11 @@ static void *work(void *unused)
             .method = f->method, .url = f->url, .headers = f->lines, .body = f->size ? f->body : NULL, .size = f->size,
             .wait_ms = WAIT_MS, .sink = on_answer, .stop = given_up, .ctx = f,
         };
-        const bool good = on_the_air(f) && ask(f, request, &response);
+        bool good = on_the_air(f) && ask(f, request, &response);
         f->status = response.status;
 
         pthread_mutex_lock(&guard);
-        if (f->stream && good && !atomic_load(&f->dropped) && f->have > 0) wait_take(f);
+        if (f->stream && good && !atomic_load(&f->dropped) && f->have > 0) good = wait_take(f);
         f->working = false;
         const bool alone = atomic_load(&f->dropped);
         /* Stopping because the keep is full still delivered the part that fit. A stream has no such stop. */

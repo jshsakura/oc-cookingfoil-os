@@ -21,7 +21,7 @@ const char *port_data_dir(void) { return home; }
 foil_settings_t foil_settings;
 
 static struct { char url[300], auth[500], body[2000]; const char *says; int status, state, count; } net = {.status = 200, .state = FOIL_HTTP_DONE};
-static foil_fetch_t *start(const char *method, const char *url, const char *lines, const char *auth, const void *body, size_t size)
+static foil_fetch_t *start(const char *method, const char *url, const char *lines, const char *auth, const void *body, size_t size, bool stream)
 {
     (void) lines;
     CHECK(!strcmp(method, "POST"), "only posts");
