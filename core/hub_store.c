@@ -104,6 +104,19 @@ static int64_t upd_asked_at;
 #define UPDATE_LATE_MS 20000 /* nobody watches a check for longer than this */
 #endif
 
+/* Whether `a` comes after `b`, number by number: 0.2.9 is before 0.2.10. */
+static bool is_later(const char *a, const char *b)
+{
+    for (;;) {
+        char *a_end, *b_end;
+        const unsigned long x = strtoul(a, &a_end, 10), y = strtoul(b, &b_end, 10);
+        if (x != y) return x > y;
+        if (*a_end != '.' || *b_end != '.') return *a_end == '.' && *b_end != '.';
+        a = a_end + 1;
+        b = b_end + 1;
+    }
+}
+
 /* `fetching`: asked again right before or between downloads, which go on. */
 static void scan_firmware(const char *json, bool fetching)
 {
@@ -122,7 +135,7 @@ static void scan_firmware(const char *json, bool fetching)
         foil_json_string(foil_json_member(g, "hash"), found.sha, sizeof found.sha);
         found.size = (uint32_t) foil_json_number(foil_json_member(g, "size"));
         foil_changes_take(foil_json_member(g, "changes"));
-        found.available = found.id[0] && found.version[0] && strcmp(found.version, FOIL_VERSION) != 0;
+        found.available = found.id[0] && is_later(found.version, FOIL_VERSION);
         break;
     }
     lock();
