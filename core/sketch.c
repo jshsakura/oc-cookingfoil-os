@@ -10,7 +10,7 @@ enum {
     STRIP = 24,            /* rows: two of them, on the larger glass too, lie in the cache at once */
     WORTH = 24 * 1024,     /* the places from which on the other core is woken */
 };
-enum { BOX, FRAME, TRIANGLE, LINE, PICTURE, TEXT };
+enum { BOX, FRAME, TRIANGLE, LINE, PICTURE, TEXT, ARC };
 
 /* Followed by its numbers. */
 typedef struct {
@@ -20,6 +20,7 @@ typedef struct {
 enum { HEAD = sizeof(note_t) / 4 };
 
 void (*foil_sketch_both)(void (*work)(void *), void *ctx);
+void (*foil_sketch_before)(void);
 
 static FOIL_FAR int32_t notes[ROOM];
 static int used;
@@ -39,6 +40,12 @@ static void draw(const foil_canvas_t *c, const note_t *n, const int32_t *a)
     case FRAME: foil_canvas_frame(c, a[0], a[1], a[2], a[3], a[4], a[5], (uint16_t) a[6]); break;
     case TRIANGLE: foil_canvas_triangle(c, a[0], a[1], a[2], a[3], a[4], a[5], (uint16_t) a[6]); break;
     case LINE: foil_canvas_line(c, a[0], a[1], a[2], a[3], a[4], (uint16_t) a[5]); break;
+    case ARC: {
+        foil_arc_t arc;
+        memcpy(&arc, a + 1, sizeof arc);
+        foil_canvas_arc(c, &arc, (uint16_t) a[0]);
+        break;
+    }
     case PICTURE: {
         const foil_picture_t *p;
         memcpy(&p, a + 6, sizeof p);
@@ -74,6 +81,7 @@ static void take_strips(void *unused)
 void foil_sketch_settle(void)
 {
     if (all.px && used) {
+        if (foil_sketch_before) foil_sketch_before();
         atomic_store(&strips, 0);
         if (foil_sketch_both && places >= WORTH) foil_sketch_both(take_strips, NULL);
         else take_strips(NULL);
@@ -143,6 +151,12 @@ void foil_sketch_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16
     if (a) a[0] = x0, a[1] = y0, a[2] = x1, a[3] = y1, a[4] = x2, a[5] = y2, a[6] = color;
 }
 
+void foil_sketch_arc(const foil_arc_t *arc, uint16_t color)
+{
+    int32_t *a = note(ARC, 1 + (int) (sizeof *arc / 4), (int64_t) (arc->y - arc->r1) - 1, (int64_t) (arc->y + arc->r1) + 2, (int64_t) ((arc->r1 - arc->r0) * 3) + 1);
+    if (a) a[0] = color, memcpy(a + 1, arc, sizeof *arc);
+}
+
 void foil_sketch_line(int x0, int y0, int x1, int y1, int t, uint16_t color)
 {
     if (t <= 0) return;
@@ -172,6 +186,8 @@ void foil_sketch_text(const foil_letters_t *f, const char *text, int x, int y, i
     if (words > ROOM / 2) {
         /* Nobody writes so much; it is drawn at once. */
         foil_sketch_settle();
+        if (!all.px) return;
+        if (foil_sketch_before) foil_sketch_before();
         foil_canvas_text(&all, f, text, x, y, scale, color);
         return;
     }

@@ -92,8 +92,9 @@ void port_game_window(int x, int y, int src_w, int src_h, int zoom)
     window.x = x, window.y = y, window.w = src_w, window.h = src_h, window.zoom = zoom;
 }
 
-void port_game_present(const uint16_t *fb)
+void port_game_present(const uint16_t *fb, const foil_rows_t *drawn)
 {
+    (void) drawn;
     if (!window.zoom) return;
     const int w = window.w * window.zoom / FOIL_ZOOM, h = window.h * window.zoom / FOIL_ZOOM;
     for (int y = 0; y < h; y++) {

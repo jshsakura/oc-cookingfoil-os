@@ -3,6 +3,7 @@
 
 The folder holds foil.json:
   sources   C or C++ files of the program
+  optimize  -O2 when it is not there; -Oz where a small file matters more than speed (optional)
   flags     extra flags for the compiler (optional)
   letters   {name: {size, text (more letters to bake), only (just these), font, fine}}   every letter in the sources is baked
             fine: smooth edges, for system 0.2.49 and later; tight: takes so many hundredths of the size off each step
@@ -39,7 +40,7 @@ def program(folder, spec):
     plus = any(s.suffix in (".cpp", ".cc") for s in sources)
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "app.wasm"
-        line = ["uvx", "--from", "ziglang", "python-zig", "c++" if plus else "cc", "-target", "wasm32-wasi", "-mexec-model=reactor", "-Oz", "-s",
+        line = ["uvx", "--from", "ziglang", "python-zig", "c++" if plus else "cc", "-target", "wasm32-wasi", "-mexec-model=reactor", spec.get("optimize", "-O2"), "-s",
                 f"-I{HERE}", "-Wl,-z,stack-size=32768", "-Wall", *(["-fno-exceptions", "-fno-rtti"] if plus else []), *spec.get("flags", []),
                 "-o", str(out), *map(str, sources)]
         subprocess.run(line, check=True, cwd=folder)
@@ -172,7 +173,7 @@ def pictures(folder, spec):
 
 ABOUT = ("api", "id", "kind", "category", "version", "name", "summary", "views", "shapes", "refresh_sec", "permissions", "allowed_hosts", "config_schema")
 ABOUT_MAX = 16 * 1024
-API = 4
+API = 5
 
 
 def about(spec):

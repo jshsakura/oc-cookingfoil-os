@@ -1,4 +1,11 @@
 [
+{"version": "0.2.79", "date": "2027-01-01", "on": "both", "title": "앱이 훨씬 빨라졌습니다",
+  "ko": [{"on": "both", "text": "그림 한 장이 나가는 동안 앱이 다음 그림을 미리 준비합니다."},
+         {"on": "both", "text": "고리와 호를 한 번에 그립니다. 미니맵과 스코프 같은 앱의 계산이 절반 밑으로 줄었습니다. 스토어에서 앱도 새 판으로 받아 주세요."},
+         {"on": "both", "text": "가는 선을 그리는 계산과, 앱 위에 늘 떠 있는 배터리 표시의 계산을 줄였습니다."}],
+  "en": [{"on": "both", "text": "While one picture goes out an app is already at work on the next."},
+         {"on": "both", "text": "Rings and arcs are drawn in one go, which halves the work of apps like Minimap and Scope, and more. Get their new versions from the store too."},
+         {"on": "both", "text": "Fine lines, and the battery that always stands on an app, take less to draw."}]},
 {"version": "0.2.78", "date": "2027-01-01", "on": "both", "title": "원형이 화면 전체를 더 빨리 내보냅니다",
   "ko": [{"on": "round", "text": "게임과 앱의 화면을 보낼 때 사본을 만들지 않고 바뀐 곳만 찾아, 화면 전체가 바뀔 때의 부담을 줄였습니다."},
          {"on": "round", "text": "확대해서 보는 게임에서 바뀐 줄이 가끔 옛 그림으로 남던 문제를 고쳤습니다."},

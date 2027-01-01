@@ -2,7 +2,7 @@
   "api": 2,
   "id": "letters",
   "category": "learn",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "name": {
     "ko": "글자 찾기",
     "en": "Find the Letter"

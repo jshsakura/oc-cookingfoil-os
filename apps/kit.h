@@ -137,10 +137,16 @@ static inline void spoke(float deg, float r0, float r1, float thick, int color)
     const float s = sinf(rad(deg)), c = cosf(rad(deg));
     bar(MID + s * r0, MID - c * r0, MID + s * r1, MID - c * r1, thick, color);
 }
+static int arcs; /* the system draws them itself */
 /* A part of a ring round the middle, from r0 to r1; r0 = 0 is a slice. */
 static void arc(float from, float to, float r0, float r1, int color)
 {
     if (to <= from) return;
+    if (arcs) {
+        const float mid = (MID * zoomed) * 16;
+        foil_arc(left_at * 16 + (int) lroundf(mid), top_at * 16 + (int) lroundf(mid), (int) lroundf(r0 * zoomed * 16), (int) lroundf(r1 * zoomed * 16), (int) lroundf(from * 64), (int) lroundf(to * 64), color);
+        return;
+    }
     /* The pieces lie over one another a little, or their soft edges would show as seams. */
     const int n = (int) ((to - from) / (r1 > 150 ? 5 : 8)) + 1;
     for (int i = 0; i < n; i++) {
@@ -195,6 +201,7 @@ static void measure(void)
 }
 FOIL_OUT(start)
 {
+    arcs = foil_data_size("#api") >= 5;
     measure();
     small = foil_letters_open("small"), big = foil_letters_open("big"), huge = foil_letters_open("huge");
     if (wide) plus_small = foil_letters_open("small+"), plus_big = foil_letters_open("big+"), plus_huge = foil_letters_open("huge+");

@@ -136,5 +136,11 @@ FOIL_IN(stream_state) int foil_stream_state(void);
  * the next update(). One at a time; the one before that was not opened is given up. */
 FOIL_IN(picture_ahead) int foil_picture_ahead(const char *name);
 
+/* ---- since 5, asked for in the same way */
+
+/* A part of a ring from r0 to r1 round x, y, all in 16ths of a dot, r0 = 0 being a slice; from `from` clockwise to `to` in
+ * 64ths of a degree from the top. In one go, where triangles take many. */
+FOIL_IN(arc) void foil_arc(int x, int y, int r0, int r1, int from, int to, int color);
+
 /* Wakes a computer: "AA:BB:CC:DD:EE:FF". Needs "net.wol". */
 FOIL_IN(wol) int foil_wol(const char *mac);

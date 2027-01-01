@@ -11,9 +11,9 @@
 /* Unpacking a song takes up to 20 KB of it at once: Opus. */
 bool music_thread(void *(*run)(void *), int prio) { return music_thread_of(run, prio, 32 * 1024); }
 
-bool music_thread_of(void *(*run)(void *), int prio, int stack)
+static bool make(void *(*run)(void *), int prio, int stack, bool near)
 {
-    (void) prio, (void) stack; /* a desk has time for all of them */
+    (void) prio, (void) stack, (void) near; /* a desk has time for all of them */
     pthread_t thread;
     pthread_attr_t attr;
 #ifdef ESP_PLATFORM
@@ -22,7 +22,7 @@ bool music_thread_of(void *(*run)(void *), int prio, int stack)
     esp_pthread_cfg_t mine = esp_pthread_get_default_config();
     mine.stack_size = (size_t) stack;
 #if CONFIG_SPIRAM_XIP_FROM_PSRAM /* only then is the far memory there while the flash is written */
-    mine.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    if (!near) mine.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 #endif
     mine.thread_name = "music";
     mine.prio = prio;
@@ -40,3 +40,6 @@ bool music_thread_of(void *(*run)(void *), int prio, int stack)
 #endif
     return made;
 }
+
+bool music_thread_of(void *(*run)(void *), int prio, int stack) { return make(run, prio, stack, false); }
+bool music_thread_near(void *(*run)(void *), int prio, int stack) { return make(run, prio, stack, true); }

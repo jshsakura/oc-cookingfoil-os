@@ -208,6 +208,15 @@ static void n_triangle(wasm_exec_env_t e, int x0, int y0, int x1, int y1, int x2
     if (a->is_card) foil_canvas_triangle(&a->canvas, x0, y0, x1, y1, x2, y2, (uint16_t) color);
     else foil_sketch_triangle(x0, y0, x1, y1, x2, y2, (uint16_t) color);
 }
+static void n_arc(wasm_exec_env_t e, int x, int y, int r0, int r1, int from, int to, int color)
+{
+    app_t *a = of(e);
+    foil_arc_t arc;
+    drawing(a);
+    if (!foil_arc(&arc, x, y, r0, r1, from, to)) return;
+    if (a->is_card) foil_canvas_arc(&a->canvas, &arc, (uint16_t) color);
+    else foil_sketch_arc(&arc, (uint16_t) color);
+}
 static void n_line(wasm_exec_env_t e, int x0, int y0, int x1, int y1, int t, int color)
 {
     app_t *a = of(e);
@@ -611,6 +620,7 @@ static NativeSymbol natives[] = {
     NATIVE("frame", n_frame, "(iiiiiii)"),
     NATIVE("triangle", n_triangle, "(iiiiiii)"),
     NATIVE("line", n_line, "(iiiiii)"),
+    NATIVE("arc", n_arc, "(iiiiiii)"),
     NATIVE("picture_open", n_picture_open, "($)i"),
     NATIVE("picture_ahead", n_picture_ahead, "($)i"),
     NATIVE("picture_close", n_picture_close, "(i)"),

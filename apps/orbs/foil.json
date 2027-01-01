@@ -2,7 +2,7 @@
   "api": 2,
   "id": "orbs",
   "category": "explore",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "name": {
     "ko": "구슬 레이더",
     "en": "Orb Radar"

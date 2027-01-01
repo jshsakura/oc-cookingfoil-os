@@ -10,6 +10,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "engine.h"
+
 /* For something large that starts out as zeroes and is not needed in a hurry: on a device it
  * lives in the far memory. The near memory is short, and without enough of it the radio does not start. */
 #ifdef ESP_PLATFORM
@@ -81,7 +83,9 @@ void port_touch_trim(const int trim[4]);
    can all be shown equally high. */
 enum { FOIL_ZOOM = 20 };
 void port_game_window(int x, int y, int src_w, int src_h, int zoom);
-void port_game_present(const uint16_t *fb);
+/* `drawn` is where it may differ from the one before, NULL for anywhere. It may be called from another thread than the
+   game's, one picture at a time. */
+void port_game_present(const uint16_t *fb, const foil_rows_t *drawn);
 
 /* The next picture of the interface is drawn unseen and then grows over the one before, out of the box `from`
    until it fills `to`; `closing` turns it round: the old one draws together there. What lies outside `to` changes

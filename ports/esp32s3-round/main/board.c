@@ -739,7 +739,7 @@ void port_game_window(int x, int y, int src_w, int src_h, int zoom)
     xSemaphoreGive(panel_lock);
 }
 
-void IRAM_ATTR port_game_present(const uint16_t *fb)
+void IRAM_ATTR port_game_present(const uint16_t *fb, const foil_rows_t *drawn)
 {
     const int64_t began = esp_timer_get_time();
     xSemaphoreTake(panel_lock, portMAX_DELAY);
@@ -752,7 +752,7 @@ void IRAM_ATTR port_game_present(const uint16_t *fb)
             /* The columns of this band that changed. Sending is the slow part, so a figure
              * that moves on a still ground costs its own width and not the whole glass. */
             int left = 0, right = window.src_w;
-            const foil_rows_t *told = window.stale || window.src_h > FOIL_ROWS_MAX ? NULL : foil_engine_rows;
+            const foil_rows_t *told = window.stale || window.src_h > FOIL_ROWS_MAX ? NULL : drawn;
             if (shown) {
                 left = window.src_w, right = 0;
                 for (int r = first; r < first + rows; r++) {
