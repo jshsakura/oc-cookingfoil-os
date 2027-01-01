@@ -312,6 +312,7 @@
 "Info" "정보"
 "Delete" "삭제"
 "Apps" "앱"
+"More" "더 보기"
 "More apps" "받은 앱"
 "Get apps" "앱 받기"
 "Apps from\nthe store" "스토어에서\n받은 앱"

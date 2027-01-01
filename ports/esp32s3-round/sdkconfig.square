@@ -1,0 +1,4 @@
+# On top of sdkconfig.defaults, for the Waveshare ESP32-S3-Touch-AMOLED-2.16:
+#   idf.py -B build-square -DFOIL_SQUARE=1 -DSDKCONFIG=build-square/sdkconfig -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.square" build
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-16mb.csv"

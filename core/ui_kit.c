@@ -491,6 +491,28 @@ lv_obj_t *ui_ring_disc(int i, bool on, const lv_image_dsc_t *image, void *action
     return disc;
 }
 
+/* A place in the rows of the square glass: its picture, and its name below. */
+lv_obj_t *ui_row_tile(const ui_tiles_t *rows, int i, bool on, const lv_image_dsc_t *image, const char *name, void *action)
+{
+    enum { EDGE = 20 };
+    const int w = (BASE - 2 * EDGE - (rows->across - 1) * rows->gap) / rows->across;
+    lv_obj_t *t = ui_box(ui.root, EDGE + i % rows->across * (w + rows->gap), rows->top + i / rows->across * (rows->high + rows->gap), w, rows->high, on ? BUTTER : ui.T->card, R_LARGE);
+    ui_press(t, on ? BUTTER_DOWN : ui.T->line, action);
+    if (!image) return t;
+    lv_obj_t *icon = on ? ui_icon(t, image, INK) : ui_icon_duo(t, image);
+    lv_obj_align(icon, LV_ALIGN_CENTER, 0, -P(15));
+    for (lv_obj_t *i = icon; i && image->header.w > 30; i = lv_obj_get_child(i, 0)) {
+        lv_image_set_antialias(i, true);
+        lv_image_set_scale(i, (uint32_t) (256 * 30 / image->header.w));
+    }
+    lv_obj_t *words = ui_text(t, name, &foil_text_20, on ? INK : ui.T->ink);
+    lv_obj_set_style_max_width(words, P(w - 10), 0);
+    lv_obj_set_height(words, lv_font_get_line_height(&foil_text_20));
+    lv_label_set_long_mode(words, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_align(words, LV_ALIGN_CENTER, 0, P(24));
+    return t;
+}
+
 /* The part of a circle between two heights. */
 static void slice(lv_layer_t *layer, const lv_area_t *round, int32_t top, int32_t bottom, uint32_t color)
 {
@@ -1067,7 +1089,8 @@ void ui_head(const char *heading)
 void ui_foot(int top)
 {
     if (!ui_wide()) {
-        ui_box(ui.root, 0, top, BASE, BASE - top, ui_frame_tone(), 0);
+        if (ui_square()) ui_box(ui.root, 92, top, BASE - 2 * 92, 74, ui_frame_tone(), R_PILL); /* between the keys in the corners */
+        else ui_box(ui.root, 0, top, BASE, BASE - top, ui_frame_tone(), 0);
         return;
     }
     /* No rim for it to run into: a plate around what stands on it. */
@@ -1290,7 +1313,10 @@ lv_obj_t *ui_rim_tab(bool left, const lv_image_dsc_t *icon, void *action)
         return head_key = k;
     }
     const uint32_t ground = ui_frame_tone(), mark = ui_frame_mark();
-    lv_obj_t *tab = ui_box(ui.root, left ? -34 : BASE - 46, 195, 80, 76, ground, R_PILL);
+    /* The corners of the square glass are round: a key lies in each as in a cup, and nothing else needs the place. */
+    const bool corner = ui_square() && ui_now() != S_PLAY;
+    lv_obj_t *tab = corner ? ui_box(ui.root, left ? 12 : BASE - 12 - 64, BASE - 12 - 64, 64, 64, ground, R_PILL)
+                           : ui_box(ui.root, left ? -34 : BASE - 46, 195, 80, 76, ground, R_PILL);
     ui_press(tab, BUTTER, action);
     if (ui_now() != S_PLAY) {
         lv_obj_set_style_outline_width(tab, P(6), 0);
@@ -1299,7 +1325,7 @@ lv_obj_t *ui_rim_tab(bool left, const lv_image_dsc_t *icon, void *action)
     lv_obj_set_ext_click_area(tab, P(14));
     lv_obj_t *sign = ui_icon(tab, icon, mark);
     /* Of the tab only 46 are on the glass; whatever the size of the mark, its middle stands in the same place. */
-    lv_obj_align(sign, LV_ALIGN_CENTER, P(left ? 14 : -14), 0);
+    lv_obj_align(sign, LV_ALIGN_CENTER, corner ? 0 : P(left ? 14 : -14), 0);
     return tab;
 }
 

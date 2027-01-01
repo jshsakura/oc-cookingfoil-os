@@ -53,7 +53,13 @@
 
 #define TAG "board"
 
+/* FOIL_SQUARE: the 2.16, whose glass has 480 x 480 and all its corners. The rest of it is the 1.75 with one key more. */
+#ifdef FOIL_SQUARE
+#define SIZE 480
+#define PIN_KEY 18
+#else
 #define SIZE 466
+#endif
 #define PIN_SDA 15
 #define PIN_SCL 14
 #define PIN_LCD_CLK 38
@@ -68,8 +74,15 @@ typedef struct {
     const char *name;
     int8_t lcd_reset, touch_reset, sound_clock;
 } model_t;
+#ifndef FOIL_SQUARE
 static const model_t MODEL_175C = {"1.75C", 1, 2, 16}, MODEL_175 = {"1.75", 39, 40, 42};
+#endif
+#ifdef FOIL_SQUARE
+static const model_t MODEL_216 = {"2.16", 39, 40, 42};
+static const model_t *model = &MODEL_216;
+#else
 static const model_t *model = &MODEL_175C;
+#endif
 
 #define UI_LINES 24
 #define GAME_LINES 16 /* two such bands: one is made while the other goes out */
@@ -405,8 +418,14 @@ static const co5300_lcd_init_cmd_t PANEL_INIT[] = {
     {0x53, (uint8_t[]){0x20}, 1, 0},
     {0x51, (uint8_t[]){0xFF}, 1, 0},
     {0x63, (uint8_t[]){0xFF}, 1, 0},
+#ifdef FOIL_SQUARE
+    {0x2A, (uint8_t[]){0x00, 0x00, 0x01, 0xDF}, 4, 0},
+    {0x2B, (uint8_t[]){0x00, 0x00, 0x01, 0xDF}, 4, 0},
+    {0x36, (uint8_t[]){0xA0}, 1, 600}, /* the panel stands on its side in the case */
+#else
     {0x2A, (uint8_t[]){0x00, 0x06, 0x01, 0xD7}, 4, 0},
     {0x2B, (uint8_t[]){0x00, 0x00, 0x01, 0xD1}, 4, 600},
+#endif
     {0x11, NULL, 0, 600},
     {0x29, NULL, 0, 0},
 };
@@ -504,7 +523,9 @@ static void panel_start(void)
     ESP_ERROR_CHECK(esp_lcd_new_panel_co5300(panel_io, &dev, &panel));
     ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
+#ifndef FOIL_SQUARE
     ESP_ERROR_CHECK(esp_lcd_panel_set_gap(panel, 6, 0));
+#endif
 
     /* Black before the panel lights, so no stale picture flashes at start. */
     uint16_t *black = heap_caps_calloc(SIZE * 16, 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
@@ -864,7 +885,11 @@ static void touch_start(void)
         .y_max = SIZE,
         .rst_gpio_num = model->touch_reset,
         .int_gpio_num = GPIO_NUM_NC,
+#ifdef FOIL_SQUARE
+        .flags = {.swap_xy = 1, .mirror_y = 1},
+#else
         .flags = {.mirror_x = 1, .mirror_y = 1},
+#endif
     };
     if (esp_lcd_touch_new_i2c_cst9217(io, &config, &touch) != ESP_OK) {
         ESP_LOGE(TAG, "touch chip did not answer");
@@ -1026,7 +1051,11 @@ void board_display(void)
     lv_display_set_buffers(display, buffer, other, bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, flush);
     lv_display_add_event_cb(display, even_area, LV_EVENT_INVALIDATE_AREA, NULL);
+#ifdef FOIL_SQUARE
+    (void) PANEL; /* every corner is seen */
+#else
     foil_round_glass(display, &PANEL);
+#endif
     lv_display_add_event_cb(display, on_render, LV_EVENT_RENDER_START, NULL);
     lv_display_add_event_cb(display, on_render, LV_EVENT_RENDER_READY, NULL);
     lv_indev_t *pointer = lv_indev_create();
@@ -1175,6 +1204,11 @@ int port_mic_read(int16_t *mono, int frames)
 /* ------------------------------------------------------------------------ keys */
 
 static bool boot_down(void) { return gpio_get_level(PIN_BOOT) == 0; }
+#ifdef FOIL_SQUARE
+static bool key_down(void) { return boot_down() || gpio_get_level(PIN_KEY) == 0; }
+#else
+#define key_down boot_down
+#endif
 
 /* Reads and clears what the power key did since the last call. */
 static uint8_t power_key(void)
@@ -1204,6 +1238,16 @@ board_key_t board_key(void)
         down_at = 0;
         if (tap) return BOARD_KEY_HOME;
     }
+#ifdef FOIL_SQUARE
+    static int64_t key_at;
+    if (gpio_get_level(PIN_KEY) == 0) {
+        if (!key_at) key_at = now;
+    } else if (key_at) {
+        const bool tap = now - key_at > 20000;
+        key_at = 0;
+        if (tap) return BOARD_KEY_BACK;
+    }
+#endif
     const uint8_t events = power_key();
     if (events & AXP_KEY_LONG) return BOARD_KEY_POWER_LONG;
     if (events & AXP_KEY_SHORT) return BOARD_KEY_POWER;
@@ -1233,7 +1277,7 @@ void port_sleep(void)
     panel_command(0x28);
     panel_command(0x10);
     xSemaphoreGive(panel_lock);
-    while (boot_down()) vTaskDelay(pdMS_TO_TICKS(10));
+    while (key_down()) vTaskDelay(pdMS_TO_TICKS(10));
     power_key();
 
     port_point_t point;
@@ -1255,6 +1299,9 @@ void port_sleep(void)
         } else {
             esp_sleep_enable_timer_wakeup(1000000);
             gpio_wakeup_enable(PIN_BOOT, GPIO_INTR_LOW_LEVEL);
+#ifdef FOIL_SQUARE
+            gpio_wakeup_enable(PIN_KEY, GPIO_INTR_LOW_LEVEL);
+#endif
             if (gpio_get_level(PIN_TOUCH_INT)) gpio_wakeup_enable(PIN_TOUCH_INT, GPIO_INTR_LOW_LEVEL);
             else gpio_wakeup_disable(PIN_TOUCH_INT);
             esp_sleep_enable_gpio_wakeup();
@@ -1272,7 +1319,7 @@ void port_sleep(void)
             slept.felt += felt;
         }
         board_power_note("sleep");
-        if (boot_down()) break;
+        if (key_down()) break;
         if (wake_at && port_us() >= wake_at) break;
         if (axp_read(AXP_IRQ_STATUS2) & (AXP_KEY_SHORT | AXP_KEY_LONG)) break;
         if (felt || !lifted) touch_poll();
@@ -1281,7 +1328,7 @@ void port_sleep(void)
         if (!on) lifted = true;
     }
     axp_write(AXP_IRQ_STATUS2, AXP_KEY_SHORT | AXP_KEY_LONG);
-    while (boot_down()) vTaskDelay(pdMS_TO_TICKS(10));
+    while (key_down()) vTaskDelay(pdMS_TO_TICKS(10));
 
     xSemaphoreTake(panel_lock, portMAX_DELAY);
     panel_command(0x11);
@@ -1301,7 +1348,11 @@ int64_t port_us(void) { return esp_timer_get_time(); }
 void board_start(void)
 {
     uint32_t flash = 0;
+#ifdef FOIL_SQUARE
+    esp_flash_get_physical_size(NULL, &flash);
+#else
     if (esp_flash_get_physical_size(NULL, &flash) == ESP_OK && flash <= (16u << 20)) model = &MODEL_175;
+#endif
     printf("BOARD %s, %u MB\n", model->name, (unsigned) (flash >> 20));
     /* Taken before anything else can break the memory into pieces: a game that cannot
      * get this later would run with sound and no picture. */
@@ -1309,9 +1360,17 @@ void board_start(void)
     assert(strip);
     const gpio_config_t boot = {.pin_bit_mask = BIT64(PIN_BOOT), .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
     gpio_config(&boot);
+#ifdef FOIL_SQUARE
+    const gpio_config_t key = {.pin_bit_mask = BIT64(PIN_KEY), .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+    gpio_config(&key);
+#endif
     power_start();
     storage_start();
+#ifdef FOIL_SQUARE
+    board_card_start();
+#else
     if (model == &MODEL_175) board_card_start();
+#endif
     panel_start();
     touch_start();
     sound_start();

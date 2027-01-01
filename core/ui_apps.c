@@ -188,11 +188,11 @@ bool ui_apps_choose(int which)
     }
 #endif
     if (which == K_MORE) {
-        if (at == MORE_AT) more = true;
+        if (at == MORE_AT || ui_square()) more = true;
         at = MORE_AT;
         return ui_again(), true;
     }
-    if (ui_wide() || which == at || which < 0 || which >= APP_SLOTS) return false;
+    if (ui_wide() || ui_square() || which == at || which < 0 || which >= APP_SLOTS) return false;
     at = which;
     ui_again();
     return true;
@@ -324,6 +324,18 @@ void ui_apps_screen(void)
     const bool arranging = ui_arranging(&lifted);
     if (is_out(at)) at = (at + 1) % APP_SLOTS;
     const int on = arranging ? lifted : at;
+    if (ui_square()) { /* all of them with their names: one press opens */
+        static const ui_tiles_t TWELVE = {.across = 3, .top = 20, .high = 82, .gap = 10};
+        int n = 0;
+        for (int i = 0; i < APP_SLOTS; i++) {
+            if (is_out(i)) continue;
+            const int which = foil_settings.apps[i];
+            ui_arrange_disc(ui_row_tile(&TWELVE, n++, arranging && i == lifted, image_of(which), RING[which].name ? RING[which].name : RING[which].way[0]->name, arranging ? ACT(A_ARRANGE, i) : ACT(A_APP, i)), i);
+        }
+        if (!arranging) ui_row_tile(&TWELVE, n, false, &foil_icon_grid, "More", ACT(A_APP, K_MORE));
+        else ui_button(163, 392, 140, 52, "Done", ACT(A_ARRANGE, UI_ARRANGED));
+        return;
+    }
     for (int i = 0, hour = 0; i < APP_SLOTS; i++) if (!is_out(i)) ui_arrange_disc(ui_ring_disc(hour++, i == on, image_of(foil_settings.apps[i]), arranging ? ACT(A_ARRANGE, i) : ACT(A_APP, i)), i);
     if (!arranging) ui_ring_disc(APP_SLOTS, at == MORE_AT, &foil_icon_grid, ACT(A_APP, K_MORE));
     const int which = foil_settings.apps[on < 0 || on >= APP_SLOTS ? (at < APP_SLOTS ? at : 0) : on];
