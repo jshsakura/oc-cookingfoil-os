@@ -10,6 +10,7 @@ The ESP32 edition of [CookingFoil](https://github.com/jshsakura/oc-cookingfoil) 
 |---|---|---|---|---|
 | **Waveshare ESP32-S3-Touch-AMOLED-1.75C** | ESP32-S3R8 (8MB PSRAM) | 1.75" 466×466 Round AMOLED | 32MB | ~26MB |
 | **Waveshare ESP32-S3-Touch-AMOLED-1.75** | ESP32-S3R8 (8MB PSRAM) | 1.75" 466×466 Round AMOLED | 16MB | ~10MB |
+| **Waveshare ESP32-S3-Touch-AMOLED-2.16** (built, not yet run on a board) | ESP32-S3R8 (8MB PSRAM) | 2.16" 480×480 Square AMOLED | 16MB | ~10MB |
 | **Waveshare ESP32-P4 7" Tablet** *(in progress)* | ESP32-P4 + ESP32-C6 | 7" 1024×600 IPS | 32MB | — |
 
 Both **1.75 (16MB)** and **1.75C (32MB)** run the exact same firmware binary (`cookingfoil-os-s3.bin`); only the partition table differs for the flash size.
