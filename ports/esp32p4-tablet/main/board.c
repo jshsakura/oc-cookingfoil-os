@@ -645,8 +645,6 @@ void port_reveal(const port_box_t *from, const port_box_t *to, bool closing)
     reveal.steps = reveal.worst_us = 0;
 }
 
-bool port_come(const port_box_t *from) { return (void) from, false; }
-void port_come_drop(void) {}
 
 void port_turn(int to)
 {

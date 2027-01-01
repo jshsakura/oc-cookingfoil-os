@@ -398,7 +398,6 @@ void ui_play_tick(void);
 void ui_pause_screen(void);
 void ui_tab_pause(const char *picture, const char *colors, int next_color); /* rust/tablet/src/pause.rs */
 void ui_store_screen(void);
-void ui_glide(lv_obj_t *o);
 void ui_shelf(int count, int at, const foil_game_t *(*game)(int), const lv_image_dsc_t *mark, uint32_t mark_color, void *press);
 /* The store: S_STORE picks a system, S_SHOP is that system's games. */
 void ui_shop_screen(void);

@@ -122,14 +122,11 @@ static void draw_label(void)
     lv_obj_invalidate_area(disc.image, &area);
 }
 
-/* The screen that came last is kept for the next one to come over (port_come). That is as large as the record, and can
- * be drawn once more. */
 static bool have_record(int side)
 {
     if (disc.pressed) return true;
     const size_t size = (size_t) side * (size_t) side * sizeof *disc.pressed;
     disc.pressed = foil_big_alloc(size);
-    if (!disc.pressed) port_come_drop(), disc.pressed = foil_big_alloc(size);
     if (!disc.pressed) return false;
     press_record(disc.pressed, side);
     return true;
@@ -358,7 +355,7 @@ void ui_disc_tick(bool showing)
     foil_music_now_t now;
     foil_music_now(&now);
     if (disc.list || !disc.plate) {
-        const bool missed = !disc.list && now.song.id[0] && !port_revealing() && lv_tick_elaps(disc.missed_at) > AGAIN_MS;
+        const bool missed = !disc.list && now.song.id[0] && lv_tick_elaps(disc.missed_at) > AGAIN_MS;
         if (missed || news & FOIL_MUSIC_NEWS) ui_again();
         return;
     }
