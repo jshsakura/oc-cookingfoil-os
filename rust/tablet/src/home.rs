@@ -464,6 +464,11 @@ fn glide() {
     if ms.wrapping_sub(RESTS.get()) < 250 {
         return;
     }
+    // What was laid down the last time is drawn in this turn: the next one waits for its own.
+    static LAID: Kept<bool> = Kept::new(false);
+    if LAID.replace(false) {
+        return;
+    }
     let Some((i, it)) = d.items().iter().enumerate().find(|&(i, _)| !shown[i].grip.is_none() && going().get(i).is_some_and(|go| go.seen != shown[i].size)) else {
         return keep_now();
     };
@@ -477,6 +482,7 @@ fn glide() {
         let mut shown = shown;
         shown[i] = draw_widget(i, it);
         SHOWN.set(shown);
+        LAID.set(true);
     }
 }
 fn place(o: Obj) -> (i32, i32) {
@@ -1134,6 +1140,7 @@ extern "C" fn ui_tab_home() {
         }
     }
     SHOWN.set(shown);
+    IS_FRESH.set(true);
     if !is_editing() {
         unsafe { ui_push_watch(board.0, view().0, view().1) };
     }
@@ -1143,6 +1150,8 @@ fn is_in_sight(it: &Item) -> bool {
     let (from, (_, y, _, h)) = (unsafe { lv_obj_get_scroll_y(BOARD_AT.get().0) }, place_of(it));
     y < from + board_box().3 && y + h > from
 }
+/// The home was made and is not on the glass yet.
+static IS_FRESH: Kept<bool> = Kept::new(false);
 /// One of those that are not there yet, what is in sight before the others.
 fn bring_one() {
     let (d, mut shown) = (DASH.get(), SHOWN.get());
@@ -1318,7 +1327,7 @@ extern "C" fn ui_tab_tick(now: screen_t) {
         }
         return glide();
     }
-    if pressed || !unsafe { port_revealing() } {
+    if !IS_FRESH.replace(false) && (pressed || !unsafe { port_revealing() }) {
         bring_one();
     }
     if pressed {
