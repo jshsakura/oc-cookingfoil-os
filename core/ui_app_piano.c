@@ -96,6 +96,8 @@ static void screen(void)
     memset(&p, 0, sizeof p);
     memset(p.under, -1, sizeof p.under);
     foil_music_quiet();
+    /* What they lie on shows between them: white keys on a white card would be none. */
+    ui_slab(ui.root, SIDE - GAP, TOP - GAP, across * step - GAP + 2 * GAP, ui.page_h - TOP - FOOT + 2 * GAP, ui.T->card, 16);
     for (int n = 0; n < 14; n++) {
         const int octave = n / 7, i = octave * 12 + WHITE[n % 7], y = rows == 2 ? TOP + (1 - octave) * (high + AIR) : TOP;
         lay(i, SIDE + n % across * step, y, step - GAP, high, false);
