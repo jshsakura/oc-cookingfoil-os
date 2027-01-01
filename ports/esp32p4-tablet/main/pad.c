@@ -33,6 +33,7 @@
 #include "pad.h"
 #include "port_net.h"
 #include "port_pad.h"
+#include "q36_k.h"
 
 static const char *TAG = "pad";
 bool pad_stack(void);
@@ -429,7 +430,7 @@ static void find_descs(int part, int i)
     if (last > pad.one[i].value) wait(ble_gattc_disc_all_dscs(pad.conn, pad.one[i].value, last, on_desc, NULL), 8000);
 }
 
-static bool learn(void)
+static bool learn(const char *name)
 {
     static foil_pad_t learned;
     foil_pad_forget(&learned);
@@ -454,6 +455,12 @@ static bool learn(void)
             pad.report[pad.reports].at = pad.one[i].value, pad.report[pad.reports].map = (uint8_t) part, pad.report[pad.reports].id = id;
             pad.reports++;
             if (bell) subscribe(bell);
+        }
+    }
+    for (int i = 0; i < pad.reports; i++) {
+        if (q36_add_x(&learned, name, pad.report[i].map, pad.report[i].id)) {
+            puts("PAD KM X enabled");
+            break;
         }
     }
     portENTER_CRITICAL(&words_lock);
@@ -559,7 +566,7 @@ static bool join(const known_t *who)
     ble_hs_cfg.sm_sc = 0;
     secure();
     ble_hs_cfg.sm_sc = 0;
-    if (pad.conn == BLE_HS_CONN_HANDLE_NONE || !learn()) return leave(), false;
+    if (pad.conn == BLE_HS_CONN_HANDLE_NONE || !learn(who->name)) return leave(), false;
     /* What is pressed is to be heard within a picture of a game. */
     const struct ble_gap_upd_params quick = {.itvl_min = 6, .itvl_max = 12, .supervision_timeout = 300};
     ble_gap_update_params(pad.conn, &quick);
