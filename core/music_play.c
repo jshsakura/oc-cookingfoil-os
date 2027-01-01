@@ -16,6 +16,7 @@
 #include "chime.h"
 #include "engine.h"
 #include "port.h"
+#include "slow.h"
 
 /* rust/sound/src/hand.rs, which says what each is. */
 typedef struct {
@@ -252,6 +253,7 @@ static bool tuned(void)
         play.want = play.held = horn->needle.loose = false;
         return false;
     }
+    foil_slow_voice("music");
     play.open = true;
     horn->speaker = horn->rate;
     return true;
@@ -264,7 +266,9 @@ static bool speak(int frames)
     for (int i = 0; i < frames * 2; i++) horn->out[i] = (int16_t) (horn->out[i] * foil_settings.volume / 100);
     horn->busy = true;
     let();
+    foil_slow_sound((int) ((int64_t) frames * FOIL_RATE / (int) horn->rate));
     port_audio_write(horn->out, frames);
+    foil_slow_sounded();
     hold();
     horn->busy = false;
     tell();

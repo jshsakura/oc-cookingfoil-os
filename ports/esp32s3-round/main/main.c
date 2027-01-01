@@ -254,6 +254,14 @@ static void command(const char *line)
     else if (!strncmp(line, "play ", 5)) {
         for (int i = 0; i < foil_game_count; i++) if (!strcmp(foil_games[i].file, line + 5)) ui_play_game(i, false);
     }
+    else if (!strncmp(line, "volume", 6)) {
+        /* volume N: without the note the settings give, for somebody may be asleep beside it. */
+        if (sscanf(line + 6, "%d", &x) == 1 && x >= 0 && x <= 100) {
+            foil_settings.volume = x;
+            foil_settings_save();
+        }
+        printf("VOLUME %d\n", foil_settings.volume);
+    }
     else if (!strcmp(line, "leave")) {
         /* The game goes, and what it kept stays as it was before this sitting. */
         foil_play_drop();
