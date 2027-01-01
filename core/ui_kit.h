@@ -608,6 +608,7 @@ void ui_tab_tick(screen_t now);
 void ui_tab_sky(void);
 void ui_tab_sky_key(int n);
 bool ui_tab_sky_back(void);
+lv_obj_t *ui_tab_menu(const lv_image_dsc_t *const *images, const char *const *names, const int *keys, int count, int on, const char *name, int held);
 lv_obj_t *ui_tab_modes(const lv_image_dsc_t *const *images, const char *const *names, int count, int on, int first_key);
 /* What the page of the storage shows; ui_storage.c counts it, rust/tablet draws it. */
 enum { UI_DISK_KINDS = 6, UI_DISK_WHATS = 8 };

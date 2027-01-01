@@ -43,30 +43,48 @@ static const struct {
 };
 #ifdef FOIL_TABLET
 enum { K_WIDE = 100 }; /* A_APP from here on is a place in WIDE */
-#define APP(app, picture) {&ui_app_##app, &foil_big_##picture, &foil_bigspot_##picture}
+/* What they are for, down the left of their page. An app of the store stands by its foil_shelf_t with those of the device. */
+typedef enum { FOR_ALL, FOR_NOTES, FOR_TIME, FOR_LIFE, FOR_MEDIA, FOR_LEARN, FOR_PETS, FOR_EXPLORE, FOR_TOOLS, USES } use_t;
+static const struct {
+    const char *name;
+    const lv_image_dsc_t *image;
+} USE[USES] = {
+    {"All", &foil_icon_apps}, {"Notes", &foil_icon_note}, {"Time", &foil_icon_alarm}, {"Daily life", &foil_icon_sky}, {"Media", &foil_icon_music},
+    {"Education", &foil_icon_globe}, {"Pets", &foil_icon_cat_chat}, {"Explore", &foil_icon_aim}, {"Tools", &foil_icon_term},
+};
+static use_t use_of(const foil_game_t *app)
+{
+    static const use_t OF[FOIL_SHELVES] = {[FOIL_SHELF_LEARN] = FOR_LEARN, [FOIL_SHELF_PET] = FOR_PETS, [FOIL_SHELF_EXPLORE] = FOR_EXPLORE, [FOIL_SHELF_MEDIA] = FOR_MEDIA, [FOIL_SHELF_LIFE] = FOR_LIFE};
+    return app->shelf < FOIL_SHELVES ? OF[app->shelf] : FOR_TOOLS;
+}
+enum { K_USE = 300 }; /* A_APP from here on is one of those */
+static use_t use; /* the one that is looked at; it outlives the page, as does how far it was pushed */
+static int32_t pushed;
+#define APP(app, picture, what) {&ui_app_##app, &foil_big_##picture, &foil_bigspot_##picture, what}
 static const struct {
     const ui_app_t *app;
     const lv_image_dsc_t *ink, *spot;
+    use_t what;
 } WIDE[] = {
-    APP(note, note),
-    APP(rec, wave),
-    APP(todo, todo),
-    APP(alarm, alarm),
-    APP(days, cal),
-    APP(world, world),
-    APP(timer, timer),
-    APP(watch, watch),
-    APP(pomo, tomato),
-    APP(count, count),
-    APP(weather, sky),
-    APP(calc, calc),
-    APP(news, news),
-    APP(radio, radio),
-    APP(ftp, files),
-    APP(term, term),
-    APP(dice, dice),
-    APP(paint, paint),
-    APP(piano, piano),
+    APP(note, note, FOR_NOTES),
+    APP(rec, wave, FOR_NOTES),
+    APP(todo, todo, FOR_NOTES),
+    APP(alarm, alarm, FOR_TIME),
+    APP(days, cal, FOR_TIME),
+    APP(world, world, FOR_TIME),
+    APP(timer, timer, FOR_TIME),
+    APP(watch, watch, FOR_TIME),
+    APP(pomo, tomato, FOR_TIME),
+    APP(count, count, FOR_TOOLS),
+    APP(weather, sky, FOR_LIFE),
+    APP(calc, calc, FOR_TOOLS),
+    APP(news, news, FOR_LIFE),
+    APP(radio, radio, FOR_MEDIA),
+    APP(ftp, files, FOR_TOOLS),
+    APP(term, term, FOR_TOOLS),
+    APP(dice, dice, FOR_TOOLS),
+    APP(paint, paint, FOR_MEDIA),
+    APP(piano, piano, FOR_MEDIA),
 };
 #undef APP
 #endif
@@ -167,6 +185,13 @@ bool ui_apps_back(void)
 bool ui_apps_choose(int which)
 {
     if (which == K_GET) return get(), true;
+#ifdef FOIL_TABLET
+    if (which >= K_USE && which < K_USE + USES) {
+        use = (use_t) (which - K_USE);
+        pushed = 0;
+        return ui_turn(), true;
+    }
+#endif
     if (which == K_MORE) {
         if (at == MORE_AT) more = true;
         at = MORE_AT;
@@ -197,38 +222,51 @@ static const char *const ABOUT[PLACES] = {
 
 /* On the tablet every app has a tile of its own: its picture on it, its name under it. */
 #ifdef FOIL_TABLET
-enum { WIDE_TOP = 14, APP_SIDE = 92, APP_STEP = 146 /* four rows of them are on the glass, with their names */ };
+enum { APP_SIDE = 84, APP_STEP = 123 /* four rows, with their names, are on the glass that lies */ };
 /* The tile of the n-th app and its name; the picture is put on it by who calls. */
 static lv_obj_t *app_card(lv_obj_t *shelf, int n, const char *name, void *action)
 {
-    const int across = ui_tall() ? 5 : 8, wide = (ui.page_w - 40) / across;
-    const int x = n % across * wide, y = 6 + n / across * APP_STEP;
-    lv_obj_t *b = ui_box(shelf, 0, 0, 1, 1, ui.T->card, 0);
-    lv_obj_set_style_radius(b, 22, 0);
+    const int room = (int) lv_obj_get_style_width(shelf, 0), across = ui_tall() ? 3 : 6, wide = room / across;
+    const int x = n % across * wide, y = 14 + n / across * APP_STEP;
+    lv_obj_t *b = ui_box(shelf, 0, 0, 1, 1, ui.T->line, 0);
+    lv_obj_set_style_radius(b, 20, 0);
     lv_obj_set_size(b, APP_SIDE, APP_SIDE);
     lv_obj_set_pos(b, x + (wide - APP_SIDE) / 2, y);
-    lv_obj_set_ext_click_area(b, (wide - APP_SIDE) / 2);
-    ui_press(b, ui.T->line, action);
+    ui_press(b, ui.T->card, action);
     lv_obj_t *t = ui_text(shelf, name, &foil_text_20, ui.T->ink);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_size(t, wide - 6, lv_font_get_line_height(&foil_text_20));
-    lv_obj_set_pos(t, x + 3, y + APP_SIDE + 8);
+    lv_obj_set_pos(t, x + 3, y + APP_SIDE + 5);
     return b;
 }
 
+static void on_push(lv_event_t *e) { pushed = lv_obj_get_scroll_y(lv_event_get_target_obj(e)); }
+
+/* As the store: what they are for down the left, and beside it those that are for it. */
 static void apps_wide(void)
 {
-    /* There may be more of them than fit: they are pushed up and down. */
-    lv_obj_t *shelf = lv_obj_create(ui.root);
-    lv_obj_remove_style_all(shelf);
-    lv_obj_set_size(shelf, ui.page_w - 40, ui.page_h - WIDE_TOP);
-    lv_obj_set_pos(shelf, 20, WIDE_TOP);
-    lv_obj_set_scroll_dir(shelf, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(shelf, LV_SCROLLBAR_MODE_OFF);
+    enum { HERE = sizeof WIDE / sizeof *WIDE };
+    int held[USES] = {0};
+    for (int i = 0; i < HERE; i++) held[WIDE[i].what]++, held[FOR_ALL]++;
+    for (int g = foil_plays(); g < foil_game_count; g++) held[use_of(&foil_games[g])]++, held[FOR_ALL]++;
+    if (!held[use]) use = FOR_ALL; /* the last of them was taken away */
+    const lv_image_dsc_t *images[USES];
+    const char *names[USES];
+    int keys[USES], count = 0, on = 0;
+    for (int u = 0; u < USES; u++) {
+        if (!held[u]) continue;
+        if (u == (int) use) on = count;
+        images[count] = USE[u].image;
+        names[count] = USE[u].name;
+        keys[count++] = K_USE + u;
+    }
+    ui_on_card();
+    lv_obj_t *shelf = ui_tab_menu(images, names, keys, count, on, use == FOR_ALL ? "Apps" : USE[use].name, held[use]);
     int n = 0;
     /* The tools of the device. */
-    for (int i = 0; i < (int) (sizeof WIDE / sizeof *WIDE); i++) {
+    for (int i = 0; i < HERE; i++) {
+        if (use != FOR_ALL && WIDE[i].what != use) continue;
         lv_obj_t *ink = ui_icon(app_card(shelf, n++, WIDE[i].app->name, ACT(A_APP, K_WIDE + i)), WIDE[i].ink, ui.T->ink);
         lv_obj_center(ink);
         lv_obj_center(ui_icon(ink, WIDE[i].spot, BUTTER));
@@ -236,12 +274,13 @@ static void apps_wide(void)
     /* Then, on the same rows, those the store brought, each with a key for what can be done with it, and the way to more
        of them. */
     for (int g = foil_plays(); g < foil_game_count; g++) {
+        if (use != FOR_ALL && use_of(&foil_games[g]) != use) continue;
         lv_obj_t *card;
         UI_AS_IS(card = app_card(shelf, n++, foil_games[g].name, ACT(A_PLAY, g)));
         /* Its own picture is the whole tile. */
         lv_obj_t *tile = ui_tile(card, &foil_games[g], 0, 0, 1, 25);
         lv_obj_set_size(tile, APP_SIDE, APP_SIDE);
-        lv_obj_set_style_radius(tile, 22, 0);
+        lv_obj_set_style_radius(tile, 20, 0);
         ui_tile_art(tile, foil_games[g].file);
         lv_obj_center(tile);
         lv_obj_t *key = ui_box(card, 0, 0, 34, 34, ui.T->paper, R_PILL);
@@ -251,6 +290,10 @@ static void apps_wide(void)
         lv_obj_center(ui_icon(key, &foil_icon_info, ui.T->ink));
     }
     lv_obj_center(ui_icon(app_card(shelf, n++, "Get apps", ACT(A_APP, K_GET)), &foil_icon_store, ui.T->quiet));
+    lv_obj_update_layout(shelf);
+    const int32_t most = lv_obj_get_scroll_bottom(shelf);
+    lv_obj_scroll_to_y(shelf, pushed < most ? pushed : most > 0 ? most : 0, LV_ANIM_OFF);
+    lv_obj_add_event_cb(shelf, on_push, LV_EVENT_SCROLL, NULL);
 }
 #endif
 
