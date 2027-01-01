@@ -492,7 +492,8 @@ pub fn widget(b: Obj, w: i32, h: i32) -> Action {
     let is_wide = w > 400;
     let (x, y) = if is_wide { (12, 12) } else { (0, 0) };
     let size = if is_wide { let tall = h - 24; (wide_of(tall).min(w - 250), tall) } else { (w, h) };
-    let player = deck::put(b, (x, y), size, t.card, n);
+    // Filling the widget, its corners show what the widget lies on.
+    let player = deck::put(b, (x, y), size, if is_wide { t.card } else { crate::home::ground() }, n);
     if is_editing() {
         player.unflag(LV_OBJ_FLAG_CLICKABLE);
     } else {

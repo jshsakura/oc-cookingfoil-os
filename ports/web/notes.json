@@ -1,4 +1,13 @@
 [
+{"version": "0.2.82", "date": "2027-01-01", "on": "both", "title": "스토어가 더 빨리 열립니다",
+  "ko": [{"on": "tablet", "text": "스토어를 열 때 보이는 줄부터 먼저 만들고 나머지는 이어서 채웁니다."},
+         {"on": "both", "text": "작은 아이콘을 놓을 때마다 화면 전체의 자리를 다시 계산하던 일을 없앴습니다."},
+         {"on": "tablet", "text": "홈의 턴테이블 모서리에 흰색이 비치던 것을 고쳤습니다."},
+         {"on": "both", "text": "허브의 판이 지금 판보다 낮으면 업데이트로 권하지 않습니다."}],
+  "en": [{"on": "tablet", "text": "The store makes the rows in sight first and fills in the others after that."},
+         {"on": "both", "text": "A small icon no longer makes the whole page find its places again."},
+         {"on": "tablet", "text": "The corners of the turntable on the home no longer show white."},
+         {"on": "both", "text": "A version of the hub that is older than this one is not offered as an update."}]},
 {"version": "0.2.81", "date": "2027-01-01", "on": "both", "title": "화면이 더 빨리 열립니다",
   "ko": [{"on": "both", "text": "메뉴, 스토어, 앱 목록처럼 글자가 많은 화면을 짓는 계산을 크게 줄였습니다."},
          {"on": "tablet", "text": "메뉴의 고양이와 라디오 그림을 한 번만 만들어 다시 씁니다."}],

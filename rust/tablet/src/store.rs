@@ -158,8 +158,10 @@ struct Shown {
     held: i32,
     art: i32,
     progress: i32,
+    /// The page was made just now.
+    fresh: bool,
 }
-const NOTHING: Shown = Shown { list: Obj::NONE, mark: Obj::NONE, at: 0, since: 0, count: 0, held: 0, art: 0, progress: -1 };
+const NOTHING: Shown = Shown { list: Obj::NONE, mark: Obj::NONE, at: 0, since: 0, count: 0, held: 0, art: 0, progress: -1, fresh: false };
 static SHOWN: Kept<Shown> = Kept::new(NOTHING);
 
 pub fn forget() {
@@ -423,6 +425,7 @@ fn fill(shown: &Shown) {
     let pushed = PUSHED.get();
     let first = (pushed / shelf.step - 1).max(0) * shelf.across;
     let end = (((pushed + tall) / shelf.step + 2) * shelf.across).min(shown.count);
+    let in_sight = pushed / shelf.step * shelf.across..(pushed + tall + shelf.step - 1) / shelf.step * shelf.across;
     let is_near = |slot: i32| (first..end).contains(&slot);
     let cards = cards();
     if !is_touched() {
@@ -434,9 +437,17 @@ fn fill(shown: &Shown) {
     if (first..end).all(|slot| cards.iter().any(|c| c.slot == slot)) {
         return;
     }
+    // Those in sight now, the others a row at a time: the page opens without waiting for what nobody sees yet.
+    let mut spare = shelf.across;
     for (slot, at) in (first..end).zip(looked_at(shown.held).skip(first as usize)) {
         if cards.iter().any(|c| c.slot == slot) {
             continue;
+        }
+        if !in_sight.contains(&slot) {
+            if spare == 0 || shown.fresh {
+                continue;
+            }
+            spare -= 1;
         }
         let (Some(free), Some(item)) = (cards.iter_mut().find(|c| c.slot < 0), unsafe { foil_store_item(at).as_ref() }) else { continue };
         *free = draw_card(shown.list, slot, at, item);
@@ -549,8 +560,8 @@ extern "C" fn ui_tab_store() {
         PUSHED.set((PUSHED.get() / shelf.step * shelf.step).clamp(0, lv_obj_get_scroll_bottom(list.0).max(0)));
         lv_obj_scroll_to_y(list.0, PUSHED.get(), false);
     }
-    let shown = Shown { list, mark: draw_mark(shelf.rows(seen)), at: PUSHED.get(), since: 0, count: seen, held: count, art, progress: unsafe { foil_store_progress() } };
-    SHOWN.set(shown);
+    let shown = Shown { list, mark: draw_mark(shelf.rows(seen)), at: PUSHED.get(), since: 0, count: seen, held: count, art, progress: unsafe { foil_store_progress() }, fresh: true };
+    SHOWN.set(Shown { fresh: false, ..shown });
     cards().fill(NO_CARD);
     fill(&shown);
     place_mark(&shown);
