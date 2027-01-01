@@ -2266,7 +2266,7 @@ void foil_ui_start(void)
     if (mended) printf("MENDED %d\n", mended);
     if (ui_wide()) {
         ui_tab_start();
-        foil_art_cut_budget(1024 * 1024);
+        foil_art_cut_budget(2560 * 1024);
     }
     foil_settings_load();
     foil_library_scan();

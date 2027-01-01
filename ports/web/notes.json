@@ -1,4 +1,7 @@
 [
+{"version": "0.2.84", "date": "2027-01-02", "on": "tablet", "title": "스토어 표지가 바뀌지 않습니다",
+  "ko": [{"on": "tablet", "text": "스토어를 빠르게 밀면 다른 게임의 표지가 나오던 것을 고쳤습니다."}],
+  "en": [{"on": "tablet", "text": "Pushing the store along quickly no longer puts the cover of one game on another."}]},
 {"version": "0.2.83", "date": "2027-01-02", "on": "both", "title": "모든 화면이 한 번 더 빨라졌습니다",
   "ko": [{"on": "both", "text": "화면을 여는 계산을 태블릿은 15~28%, 원형은 10~19% 줄였습니다."},
          {"on": "both", "text": "무언가 바뀔 때마다 화면의 모든 것을 훑어보던 일을 없앴습니다."},

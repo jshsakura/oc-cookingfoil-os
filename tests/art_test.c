@@ -456,6 +456,20 @@ static void cutting(void)
         for (int j = 0; j < i; j++) kept = kept && shown[i] && shown[i] != shown[j];
     }
     CHECK(kept && room >= 4); /* a page of them has a place each */
+
+    /* The store of the tablet: six rows of four of this size, and none takes the place of another. */
+    enum { STORE = 24, SIDE = 152 };
+    const lv_image_dsc_t *all[STORE];
+    foil_art_cut_budget(2560 * 1024);
+    kept = foil_art_cut_room(SIDE) >= STORE;
+    for (int i = 0; i < STORE; i++) {
+        char key[8];
+        snprintf(key, sizeof key, "s%d", i);
+        foil_art_store(key, LOSSLESS, sizeof LOSSLESS);
+        all[i] = foil_art_cut(key, SIDE, 16);
+        for (int j = 0; j < i; j++) kept = kept && all[i] && all[i] != all[j];
+    }
+    CHECK(kept);
 }
 
 int main(int argc, char **argv)

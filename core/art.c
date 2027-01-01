@@ -43,7 +43,7 @@ typedef struct {
 
 static slot_t slots[FOIL_ART_CACHE];
 /* Posters cut to the sizes screens show. Memory once taken stays with their size for good. */
-#define CUTS 48
+#define CUTS 64
 static FOIL_FAR slot_t cuts[CUTS];
 static uint32_t tick;
 
@@ -504,13 +504,16 @@ void foil_art_cut_pixels(const uint16_t *from, int side, int radius, uint8_t *ou
 }
 
 /* Two pages of the smaller sizes, and a home screen on its way out beside one coming in. */
-static int cut_budget = 200 * 1024;
+enum { CUT_USUAL = 200 * 1024 };
+static int cut_budget = CUT_USUAL;
 void foil_art_cut_budget(int bytes) { cut_budget = bytes; }
 
 int foil_art_cut_room(int side)
 {
     const int room = cut_budget / (side * side * 3);
-    return room < 3 ? 3 : room > 12 ? 12 : room;
+    /* The store of the tablet holds six rows of four while it is pushed: none of those may take another's place. */
+    const int most = cut_budget > CUT_USUAL ? 32 : 12;
+    return room < 3 ? 3 : room > most ? most : room;
 }
 
 /* Shelf held. */
