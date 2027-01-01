@@ -32,6 +32,11 @@ fast(foil_cores ${T}/gpsp/cpu.cc ${T}/gpsp/video.cc ${T}/gpsp/gba_memory.c ${T}/
 fast(lvgl__lvgl src/draw/sw/*.c src/draw/lv_draw*.c src/core/lv_refr.c src/core/lv_obj_style.c src/core/lv_obj_pos.c src/core/lv_obj_tree.c
   src/misc/lv_area.c src/misc/lv_color*.c src/misc/lv_text.c src/misc/lv_circle_buf.c src/misc/lv_event.c src/misc/lv_array.c src/misc/lv_ll.c src/misc/lv_style.c src/misc/lv_timer.c src/misc/cache/*.c src/display/lv_display.c src/layouts/*.c src/widgets/label/*.c src/widgets/image/*.c src/core/lv_obj.c src/core/lv_obj_event.c src/font/*.c src/libs/tiny_ttf/*.c src/stdlib/*.c)
 
+# core/redraw.c: no look through the whole page after every change.
+idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)
+idf_component_get_property(lvgl_dir lvgl__lvgl COMPONENT_DIR)
+set_property(SOURCE ${lvgl_dir}/src/core/lv_obj_pos.c TARGET_DIRECTORY ${lvgl_lib} APPEND PROPERTY COMPILE_DEFINITIONS lv_obj_tree_walk=foil_no_blur)
+
 # FOIL_BUILD in the environment, such as 12.27-19:54, is shown beside the version.
 if(DEFINED ENV{FOIL_BUILD})
   idf_component_get_property(foil_lib foil COMPONENT_LIB)

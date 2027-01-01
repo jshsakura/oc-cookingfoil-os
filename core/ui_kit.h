@@ -284,6 +284,7 @@ lv_obj_t *ui_line(int y, int width, const char *words, const lv_font_t *font, ui
 lv_obj_t *ui_words(int y, int width, const char *words, uint32_t color);
 lv_obj_t *ui_icon(lv_obj_t *parent, const lv_image_dsc_t *image, uint32_t color);
 /* The same picture in two tones, ink with its butter part, for a badge on a card. */
+void ui_shrink(lv_obj_t *image, uint32_t scale);
 lv_obj_t *ui_icon_duo(lv_obj_t *parent, const lv_image_dsc_t *image);
 /* Makes anything answer a finger: it sinks a little while held and springs back. */
 void ui_press(lv_obj_t *o, uint32_t pressed_color, void *action);

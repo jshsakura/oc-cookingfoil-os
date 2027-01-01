@@ -162,7 +162,7 @@ pub fn segments(row: Obj, all: impl Iterator<Item = Segment>) -> Obj {
         if s.is_picture {
             let i = k.picture(s.image);
             let own = unsafe { lv_image_get_src_width(i.0) };
-            i.scale(SCALE_ONE * PICTURE as u32 / own.max(1) as u32);
+            i.shrink(SCALE_ONE * PICTURE as u32 / own.max(1) as u32);
             i.align(LV_ALIGN_LEFT_MID, 30 - own / 2, 0);
         } else {
             k.icon_small(s.image, ink, 30, 0);
@@ -224,7 +224,7 @@ pub fn menu(x: i32, wide: i32, ground: u32, all: impl Iterator<Item = Segment> +
         if s.is_picture {
             let picture = k.picture(s.image);
             let own = unsafe { lv_image_get_src_width(picture.0) };
-            picture.scale(SCALE_ONE * PICTURE as u32 / own.max(1) as u32).align(LV_ALIGN_LEFT_MID, 26 - own / 2, 0);
+            picture.shrink(SCALE_ONE * PICTURE as u32 / own.max(1) as u32).align(LV_ALIGN_LEFT_MID, 26 - own / 2, 0);
         } else {
             let icon = if s.is_chosen { k.icon(s.image, ink) } else { k.icon_duo(s.image) };
             let own = unsafe { lv_image_get_src_width(icon.0) };
@@ -233,9 +233,9 @@ pub fn menu(x: i32, wide: i32, ground: u32, all: impl Iterator<Item = Segment> +
                 let scale = SCALE_ONE * PICTURE as u32 / own as u32;
                 let spot = unsafe { lv_obj_get_child(icon.0, 0) };
                 if !spot.is_null() {
-                    Obj(spot).scale(scale);
+                    Obj(spot).shrink(scale);
                 }
-                icon.scale(scale);
+                icon.shrink(scale);
             }
             icon.align(LV_ALIGN_LEFT_MID, 26 - own / 2, 0);
         }

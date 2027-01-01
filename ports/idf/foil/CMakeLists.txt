@@ -68,7 +68,7 @@ idf_component_register(
 idf_build_set_property(FOIL_TAIL "${ROOT}/tools/tail.py;${PACKED}/foil_bold.otf.lz;${PACKED}/foil_more.ttf.lz;${PACKED}/icons.bin.lz;${OWN}${ROOT}/ui/assets/world.ink")
 
 # core/redraw.c
-target_link_options(${COMPONENT_LIB} INTERFACE -Wl,--wrap=lv_display_send_event -Wl,--wrap=lv_image_set_scale -Wl,--wrap=lv_obj_update_layout -Wl,--undefined=__wrap_lv_display_send_event)
+target_link_options(${COMPONENT_LIB} INTERFACE -Wl,--wrap=lv_display_send_event -Wl,--wrap=lv_image_set_scale -Wl,--wrap=lv_obj_update_layout -Wl,--wrap=lv_obj_readjust_scroll -Wl,--wrap=lv_obj_scrollbar_invalidate -Wl,--wrap=lv_obj_get_style_prop -Wl,--undefined=__wrap_lv_display_send_event -Wl,--undefined=foil_no_blur)
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE RETRO_GO=1 SAMPLE_RATE=32000)
 # Names are cut to the room there is on purpose, and snprintf is how.

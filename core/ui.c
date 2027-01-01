@@ -1205,6 +1205,7 @@ static void build(screen_t s)
     lv_obj_set_style_bg_color(ui.root, C(s == S_CLOCK || s == S_NONE ? NIGHT : ui.T->paper), 0);
     lv_obj_set_style_bg_opa(ui.root, LV_OPA_COVER, 0);
     clock_label = NULL;
+    lv_display_enable_invalidation(NULL, false); /* all of it is drawn once it is there */
     if (ui_wide()) ui_tab_frame(s);
     ui_rim_front(true);
     switch (s) {
@@ -1271,6 +1272,7 @@ static void build(screen_t s)
     leaving = false;
     /* Before it is on the glass: there every part that finds its place asks for a redraw of its own. */
     lv_obj_update_layout(ui.root);
+    lv_display_enable_invalidation(NULL, true);
     /* The round glass shows the next screen at once. Drawing one takes it 150 to 200 ms: whatever moves on top of that
      * stutters, and what comes late is not beautiful. */
     lv_screen_load_anim(ui.root, LV_SCREEN_LOAD_ANIM_NONE, 0, 0, true);

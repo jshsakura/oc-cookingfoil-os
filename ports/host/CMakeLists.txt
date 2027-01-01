@@ -91,7 +91,8 @@ target_link_libraries(window_test m)
 
 file(GLOB_RECURSE LVGL_SRC ${LVGL_DIR}/src/*.c)
 add_library(lvgl STATIC ${LVGL_SRC} ${ROOT}/core/redraw.c)
-target_link_options(lvgl INTERFACE -Wl,--wrap=lv_display_send_event -Wl,--wrap=lv_image_set_scale -Wl,--wrap=lv_obj_update_layout)
+target_link_options(lvgl INTERFACE -Wl,--wrap=lv_display_send_event -Wl,--wrap=lv_image_set_scale -Wl,--wrap=lv_obj_update_layout -Wl,--wrap=lv_obj_readjust_scroll -Wl,--wrap=lv_obj_scrollbar_invalidate -Wl,--wrap=lv_obj_get_style_prop)
+set_source_files_properties(${LVGL_DIR}/src/core/lv_obj_pos.c PROPERTIES COMPILE_DEFINITIONS lv_obj_tree_walk=foil_no_blur)
 target_include_directories(lvgl PUBLIC ${LVGL_DIR} ${CMAKE_CURRENT_LIST_DIR})
 target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
 

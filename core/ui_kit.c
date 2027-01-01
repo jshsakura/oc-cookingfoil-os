@@ -4,6 +4,8 @@
 #include "hub_art.h"
 #include "world.h"
 #include "ui_kit.h"
+#include "src/draw/sw/lv_draw_sw.h"
+#include "src/draw/lv_draw_image_private.h"
 #include "src/core/lv_refr_private.h"
 #include "src/display/lv_display_private.h"
 #include "src/draw/lv_draw_private.h"
@@ -225,6 +227,59 @@ lv_obj_t *ui_icon(lv_obj_t *parent, const lv_image_dsc_t *image, uint32_t color)
     lv_obj_set_style_image_recolor(i, C(color), 0);
     lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
     return i;
+}
+
+/* A picture made smaller about its middle, in the room it had: LVGL would work it out again for every redraw, and there
+ * are ten of them on every page of the tablet. Each size of each is worked out once. */
+void ui_shrink(lv_obj_t *image, uint32_t scale)
+{
+    enum { MOST = 128, SIDE = 64 };
+    static FOIL_FAR struct { const void *of; uint32_t scale; lv_image_dsc_t made; } kept[MOST];
+    static int count;
+    const lv_image_dsc_t *from = lv_image_get_src(image);
+    const int w = from ? from->header.w : 0, h = from ? from->header.h : 0;
+    const bool flat = from && from->header.cf == LV_COLOR_FORMAT_A8;
+    if (!from || scale >= LV_SCALE_NONE || w > SIDE || h > SIDE || (!flat && from->header.cf != LV_COLOR_FORMAT_RGB565A8)) {
+        lv_image_set_scale(image, scale);
+        return;
+    }
+    int at = 0;
+    while (at < count && (kept[at].of != from->data || kept[at].scale != scale)) at++;
+    if (at == count) {
+        const size_t size = (size_t) (w * h * (flat ? 1 : 3));
+        uint8_t *to = count < MOST ? foil_big_alloc(size) : NULL, *part = to ? lv_malloc(size) : NULL;
+        if (!part) {
+            foil_big_free(to);
+            lv_image_set_scale(image, scale);
+            return;
+        }
+        lv_draw_image_dsc_t how;
+        lv_draw_image_dsc_init(&how);
+        how.scale_x = how.scale_y = (int32_t) scale;
+        how.pivot = (lv_point_t) {.x = w / 2, .y = h / 2};
+        how.antialias = 1;
+        /* It has to be asked for the place the small one takes and no more: past that it stretches. */
+        lv_area_t place;
+        lv_image_buf_get_transformed_area(&place, w, h, 0, scale, scale, &how.pivot);
+        const lv_area_t room = {0, 0, w - 1, h - 1};
+        lv_area_intersect(&place, &place, &room);
+        lv_draw_sw_transform(&place, from->data, w, h, (int32_t) from->header.stride, &how, NULL, from->header.cf, part);
+        const int wide = (int) lv_area_get_width(&place), tall = (int) lv_area_get_height(&place), dot = flat ? 1 : 2;
+        memset(to, 0, size);
+        for (int y = 0; y < tall; y++) {
+            memcpy(to + ((place.y1 + y) * w + place.x1) * dot, part + y * wide * dot, (size_t) (wide * dot));
+            if (!flat) memcpy(to + w * h * 2 + (place.y1 + y) * w + place.x1, part + wide * tall * 2 + y * wide, (size_t) wide);
+        }
+        lv_free(part);
+        kept[at].of = from->data;
+        kept[at].scale = scale;
+        kept[at].made = *from;
+        kept[at].made.header.stride = (uint16_t) (flat ? w : w * 2);
+        kept[at].made.data = to;
+        kept[at].made.data_size = (uint32_t) size;
+        count++;
+    }
+    lv_image_set_src(image, &kept[at].made);
 }
 
 /* The five of the hub change clothes with the theme. */

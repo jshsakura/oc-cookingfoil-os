@@ -1195,6 +1195,7 @@ unsafe extern "C" {
     pub fn lv_image_create(parent: *mut lv_obj_t) -> *mut lv_obj_t;
     pub fn lv_image_set_src(obj: *mut lv_obj_t, src: *const core::ffi::c_void);
     pub fn lv_image_set_rotation(obj: *mut lv_obj_t, angle: i32);
+    pub fn ui_shrink(image: *mut lv_obj_t, scale: u32);
     pub fn lv_image_set_scale(obj: *mut lv_obj_t, zoom: u32);
     pub fn lv_image_set_inner_align(obj: *mut lv_obj_t, align: lv_image_align_t);
     pub fn lv_image_get_src_width(obj: *mut lv_obj_t) -> i32;
