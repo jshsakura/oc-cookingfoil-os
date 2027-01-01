@@ -1,5 +1,12 @@
 [
-{"version": "0.2.72", "date": "2027-01-01", "on": "both", "title": "스토어가 한 번에 열립니다",
+{"version": "0.2.73", "date": "2027-01-01", "on": "both", "title": "모니 시계가 사라지지 않습니다",
+  "ko": [{"on": "round", "text": "모니 시계에서 모자와 시각이 사라지고 눈만 보이던 것을 고쳤습니다. 메모리가 모자랄 때는 그림을 나누어 풉니다."},
+         {"on": "round", "text": "그래도 그림을 풀 수 없으면 숫자 시계를 보여 주고, 1분마다 모니를 다시 불러옵니다."},
+         {"on": "tablet", "text": "함께 쓰는 코드를 고쳤습니다. 달라진 화면은 없습니다."}],
+  "en": [{"on": "round", "text": "On Moni's clock the cap and the time no longer go missing with only the eyes left. With little memory the picture is unpacked in bands."},
+         {"on": "round", "text": "Where even that cannot be done the plain clock shows the time, and Moni is asked for again every minute."},
+         {"on": "tablet", "text": "Shared code was mended. Nothing on the screens is different."}]},
+ {"version": "0.2.72", "date": "2027-01-01", "on": "both", "title": "스토어가 한 번에 열립니다",
   "ko": [{"on": "tablet", "text": "스토어를 처음 열 때 같은 화면을 여러 번 그리던 것을 한 번으로 줄였습니다."},
          {"on": "tablet", "text": "위젯 편집을 마친 뒤 홈이 잠깐 멈추던 시간이 짧아졌습니다."},
          {"on": "tablet", "text": "크기 손잡이를 위젯 밖에서 놓으면 손잡이 그림이 화면에 남던 것을 고쳤습니다."},
