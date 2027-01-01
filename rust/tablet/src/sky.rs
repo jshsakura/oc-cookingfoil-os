@@ -58,7 +58,7 @@ extern "C" fn ui_tab_sky() {
         };
         parts::page(city(at), None);
         draw_change(stage().page_w - EDGE);
-        return parts::nothing(BODY, fixed!(foil_icon_sky), head, words.as_ptr(), None);
+        return parts::nothing(BODY + parts::LINE, fixed!(foil_icon_sky), head, words.as_ptr(), None);
     };
     draw_now(&w, at);
     draw_facts(&w);

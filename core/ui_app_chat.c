@@ -327,7 +327,7 @@ static void list_screen(void)
         if (ui_wide()) ui_lead(&foil_icon_chat);
         UI_AS_IS(ui_row(l, foil_chats_title(i), "", ACT(A_TOOL, i)));
     }
-    if (!foil_chats_count()) ui_app_empty(&foil_icon_chat, "Press plus on the right\nto start a talk");
+    if (!foil_chats_count()) ui_app_empty(&foil_icon_chat, "No talks yet", "Press plus on the right\nto start a talk");
     ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, K_NEW));
 }
 
@@ -483,7 +483,7 @@ static void wide_list_page(void)
     ui_head("Talk");
     slab_key(ui.root, ui.page_w - 74, 24, 44, &foil_icon_plus, false, ACT(A_TOOL, K_NEW));
     wide_list(IN, ui.page_w - 2 * IN, ui.page_h - PAGE_FOOT - PAGE_TOP, false);
-    if (!foil_chats_count()) ui_app_empty(&foil_icon_chat, "Press plus on the right\nto start a talk");
+    if (!foil_chats_count()) ui_app_empty(&foil_icon_chat, "No talks yet", "Press plus on the right\nto start a talk");
 }
 
 static void chat_screen(void)

@@ -55,6 +55,7 @@ bool ui_app_loose(void); /* the app that is shown is not one of the ring's */
 const theme_t *ui_page_theme(void);
 /* The key ui_rim_tab() put in the head of the page on the wide screen, or NULL. */
 lv_obj_t *ui_wide_key(void);
+void ui_wide_head_till(const lv_obj_t *key); /* its words end before this key; NULL before a page is drawn */
 
 /* Two themes that change more than colours. */
 enum { THEME_RADAR = 6, THEME_CAT };
@@ -236,7 +237,9 @@ LV_IMAGE_DECLARE(foil_spot_alarm);
 LV_IMAGE_DECLARE(foil_icon_world);
 LV_IMAGE_DECLARE(foil_spot_world);
 LV_IMAGE_DECLARE(foil_icon_dice);
+LV_IMAGE_DECLARE(foil_icon_disk);
 LV_IMAGE_DECLARE(foil_spot_dice);
+LV_IMAGE_DECLARE(foil_spot_disk);
 LV_IMAGE_DECLARE(foil_icon_plus);
 LV_IMAGE_DECLARE(foil_icon_moon);
 LV_IMAGE_DECLARE(foil_icon_shop);
@@ -617,6 +620,8 @@ void ui_tab_tick(screen_t now);
 void ui_tab_sky(void);
 void ui_tab_sky_key(int n);
 bool ui_tab_sky_back(void);
+enum { UI_WIDE_TOP = 92 }; /* where what stands under the head of a wide page begins */
+void ui_tab_nothing(const lv_image_dsc_t *image, const char *head, const char *words);
 lv_obj_t *ui_tab_menu(const lv_image_dsc_t *const *images, const char *const *names, const int *keys, int count, int on, const char *name, int held);
 lv_obj_t *ui_tab_modes(const lv_image_dsc_t *const *images, const char *const *names, int count, int on, int first_key);
 /* What the page of the storage shows; ui_storage.c counts it, rust/tablet draws it. */
@@ -685,7 +690,8 @@ void ui_disc_turn(int by);
 /* A song plays: the device stays up, with its glass dark after a while. */
 bool ui_disc_plays(void);
 extern bool ui_heard_music; /* what was heard last was a song, and not the radio */
-void ui_heard_toggle(void); /* plays or stops whichever it was */
+enum { UI_HEARD_TOGGLE, UI_HEARD_BACK, UI_HEARD_NEXT, UI_HEARD_AWAY, UI_HEARD_OPEN }; /* away: silent, and no longer on the lock screen */
+void ui_heard_do(int what); /* whichever it was */
 /* Looks for this file in the music folder and plays it. */
 void ui_disc_open(const char *file);
 /* And the radio, whose dial is the glass (ui_app_dial.c). */
@@ -740,6 +746,7 @@ bool ui_arranging(int *lifted);
 void ui_arrange_disc(lv_obj_t *disc, int place);
 void ui_chat_speak(void); /* opens it and listens at once */
 void ui_apps_screen(void);
+bool ui_apps_ring(void); /* the round page shows the ring, not the list behind it */
 void ui_app_screen(void);
 void ui_apps_pick(int which);
 void ui_apps_step(int by);
@@ -775,7 +782,7 @@ bool ui_app_sure(void);
  * calls it on the pages where changing over makes sense. */
 void ui_app_modes(void);
 /* What an empty list says. */
-void ui_app_empty(const lv_image_dsc_t *image, const char *words);
+void ui_app_empty(const lv_image_dsc_t *image, const char *head, const char *words); /* either may be NULL */
 /* The sound of an alarm, once. */
 void ui_app_call(void);
 bool ui_app_back(void);

@@ -103,8 +103,12 @@ SIZES = {'house': [30], 'lamp': [34], 'cool': [34], 'blind': [34], 'plug': [34],
          'next': [28], 'down': [28], 'check': [28], 'wifi': [22], 'bolt': [18], 'up': [28], 'low': [28],
          'store': [28], 'shop': [40], 'net': [30], 'paint': [30], 'sun': [30], 'clock': [30], 'pad': [30], 'sound': [30], 'link': [30], 'box': [30], 'aim': [30], 'spin': [30], 'blue': [30], 'info': [30], 'play': [28], 'trash': [28], 'leave': [28], 'phone': [28], 'again': [28], 'stop': [28], 'tap': [28], 'bars': [24], 'ring': [28], 'pick': [24], 'view': [24], 'begin': [24], 'globe': [30], 'weave': [24]}
 
+P['disk'] = P['save']
+SIZES['disk'] = [30]
+
 # The butter half of a two-tone icon: laid over the ink one, part for part, a hair wider so no ink shows at its edge.
 SPOTS = {
+ 'disk': '<path stroke-width="2.4" d="M7 20.500v-6.500h10v6.500"/>',
  'house': '<path stroke-width="2.4" d="M8.400 13.600a5.200 5.200 0 0 1 7.200 0"/><path stroke-width="3.6" d="M12 17.300h.01"/>',
  'home': '<path stroke-width="2.4" d="M9 20.500v-6h6v6"/>',
  'shop': '<path stroke-width="2.4" d="M8.500 10.500V7a3.500 3.500 0 0 1 7 0v3.500"/>',

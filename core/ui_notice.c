@@ -310,7 +310,7 @@ static void remind_screen(void)
 {
     if (ui_time().tm_year <= 124) {
         ui_head("Reminder");
-        return ui_app_empty(&foil_icon_clock, "This needs the clock\nto be set");
+        return ui_app_empty(&foil_icon_clock, "The clock is not set", "This needs the clock\nto be set");
     }
     lv_obj_t *l = ui_list("Reminder");
     lv_obj_t *t = ui_text(l, "", &foil_text_20, ui.T->quiet);

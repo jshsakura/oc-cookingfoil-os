@@ -136,7 +136,7 @@ unsafe extern "C" fn ui_tab_pad() {
     // Those nearby, one under the other; more than fit are scrolled to.
     let (wide, top) = (stage().page_w - 2 * EDGE, 344);
     let room = stage().page_h - BODY - TOP - top;
-    let list = b.plate(0, top, wide, room, t.paper, 0).flag(LV_OBJ_FLAG_SCROLLABLE);
+    let list = b.plate(0, top, wide, room, t.paper, 0).flag(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_scroll_dir(list.0, LV_DIR_VER);
     let across = (wide - 40).min(560);
     for i in 0.. {

@@ -720,8 +720,9 @@ bool ui_head_back(void)
 static void back_tab(screen_t s)
 {
     ui_rim_tab(true, &foil_icon_back, ACT(A_BACK, 0));
-    /* And its twin on the right rim goes straight to the menu, when that is more than one step away. */
-    if (!ui_wide() && behind(s) != S_MENU) ui_rim_tab(false, &foil_icon_ring, ACT(A_GO, S_MENU));
+    /* And its twin on the right rim goes straight to the menu, when that is more than one step away. The ring of the
+     * apps has one of its own places there. */
+    if (!ui_wide() && !(s == S_APPS && ui_apps_ring()) && behind(s) != S_MENU) ui_rim_tab(false, &foil_icon_ring, ACT(A_GO, S_MENU));
 }
 
 static void empty(const lv_image_dsc_t *image, const char *title, const char *words)
@@ -1360,6 +1361,8 @@ void ui_show_game(int index)
     shown = index;
     ui_go(S_DETAIL);
 }
+#else
+void ui_play_game(int index, bool waits) { (void) waits, start_game(index); }
 #endif
 
 #ifdef FOIL_TABLET
@@ -1670,7 +1673,7 @@ void ui_do(void *action)
         foil_settings_save();
         ui_again();
         break;
-    case A_LISTEN: ui_heard_toggle(); break;
+    case A_LISTEN: ui_heard_do(n); break;
     case A_LOCK:
         if (ui_wide()) {
             unlock();
@@ -2114,6 +2117,7 @@ void foil_ui_tick(void)
     dial_tick();
     ui_net_tick();
     ui_send_tick();
+    if (!ui_wide()) ui_art_tick(); /* the tablet's pages do it in their own turn */
     charge_tick();
     ui_notice_tick();
     if (now == S_PLAY || frozen.on) return;

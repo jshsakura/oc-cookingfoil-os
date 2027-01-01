@@ -20,7 +20,7 @@ LV_FONT_DECLARE(foil_mono_20);
 
 enum { COLS = 36, ROWS = 13, CELL_W = 9, CELL_H = 19, PAD = 4, PANEL_X = 67, PANEL_Y = 74 };
 /* On a tablet, in its own pixels: the panel is as wide as the page, and under it a row of keys. */
-enum { W_CELL_W = 12, W_CELL_H = 24, W_X = 34, W_Y = 78, W_FOOT = 26, W_KEY = 50, W_GAP = 8, W_PAD = 8, W_TALL = 50, W_NARROW = 5 };
+enum { W_CELL_W = 12, W_CELL_H = 24, W_X = 34, W_Y = UI_WIDE_TOP, W_FOOT = 26, W_KEY = 50, W_GAP = 8, W_PAD = 8, W_TALL = 50, W_NARROW = 5 };
 enum { K_HOST, K_USER, K_PASS, K_GO, K_TRUST, K_REFUSE, K_CLOSE, K_TYPE, K_TAB, K_STOP, K_UP, K_DOWN, K_ENTER, K_LEFT, K_RIGHT, K_ESC, K_FOLD };
 #define PANEL 0x0c0c10
 #define PANEL_INK 0xd8d8de

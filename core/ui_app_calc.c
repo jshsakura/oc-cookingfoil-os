@@ -164,7 +164,7 @@ static void calc_screen(void)
     ui_head("Calculator");
     if (ui_wide()) {
         /* Both pads at once, filling the page: beside each other, or one over the other on a glass that stands. */
-        enum { X = 34, Y = 78, FOOT = 34, GAP = 10 };
+        enum { X = 34, Y = UI_WIDE_TOP, FOOT = 34, GAP = 10 };
         const bool tall = ui_tall();
         const int across = tall ? 4 : 9, down = tall ? 9 : 4, show = tall ? 170 : 116;
         const int w = (ui.page_w - 2 * X - (across - 1) * GAP) / across, all = across * w + (across - 1) * GAP;

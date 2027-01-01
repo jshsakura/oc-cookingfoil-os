@@ -117,6 +117,16 @@ void foil_slow_sounded(void)
     pthread_mutex_unlock(&lock);
 }
 
+void foil_slow_ran_out(int ms)
+{
+    pthread_mutex_lock(&lock);
+    if (playing) {
+        playing->is.holes++;
+        if (ms > playing->is.hole_ms) playing->is.hole_ms = ms;
+    }
+    pthread_mutex_unlock(&lock);
+}
+
 static int late(const place_t *p)
 {
     long all = 0, over = 0;

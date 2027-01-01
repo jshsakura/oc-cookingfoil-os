@@ -482,7 +482,7 @@ fn draw_rooms() {
             FOIL_HA_READY => (c"Nothing is there to show", c"Lights and switches appear once Home Assistant has them", false),
             _ => (c"Connecting", c"One moment"  , false),
         };
-        return parts::nothing(BODY, fixed!(foil_icon_house), head, word(words).as_ptr(), again.then_some((fixed!(foil_icon_again), c"Connect again", key(K_AGAIN))));
+        return parts::nothing(BODY + parts::LINE, fixed!(foil_icon_house), head, word(words).as_ptr(), again.then_some((fixed!(foil_icon_again), c"Connect again", key(K_AGAIN))));
     }
     let room = ROOM.get().clamp(0, rooms - 1);
     ROOM.set(room);
@@ -627,10 +627,10 @@ fn draw_ask() {
         let wifi = unsafe { foil_wifi_state() };
         let comes = matches!(wifi, FOIL_WIFI_JOINING | FOIL_WIFI_ASLEEP | FOIL_WIFI_UP);
         let (head, words) = if comes { (c"Connecting", c"One moment") } else { (c"Needs Wi-Fi", c"A phone on the same Wi-Fi sends the address") };
-        return parts::nothing(BODY, fixed!(foil_icon_house), head, word(words).as_ptr(), (!comes).then_some((fixed!(foil_icon_wifi), c"Wi-Fi", go(S_WIFI))));
+        return parts::nothing(BODY + parts::LINE, fixed!(foil_icon_house), head, word(words).as_ptr(), (!comes).then_some((fixed!(foil_icon_wifi), c"Wi-Fi", go(S_WIFI))));
     }
     if was.done_at.is_some() {
-        return parts::nothing(BODY, fixed!(foil_icon_check), c"Connected", word(c"The rooms are on their way").as_ptr(), None);
+        return parts::nothing(BODY + parts::LINE, fixed!(foil_icon_check), c"Connected", word(c"The rooms are on their way").as_ptr(), None);
     }
     let (t, b, tall) = (theme(), parts::body(), is_tall());
     let (w, h) = (stage().page_w - 2 * EDGE, stage().page_h - BODY - TOP);

@@ -175,7 +175,7 @@ static void list_page(void)
         return;
     }
     if (!count) {
-        ui_app_empty(&foil_icon_music, "No songs yet.\nPut MP3, Opus, FLAC or\nWAV files in the\nmusic folder");
+        ui_app_empty(&foil_icon_music, NULL, "No songs yet.\nPut MP3, Opus, FLAC or\nWAV files in the\nmusic folder");
         ui_rim_tab(false, &foil_icon_again, ACT(A_TOOL, K_AGAIN));
         ui_app_modes();
         return;

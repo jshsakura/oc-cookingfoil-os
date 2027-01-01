@@ -40,13 +40,24 @@ static usb_phy_handle_t phy;
 static TaskHandle_t task;
 static atomic_bool running, leaving;
 
+/* Both lines down for a while, as if the cable had been pulled: without that a computer goes on talking to the device that
+ * was here before, and hears nothing. */
+static void cable_out(void)
+{
+    const usb_serial_jtag_pull_override_vals_t none = {.dp_pu = false, .dm_pu = false, .dp_pd = true, .dm_pd = true};
+    usb_serial_jtag_ll_phy_enable_pad(true);
+    usb_serial_jtag_ll_phy_enable_pull_override(&none);
+    vTaskDelay(pdMS_TO_TICKS(150));
+}
+
 /* The pins go back to the serial-and-debug unit, as they are when the chip starts. */
 static void pins_back(void)
 {
     if (phy) usb_del_phy(phy);
     phy = NULL;
-    usb_serial_jtag_ll_phy_disable_pull_override();
     usb_serial_jtag_ll_phy_enable_external(false);
+    cable_out();
+    usb_serial_jtag_ll_phy_disable_pull_override();
     usb_serial_jtag_ll_phy_enable_pad(true);
 }
 
@@ -98,6 +109,8 @@ bool foil_mtp_start(void)
         .otg_speed = USB_PHY_SPEED_UNDEFINED, /* full speed, all this chip has */
     };
     const tusb_rhport_init_t port = {.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO};
+    cable_out();
+    usb_serial_jtag_ll_phy_disable_pull_override();
     if (usb_new_phy(&config, &phy) != ESP_OK) phy = NULL;
     if (!phy || !tusb_init(0, &port)) {
         pins_back();
@@ -118,6 +131,9 @@ enum { TEXT_LANGUAGE, TEXT_MAKER, TEXT_PRODUCT, TEXT_SERIAL, TEXT_MTP };
 /* Windows asks for string 0xEE once, to learn where to ask what driver a device wants. */
 #define TEXT_MICROSOFT 0xEE
 #define MICROSOFT_REQUEST 0x20
+/* A tool on the computer asks for the serial line, which flashing and measuring need, without a hand on the cable:
+ * tools/serial_back.py. */
+#define SERIAL_REQUEST 0x21
 
 #define EP_EVENT 0x81
 #define EP_OUT 0x02
@@ -208,6 +224,10 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_requ
         'M', 'T', 'P', 0, 0, 0, 0, 0,     /* the driver */
     };
     if (stage != CONTROL_STAGE_SETUP) return true;
+    if (request->bRequest == SERIAL_REQUEST && request->bmRequestType_bit.direction == TUSB_DIR_OUT) {
+        foil_mtp_stop();
+        return tud_control_status(rhport, request);
+    }
     if (request->bRequest != MICROSOFT_REQUEST || request->wIndex != 0x0004) return false;
     /* The buffer is only read, though the call does not say so. */
     return tud_control_xfer(rhport, request, (void *) (uintptr_t) wants, sizeof wants);

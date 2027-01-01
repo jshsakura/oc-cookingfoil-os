@@ -41,7 +41,7 @@ typedef struct {
 static struct {
     lv_obj_t *all, *hour, *minute, *date, *half, *side[2], *hands[2], *ring;
     int kind, shown, sky;
-    bool resting;
+    bool resting, choosing;
     /* What moves by itself on the plainer ones: lights that run round the rim, and what falls from the sky. */
     lv_timer_t *alive;
     lv_obj_t *bead[4], *bit[14];
@@ -50,6 +50,8 @@ static struct {
     /* The key of what is heard, and what it was drawn from. */
     lv_obj_t *radio, *said; /* the latter on the face that is a radio itself */
     heard_t heard;
+    lv_obj_t *sheet;        /* all of its keys, while it is open, and when one was last pressed */
+    uint32_t sheet_at;
 } f;
 
 const char *ui_face_name(int which) { return which >= 0 && which < FOIL_LOCKS ? NAMES[which] : "No clock"; }
@@ -637,15 +639,86 @@ static heard_t what_is_heard(void)
     return h;
 }
 
-void ui_heard_toggle(void)
+/* It is offered from the moment something plays until it has been silent for a while or was sent away. A device that was
+ * only just started shows a clock and nothing else. */
+enum { OFFERED_MS = 10 * 60000, SHEET_MS = 6000 };
+static bool offered;
+static uint32_t silent_at;
+static bool is_offered(const heard_t *h)
 {
-#ifdef FOIL_MUSIC
-    if (what_is_heard().is_song) return foil_music_toggle();
-#endif
-    foil_radio_toggle();
+    if (h->playing || h->waiting) offered = true, silent_at = lv_tick_get();
+    else if (offered && lv_tick_elaps(silent_at) > OFFERED_MS) offered = false;
+    return offered && h->name[0];
 }
 
-/* What was heard last, a press away: a key while it is silent, and where there is room its name beside it while it plays. */
+static void heard_key(void);
+static void sheet(void);
+static void sheet_gone(void)
+{
+    if (f.sheet) lv_obj_delete(f.sheet);
+    f.sheet = NULL;
+}
+
+void ui_heard_do(int what)
+{
+    const bool song = what_is_heard().is_song;
+    if (what == UI_HEARD_TOGGLE) {
+#ifdef FOIL_MUSIC
+        if (song) foil_music_toggle();
+        else
+#endif
+            foil_radio_toggle();
+    } else if (what == UI_HEARD_BACK || what == UI_HEARD_NEXT) {
+        const int by = what == UI_HEARD_NEXT ? 1 : -1;
+#ifdef FOIL_MUSIC
+        if (song) foil_music_step(by);
+        else
+#endif
+            foil_radio_step(by);
+    } else if (what == UI_HEARD_AWAY) {
+        foil_music_quiet();
+        foil_radio_quiet();
+        offered = false;
+    }
+    if (!f.all || f.said) return;
+    (void) song;
+    if (what == UI_HEARD_AWAY) sheet_gone();
+    heard_key();
+    if (what != UI_HEARD_AWAY) sheet();
+}
+
+/* Its name and its keys over the clock. Closes by itself. */
+static void sheet(void)
+{
+    sheet_gone();
+    f.sheet_at = lv_tick_get();
+    /* Over the foot of the glass, so that the time stays in sight. */
+    lv_obj_t *card = f.sheet = ui_box(ui.root, 0, 284, BASE, BASE - 284, 0x1c1c22, 0);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE); /* beside its keys nothing is pressed */
+    const char *words = f.heard.failed ? "Could not play it" : f.heard.waiting ? "Connecting" : f.heard.name;
+    lv_obj_t *name = ui_text(card, ui_word(words), &foil_bold_25, f.heard.failed ? ALERT : PALE);
+    lv_obj_set_size(name, P(220), lv_font_get_line_height(&foil_bold_25));
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(name, LV_ALIGN_TOP_MID, 0, P(104));
+    static const int16_t X[4] = {-126, -42, 42, 126};
+    static const uint8_t DOES[4] = {UI_HEARD_BACK, UI_HEARD_TOGGLE, UI_HEARD_NEXT, UI_HEARD_AWAY};
+    for (int i = 0; i < 4; i++) {
+        const bool main = i == 1;
+        lv_obj_t *key = ui_box(card, 0, 0, 68, 68, main ? BUTTER : KEY, R_PILL);
+        lv_obj_align(key, LV_ALIGN_TOP_MID, P(X[i]), P(20));
+        ui_press(key, main ? BUTTER_DOWN : KEY_DOWN, ACT(A_LISTEN, DOES[i]));
+        if (main && f.heard.playing) lv_obj_center(ui_box(key, 0, 0, 22, 22, INK, 4));
+        else if (main) lv_obj_align(ui_icon(key, &foil_icon_play, INK), LV_ALIGN_CENTER, P(2), 0);
+        else {
+            lv_obj_t *icon = ui_icon(key, i == 3 ? &foil_icon_power : &foil_icon_back, i == 3 ? ALERT : PALE);
+            if (i == 2) lv_image_set_rotation(icon, 1800);
+            lv_obj_center(icon);
+        }
+    }
+}
+
+/* What is heard, a press away: a small key, and where there is room its name beside it while it plays. It opens the rest. */
 static void heard_key(void)
 {
     if (f.radio) lv_obj_delete(f.radio);
@@ -655,16 +728,16 @@ static void heard_key(void)
         lv_label_set_text(f.said, ui_word(f.heard.failed ? "Could not play it" : f.heard.waiting ? "Connecting" : f.heard.name));
         return;
     }
-    if (!f.heard.name[0] || !(f.heard.is_song || foil_radio_known())) return;
+    if (!is_offered(&f.heard)) return;
     const bool on = f.heard.playing, roomy = foot_is_free(f.kind);
     f.radio = ui_box(f.all, 0, 0, 48, 48, on ? BUTTER : KEY, R_PILL);
-    ui_press(f.radio, on ? BUTTER_DOWN : KEY_DOWN, ACT(A_LISTEN, 0));
+    ui_press(f.radio, on ? BUTTER_DOWN : KEY_DOWN, ACT(A_LISTEN, UI_HEARD_OPEN));
     lv_obj_set_ext_click_area(f.radio, P(10));
-    if (!on) lv_obj_align(ui_icon(f.radio, &foil_icon_play, f.heard.failed ? ALERT : PALE), LV_ALIGN_CENTER, P(2), 0);
-    else if (!roomy) lv_obj_center(ui_box(f.radio, 0, 0, 16, 16, INK, 3));
+    const lv_image_dsc_t *what = f.heard.is_song ? &foil_icon_music : &foil_icon_radio;
+    if (!on || !roomy) lv_obj_center(ui_icon(f.radio, what, f.heard.failed ? ALERT : on ? INK : PALE));
     else {
         lv_obj_t *row = ui_group(f.radio, 10);
-        ui_box(row, 0, 0, 16, 16, INK, 3);
+        ui_icon(row, what, INK);
         lv_obj_t *name = ui_text(row, ui_word(f.heard.waiting && !f.heard.is_song ? "Connecting" : f.heard.name), &foil_text_20, INK);
         lv_obj_set_style_max_width(name, P(150), 0);
         lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
@@ -681,9 +754,17 @@ static void heard_key(void)
 
 static void heard_tick(void)
 {
-    if (!f.all || f.resting) return;
+    if (!f.all || f.resting || f.choosing) return;
     const heard_t n = what_is_heard();
-    if (n.is_song != f.heard.is_song || n.playing != f.heard.playing || n.waiting != f.heard.waiting || n.failed != f.heard.failed || strcmp(n.name, f.heard.name)) heard_key();
+    if (n.is_song != f.heard.is_song || n.playing != f.heard.playing || n.waiting != f.heard.waiting || n.failed != f.heard.failed || strcmp(n.name, f.heard.name)) {
+        heard_key();
+        if (f.sheet) {
+            const uint32_t since = f.sheet_at;
+            sheet();
+            f.sheet_at = since;
+        }
+    } else if (!f.said && (f.radio != NULL) != is_offered(&n)) heard_key();
+    if (f.sheet && lv_tick_elaps(f.sheet_at) > SHEET_MS) sheet_gone();
 }
 
 void ui_face_tick(void)
@@ -696,7 +777,7 @@ void ui_face_tick(void)
         f.sky = foil_weather_seen();
         return ui_again();
     }
-    if (f.radio || f.said) heard_tick();
+    heard_tick();
     if (f.said && !f.resting) ui_speaker_tick();
     const struct tm tm = ui_time();
     if (tm.tm_min == f.shown) return;
@@ -739,6 +820,7 @@ static void lift(void *all, int32_t y) { lv_obj_set_y(all, y); }
 
 void ui_face_nudge(void)
 {
+    if (f.all && f.sheet) return sheet_gone(); /* a press beside it */
     if (!f.all || ui_frozen()) return;
     lv_anim_t a;
     lv_anim_init(&a);
@@ -824,6 +906,7 @@ void ui_face_screen(bool resting, bool choosing, void *action)
     f.shown = -1;
     f.sky = foil_weather_seen();
     f.resting = resting;
+    f.choosing = choosing;
     f.all = ui_box(ui.root, 0, 0, BASE, BASE, NIGHT, 0);
     lv_obj_set_style_bg_opa(f.all, LV_OPA_TRANSP, 0);
     switch (f.kind) {

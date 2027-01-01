@@ -317,6 +317,8 @@ static void apps_list(void)
     ui_row(l, "Get apps", "", ACT(A_APP, K_GET));
 }
 
+bool ui_apps_ring(void) { return !more; }
+
 void ui_apps_screen(void)
 {
 #ifdef FOIL_TABLET
@@ -396,15 +398,22 @@ void ui_app_trash(int key)
     lv_obj_set_style_bg_color(tab, C(ALERT), 0);
     lv_obj_set_style_image_recolor(lv_obj_get_child(tab, 0), lv_color_white(), 0);
     ui_foot(392);
-    ui_line(410, 250, "Press again to delete", &foil_text_20, ui_frame_mark());
+    ui_line(410, 250, "Press again to delete", &foil_text_20, ui_wide() ? ui.T->ink : ui_frame_mark());
 }
 
-void ui_app_empty(const lv_image_dsc_t *image, const char *words)
+void ui_app_empty(const lv_image_dsc_t *image, const char *head, const char *words)
 {
+#ifdef FOIL_TABLET
+    if (ui_wide()) {
+        ui_page_card();
+        ui_tab_nothing(image, head ? head : words, head ? words : NULL);
+        return;
+    }
+#endif
     ui_page_card();
     lv_obj_t *badge = ui_box(ui.root, 193, 152, 80, 80, ui.T->card, R_PILL);
     lv_obj_center(ui_icon_duo(badge, image));
-    ui_words(262, 300, words, ui.T->quiet);
+    ui_words(262, 300, words ? words : head, ui.T->quiet);
 }
 
 bool ui_app_back(void) { return armed = false, shown->back && shown->back(); }
@@ -433,9 +442,11 @@ void ui_app_screen(void)
 {
     stands = shown;
     modes = NULL;
+    ui_wide_head_till(NULL);
     shown->screen();
     /* On the wide screen the ways are always in the corner, so that they stay in place from one to the next. */
     if (modes && ui_wide_key()) lv_obj_align_to(ui_wide_key(), modes, LV_ALIGN_OUT_LEFT_MID, -10, 0);
+    if (modes) ui_wide_head_till(ui_wide_key() ? ui_wide_key() : modes);
 }
 
 void ui_app_key(int n)

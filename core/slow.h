@@ -29,5 +29,7 @@ void foil_slow_sound(int frames);
 /* Sound that is of no app begins: the radio's. */
 void foil_slow_voice(const char *name);
 void foil_slow_sounded(void);
+/* The speaker was fed, but with silence: what comes from the net ran out for so long. Counts as a hole of whoever plays. */
+void foil_slow_ran_out(int ms);
 /* Prints them, and forgets them after that when it is asked to. */
 void foil_slow_say(bool anew);

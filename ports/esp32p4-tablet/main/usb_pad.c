@@ -181,18 +181,24 @@ static void task(void *arg) {
     }
 }
 
+/* Whatever is missing, everything taken so far is given back: a tablet without the port still starts. */
 void usb_pad_start(void) {
-    usb_host_config_t hc={.intr_flags=ESP_INTR_FLAG_LEVEL1};
+    const uint32_t far = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    const usb_host_config_t hc={.intr_flags=ESP_INTR_FLAG_LEVEL1};
     if(usb_host_install(&hc)!=ESP_OK) {puts("USBPAD host unavailable");return;}
-    usb_host_client_config_t cc={.max_num_event_msg=8,.async={.client_event_callback=event}};
-    if(usb_host_client_register(&cc,&client)!=ESP_OK) {usb_host_uninstall();return;}
-    if(xTaskCreatePinnedToCoreWithCaps(daemon_task,"usbhost",3584,NULL,5,NULL,0,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)!=pdPASS) {
+    const usb_host_client_config_t cc={.max_num_event_msg=8,.async={.client_event_callback=event}};
+    TaskHandle_t daemon=NULL;
+    bool good=usb_host_client_register(&cc,&client)==ESP_OK;
+    if(good) {
+        good=xTaskCreatePinnedToCoreWithCaps(daemon_task,"usbhost",3584,NULL,5,&daemon,0,far)==pdPASS &&
+             xTaskCreatePinnedToCoreWithCaps(task,"usbpad",5120,NULL,4,NULL,0,far)==pdPASS;
+        if(good) return;
+        if(daemon) vTaskDeleteWithCaps(daemon);
         usb_host_client_deregister(client);
-        usb_host_uninstall();
-        return;
     }
-    if(xTaskCreatePinnedToCoreWithCaps(task,"usbpad",5120,NULL,4,NULL,0,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)!=pdPASS) {
-        usb_host_client_deregister(client);
-        puts("USBPAD no task memory");
-    }
+    /* The library lets go only after it was told that its last client left. */
+    uint32_t flags;
+    usb_host_lib_handle_events(0,&flags);
+    usb_host_uninstall();
+    puts("USBPAD no memory");
 }

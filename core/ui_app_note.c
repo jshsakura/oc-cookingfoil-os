@@ -149,7 +149,7 @@ static void note_screen(void)
         if (ui_wide()) ui_lead(&foil_icon_note);
         UI_AS_IS(ui_row(l, notes.title[i][0] ? notes.title[i] : ui_word("Empty note"), "", ACT(A_TOOL, i)));
     }
-    if (!notes.count) ui_app_empty(&foil_icon_note, "Press the plus on the right\nto write a note");
+    if (!notes.count) ui_app_empty(&foil_icon_note, "No notes yet", "Press the plus on the right\nto write a note");
     if (notes.count < NOTES) ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, N_ADD));
     ui_app_modes();
 }
@@ -277,7 +277,7 @@ static void todo_screen(void)
         lv_obj_set_style_image_recolor(lv_obj_get_child(badge, 0), C(INK), 0);
         lv_obj_set_style_text_color(lv_obj_get_child(front, 1), C(ui.T->quiet), 0);
     }
-    if (!todo.count) ui_app_empty(&foil_icon_todo, "Press the plus on the right\nto add something to do");
+    if (!todo.count) ui_app_empty(&foil_icon_todo, "Nothing to do yet", "Press the plus on the right\nto add something to do");
     /* Once everything is done there is only one thing left to do. */
     if (todo.count && done == todo.count) ui_app_trash(T_SWEEP);
     else ui_rim_tab(false, &foil_icon_plus, ACT(A_TOOL, T_ADD));
