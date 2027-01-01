@@ -4,10 +4,9 @@
 #include <stdio.h>
 
 #include "music.h"
+#include "music_thread.h"
 
 #ifdef FOIL_MUSIC
-/* A thread of ours. */
-bool music_thread(void *(*run)(void *));
 
 /* What one step makes of a stream. Bytes used without frames were a tag or a damaged place; nothing of either means that
  * more has to arrive. */

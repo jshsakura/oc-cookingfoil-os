@@ -370,6 +370,8 @@ void port_power_off(void)
     vTaskDelay(pdMS_TO_TICKS(500));
 }
 
+void port_restart(void) { esp_restart(); }
+
 /* ----------------------------------------------------------------------- store */
 
 static void storage_start(void)

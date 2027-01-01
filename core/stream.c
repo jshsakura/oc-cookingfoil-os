@@ -11,10 +11,10 @@
 #include "guard.h"
 #include "hub.h"
 #include "music.h"
+#include "music_thread.h"
 #include "port.h"
 #include "port_net.h"
 
-bool music_thread(void *(*run)(void *)); /* music_thread.c */
 
 /* rust/sound */
 size_t foil_tune_size(void);
@@ -48,8 +48,8 @@ enum {
     WORK = 32 * 1024,
     BITE = 4 * 1024,
     SOUND_MOST = 5760 * 2, /* MOST in rust/sound */
-    READY = 16 * 1024,     /* frames unpacked, half a second */
-    BEGIN = READY * 3 / 4, /* so much of it is there before the first is heard, and after a drought */
+    READY = 32 * 1024,     /* frames unpacked, a second */
+    BEGIN = 12 * 1024,     /* so much of it is there before the first is heard, and after a drought */
     AHEAD = 16 * 1024,     /* and this much packed behind it, unless nothing more comes */
     LEVELLED = 1024,
     RAMP = 512,
@@ -545,7 +545,7 @@ bool foil_stream_start(const char *url, const char *hosts)
     foil_net_rest(false); /* a game lets the radio rest */
     foil_net_use();
     hold();
-    if (!s.up) s.up = port_net_spawn(take_in) && music_thread(unpack);
+    if (!s.up) s.up = port_net_spawn(take_in) && music_thread(unpack, SOUND_UNPACKS);
     const bool up = s.up;
     drop_wish();
     s.epoch++;

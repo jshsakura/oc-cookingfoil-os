@@ -18,11 +18,10 @@
 enum {
 #if CONFIG_IDF_TARGET_ESP32S3
     SHELF = 2,           /* covers kept, 60 KB each */
-    PICTURE = 480,       /* one with more pixels a side is unpacked with some left out */
 #else
     SHELF = 48,
-    PICTURE = 1600,
 #endif
+    PICTURE = 320,       /* one with more pixels a side is made smaller as it is unpacked: 224 is the largest shown */
     WISHES = 16,         /* covers a page may be waiting for */
     PICTURE_MAX = 3200,  /* pixels a side; unpacking takes four bytes for each that is kept */
     JPEG_ROOM = 16 * 1024,
@@ -62,7 +61,7 @@ typedef struct {
     const uint8_t *data;
     size_t size, at;
     uint8_t *rgba;
-    unsigned wide, each; /* of so many pixels one is kept */
+    unsigned wide, each; /* so many a side become one */
 } jpeg_t;
 
 static size_t jpeg_in(JDEC *jd, uint8_t *to, size_t size)
@@ -80,9 +79,14 @@ static int jpeg_out(JDEC *jd, void *pixels, JRECT *r)
     const uint8_t *from = pixels;
     for (unsigned y = r->top; y <= r->bottom; y++) {
         for (unsigned x = r->left; x <= r->right; x++, from += 3) {
-            if (y % j->each || x % j->each || x / j->each >= j->wide) continue;
+            if (x / j->each >= j->wide) continue;
             uint8_t *to = j->rgba + ((size_t) (y / j->each) * j->wide + x / j->each) * 4;
-            to[0] = from[2], to[1] = from[1], to[2] = from[0], to[3] = 255; /* LVGL's copy writes blue first */
+            /* The mean of those that came so far; how many they are stands where the opacity will be. */
+            const int n = ++to[3];
+            for (int i = 0; i < 3; i++) { /* LVGL's copy writes blue first */
+                const int off = from[2 - i] - to[i];
+                to[i] = (uint8_t) (to[i] + (n == 1 ? off : (off * 2 + (off < 0 ? -n : n)) / (n * 2)));
+            }
         }
     }
     return 1;
@@ -125,6 +129,7 @@ static uint16_t *unpack(const uint8_t *data, size_t size, uint16_t **disc)
         const unsigned high = (jd.height + j.each - 1) / j.each;
         j.rgba = foil_big_alloc((size_t) j.wide * high * 4);
         if (j.rgba && jd_decomp(&jd, jpeg_out, 0) == JDR_OK) {
+            for (size_t i = 0; i < (size_t) j.wide * high; i++) j.rgba[i * 4 + 3] = 255;
             out = foil_big_alloc(FOIL_ART_BYTES);
             if (out) foil_art_scale(j.rgba, (int) j.wide, (int) high, out);
 #if !defined FOIL_TABLET || FOIL_TABLET != 2
@@ -197,7 +202,7 @@ void foil_music_open(void)
 {
     if (files.up) return;
     files.look = true;
-    files.up = music_thread(run);
+    files.up = music_thread(run, SOUND_LOOKS);
 }
 
 void foil_music_refresh(void)

@@ -233,7 +233,7 @@ unsafe extern "C" fn ui_tab_settings(s: *const ui_set_t) {
     let heard = lay_picks(Obj::NONE, &tones, PICKS_AT, 0, wide - 16) * KEY_LINE + 6;
 
     // Both columns end on the same line: the rows of the shorter one are a little taller.
-    let rows = (10, 11 + !s.blue.is_null() as i32);
+    let rows = (10, 12 + !s.blue.is_null() as i32);
     let (left, right) = (rows.0 * ROW + heard, rows.1 * ROW + FILLED + SAID);
     let high = if tall { 0 } else { left.max(right) };
     let mut col = Column { on, x: EDGE, y: TOP - 8, wide, row: ROW + (high - left).max(0) / rows.0 };
@@ -332,7 +332,7 @@ unsafe fn time(col: &mut Column) {
 
 unsafe fn device(col: &mut Column, s: &ui_set_t) {
     let (t, wide, row) = (theme(), col.wide, col.row);
-    let mut c = col.group(c"Device", 4, FILLED + SAID);
+    let mut c = col.group(c"Device", 5, FILLED + SAID);
     let r = Obj(lv_obj_get_parent(c.below(FILLED).value(fixed!(foil_icon_box), c"Storage", s.room, go(S_STORAGE), true).0));
     let long = wide - 62 - 22;
     let bar = r.plate(62, row - 8, long, 8, t.line, PILL).unflag(LV_OBJ_FLAG_CLICKABLE);
@@ -349,6 +349,8 @@ unsafe fn device(col: &mut Column, s: &ui_set_t) {
     }
     head.own_text(runs.as_ptr(), plain(), t.quiet).align(LV_ALIGN_LEFT_MID, 72 + ui_text_width(word(c"Version").as_ptr(), bold(20)), 0);
     r.line(s.about, plain(), t.quiet, 62, row - 6, long);
+    let ask = |n: i32, name| Pick::new(if s.power == n { c"Press again" } else { name }, false, act(A_POWER, n));
+    c.choice(fixed!(foil_icon_power), c"Power", &[ask(1, c"Restart"), ask(2, c"Power off")]);
     if s.progress >= 0 {
         head.own_text(Text::<8>::new().num(s.progress, 1).add(b"%").as_ptr(), bold(20), t.ink).align(LV_ALIGN_RIGHT_MID, -22, 0);
         r.plate(62, row + SAID - 14, long, 6, t.line, PILL).plate(0, 0, (long * s.progress / 100).max(6), 6, accent(), PILL);

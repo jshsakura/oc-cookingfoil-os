@@ -14,9 +14,10 @@
 #include <string.h>
 
 #include "app.h"
+#include "engine.h"
 #include "port.h"
 
-enum { K_TOGGLE, K_BACK, K_NEXT, K_LIST, K_AGAIN, K_SONG = 100, ROWS = 80 };
+enum { K_TOGGLE, K_BACK, K_NEXT, K_LIST, K_AGAIN, K_SONG = 100, ROWS = 80, AGAIN_MS = 400 };
 enum { LABEL = FOIL_DISC, FRAME_MS = 40, KEYS_MS = 5000, DIM = 104 /* of 256, behind the keys */ };
 #define DEGREES_A_MS 0.2f /* 33 1/3 turns a minute */
 
@@ -25,7 +26,10 @@ static struct {
     char want[112];  /* a file to play as soon as it is found */
     bool keys;
     uint32_t keys_since, drawn_at;
-    uint16_t *plate; /* the whole glass, FOIL's colours */
+    uint16_t *plate; /* what the page shows: `pressed`, or NULL */
+    uint16_t *pressed; /* the whole glass, FOIL's colours. One for all pages: there is hardly room for two */
+    int shown_by; /* so many pages that still stand */
+    uint32_t missed_at;
     int side;
     char shown[24];  /* the song the page was built for */
     bool dressed, playing;
@@ -118,6 +122,21 @@ static void draw_label(void)
     lv_obj_invalidate_area(disc.image, &area);
 }
 
+/* The screen that came last is kept for the next one to come over (port_come). That is as large as the record, and can
+ * be drawn once more. */
+static bool have_record(int side)
+{
+    if (disc.pressed) return true;
+    const size_t size = (size_t) side * (size_t) side * sizeof *disc.pressed;
+    disc.pressed = foil_big_alloc(size);
+    if (!disc.pressed) port_come_drop(), disc.pressed = foil_big_alloc(size);
+    if (!disc.pressed) return false;
+    press_record(disc.pressed, side);
+    return true;
+}
+
+static void on_gone(lv_event_t *e) { (void) e, disc.shown_by--; }
+
 static float angle_of(int ms) { return fmodf((float) ms * DEGREES_A_MS, 360); }
 
 /* ------------------------------------------------------------------ the hand */
@@ -195,13 +214,18 @@ static void round_key(lv_obj_t *on, int x, int size, uint32_t color, const lv_im
 static void disc_page(const foil_music_now_t *now)
 {
     disc.side = ui.stage;
-    disc.image = ui_sheet(ui.root, disc.side, disc.side, &disc.plate);
-    if (!disc.image) {
-        disc.plate = NULL;
-        ui_words(210, 300, "There is not enough\nmemory for the record", ui.T->quiet);
+    if (!have_record(disc.side)) {
+        /* Something else holds it for the moment. It plays meanwhile, and the tick tries again. */
+        disc.missed_at = lv_tick_get();
+        UI_AS_IS(ui_words(190, 300, now->song.title, ui.T->ink));
+        ui_spinner(233, 290, 40);
+        ui_rim_tab(false, &foil_icon_bars, ACT(A_TOOL, K_LIST));
         return;
     }
-    press_record(disc.plate, disc.side);
+    disc.plate = disc.pressed;
+    disc.image = ui_canvas(ui.root, disc.plate, disc.side, disc.side);
+    disc.shown_by++;
+    lv_obj_add_event_cb(disc.image, on_gone, LV_EVENT_DELETE, NULL);
     lv_obj_set_pos(disc.image, ui.x, ui.y);
     lv_obj_add_flag(disc.image, LV_OBJ_FLAG_CLICKABLE);
     /* A turn is no swipe; one that begins on the cover still is. */
@@ -319,6 +343,7 @@ void ui_disc_tick(bool showing)
     if (!showing) {
         disc.image = disc.arc = disc.line = disc.sub = disc.box = NULL;
         disc.plate = NULL;
+        if (!disc.shown_by) foil_big_free(disc.pressed), disc.pressed = NULL;
         return;
     }
     if (disc.want[0] && foil_music_ready()) {
@@ -333,7 +358,8 @@ void ui_disc_tick(bool showing)
     foil_music_now_t now;
     foil_music_now(&now);
     if (disc.list || !disc.plate) {
-        if (news & FOIL_MUSIC_NEWS) ui_again();
+        const bool missed = !disc.list && now.song.id[0] && !port_revealing() && lv_tick_elaps(disc.missed_at) > AGAIN_MS;
+        if (missed || news & FOIL_MUSIC_NEWS) ui_again();
         return;
     }
     if (strcmp(now.song.id, disc.shown) || (disc.keys && now.playing != disc.playing)) return ui_again();

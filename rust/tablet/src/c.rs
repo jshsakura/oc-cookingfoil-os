@@ -841,6 +841,7 @@ pub const A_LISTEN: _bindgen_ty_23 = 63;
 pub const A_CARRY: _bindgen_ty_23 = 64;
 pub const A_PUT: _bindgen_ty_23 = 65;
 pub const A_UPGRADE: _bindgen_ty_23 = 66;
+pub const A_POWER: _bindgen_ty_23 = 67;
 pub type _bindgen_ty_23 = core::ffi::c_uint;
 pub const UI_ALL_APPS: _bindgen_ty_24 = 9999;
 pub type _bindgen_ty_24 = core::ffi::c_uint;
@@ -941,6 +942,7 @@ pub struct ui_set_t {
     pub paper: [u32; 8usize],
     pub mark: [u32; 8usize],
     pub light_by_itself: bool,
+    pub power: core::ffi::c_int,
 }
 pub const UI_CLOCK_QUIET: ui_clock_said_t = 0;
 pub const UI_CLOCK_ASKING: ui_clock_said_t = 1;

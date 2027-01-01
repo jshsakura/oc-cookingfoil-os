@@ -14,6 +14,7 @@
 #include "guard.h"
 #include "hub.h"
 #include "music.h"
+#include "music_thread.h"
 #include "port.h"
 #include "port_net.h"
 #include "stream.h"
@@ -62,6 +63,9 @@ enum {
     HEARD = 32000 * 10,  /* frames after which one that broke off is simply asked for again */
     LOOK_MS = 100,
     KEEP_NET_US = 5000000,
+    GIVE_UP_US = 40000000, /* without a sound of it */
+    AIR_MS = 15000,      /* for the Wi-Fi to come up */
+    ROOM = 2 << 20,      /* with less than this left the player gives back what it holds */
     HISS_US = 4000000,   /* so long an empty place is heard while a station is on its way */
 };
 
@@ -143,6 +147,34 @@ static bool unquote(const char *from, char out[URL])
     return *from == '"' && n;
 }
 
+static void rest(job_t *j, int ms)
+{
+    for (const int64_t until = port_us() + ms * 1000LL; port_us() < until && !gone(j);) {
+        const struct timespec nap = {.tv_nsec = 20000000};
+        nanosleep(&nap, NULL);
+    }
+}
+
+/* The wish was not fulfilled for so long that it will not be. */
+static bool in_vain(const job_t *j)
+{
+    hold();
+    const bool is = j->epoch == r.epoch && !r.frames && port_us() - r.since > GIVE_UP_US;
+    let();
+    return is;
+}
+
+/* The Wi-Fi sleeps while songs of the device play: whoever asks at once has no answer. */
+static void wake_net(job_t *j)
+{
+    for (const int64_t until = port_us() + AIR_MS * 1000LL; port_us() < until && !gone(j);) {
+        foil_net_use();
+        const foil_wifi_state_t is = foil_wifi_state();
+        if (is == FOIL_WIFI_UP || is == FOIL_WIFI_OFF || is == FOIL_WIFI_NONE) return;
+        rest(j, LOOK_MS);
+    }
+}
+
 /* Into j->url. An address that a station hands out may be good for some minutes only, so it is asked for each time. */
 static bool find(job_t *j)
 {
@@ -170,14 +202,6 @@ static bool find(job_t *j)
     return foil_guard_url(j->url) && foil_guard_goes_on(k->url, j->url);
 }
 
-static void rest(job_t *j, int ms)
-{
-    for (const int64_t until = port_us() + ms * 1000LL; port_us() < until && !gone(j);) {
-        const struct timespec nap = {.tv_nsec = 20000000};
-        nanosleep(&nap, NULL);
-    }
-}
-
 static void save(void);
 /* Until it breaks off or something else is wished for. */
 static void stay(const job_t *j)
@@ -195,15 +219,16 @@ static void stay(const job_t *j)
         if (j->epoch == r.epoch && r.want) pthread_cond_timedwait(&r.moved, &r.lock, &until);
         const bool goes = j->epoch == r.epoch && r.want, writes = goes && r.unsaved && r.heard;
         let();
-        if (!goes) return;
+        if (!goes || in_vain(j)) return;
         if (writes) save(); /* once it is heard, so as not to keep anyone waiting for it */
     }
 }
 
 static void play(job_t *j)
 {
-    for (int tries = 0; tries < TRIES && !gone(j); tries++) {
+    for (int tries = 0; tries < TRIES && !gone(j) && !in_vain(j); tries++) {
         if (tries) rest(j, 1000 * tries);
+        wake_net(j);
         const bool found = find(j);
         hold();
         const bool goes = found && r.want && r.epoch == j->epoch;
@@ -432,7 +457,7 @@ static void save(void)
 /* Under the lock. */
 static bool rise(void)
 {
-    if (!r.up) r.up = port_net_spawn(work) && port_net_spawn(sound);
+    if (!r.up) r.up = port_net_spawn(work) && music_thread(sound, SOUND_SPEAKS);
     return r.up;
 }
 static void save_soon(void)
@@ -498,7 +523,8 @@ void foil_radio_play(int index)
 #ifdef FOIL_MUSIC
     foil_music_comes = foil_radio_quiet;
 #endif
-    if (!goes_on) foil_music_quiet(); /* from one station to the next the speaker stays ours */
+    /* From one station to the next the speaker stays ours. A song keeps over a megabyte for the hand on its record. */
+    if (!goes_on) foil_big_left() < ROOM ? foil_music_drop() : foil_music_quiet();
     hold();
     const bool other = r.at != index;
     r.at = index;
