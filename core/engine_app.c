@@ -29,6 +29,7 @@
 #include "squeeze.h"
 #include "wasm_host.h"
 #include "widget_conf.h"
+#include "pad_profiles.h"
 
 #define SIDE 466
 #define SAFE_RADIUS 210
@@ -86,6 +87,7 @@ typedef struct {
     bool drew, marked; /* something is new; the rows of this clip are told already */
     bool moved;        /* its place is another size than when it last heard */
     bool is_card;      /* a card on the home: no sounds, nothing written to the disk */
+    bool pad_editor;
     bool done;         /* it said so */
     int after_sec;     /* it asked for that */
     int64_t until;     /* a card has no time after this, or 0 */
@@ -406,6 +408,20 @@ static int n_sound_on(wasm_exec_env_t e, int which) { return !of(e)->is_card && 
 static int n_touch(wasm_exec_env_t e) { app_t *a = of(e); return a->input.x < 0 || a->input.y < 0 ? -1 : a->input.y << 16 | a->input.x; }
 static int n_pad(wasm_exec_env_t e) { app_t *a = of(e); return (int) a->input.pad; }
 
+static int n_pad_profile(wasm_exec_env_t e, int op, uint8_t *data, uint32_t size)
+{
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    if (of(e)->pad_editor && !of(e)->is_card && size == sizeof(foil_profile_t)) {
+        foil_profile_t profile;
+        memcpy(&profile, data, size);
+        int result = profiles_request(op, &profile);
+        if (result > 0) memcpy(data, &profile, size);
+        return result;
+    }
+#endif
+    return -3;
+}
+
 /* The clock on the wall, in seconds: midnight is a whole number of days. */
 static int64_t n_now(wasm_exec_env_t e)
 {
@@ -635,6 +651,7 @@ static NativeSymbol natives[] = {
     NATIVE("sound_on", n_sound_on, "(i)i"),
     NATIVE("touch", n_touch, "()i"),
     NATIVE("pad", n_pad, "()i"),
+    NATIVE("pad_profile", n_pad_profile, "(i*~)i"),
     NATIVE("now", n_now, "()I"),
     NATIVE("ms", n_ms, "()i"),
     NATIVE("random", n_random, "()i"),
@@ -714,6 +731,9 @@ bool foil_app_about(const char *path, foil_about_app_t *out)
 
 static void shut(app_t *a)
 {
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    if (a->pad_editor) profiles_editing(false);
+#endif
     if (a->exec) wasm_runtime_destroy_exec_env(a->exec);
     if (a->instance) wasm_runtime_deinstantiate(a->instance);
     if (a->module) wasm_runtime_unload(a->module);
@@ -775,6 +795,12 @@ static bool begin(app_t *a, const char *path)
     char why[128] = "";
     const piece_t *p = find(a, "app.wasm");
     if (p && p->size <= PROGRAM_MAX) a->program = take(a, p);
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    if (a->program && !a->is_card && !strcmp(a->name, "PadProfiles.foil")) {
+        const foil_conf_t *c = conf_of(a);
+        a->pad_editor = c && foil_conf_permits(c, "pad.manage") && profiles_trusted(a->program, p->size);
+    }
+#endif
     if (a->program) a->module = wasm_runtime_load(a->program, p->size, why, sizeof why);
     if (a->module && foil_wasm_imports_only(a->module, MODULE)) a->instance = wasm_runtime_instantiate(a->module, WASM_STACK, 0, why, sizeof why);
     if (a->instance) a->exec = wasm_runtime_create_exec_env(a->instance, WASM_STACK);
@@ -784,6 +810,9 @@ static bool begin(app_t *a, const char *path)
     }
     a->f_resized = export(a, "resized");
     wasm_runtime_set_user_data(a->exec, a);
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    if (a->pad_editor) profiles_editing(true);
+#endif
     return run(a, export(a, "_initialize")) && run(a, export(a, "start"));
 }
 

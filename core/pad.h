@@ -76,5 +76,7 @@ size_t foil_pad_air(const uint8_t *data, size_t size);
 bool foil_pad_learn(foil_pad_t *pad, uint8_t map, const uint8_t *words, size_t size);
 /* One report without its number, and everything held after it. */
 uint32_t foil_pad_hear(foil_pad_t *pad, uint8_t map, uint8_t id, const uint8_t *report, size_t size);
+/* Default physical positions before the owner's assignments, with buttons 14/15 in bits 15/16. */
+uint32_t foil_pad_sources(const foil_pad_t *pad);
 /* The same for a game, as FOIL_PAD_*. */
 uint32_t foil_pad_game(uint32_t held);

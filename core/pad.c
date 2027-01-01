@@ -135,12 +135,40 @@ bool foil_pad_learn(foil_pad_t *pad, uint8_t map, const uint8_t *words, size_t s
     return pad->count > before;
 }
 
-static uint32_t key_at(const foil_pad_t *pad, uint16_t code)
+static uint32_t original(const foil_pad_t *pad, uint16_t code)
 {
     static const uint16_t PAGES[] = {DESKTOP, KEYBOARD, CONSUMER};
     const uint16_t id = code & ~FOIL_KEY_PAGE;
-    for (int i = 0; i < pad->keys; i++) if (pad->key[i].code == code) return pad->key[i].held;
     return code >> 14 == 3 ? button(id, pad->buttons) : key(PAGES[code >> 14], id);
+}
+
+uint32_t foil_pad_sources(const foil_pad_t *pad)
+{
+    uint32_t sources = 0;
+    for (int i = 0; i < pad->count; i++)
+        if (pad->field[i].kind <= TRIGGER) sources |= pad->field[i].held;
+    for (int i = 0; i < pad->downs; i++) {
+        uint16_t code = pad->down[i].code;
+        if (code == (FOIL_KEY_BUTTON | 14)) sources |= 1u << 15;
+        else if (code == (FOIL_KEY_BUTTON | 15)) sources |= 1u << 16;
+        else if (code == (FOIL_KEY_REMOTE | 0xe2)) sources |= 1u << 20;
+        else if (code == (FOIL_KEY_REMOTE | 0xea)) sources |= 1u << 21;
+        else if (code == (FOIL_KEY_REMOTE | 0xe9)) sources |= 1u << 22;
+        else {
+            uint32_t h = original(pad, code);
+            if (h == FOIL_HOLD_PLAY) sources |= 1u << 17;
+            else if (h == FOIL_HOLD_PREV) sources |= 1u << 18;
+            else if (h == FOIL_HOLD_NEXT) sources |= 1u << 19;
+            else sources |= h & 0x7fff;
+        }
+    }
+    return sources;
+}
+
+static uint32_t key_at(const foil_pad_t *pad, uint16_t code)
+{
+    for (int i = 0; i < pad->keys; i++) if (pad->key[i].code == code) return pad->key[i].held;
+    return original(pad, code);
 }
 
 typedef struct { uint16_t code[FOIL_PAD_DOWN_MOST]; int count; } downs_t;

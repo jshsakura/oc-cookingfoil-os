@@ -1,0 +1,14 @@
+{
+  "id": "pad-profiles",
+  "api": 5,
+  "version": "0.1.0",
+  "name": {"ko":"패드 프로필","en":"Pad Profiles"},
+  "kind": "widget",
+  "category": "life",
+  "views": ["full"],
+  "shapes": ["rect"],
+  "permissions": ["pad.manage"],
+  "sources": ["main.c"],
+  "optimize": "-Oz",
+  "letters": {"body":{"size":19,"fine":true}}
+}

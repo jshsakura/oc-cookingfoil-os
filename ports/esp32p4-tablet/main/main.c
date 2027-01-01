@@ -23,6 +23,7 @@
  */
 #include <stdio.h>
 #include "usb_pad.h"
+#include "pad_profiles.h"
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
@@ -413,6 +414,7 @@ void app_main(void)
     char line[LINE];
     for (;;) {
         const uint32_t wait = lv_timer_handler();
+        profiles_tick();
         foil_ui_tick();
         storage_tick();
         const bool opening = board_reveal();

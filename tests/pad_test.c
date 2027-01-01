@@ -95,8 +95,17 @@ static void degrees(void)
         check(foil_pad_hear(&xbox, 0, 1, x, sizeof x) == ROUND[i], "the hat of an Xbox pad");
         check(foil_pad_hear(&q36, 0, 4, q, sizeof q) == ROUND[i], "the hat of a Q36");
     }
+    x[12] = 0;
+    x[14] = 0x60;
+    foil_pad_hear(&xbox, 0, 1, x, sizeof x);
+    check(foil_pad_sources(&xbox) == (3u << 15), "both stick clicks without stick drift");
+    x[14] = 0;
+    x[12] = 8;
     x[13] = 0x08, q[5] = 0x08;
     check(foil_pad_hear(&xbox, 0, 1, x, sizeof x) == (ROUND[7] | FOIL_HOLD_WEST) && foil_pad_hear(&q36, 0, 4, q, sizeof q) == (ROUND[7] | FOIL_HOLD_WEST), "and a button with it");
+    foil_pad_assign(xbox.key, &xbox.keys, FOIL_KEY_BUTTON | 4, FOIL_HOLD_NORTH);
+    check(foil_pad_hear(&xbox, 0, 1, x, sizeof x) == (ROUND[7] | FOIL_HOLD_NORTH), "existing key assignment");
+    check(foil_pad_sources(&xbox) == (ROUND[7] | FOIL_HOLD_WEST), "profile input precedes existing assignment");
 }
 
 /* Ten buttons one after the other, sticks from -127, a hat from 0, and the remote's keys in a report of their own. */
