@@ -28,6 +28,10 @@
 #include <sys/stat.h>
 
 #include "app.h"
+#include "radio.h"
+#include "stream.h"
+#include "ui_kit.h"
+#include "port_net.h"
 #include "board.h"
 #include "hub.h"
 #include "hub_chat.h"
@@ -183,6 +187,27 @@ static void command(const char *line)
     }
     if (mtp_hook_command(line)) return;
     if (!strcmp(line, "home")) foil_ui_key(FOIL_KEY_HOME, false);
+    else if (sscanf(line, "go %d", &x) == 1) ui_go((screen_t) x);
+    else if (sscanf(line, "app %d", &x) == 1) ui_apps_pick(x), ui_go(S_APP);
+    else if (!strncmp(line, "play ", 5)) {
+        for (int i = 0; i < foil_game_count; i++) if (!strcmp(foil_games[i].file, line + 5)) ui_play_game(i, false);
+    }
+    else if (!strncmp(line, "radio ", 6)) {
+        /* radio N: plays the station; radio -1: silence. */
+        x = atoi(line + 6);
+        if (x < 0) foil_radio_quiet();
+        else foil_radio_play(x);
+    }
+    else if (!strcmp(line, "radio")) {
+        foil_radio_now_t r;
+        foil_stream_told_t t;
+        int made, reused;
+        port_http_told(&made, &reused);
+        foil_radio_now(&r);
+        foil_stream_told(&t);
+        printf("RADIO at=%d playing=%d waiting=%d failed=%d packed_ms=%d ready_ms=%d dry=%d dry_ms=%d lowest_ms=%d asks=%d slow_ask_ms=%d lines=%d reused=%d\n", r.at, r.playing, r.waiting, r.failed,
+               t.packed_ms, t.ready_ms, t.dry, t.dry_ms, t.lowest_ms, t.asks, t.slow_ask_ms, made, reused);
+    }
     else if (!strcmp(line, "hold")) foil_ui_key(FOIL_KEY_HOME, true);
     else if (!strcmp(line, "power")) foil_ui_key(FOIL_KEY_POWER, false);
     else if (!strncmp(line, "time ", 5)) port_clock_set(atoll(line + 5));
@@ -301,6 +326,6 @@ void app_main(void)
             fake_up_at = 0;
         }
         while (xQueueReceive(lines, line, 0) == pdTRUE) command(line);
-        vTaskDelay(pdMS_TO_TICKS(wait < 5 ? 5 : wait > 10 ? 10 : wait));
+        vTaskDelay(pdMS_TO_TICKS(wait < 1 ? 1 : wait > 10 ? 10 : wait));
     }
 }

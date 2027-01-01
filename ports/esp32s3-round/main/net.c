@@ -104,9 +104,12 @@ static void on_clock(struct timeval *now)
     printf("CLOCK set from the network\n");
 }
 
+static atomic_uint joins; /* goes up whenever the network goes: no line of it is any good then */
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void) arg;
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) atomic_fetch_add(&joins, 1);
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED && atomic_load(&joining)) {
         /* One that is not here is looked for only twice, and a password that is not taken is not better the third
          * time: there may be another network to try. */
@@ -188,6 +191,7 @@ static bool wifi_init(void)
 
 static void wifi_off(void)
 {
+    atomic_fetch_add(&joins, 1);
     atomic_store(&joining, false);
     if (wifi_running) {
         esp_wifi_disconnect();
@@ -594,32 +598,41 @@ bool port_setup_submitted(port_setup_form_t *form)
 
 /* ------------------------------------------------------------------ HTTP */
 
+/* What an answer says at its head, and whether the far end hangs up after it. */
+typedef struct {
+    port_http_response_t *response;
+    bool closes;
+} on_http_t;
+
 static esp_err_t on_http(esp_http_client_event_t *event)
 {
+    on_http_t *heard = event->user_data;
+    if (!heard) return ESP_OK;
+    if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Connection") && !strncasecmp(event->header_value, "close", 5)) heard->closes = true;
     if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Date")) {
-        port_http_response_t *response = event->user_data;
+        port_http_response_t *response = heard->response;
         snprintf(response->date, sizeof response->date, "%s", event->header_value);
     }
     if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "ETag")) {
-        port_http_response_t *response = event->user_data;
+        port_http_response_t *response = heard->response;
         if (strlen(event->header_value) < sizeof response->etag) strcpy(response->etag, event->header_value);
     }
 #ifdef FOIL_TABLET
     if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Location")) {
-        port_http_response_t *response = event->user_data;
+        port_http_response_t *response = heard->response;
         if (strlen(event->header_value) < sizeof response->location) strcpy(response->location, event->header_value);
     }
 #endif
     if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Location")) {
-        port_http_response_t *response = event->user_data;
+        port_http_response_t *response = heard->response;
         if (strlen(event->header_value) < response->moved_size) strcpy(response->moved, event->header_value);
     }
     if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Content-Length")) {
-        port_http_response_t *response = event->user_data;
+        port_http_response_t *response = heard->response;
         response->size = strtoll(event->header_value, NULL, 10);
     }
     if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Content-Type")) {
-        port_http_response_t *response = event->user_data;
+        port_http_response_t *response = heard->response;
         response->lines = strncasecmp(event->header_value, "application/x-ndjson", 20) == 0;
     }
     return ESP_OK;
@@ -716,41 +729,131 @@ static esp_http_client_method_t method_of(const char *name)
     return HTTP_METHOD_GET;
 }
 
-static bool exchange(const port_http_request_t *request, port_http_response_t *response, bool *reached)
+/*
+ * Lines to where something was asked a moment ago stay open for the next question. Making a secure one takes this chip
+ * over a second of work, and a radio station alone asks twice every few seconds: for its list and for the next piece.
+ * Only a question that changes nothing goes out on an old line: it can be asked again when the far end had hung up.
+ */
+enum { LINES_KEPT = 2, TX_KEPT = 2048, LINE_IDLE_US = 20 * 1000000 };
+typedef struct {
+    esp_http_client_handle_t client;
+    char to[96]; /* scheme, host and port */
+    int64_t at;
+    unsigned joined; /* in which network */
+} line_t;
+static line_t kept_lines[LINES_KEPT];
+static pthread_mutex_t lines_lock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_int http_made, http_reused;
+
+void port_http_told(int *made, int *reused) { *made = atomic_load(&http_made), *reused = atomic_load(&http_reused); }
+
+static bool goes_to(const char *url, char to[96])
 {
-    /* One header has to fit in the send buffer. A longer one is dropped and the request still goes out. */
-    int tx = 1024;
-    for (const char *const *h = request->headers; h && *h; h++) {
-        const int need = (int) strlen(*h) + 8;
-        if (need > tx) tx = need;
+    const char *host = strstr(url, "://");
+    if (!host) return false;
+    const size_t n = (size_t) (host + 3 - url) + strcspn(host + 3, "/?#");
+    if (n >= 96 || memchr(url, '@', n)) return false;
+    memcpy(to, url, n);
+    to[n] = 0;
+    return true;
+}
+
+/* One that leads there, and away with those nobody will use any more. */
+static esp_http_client_handle_t line_take(const char *to)
+{
+    esp_http_client_handle_t found = NULL, old[LINES_KEPT] = {0};
+    const int64_t now = esp_timer_get_time();
+    pthread_mutex_lock(&lines_lock);
+    for (int i = 0; i < LINES_KEPT; i++) {
+        line_t *l = &kept_lines[i];
+        if (!l->client) continue;
+        if (now - l->at > LINE_IDLE_US || l->joined != atomic_load(&joins)) old[i] = l->client, l->client = NULL;
+        else if (to && !found && !strcmp(l->to, to)) found = l->client, l->client = NULL;
     }
-    const esp_http_client_config_t config = {
-        .url = request->url,
-        .method = method_of(request->method),
-        .timeout_ms = request->wait_ms ? request->wait_ms : WAIT_MS,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .event_handler = on_http,
-        .user_data = response,
-        .user_agent = "CookingFoil-OS",
-        .buffer_size = PIECE,
-        .buffer_size_tx = tx,
-    };
-    esp_http_client_handle_t client = esp_http_client_init(&config);
-    if (!client) return false;
+    pthread_mutex_unlock(&lines_lock);
+    for (int i = 0; i < LINES_KEPT; i++) if (old[i]) esp_http_client_cleanup(old[i]);
+    return found;
+}
+
+static void line_keep(esp_http_client_handle_t client, const char *to, unsigned joined)
+{
+    pthread_mutex_lock(&lines_lock);
+    line_t *place = &kept_lines[0];
+    for (int i = 0; i < LINES_KEPT; i++) {
+        if (!kept_lines[i].client) { place = &kept_lines[i]; break; }
+        if (kept_lines[i].at < place->at) place = &kept_lines[i];
+    }
+    esp_http_client_handle_t old = place->client;
+    *place = (line_t) {.client = client, .at = esp_timer_get_time(), .joined = joined};
+    strcpy(place->to, to);
+    pthread_mutex_unlock(&lines_lock);
+    if (old) esp_http_client_cleanup(old);
+}
+
+/* The lines of it, set or taken away again: the next one may ask for something else. */
+static void head_lines(esp_http_client_handle_t client, const port_http_request_t *request, bool set)
+{
     for (const char *const *h = request->headers; h && *h; h++) {
         char name[64];
         const char *value = strstr(*h, ": ");
         if (!value || value - *h >= (int) sizeof name) continue;
         snprintf(name, sizeof name, "%.*s", (int) (value - *h), *h);
-        esp_http_client_set_header(client, name, value + 2);
+        if (set) esp_http_client_set_header(client, name, value + 2);
+        else esp_http_client_delete_header(client, name);
     }
+}
+
+/* `old`: an old line may be used. `hung_up`: it was, and nothing at all came back. */
+static bool exchange_on(const port_http_request_t *request, port_http_response_t *response, bool *reached, bool old, bool *hung_up)
+{
+    /* One header has to fit in the send buffer. A longer one is dropped and the request still goes out. */
+    int tx = TX_KEPT;
+    for (const char *const *h = request->headers; h && *h; h++) {
+        const int need = (int) strlen(*h) + 8;
+        if (need > tx) tx = need;
+    }
+    const int wait_ms = request->wait_ms ? request->wait_ms : WAIT_MS;
+    const unsigned joined = atomic_load(&joins);
+    char to[96];
+    const bool known = goes_to(request->url, to);
+    on_http_t heard = {.response = response};
+    esp_http_client_handle_t client = line_take(old && known && tx == TX_KEPT ? to : NULL);
+    const bool is_old = client != NULL;
+    if (is_old && esp_http_client_set_url(client, request->url) != ESP_OK) {
+        esp_http_client_cleanup(client);
+        *hung_up = true;
+        return false;
+    }
+    if (is_old) {
+        esp_http_client_set_method(client, method_of(request->method));
+        esp_http_client_set_timeout_ms(client, wait_ms);
+        esp_http_client_set_user_data(client, &heard);
+        atomic_fetch_add(&http_reused, 1);
+    } else {
+        const esp_http_client_config_t config = {
+            .url = request->url,
+            .method = method_of(request->method),
+            .timeout_ms = wait_ms,
+            .crt_bundle_attach = esp_crt_bundle_attach,
+            .event_handler = on_http,
+            .user_data = &heard,
+            .user_agent = "CookingFoil-OS",
+            .buffer_size = PIECE,
+            .buffer_size_tx = tx,
+        };
+        client = esp_http_client_init(&config);
+        if (!client) return false;
+        atomic_fetch_add(&http_made, 1);
+    }
+    head_lines(client, request, true);
     const int length = !request->body ? 0 : (int) (request->size ? request->size : strlen(request->body));
     uint8_t *piece = heap_caps_malloc(PIECE, MALLOC_CAP_SPIRAM);
-    bool whole = false;
+    bool whole = false, answered = false;
     *reached = piece && esp_http_client_open(client, length) == ESP_OK;
     if (*reached &&
         (!length || esp_http_client_write(client, request->body, length) == length) &&
         esp_http_client_fetch_headers(client) >= 0) {
+        answered = true;
         response->status = esp_http_client_get_status_code(client);
         const bool wanted = (response->status == 200 || response->status == 206) && request->sink;
         /* "Not changed" has no body and may not say so: waiting for one would wait in vain. */
@@ -768,8 +871,24 @@ static bool exchange(const port_http_request_t *request, port_http_response_t *r
         }
     }
     free(piece);
-    esp_http_client_cleanup(client);
+    *hung_up = is_old && !answered;
+    if (whole && known && tx == TX_KEPT && response->status != 304 && !heard.closes) {
+        head_lines(client, request, false);
+        esp_http_client_set_user_data(client, NULL);
+        line_keep(client, to, joined);
+    } else esp_http_client_cleanup(client);
     return whole;
+}
+
+static bool exchange(const port_http_request_t *request, port_http_response_t *response, bool *reached)
+{
+    const bool asks_only = !strcmp(request->method, "GET");
+    const port_http_response_t before = *response;
+    bool hung_up = false;
+    const bool whole = exchange_on(request, response, reached, asks_only, &hung_up);
+    if (!hung_up || (request->stop && request->stop(request->ctx))) return whole;
+    *response = before;
+    return exchange_on(request, response, reached, false, &hung_up);
 }
 
 bool port_wake(const uint8_t mac[6])

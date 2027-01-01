@@ -685,7 +685,8 @@ void ui_disc_turn(int by);
 /* A song plays: the device stays up, with its glass dark after a while. */
 bool ui_disc_plays(void);
 extern bool ui_heard_music; /* what was heard last was a song, and not the radio */
-void ui_heard_toggle(void); /* plays or stops whichever it was */
+enum { UI_HEARD_TOGGLE, UI_HEARD_BACK, UI_HEARD_NEXT, UI_HEARD_AWAY, UI_HEARD_OPEN }; /* away: silent, and no longer on the lock screen */
+void ui_heard_do(int what); /* whichever it was */
 /* Looks for this file in the music folder and plays it. */
 void ui_disc_open(const char *file);
 /* And the radio, whose dial is the glass (ui_app_dial.c). */

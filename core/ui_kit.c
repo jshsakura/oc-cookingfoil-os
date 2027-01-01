@@ -617,7 +617,6 @@ void ui_ring_lens(const ui_ring_item_t *it, bool own)
     lv_obj_align(about, LV_ALIGN_CENTER, 0, P(it->most ? 66 : it->full ? 36 : it->hint ? value[0] ? 26 : 18 : 30));
 }
 
-#ifdef FOIL_TABLET
 /*
  * Tiles whose picture is not here yet. One that is on the device is unpacked beside the page, one after the other; one
  * that is not comes from the hub or a feed, and the page puts it on when it has come. Meanwhile a ring goes round where
@@ -648,7 +647,7 @@ bool ui_art_comes(const lv_obj_t *in)
 static void ring_on(int i, bool on)
 {
     lv_obj_t *tile = late[i].tile, *letter = lv_obj_get_child(tile, 0);
-    if (on == (late[i].ring != NULL)) return;
+    if (on == (late[i].ring != NULL) || !ui_wide()) return; /* the small tiles of the round glass show their letter until then */
     if (on) {
         const int side = lv_obj_get_style_width(tile, 0), size = side / 4 < 18 ? 18 : side / 4 > 44 ? 44 : side / 4;
         lv_obj_t *a = ring_arc(0, 0, size, size < 28 ? 3 : 4);
@@ -714,7 +713,11 @@ void ui_art_tick(void)
             if (!late[i].tile || late[i].here) continue;
             /* The hub may be away: then it does not go round for ever. */
             const bool soon = lv_tick_elaps(late[i].since) < WAIT_MOST_MS && foil_wifi_state() == FOIL_WIFI_UP;
-            ring_on(i, soon && (foil_art_waiting(late[i].key) || foil_story_art_waiting(late[i].key)));
+            bool comes = foil_art_waiting(late[i].key);
+#ifdef FOIL_TABLET
+            comes = comes || foil_story_art_waiting(late[i].key);
+#endif
+            ring_on(i, soon && comes);
         }
     }
     for (int i = 0; i < LATE; i++) {
@@ -735,20 +738,17 @@ void ui_art_tick(void)
         return; /* the next one with the next picture */
     }
 }
-#endif
 
 bool ui_tile_art(lv_obj_t *tile, const char *key)
 {
     if (!key || !key[0]) return false;
     const int side = lv_obj_get_style_width(tile, 0);
-#ifdef FOIL_TABLET
     if (ui_wide() && !foil_art_ready(key, side)) {
         const bool here = foil_art_has(key), later = art_later(tile, key, here);
         if (!here) return false;
         if (later) return true;
     }
     late_end(tile);
-#endif
     const lv_image_dsc_t *cut = foil_art_cut(key, side, lv_obj_get_style_radius(tile, 0)), *art = cut ? cut : foil_art(key);
     if (!art) return false;
     lv_obj_t *picture = lv_image_create(tile);
@@ -1139,7 +1139,9 @@ static lv_obj_t *row_card(lv_obj_t *list, const char *title, void *action, int r
         front = ui_group(r, 12);
         lv_obj_add_flag(front, LV_OBJ_FLAG_EVENT_BUBBLE);
         if (lead_game) {
-            ui_tile(front, lead_game, 0, 0, 40, 25);
+            /* Unpacking one takes the chip as long as drawing the page: they come one after the other, beside it. */
+            lv_obj_t *tile = ui_tile(front, lead_game, 0, 0, 40, 25);
+            if (foil_art_ready(lead_game->file, lv_obj_get_style_width(tile, 0)) || (foil_art_has(lead_game->file) && !art_later(tile, lead_game->file, true))) ui_tile_art(tile, lead_game->file);
         } else {
             lv_obj_t *badge = ui_box(front, 0, 0, 40, 40, ui.T->paper, R_PILL);
             lv_obj_center(ui_icon(badge, lead, ui.T->ink));

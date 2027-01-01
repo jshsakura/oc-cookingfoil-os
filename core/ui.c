@@ -1360,6 +1360,8 @@ void ui_show_game(int index)
     shown = index;
     ui_go(S_DETAIL);
 }
+#else
+void ui_play_game(int index, bool waits) { (void) waits, start_game(index); }
 #endif
 
 #ifdef FOIL_TABLET
@@ -1670,7 +1672,7 @@ void ui_do(void *action)
         foil_settings_save();
         ui_again();
         break;
-    case A_LISTEN: ui_heard_toggle(); break;
+    case A_LISTEN: ui_heard_do(n); break;
     case A_LOCK:
         if (ui_wide()) {
             unlock();
@@ -2114,6 +2116,7 @@ void foil_ui_tick(void)
     dial_tick();
     ui_net_tick();
     ui_send_tick();
+    if (!ui_wide()) ui_art_tick(); /* the tablet's pages do it in their own turn */
     charge_tick();
     ui_notice_tick();
     if (now == S_PLAY || frozen.on) return;

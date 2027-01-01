@@ -13,7 +13,8 @@ enum { SIZE = FOIL_GUARD_SECTOR, MOST = 5600, NAMES = 24 };
 static uint8_t volume[MOST][SIZE], pages[FOIL_GUARD_PAGES][SIZE], old[SIZE];
 static uint32_t sectors;
 static int left = -1, erased, stepped;
-static bool ahead, stepping;
+static bool ahead, stepping, idle = true; /* idle: there is time to step between two writes */
+static int blocks, shift; /* erased at once; where a block begins */
 static jmp_buf off;
 static FATFS *fs;
 static foil_guard_t g;
@@ -42,7 +43,20 @@ static bool v_write(uint32_t s, const void *from) { return v_erase(s) && v_fill(
 static bool l_read(uint32_t at, void *to, size_t size) { return memcpy(to, pages[0] + at, size); }
 static bool l_write(uint32_t at, const void *from, size_t size) { return fill(pages[0] + at, from, size), true; }
 static bool l_erase(uint32_t page) { return clear(pages[page]), true; }
-static const foil_guard_flash_t FLASH = {v_read, v_write, l_read, l_write, l_erase, v_erase, v_fill};
+static bool v_erase_block(uint32_t s)
+{
+    if ((s + (uint32_t) shift) % FOIL_GUARD_BLOCK) return false;
+    /* Cut, it leaves any of them in any state. */
+    const bool cut = left >= 0 && left-- == 0;
+    for (uint32_t i = 0; i < FOIL_GUARD_BLOCK; i++) {
+        if (cut) for (int k = 0; k < SIZE; k++) volume[s + i][k] |= rand();
+        else memset(volume[s + i], 0xff, SIZE);
+    }
+    if (cut) longjmp(off, 1);
+    blocks++;
+    return true;
+}
+static const foil_guard_flash_t FLASH = {v_read, v_write, l_read, l_write, l_erase, v_erase, v_fill, v_erase_block};
 
 static bool step(void)
 {
@@ -64,9 +78,9 @@ DRESULT ff_disk_write(BYTE d, const BYTE *from, LBA_t s, UINT n)
 {
     (void) d;
     for (; n--; s++, from += SIZE) {
-        for (int i = ahead ? roll(6) : 0; i--;) step();
+        for (int i = ahead && idle ? roll(6) : 0; i--;) step();
         if (g.flash ? !foil_guard_write(&g, s, from) : !v_write(s, from)) return RES_ERROR;
-        for (int i = ahead ? roll(6) : 0; i--;) step();
+        for (int i = ahead && idle ? roll(6) : 0; i--;) step();
     }
     return RES_OK;
 }
@@ -90,7 +104,7 @@ PARTITION VolToPart[2] = {{0, 0}, {1, 0}};
 /* What each file should hold: made again from its seed. */
 typedef struct { unsigned seed; int size; bool is, unsure; } model_t;
 static model_t files[NAMES];
-static uint8_t piece[70000];
+static uint8_t piece[400000];
 static uint8_t byte_of(unsigned seed, int i) { return seed % 5 == 0 ? 0xff : seed % 5 == 1 ? 0 : (uint8_t) ((seed * 2654435761u + i * 40503u) >> 13); }
 static void name_of(char *to, int i) { sprintf(to, "0:/%s/a long name %d.sav", i & 1 ? "saves" : "config", i); }
 
@@ -147,7 +161,7 @@ static void some_work(void)
     char name[60], to[60];
     name_of(name, i);
     if (what < 6) {
-        write_one(i, roll(4) ? roll(3000) : roll(65000), rand());
+        write_one(i, roll(4) ? roll(3000) : roll(4) ? roll(65000) : roll(350000), rand());
     } else if (what < 8) {
         files[i].unsure = true;
         f_unlink(name);
@@ -221,6 +235,7 @@ static void try_size(uint32_t size)
         }
         left = -1, stepping = false;
         ahead = i % 8 != 0; /* now and then a start of the system before this one */
+        idle = i % 3 == 0, shift = roll(FOIL_GUARD_BLOCK);
         if (!start()) dead++;
         else lost += broken();
         for (int k = 0; k < NAMES; k++) {
@@ -231,7 +246,9 @@ static void try_size(uint32_t size)
             files[k] = (model_t) {0};
         }
     }
+    idle = true;
     CHECK("the power goes at any moment and no closed file is lost", cuts > 1000 && !dead && !lost);
+    CHECK("and whole blocks were erased meanwhile", blocks > 300);
     if (lost || dead) printf("  cuts=%d lost=%d dead=%d\n", cuts, lost, dead);
 
     int cost[2], small[2];
@@ -250,6 +267,13 @@ static void try_size(uint32_t size)
         }
         small[way] = erased;
     }
+    make(size, true);
+    idle = false;
+    erased = blocks = 0;
+    write_one(0, 350000, 5), write_one(1, 350000, 6), write_one(2, 350000, 7);
+    CHECK("long files are written a block at a time", blocks >= 8 && erased < 200 && !broken());
+    printf("1 MB: %d blocks and %d single ones\n", blocks, erased);
+    idle = true;
     printf("erases waited for: 1.2 MB %d -> %d, ten small files %d -> %d\n", cost[0], cost[1], small[0], small[1]);
     CHECK("what is written waits for few of them", cost[1] * 3 < cost[0] && small[1] < small[0]);
 }

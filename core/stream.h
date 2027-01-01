@@ -15,3 +15,7 @@ void foil_stream_stop(void);
 int foil_stream_state(void); /* FOIL_STREAM_* */
 /* Nobody asks for its sound for some seconds, as while the game is paused: then it is let go of too. */
 void foil_stream_mix(int16_t *stereo, int frames);
+
+/* How it goes: what lies ready, packed and unpacked, and how often and how long there was nothing since it was started. */
+typedef struct { int packed_ms, ready_ms, lowest_ms, dry, dry_ms, asks, slow_ask_ms; } foil_stream_told_t;
+void foil_stream_told(foil_stream_told_t *out);

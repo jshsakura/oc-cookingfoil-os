@@ -14,6 +14,7 @@
 #include "music_thread.h"
 #include "port.h"
 #include "port_net.h"
+#include "slow.h"
 
 
 /* rust/sound */
@@ -82,6 +83,10 @@ static struct {
     int16_t *ready;
     size_t made, played;   /* frames, for ever */
     int ramp;              /* so far up it is */
+    size_t lowest;         /* frames: the least that was ready while it played */
+    int dry, dry_ms;       /* how often nothing was there, and the longest */
+    int64_t dry_at;
+    int asks, slow_ask_ms; /* questions to the station, and the longest until the first of an answer */
 } s = {.lock = PTHREAD_MUTEX_INITIALIZER, .moved = PTHREAD_COND_INITIALIZER};
 
 static void hold(void) { pthread_mutex_lock(&s.lock); }
@@ -120,7 +125,19 @@ typedef struct {
     bool is_list, told;  /* what comes; it was looked at */
     uint64_t heard;      /* bytes of sound since the last look */
     bool full;
+    int64_t asked_at;    /* 0 once the first of the answer came */
 } job_t;
+
+static void answered(job_t *j)
+{
+    if (!j->asked_at) return;
+    const int ms = (int) ((port_us() - j->asked_at) / 1000);
+    j->asked_at = 0;
+    hold();
+    s.asks++;
+    if (ms > s.slow_ask_ms) s.slow_ask_ms = ms;
+    let();
+}
 
 /* With the lock held. */
 static bool gone_now(int epoch)
@@ -187,6 +204,7 @@ static bool keep_text(job_t *j, const uint8_t *data, size_t size)
 static bool on_any(void *ctx, const uint8_t *data, size_t size)
 {
     job_t *j = ctx;
+    answered(j);
     if (j->told && !j->is_list) return foil_unwrap_next(j->unwrap, data, size, on_sound, j);
     if (!keep_text(j, data, size)) return false;
     if (j->told || j->have < TELLS) return true;
@@ -197,8 +215,8 @@ static bool on_any(void *ctx, const uint8_t *data, size_t size)
     j->have = 0;
     return foil_unwrap_next(j->unwrap, j->text, n, on_sound, j);
 }
-static bool on_text(void *ctx, const uint8_t *data, size_t size) { return keep_text(ctx, data, size); }
-static bool on_piece(void *ctx, const uint8_t *data, size_t size) { return foil_unwrap_next(((job_t *) ctx)->unwrap, data, size, on_sound, ctx); }
+static bool on_text(void *ctx, const uint8_t *data, size_t size) { answered(ctx); return keep_text(ctx, data, size); }
+static bool on_piece(void *ctx, const uint8_t *data, size_t size) { answered(ctx); return foil_unwrap_next(((job_t *) ctx)->unwrap, data, size, on_sound, ctx); }
 
 static bool may(const job_t *j, const char *from, const char *to)
 {
@@ -221,6 +239,7 @@ enum { WENT, BROKEN, REFUSED, ENDED }; /* it was all there; it was not; nobody s
 /* Asks for `url`, which becomes the address it was led to. */
 static int fetch(job_t *j, char url[URL], bool (*sink)(void *, const uint8_t *, size_t))
 {
+    j->asked_at = port_us();
     for (int i = 0; i < LEADS; i++) {
         port_http_response_t r = {.moved = j->to, .moved_size = sizeof j->to};
         j->to[0] = 0;
@@ -389,6 +408,7 @@ static void *take_in(void *unused)
             s.ring = ring, s.ready = ready;
             s.in = s.out = s.made = s.played = 0;
             s.over = false, s.ramp = 0;
+            s.lowest = READY, s.dry = s.dry_ms = s.asks = s.slow_ask_ms = 0, s.dry_at = 0;
             s.run = epoch;
             tell();
             let();
@@ -582,7 +602,15 @@ void foil_stream_mix(int16_t *stereo, int frames)
     s.asked_at = port_us();
     if (s.ready && s.run == s.epoch && (s.state == FOIL_STREAM_WAITS || s.state == FOIL_STREAM_PLAYS)) {
         const size_t there = s.made - s.played;
-        if (s.state == FOIL_STREAM_WAITS && ((there >= BEGIN && s.in - s.out >= AHEAD) || (s.over && there))) s.state = FOIL_STREAM_PLAYS, s.ramp = 0;
+        if (s.state == FOIL_STREAM_WAITS && ((there >= BEGIN && s.in - s.out >= AHEAD) || (s.over && there))) {
+            s.state = FOIL_STREAM_PLAYS, s.ramp = 0;
+            if (s.dry_at) {
+                const int ms = (int) ((port_us() - s.dry_at) / 1000);
+                if (ms > s.dry_ms) s.dry_ms = ms;
+                s.dry_at = 0;
+                foil_slow_ran_out(ms);
+            }
+        }
         if (s.state == FOIL_STREAM_PLAYS) {
             const size_t n = there < (size_t) frames ? there : (size_t) frames;
             for (size_t i = 0; i < n; i++, s.played++) {
@@ -593,9 +621,20 @@ void foil_stream_mix(int16_t *stereo, int frames)
                 }
                 if (s.ramp < RAMP) s.ramp++;
             }
-            if (n < (size_t) frames && !s.over) s.state = FOIL_STREAM_WAITS;
+            if (there < s.lowest) s.lowest = there;
+            if (n < (size_t) frames && !s.over) s.state = FOIL_STREAM_WAITS, s.dry++, s.dry_at = port_us();
             tell();
         }
     }
+    let();
+}
+
+void foil_stream_told(foil_stream_told_t *out)
+{
+    hold();
+    *out = (foil_stream_told_t) {.dry = s.dry, .dry_ms = s.dry_ms, .asks = s.asks, .slow_ask_ms = s.slow_ask_ms,
+                                 .ready_ms = (int) ((s.made - s.played) / 32), .lowest_ms = (int) (s.lowest / 32)};
+    /* So much came in for so much that was heard. */
+    if (s.out && s.made) out->packed_ms = (int) ((uint64_t) (s.in - s.out) * s.made / 32 / s.out);
     let();
 }

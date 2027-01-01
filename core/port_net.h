@@ -94,6 +94,8 @@ typedef struct {
 
 /* False when there was no whole answer: unreachable, broken off or given up. */
 bool port_http(const port_http_request_t *request, port_http_response_t *response);
+/* How many lines were made since the start, and how many questions went out on one that was still open. */
+void port_http_told(int *made, int *reused);
 
 /* Between the two calls the radio does not nap, for what waits on every answer: a file server, a shell. They add up. */
 void port_net_awake(bool on);

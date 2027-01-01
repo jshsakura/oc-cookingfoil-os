@@ -8,6 +8,9 @@
  * while nobody waits for the storage, erases one piece that holds nothing, and a write that finds its place blank only
  * writes. The second file table, which nothing reads, is brought up to the first in the same way.
  *
+ * A file that is written from one end to the other takes free pieces one behind the other: those are erased a block at a
+ * time when the writing comes to them, which needs no step() at all.
+ *
  * foil_guard_mend() cleans up a volume that was cut before there was a log: entries that name nothing are taken
  * out, a file that lost its end says how much of it is left, and room that belongs to no file is given back. It runs before the volume is mounted. */
 #pragma once
@@ -15,6 +18,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+enum { FOIL_GUARD_BLOCK = 16 }; /* sectors that flash erases together in a quarter of the time they take one by one */
 enum { FOIL_GUARD_SECTOR = 4096, FOIL_GUARD_HEADS = 2, FOIL_GUARD_COPIES = 12, FOIL_GUARD_PAGES = FOIL_GUARD_HEADS + FOIL_GUARD_COPIES };
 
 typedef struct {
@@ -28,6 +32,8 @@ typedef struct {
     /* the two halves of `write`, for what is erased ahead */
     bool (*erase)(uint32_t sector);
     bool (*fill)(uint32_t sector, const void *from);
+    /* All of FOIL_GUARD_BLOCK from this one on, at once. False, and nothing is erased, when they do not lie so. May be NULL. */
+    bool (*erase_block)(uint32_t sector);
 } foil_guard_flash_t;
 
 typedef struct {
@@ -41,6 +47,7 @@ typedef struct {
     uint8_t *table, *held, *blank;
     uint32_t next, late; /* the cluster to look at next, and the sector of the second table */
     bool is_late;        /* the second table is behind the first */
+    uint32_t last, run;  /* the cluster written last, and how many came one behind the other until then */
     bool has_log, is_fat, is_small; /* small: FAT12, whose table has twelve bits for each */
 } foil_guard_t;
 

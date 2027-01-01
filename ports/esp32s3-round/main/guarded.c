@@ -17,6 +17,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "wl_erase_block.h"
 
 /* The round console's near memory is what its radio needs; flash is read into the far one through a piece of the near. */
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -37,7 +38,8 @@ static bool volume_write(uint32_t sector, const void *from) { return volume_eras
 static bool log_read(uint32_t at, void *to, size_t size) { return esp_flash_read(NULL, to, LOG_AT + at, size) == ESP_OK; }
 static bool log_write(uint32_t at, const void *from, size_t size) { return esp_flash_write(NULL, from, LOG_AT + at, size) == ESP_OK; }
 static bool log_erase(uint32_t page) { return esp_flash_erase_region(NULL, LOG_AT + page * FOIL_GUARD_SECTOR, FOIL_GUARD_SECTOR) == ESP_OK; }
-static const foil_guard_flash_t GUARDED = {volume_read, volume_write, log_read, log_write, log_erase, volume_erase, volume_fill};
+static bool volume_erase_block(uint32_t sector) { return wl_erase_block(wear, sector); }
+static const foil_guard_flash_t GUARDED = {volume_read, volume_write, log_read, log_write, log_erase, volume_erase, volume_fill, volume_erase_block};
 static foil_guard_t guard;
 static SemaphoreHandle_t turn; /* one writes or erases at a time */
 static _Atomic bool is_more;
