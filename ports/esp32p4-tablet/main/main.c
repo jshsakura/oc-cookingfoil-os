@@ -22,6 +22,7 @@
  *   net and the rest           the network commands of core/net_console.h
  */
 #include <stdio.h>
+#include "usb_pad.h"
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
@@ -238,6 +239,7 @@ static void reach_task(void *unused)
 
 static void command(const char *line)
 {
+    if (usb_pad_command(line)) return;
     int x = 0, y = 0, battery = 0, charging = 0;
     char reply[256];
     if (foil_net_command(line, reply, sizeof reply)) {
@@ -255,7 +257,10 @@ static void command(const char *line)
     else if (!strcmp(line, "speed card") && port_card_dir()) guarded_speed(port_card_dir());
     else if (!strcmp(line, "touch")) board_touch_print();
     else if (!strcmp(line, "reach")) xTaskCreate(reach_task, "reach", 6144, NULL, 2, NULL);
-    else if (!strcmp(line, "pads")) pad_tell();
+    else if (!strcmp(line, "pads")) {
+        pad_tell();
+        printf("PADFRAME screen=%s pressed=%04x\n",foil_ui_screen(),(unsigned)foil_play_pressed());
+    }
     else if (!strcmp(line, "pads on") || !strcmp(line, "pads off")) port_pad_power(line[6] == 'n');
     else if (!strncmp(line, "pads pick ", 10)) port_pad_pick(atoi(line + 10));
     else if (!strcmp(line, "pads find")) port_pad_search(true);
@@ -361,6 +366,7 @@ void app_main(void)
     esp_pthread_set_cfg(&game);
 
     foil_ui_start();
+    usb_pad_start();
 
     uart_driver_install(LINE_UART, 1024, 0, 0, NULL, 0); /* two pieces of a file */
     uart_vfs_dev_use_driver(LINE_UART);

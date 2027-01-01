@@ -8,3 +8,4 @@ dependencies:
   # to it at first, then drops its longer packets and the link dies.
   espressif/esp_hosted: "2.13.1"
   espressif/esp_wifi_remote: "1.6.5"
+  espressif/usb: "1.6.0"
