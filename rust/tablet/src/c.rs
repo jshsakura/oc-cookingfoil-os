@@ -1205,6 +1205,7 @@ unsafe extern "C" {
     pub fn foil_art_has(key: *const core::ffi::c_char) -> bool;
     pub static foil_banner_parts: [foil_part_t; 16usize];
     pub fn foil_banner(part: core::ffi::c_int) -> *const lv_image_dsc_t;
+    pub fn foil_banner_at(part: core::ffi::c_int, side: core::ffi::c_int, x: *mut core::ffi::c_int, y: *mut core::ffi::c_int) -> *const lv_image_dsc_t;
     pub fn foil_chime(which: foil_chime_t);
     pub fn foil_chime_step(which: foil_chime_t, step: core::ffi::c_int);
     pub fn foil_read_file(path: *const core::ffi::c_char, max: usize, size: *mut usize) -> *mut u8;

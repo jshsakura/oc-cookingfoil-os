@@ -1,4 +1,9 @@
 [
+{"version": "0.2.81", "date": "2027-01-01", "on": "both", "title": "화면이 더 빨리 열립니다",
+  "ko": [{"on": "both", "text": "메뉴, 스토어, 앱 목록처럼 글자가 많은 화면을 짓는 계산을 크게 줄였습니다."},
+         {"on": "tablet", "text": "메뉴의 고양이와 라디오 그림을 한 번만 만들어 다시 씁니다."}],
+  "en": [{"on": "both", "text": "Pages with many words on them, such as the menu, the store and the list of apps, take far less work to build."},
+         {"on": "tablet", "text": "The cat and the radio in the menu are drawn once and used again."}]},
 {"version": "0.2.80", "date": "2027-01-01", "on": "both", "title": "앱을 끄면 메모리를 모두 돌려줍니다",
   "ko": [{"on": "both", "text": "0.2.77부터 앱을 한 번 켜면 내부 메모리가 줄어든 채로 남던 문제를 고쳤습니다. 그 뒤 파일 서버가 접속을 거절하기도 했습니다."}],
   "en": [{"on": "both", "text": "Since 0.2.77 some of the near memory stayed taken once an app had been open, and the file server could turn connections away after that. It is given back now."}]},

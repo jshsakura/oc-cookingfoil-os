@@ -67,6 +67,9 @@ idf_component_register(
 # They go behind the finished image, whatever board it is for.
 idf_build_set_property(FOIL_TAIL "${ROOT}/tools/tail.py;${PACKED}/foil_bold.otf.lz;${PACKED}/foil_more.ttf.lz;${PACKED}/icons.bin.lz;${OWN}${ROOT}/ui/assets/world.ink")
 
+# core/redraw.c
+target_link_options(${COMPONENT_LIB} INTERFACE -Wl,--wrap=lv_display_send_event -Wl,--undefined=__wrap_lv_display_send_event)
+
 target_compile_definitions(${COMPONENT_LIB} PRIVATE RETRO_GO=1 SAMPLE_RATE=32000)
 # Names are cut to the room there is on purpose, and snprintf is how.
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-format-truncation)

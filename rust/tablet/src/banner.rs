@@ -131,18 +131,9 @@ fn goes_on() {
 
 /// Drawn `side` high instead of SIDE.
 fn part(on: Obj, which: u32, x: i32, y: i32, side: i32) -> Obj {
-    let (d, at) = unsafe { (foil_banner(which as i32), &*(&raw const foil_banner_parts).cast::<foil_part_t>().add(which as usize)) };
-    if d.is_null() {
-        return Obj::NONE;
-    }
-    let o = on.picture(Fixed(d));
-    // It is drawn smaller about its own middle.
-    let to = |at: i32, size: i32| (2 * at + size) * side / (2 * SIDE) - size / 2;
-    let (w, h) = unsafe { (lv_image_get_src_width(o.0), lv_image_get_src_height(o.0)) };
-    if side != SIDE {
-        o.scale(SCALE_ONE * side as u32 / SIDE as u32);
-    }
-    o.pos(x + to(at.x as i32, w), y + to(at.y as i32, h))
+    let (mut left, mut top) = (0, 0);
+    let d = unsafe { foil_banner_at(which as i32, side, &mut left, &mut top) };
+    if d.is_null() { Obj::NONE } else { on.picture(Fixed(d)).pos(x + left, y + top) }
 }
 
 /// How wide his handwriting may become, and the least it can still be read at.

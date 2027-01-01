@@ -611,7 +611,16 @@ impl Stock {
 
     /// All of it on a new sheet, as draw() does.
     pub fn draw(&mut self, p: &mut Paper, at: Place, tone: Tone, look: Look, marks: &[Mark], room: &mut [u16]) {
+        Stock::stand(p, at, tone, look);
+        self.wake(p, at, tone, look, marks, room);
+    }
+    /// The first half of draw(): what stands still, and the antenna. It is the same for the same place, tone and sway,
+    /// so who has it already may lay that on the sheet instead.
+    pub fn stand(p: &mut Paper, at: Place, tone: Tone, look: Look) {
         still(p, at, tone, look);
+    }
+    /// The other half, on a sheet where that is.
+    pub fn wake(&mut self, p: &mut Paper, at: Place, tone: Tone, look: Look, marks: &[Mark], room: &mut [u16]) {
         self.shown = usize::MAX;
         let nowhere = Look { at: -1.0, glow: -1.0, keys: [-1.0; 2], ..look };
         self.turn(p, at, tone, (nowhere, look), marks, room, false);
