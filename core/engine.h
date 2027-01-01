@@ -99,6 +99,7 @@ extern _Atomic bool foil_spot_give_up;
 
 /* PSRAM on the device, the ordinary heap elsewhere. */
 void *foil_big_alloc(size_t size);
+void *foil_big_realloc(void *p, size_t size);
 void foil_big_free(void *p);
 /* How much of it is free; plenty where nobody counts. */
 size_t foil_big_left(void);

@@ -330,20 +330,21 @@ bool foil_conf_may(const foil_conf_t *c, const char *url, const char *auth, cons
         if (!foil_json_string(foil_json_member(q, "bind_url"), bound, sizeof bound) || !of_type(question(c, bound), "url")) return false;
         const char *place = said(c, bound);
         if (!place || !foil_guard_same(url, place)) return false;
-        if (header_of(c, q, value, name, sizeof name, line, size) && foil_guard_headers(headers, name)) return true;
+        if (header_of(c, q, value, name, sizeof name, line, size) && foil_guard_headers(headers, name, false)) return true;
         memset(line, 0, size);
         return false;
     }
-    /* The names the tokens travel under are not the program's to use, with or without one. */
-    if (!foil_guard_headers(headers, "")) return false;
-    for (const char *q = questions(c); q; q = foil_json_next(q)) {
-        char spare[256];
-        if (of_type(q, "secret") && header_of(c, q, "", name, sizeof name, spare, sizeof spare) && !foil_guard_headers(headers, name)) return false;
-    }
-    if (foil_conf_owns(c, url)) return true;
+    /* A cookie may leave only for a named public host. The certificate is what makes that not a device at home. */
+    bool outside = false;
     for (const char *h = foil_json_first(foil_json_member(c->about, "allowed_hosts")); h; h = foil_json_next(h)) {
         char host[254];
-        if (foil_json_string(h, host, sizeof host) && foil_guard_public(url, host)) return true;
+        if (foil_json_string(h, host, sizeof host) && foil_guard_public(url, host)) outside = true;
     }
-    return false;
+    /* The names the tokens travel under are not the program's to use, with or without one. */
+    if (!foil_guard_headers(headers, "", outside)) return false;
+    for (const char *q = questions(c); q; q = foil_json_next(q)) {
+        char spare[256];
+        if (of_type(q, "secret") && header_of(c, q, "", name, sizeof name, spare, sizeof spare) && !foil_guard_headers(headers, name, outside)) return false;
+    }
+    return foil_conf_owns(c, url) || outside;
 }

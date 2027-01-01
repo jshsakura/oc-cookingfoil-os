@@ -79,6 +79,18 @@ bool foil_radio_find_star(const foil_found_t *s) { assert(s->name[0]); starred =
 static foil_radio_now_t now(void) { foil_radio_now_t n; foil_radio_now(&n); return n; }
 #define UNTIL(what) do { for (int i = 0; !(what); i++) { if (i > 600) { foil_radio_now_t n = now(); printf("line %d: %s never came (playing %d waiting %d failed %d open %d busy %d on %d epoch %d stream %d %s)\n", __LINE__, #what, n.playing, n.waiting, n.failed, r.open, r.busy, r.on, r.epoch, state, streamed); return 1; } usleep(5000); } } while (0)
 
+/* `unsaved` falls before the file is written, and a busy disk takes its time. */
+static bool on_disk(const char *line)
+{
+    char path[200], text[2048];
+    path_of(path);
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    text[fread(text, 1, sizeof text - 1, f)] = 0;
+    fclose(f);
+    return strstr(text, line) != NULL;
+}
+
 int main(int count, char **args)
 {
     if (count < 2) return 2;
@@ -183,7 +195,7 @@ int main(int count, char **args)
     assert(starred && now().stars >> COUNT & 1);
     foil_radio_star(COUNT);
     assert(!starred && !(now().stars >> COUNT & 1));
-    UNTIL(!r.unsaved); /* it is written behind the scenes */
+    UNTIL(!r.unsaved && on_disk("\nat found\n")); /* it is written behind the scenes */
     r.loaded = false, r.at = 0;
     memset(&guest, 0, sizeof guest);
     assert(now().at == COUNT && !now().playing && foil_station_count() == COUNT + 1);
@@ -191,7 +203,11 @@ int main(int count, char **args)
     char kept[64];
     assert(foil_radio_found(kept, sizeof kept) && !strcmp(kept, "https://e.example/soul.mp3") && !foil_radio_found(kept, 8));
     foil_radio_tune(3);
-    UNTIL(!r.unsaved);
+    {
+        char line[64];
+        snprintf(line, sizeof line, "\nat %s\n", foil_station(3)->key);
+        UNTIL(!r.unsaved && on_disk(line));
+    }
     r.loaded = false, r.at = 0;
     memset(&guest, 0, sizeof guest);
     assert(now().at == 3 && foil_station_count() == COUNT + 1 && !strcmp(foil_station(COUNT)->name, "Radio Soul"));

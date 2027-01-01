@@ -31,11 +31,14 @@ struct Banner {
     /// What he says, and where it comes to rest.
     line: Obj,
     rest: i32,
+    room: i32,
+    /// Which of his lines stands there.
+    told: usize,
     /// Since when he says this line, and when he blinks next.
     since: u32,
     blink: u32,
 }
-const AWAY: Banner = Banner { shut: Obj::NONE, talk: Obj::NONE, line: Obj::NONE, rest: 0, since: 0, blink: 0 };
+const AWAY: Banner = Banner { shut: Obj::NONE, talk: Obj::NONE, line: Obj::NONE, rest: 0, room: 0, told: 0, since: 0, blink: 0 };
 static BANNER: Kept<Banner> = Kept::new(AWAY);
 /// How many lines he has said.
 static SAID: Kept<u32> = Kept::new(0);
@@ -101,14 +104,29 @@ fn rise(b: &Banner) {
         b.line.pos(unsafe { lv_obj_get_x_aligned(b.line.0) }, y);
     }
 }
-/// Changes when he has something else to say.
+/// Changes when he has to be drawn anew. Not for the next line he says: that is only other words on the same card,
+/// and the whole card takes a sixth of a second to draw.
 pub fn stamp() -> u32 {
-    let b = BANNER.get();
+    ((can_ask() as usize) << 8 | greets()) as u32
+}
+/// His next line when this one has stood long enough, or is not true any more.
+fn goes_on() {
+    let mut b = BANNER.get();
     if b.since != 0 && ms().wrapping_sub(b.since) > STAYS_MS {
         SAID.set(SAID.get().wrapping_add(1));
-        BANNER.set(Banner { since: ms().max(1), ..b });
+        b.since = ms().max(1);
     }
-    ((can_ask() as usize) << 16 | greets() << 8 | tells()) as u32
+    let tells = tells();
+    if !b.line.is_none() && b.told != tells {
+        unsafe {
+            while lv_obj_get_child_count(b.line.0) > 0 {
+                lv_obj_delete(lv_obj_get_child(b.line.0, 0));
+            }
+        }
+        says(b.line, tells, false, (0, 0), b.room);
+        b.told = tells;
+    }
+    BANNER.set(b);
 }
 
 /// Drawn `side` high instead of SIDE.
@@ -212,7 +230,8 @@ pub fn fill(b: Obj, w: i32, h: i32) -> Action {
         let y = says(b, greets(), true, (24, 24), w - 48);
         now.rest = y + 12;
         now.line = b.plate(24, now.rest, w - 48, 90, 0, 0).opacity(0).unflag(LV_OBJ_FLAG_CLICKABLE);
-        says(now.line, tells(), false, (0, 0), w - 48);
+        (now.room, now.told) = (w - 48, tells());
+        says(now.line, now.told, false, (0, 0), now.room);
     } else {
         // What he greets with stands beside him on a wide card and over him on a high one; on a small one he is alone.
         let is_beside = w >= 300 && h * 10 < w * 9;
@@ -226,7 +245,8 @@ pub fn fill(b: Obj, w: i32, h: i32) -> Action {
             // Only one thing where two would leave no room for him.
             if is_beside || h - foot - 70 >= w * 3 / 4 {
                 now.line = b.plate(x, now.rest, room, 80, 0, 0).opacity(0).unflag(LV_OBJ_FLAG_CLICKABLE);
-                says(now.line, tells(), false, (0, 0), room);
+                (now.room, now.told) = (room, tells());
+                says(now.line, now.told, false, (0, 0), room);
                 foot += 58;
             }
         }
@@ -254,6 +274,7 @@ fn show(o: Obj, yes: bool) {
     }
 }
 pub fn tick() {
+    goes_on();
     let mut b = BANNER.get();
     rise(&b);
     if b.shut.is_none() {

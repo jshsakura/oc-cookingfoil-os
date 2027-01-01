@@ -291,38 +291,30 @@ fn draw_head(count: Option<i32>) {
     }
 }
 
-/// One line of words: all of them, and what those that are there are for.
+/// How many lines the words over the list take.
+static LINES: Kept<i32> = Kept::new(1);
+/// Words: all of them, and what those that are there are for. Those that find no room in a line go into the next: none is cut.
 fn draw_kinds(count: i32) {
+    LINES.set(1);
     let there = |kind: u8| (0..count).any(|at| unsafe { foil_store_item(at).as_ref() }.is_some_and(|it| it.shelf == kind));
-    let wide = list_wide() - 2 * IN;
-    let line = Obj::root().plate(list_x() + IN, head_foot() - KINDS, wide, 46, theme().card, 0).opacity(0).flag(LV_OBJ_FLAG_SCROLLABLE);
-    let row = line.row(8);
-    let chosen = CHOICE.get().kind;
-    let mut at = None;
-    let mut keys = 0;
+    let (wide, top, chosen) = (list_wide() - 2 * IN, head_foot() - KINDS, CHOICE.get().kind);
+    let line = |n: i32| Obj::root().row(8).pos(list_x() + IN, top + n * KINDS);
+    let mut row = line(0);
     let mut key = |name: &CStr, kind: u8| {
-        parts::pill(row, None, name, if kind == chosen { Look::Chosen } else { Look::Raised }, Do::StoreSystem.action(KIND + kind as i32));
-        at = if kind == chosen { Some(keys) } else { at };
-        keys += 1;
+        let put = |row: Obj| parts::pill(row, None, name, if kind == chosen { Look::Chosen } else { Look::Raised }, Do::StoreSystem.action(KIND + kind as i32));
+        put(row);
+        unsafe {
+            lv_obj_update_layout(row.0);
+            let keys = lv_obj_get_child_count(row.0) as i32;
+            if keys > 1 && lv_obj_get_width(row.0) > wide {
+                lv_obj_delete(lv_obj_get_child(row.0, keys - 1));
+                row = line(LINES.replace(LINES.get() + 1));
+                put(row);
+            }
+        }
     };
     key(c"All", ANY);
     (0u8..).zip(FOR).filter(|(kind, _)| there(*kind)).for_each(|(kind, name)| key(name, kind));
-    unsafe {
-        lv_obj_set_scroll_dir(line.0, LV_DIR_HOR);
-        lv_obj_set_scrollbar_mode(line.0, LV_SCROLLBAR_MODE_OFF);
-        lv_obj_update_layout(line.0);
-        let whole = lv_obj_get_width(row.0);
-        if whole > wide {
-            line.unflag(LV_OBJ_FLAG_GESTURE_BUBBLE);
-            // The one that was chosen is in sight.
-            if let Some(at) = at {
-                let (mut k, mut all) = (lv_area_t { x1: 0, y1: 0, x2: 0, y2: 0 }, lv_area_t { x1: 0, y1: 0, x2: 0, y2: 0 });
-                lv_obj_get_coords(lv_obj_get_child(row.0, at), &mut k);
-                lv_obj_get_coords(row.0, &mut all);
-                lv_obj_scroll_to_x(line.0, ((k.x1 + k.x2) / 2 - all.x1 - wide / 2).clamp(0, whole - wide), false);
-            }
-        }
-    }
 }
 
 /// The line under a name: how far it is, that it is here, or how large it is.
@@ -464,7 +456,7 @@ pub fn as_game(item: &foil_store_item_t) -> foil_game_t {
 
 /// Where the head ends and a card may begin.
 fn head_foot() -> i32 {
-    BODY + if is_tall() { HEAD_2 } else { 0 } + if has_kinds() { KINDS } else { 0 }
+    BODY + if is_tall() { HEAD_2 } else { 0 } + if has_kinds() { KINDS * LINES.get() } else { 0 }
 }
 
 fn draw_empty(is_right: bool) {

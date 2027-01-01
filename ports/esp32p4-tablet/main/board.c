@@ -101,10 +101,15 @@ unsigned board_refreshes(void) { return atomic_load(&refreshes); }
 /* The place of our pixel (x, y); the pixels to its right lie before it. */
 static inline uint16_t *spot(int x, int y) { return seen_on + (high - 1 - y) * wide + (wide - 1 - x); }
 
-/* The rows of a turned picture, from its own first row `from`, onto the glass. After one quarter its right side comes
+/* Part of the rows of a turned picture, from its own first row `from` and column `left`, onto the glass. After one quarter its right side comes
  * to lie on top, after three its left. */
-static void turn_rows(int from, int h)
+static int whole(int size, int unit, int most) { return LV_MIN((size + unit - 1) / unit * unit, most); }
+static void turn_rows(int from, int h, int left, int w)
 {
+    /* The chip turns blocks of 64 by 32. With too few pixels left over for the last one it waits for more of them
+     * for ever, and we with it, so it gets whole blocks: what lies beside the part is the same picture. */
+    h = whole(h, 32, high), w = whole(w, 64, wide);
+    from = LV_MIN(from, high - h), left = LV_MIN(left, wide - w);
     static ppa_client_handle_t turner;
     static bool asked;
     if (!asked) {
@@ -114,10 +119,10 @@ static void turn_rows(int from, int h)
     }
     static const ppa_srm_rotation_angle_t ANGLE[] = {PPA_SRM_ROTATION_ANGLE_0, PPA_SRM_ROTATION_ANGLE_90, PPA_SRM_ROTATION_ANGLE_180, PPA_SRM_ROTATION_ANGLE_270};
     const ppa_srm_oper_config_t job = {
-        .in = {.buffer = seen_on, .pic_w = (uint32_t) wide, .pic_h = (uint32_t) high, .block_w = (uint32_t) wide, .block_h = (uint32_t) h,
-               .block_offset_y = (uint32_t) from, .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
-        .out = {.buffer = glass, .buffer_size = WIDTH * HEIGHT * 2, .pic_w = WIDTH, .pic_h = HEIGHT, .block_offset_x = quarters == 1 ? (uint32_t) from : quarters == 3 ? (uint32_t) (WIDTH - from - h) : 0,
-                .block_offset_y = quarters == 2 ? (uint32_t) (HEIGHT - from - h) : 0, .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
+        .in = {.buffer = seen_on, .pic_w = (uint32_t) wide, .pic_h = (uint32_t) high, .block_w = (uint32_t) w, .block_h = (uint32_t) h,
+               .block_offset_x = (uint32_t) left, .block_offset_y = (uint32_t) from, .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
+        .out = {.buffer = glass, .buffer_size = WIDTH * HEIGHT * 2, .pic_w = WIDTH, .pic_h = HEIGHT, .block_offset_x = (uint32_t) (quarters == 1 ? from : quarters == 3 ? WIDTH - from - h : WIDTH - left - w),
+                .block_offset_y = (uint32_t) (quarters == 1 ? HEIGHT - left - w : quarters == 3 ? left : HEIGHT - from - h), .srm_cm = PPA_SRM_COLOR_MODE_RGB565},
         .rotation_angle = ANGLE[quarters],
         .scale_x = 1,
         .scale_y = 1,
@@ -129,7 +134,8 @@ static void turn_rows(int from, int h)
         /* Where its first pixel lies on the glass, and how far on the next one. */
         uint16_t *to = quarters == 1 ? glass + (HEIGHT - 1) * WIDTH + y : quarters == 3 ? glass + (WIDTH - 1 - y) : glass + (HEIGHT - y) * WIDTH - 1;
         const int step = quarters == 1 ? -WIDTH : quarters == 3 ? WIDTH : -1;
-        for (int i = 0; i < wide; i++, to += step) *to = at[i];
+        to += left * step;
+        for (int i = left; i < left + w; i++, to += step) *to = at[i];
     }
     esp_cache_msync(glass, WIDTH * HEIGHT * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
 }
@@ -146,12 +152,13 @@ static void take_glass(void)
 }
 
 /* Rows `y` to `y + h - 1` go from the cache to the memory the panel is fed from. */
-static void sync_rows(int y, int h)
+static void sync_part(int x, int y, int w, int h)
 {
     if (h <= 0) return;
-    if (quarters) return turn_rows(high - y - h, h);
+    if (quarters) return turn_rows(high - y - h, h, wide - x - w, w);
     esp_cache_msync(spot(wide - 1, y + h - 1), (size_t) h * (size_t) wide * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
 }
+static void sync_rows(int y, int h) { sync_part(0, y, wide, h); }
 
 static void light_start(void)
 {
@@ -713,7 +720,7 @@ static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
     if (w * h < 4000) strip_rows(&strip);
     else port_both(strip_rows, &strip);
     if (reveal.state == OPENING) foil_reveal_open(reveal.shape, area->x1, area->y1, area->x2, area->y2, uncover, NULL);
-    sync_rows(area->y1, h);
+    sync_part(area->x1, area->y1, w, h);
     game_covered(area);
     xSemaphoreGive(panel_lock);
     flush_us += esp_timer_get_time() - began;

@@ -24,7 +24,7 @@ foil_settings_t foil_settings;
 const foil_city_t foil_cities[FOIL_CITIES] = {{"Seoul", 3757, 12698}};
 
 static struct { char url[300], auth[500]; const char *says; int status, count; } net = {.status = 200};
-static foil_fetch_t *start(const char *method, const char *url, const char *lines, const char *auth, const void *body, size_t size)
+static foil_fetch_t *start(const char *method, const char *url, const char *lines, const char *auth, const void *body, size_t size, bool stream)
 {
     (void) method, (void) lines, (void) body, (void) size;
     snprintf(net.url, sizeof net.url, "%s", url);

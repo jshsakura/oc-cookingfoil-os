@@ -282,7 +282,7 @@ static foil_fetch_t *post(const char *path, const char *body)
     if (!foil_widget_net()) return NULL;
     snprintf(url, sizeof url, "%s%s", ha.url, path);
     snprintf(line, sizeof line, "Authorization: Bearer %s", ha.token);
-    foil_fetch_t *f = foil_widget_net()->start("POST", url, "Content-Type: application/json", line, body, strlen(body));
+    foil_fetch_t *f = foil_widget_net()->start("POST", url, "Content-Type: application/json", line, body, strlen(body), false);
     memset(line, 0, sizeof line);
     return f;
 }
