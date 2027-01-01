@@ -35,7 +35,7 @@ static struct {
 typedef struct {
     foil_song_t *songs;
     path_t *paths;
-    int count;
+    int count, room; /* room for so many, and one song more */
 } found_t;
 
 static void id_of(const char *path, char *id, size_t size)
@@ -373,8 +373,25 @@ static bool read_song(FILE *f, foil_song_t *s, long size)
 
 /* ------------------------------------------------------------------ looking for them */
 
+/* Takes as much as there are songs, and not as much as there may be: that stayed for good. */
+static bool resize(found_t *f, int room)
+{
+    foil_song_t *songs = foil_big_alloc((size_t) (room + 1) * sizeof *songs);
+    path_t *paths = foil_big_alloc((size_t) (room + 1) * sizeof *paths);
+    if (!songs || !paths) return foil_big_free(songs), foil_big_free(paths), false;
+    if (f->count) {
+        memcpy(songs, f->songs, (size_t) f->count * sizeof *songs);
+        memcpy(paths, f->paths, (size_t) f->count * sizeof *paths);
+    }
+    foil_big_free(f->songs);
+    foil_big_free(f->paths);
+    f->songs = songs, f->paths = paths, f->room = room;
+    return true;
+}
+
 static void add(found_t *to, const char *path, const char *name, long size)
 {
+    if (to->count == to->room && !resize(to, to->room * 2 < SONGS_MAX ? to->room * 2 : SONGS_MAX)) return;
     foil_song_t *s = &to->songs[to->count];
     FILE *f = fopen(path, "rb");
     if (!f) return;
@@ -415,13 +432,9 @@ static int by_name(const void *a, const void *b)
 foil_song_t *music_scan(int *count)
 {
     char folder[PATH];
-    found_t found = {.songs = foil_big_alloc((SONGS_MAX + 1) * sizeof(foil_song_t)), .paths = foil_big_alloc(SONGS_MAX * sizeof(path_t))};
+    found_t found = {0};
     *count = 0;
-    if (!found.songs || !found.paths) {
-        foil_big_free(found.songs);
-        foil_big_free(found.paths);
-        return NULL;
-    }
+    if (!resize(&found, 32)) return NULL;
     snprintf(folder, sizeof folder, "%s/music", port_data_dir());
     look(&found, folder, 0);
     if (port_card_dir()) {
@@ -435,6 +448,7 @@ foil_song_t *music_scan(int *count)
         }
     }
     qsort(found.songs, (size_t) found.count, sizeof *found.songs, by_name);
+    if (found.room > found.count + 8) resize(&found, found.count); /* when there is no memory it stays as it is */
     pthread_mutex_lock(&files.lock);
     path_t *before = files.paths;
     files.paths = found.paths;
