@@ -1887,6 +1887,10 @@ void foil_ui_key(foil_key_t key, bool long_press)
     }
     lv_display_trigger_activity(NULL);
     if (ui_news_shut()) return;
+    if (key == FOIL_KEY_BACK && now != S_PLAY && now != S_PAUSE) {
+        if (now == S_MENU || now == S_CLOCK) key = FOIL_KEY_HOME; /* nothing lies further out than these */
+        else return foil_chime(CHIME_BACK), back();
+    }
     if (now == S_PLAY) {
         foil_play_pause();
         wanted = S_PAUSE;

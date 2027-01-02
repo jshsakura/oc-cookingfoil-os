@@ -158,7 +158,7 @@ void foil_play_stats(int *fps, int *drawn_percent, int *frame_us);
 int foil_play_engine_us(void);
 
 /* ---- the interface */
-typedef enum { FOIL_KEY_HOME, FOIL_KEY_POWER } foil_key_t;
+typedef enum { FOIL_KEY_HOME, FOIL_KEY_POWER, FOIL_KEY_BACK /* one step back; in a game its menu */ } foil_key_t;
 /* The tablet on its short side, or back on its long one. */
 void foil_ui_turn(void);
 void foil_ui_start(void);

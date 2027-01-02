@@ -420,6 +420,7 @@ void app_main(void)
         case BOARD_KEY_HOME_LONG: foil_ui_key(FOIL_KEY_HOME, true); break;
         case BOARD_KEY_POWER: foil_ui_key(FOIL_KEY_POWER, false); break;
         case BOARD_KEY_POWER_LONG: foil_ui_key(FOIL_KEY_POWER, true); break;
+        case BOARD_KEY_BACK: foil_ui_key(FOIL_KEY_BACK, false); break;
         default: break;
         }
         if (fake_up_at && esp_timer_get_time() >= fake_up_at) {

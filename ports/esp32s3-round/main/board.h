@@ -6,7 +6,7 @@
 void board_start(void);    /* power chip, storage, panel, touch, sound */
 void board_display(void);  /* the LVGL display and pointer; call after lv_init */
 
-typedef enum { BOARD_KEY_NONE, BOARD_KEY_HOME, BOARD_KEY_HOME_LONG, BOARD_KEY_POWER, BOARD_KEY_POWER_LONG } board_key_t;
+typedef enum { BOARD_KEY_NONE, BOARD_KEY_HOME, BOARD_KEY_HOME_LONG, BOARD_KEY_POWER, BOARD_KEY_POWER_LONG, BOARD_KEY_BACK } board_key_t;
 /* The two side keys. Call often from the interface thread. */
 board_key_t board_key(void);
 
