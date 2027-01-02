@@ -202,6 +202,11 @@ add_executable(stream_test ${ROOT}/tests/stream_test.c ${ROOT}/core/recorder.c $
 target_compile_options(stream_test PRIVATE -Wall -Wextra)
 target_link_libraries(stream_test engines art CURL::libcurl pthread m)
 
+# What the serial line says of a request the server refused.
+add_executable(refused_test ${ROOT}/tests/refused_test.c ${ROOT}/core/recorder.c ${ROOT}/core/hangul.c ${ROOT}/core/chime.c ${ROOT}/core/library.c ${NET})
+target_compile_options(refused_test PRIVATE -Wall -Wextra)
+target_link_libraries(refused_test engines art CURL::libcurl pthread m)
+
 # The music on the device, with a speaker that counts.
 add_executable(music_test ${ROOT}/tests/music_test.c ${ROOT}/core/chime.c ${ROOT}/core/music.c ${ROOT}/core/music_play.c ${ROOT}/core/slow.c ${ROOT}/core/music_files.c ${ROOT}/core/music_opus.c ${OPUS_SRC} net.c)
 target_compile_definitions(music_test PRIVATE FOIL_TABLET=1 FOIL_TESTS="${ROOT}/tests")

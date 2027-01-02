@@ -69,6 +69,7 @@ static size_t on_body(char *data, size_t size, size_t count, void *ctx)
     curl_easy_getinfo(t->curl, CURLINFO_RESPONSE_CODE, &status);
     const size_t n = size * count;
     t->response->status = (int) status;
+    if (status >= 400 && t->request->refused) t->request->refused(t->request->ctx, (const uint8_t *) data, n);
     if ((status != 200 && status != 206) || !t->request->sink) return n;
     if (t->request->stop && t->request->stop(t->request->ctx)) return 0;
     return t->request->sink(t->request->ctx, (const uint8_t *) data, n) ? n : 0;

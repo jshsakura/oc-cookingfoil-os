@@ -74,6 +74,8 @@ typedef struct {
     /* Gets the body of a 200 answer, or of a 206 when a part was asked for, piece by piece; false gives up.
      * The status is known by then. */
     bool (*sink)(void *ctx, const uint8_t *data, size_t size);
+    /* Gets the body of an answer of 400 and above the same way, for whoever wants to say why. NULL: nobody does. */
+    void (*refused)(void *ctx, const uint8_t *data, size_t size);
     /* Asked while waiting; true gives up. */
     bool (*stop)(void *ctx);
     void *ctx;
