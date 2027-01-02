@@ -51,10 +51,14 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
       ${PLATFORM_SHARED_DIR}/../include ${IWASM_COMMON_DIR})
 endif()
 
-# What only the tablet draws. Its larger consoles are files: ports/idf/foil_cores.
+# What only the tablet draws, and its larger consoles (ports/idf/foil_cores), as far as their terms let them be given
+# away with it: the GPL 2 or later (gba, pce) and the one of zlib (lynx). The rest are files for the one who has them.
 idf_build_get_property(target IDF_TARGET)
 if(target STREQUAL "esp32p4")
   set(OWN "${PACKED}/icons_sys.bin.lz;${PACKED}/faces.bin.lz;")
+  foreach(core gba pce lynx)
+    string(APPEND OWN "${CMAKE_BINARY_DIR}/cores/${core}.core;")
+  endforeach()
 endif()
 
 idf_component_register(
@@ -87,6 +91,7 @@ if(CONFIG_IDF_TARGET_ESP32P4)
   foil_rust(rust TABLET)
   # By these it knows its own firmware on the hub: another board's would not start here.
   target_compile_definitions(${COMPONENT_LIB} PRIVATE FOIL_CORE_FILES=1)
+  set_source_files_properties(${ROOT}/core/core_file.c PROPERTIES COMPILE_DEFINITIONS "FOIL_CORES_WITHIN=\"gba.core\",\"pce.core\",\"lynx.core\"")
   # 154.58 x 86.42 mm for 1024 x 600: its dots are not square.
   target_compile_definitions(${COMPONENT_LIB} PRIVATE FOIL_DOT_SHAPE=1048)
   target_compile_definitions(${COMPONENT_LIB} PUBLIC FOIL_TABLET=2 FOIL_BOARD="ws-p4-lcd-7b" FOIL_CHIP="esp32p4")
