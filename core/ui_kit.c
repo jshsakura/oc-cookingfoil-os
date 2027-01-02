@@ -757,8 +757,8 @@ bool ui_tile_art(lv_obj_t *tile, const char *key)
         if (later) return true;
     }
     late_end(tile);
-    const lv_image_dsc_t *cut = foil_art_cut(key, side, lv_obj_get_style_radius(tile, 0)), *art = cut ? cut : foil_art(key);
-    if (!art) return false;
+    const lv_image_dsc_t *cut = foil_art_cut(key, side, lv_obj_get_style_radius(tile, 0)), *art = cut ? cut : side <= FOIL_ART_SMALL ? NULL : foil_art(key);
+    if (!art) return false; /* of a small one the letter stays: the whole ones are few, and one of them would change under it */
     lv_obj_t *picture = lv_image_create(tile);
     lv_image_set_src(picture, art);
     if (cut) {

@@ -1172,6 +1172,7 @@ static void build(screen_t s)
 {
     if (s != now) ui_news_shut();
     building = s;
+    foil_art_page();
 #ifdef FOIL_TABLET
     const int was_x = ui.page_x;
     /* Fingers are matched to the glass as it was built. */
