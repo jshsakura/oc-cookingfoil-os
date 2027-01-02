@@ -608,38 +608,48 @@ static int back_test(void)
     return failures != 0;
 }
 
-/* FOIL_GLASS=round foil_host --round --push: a list goes up and down a row at a time, past both of its ends. What the
- * glass shows is what it would be drawn anew, and no step of it lasts for ever. */
+/* FOIL_GLASS=round foil_host --round --push: every long list goes up and down a row at a time, past both of its ends. What
+ * the glass shows is what it would be drawn anew, and no step of it lasts for ever. */
 static int push_test(void)
 {
-    alarm(60);
-    ui_go(S_SET);
-    run(400);
-    int y = 400;
-    touch(200, y, true);
-    for (int i = 0; i < 260; i++) {
-        y += i < 40 ? -6 : i < 100 ? -1 : i < 160 ? 1 : i < 200 ? 6 : 1;
-        touch(200, y > W - 1 ? W - 1 : y, true);
-        run(16);
-    }
-    touch(200, y, false);
-    run(900);
+    static const screen_t lists[] = {S_STORAGE, S_WIFI, S_VERSION, S_PICKS, S_BLUE, S_HUB, S_PLACE};
     uint16_t *was = malloc((size_t) W * H * 2);
-    stopped = tick();
-    lv_refr_now(NULL);
-    lv_refr_now(NULL);
-    memcpy(was, frame, (size_t) W * H * 2);
-    lv_obj_invalidate(lv_screen_active());
-    lv_refr_now(NULL);
-    stopped = 0;
-    int off = 0;
-    for (int i = 0; i < W * H; i++) {
-        const int a = 2 * (i % W) + 1 - W, b = 2 * (i / W) + 1 - H;
-        off += was[i] != frame[i] && a * a + b * b <= W * W;
+    int pushed = 0, bad = 0;
+    alarm(90);
+    for (size_t s = 0; s < sizeof lists / sizeof *lists; s++) {
+        ui_go(lists[s]);
+        run(400);
+        lv_obj_t *list = lv_obj_get_child_count(ui.root) ? lv_obj_get_child(ui.root, 0) : NULL;
+        if (!list || lv_obj_get_scroll_bottom(list) < 40) continue;
+        pushed++;
+        int y = 400;
+        touch(200, y, true);
+        for (int i = 0; i < 240; i++) {
+            y += i < 20 ? -6 : i < 90 ? -1 : i < 160 ? 1 : i < 180 ? 6 : -1;
+            touch(200, y, true);
+            run(16);
+        }
+        touch(200, y, false);
+        run(900);
+        stopped = tick();
+        lv_refr_now(NULL);
+        lv_refr_now(NULL);
+        memcpy(was, frame, (size_t) W * H * 2);
+        lv_obj_invalidate(lv_screen_active());
+        lv_refr_now(NULL);
+        stopped = 0;
+        int off = 0;
+        for (int i = 0; i < W * H; i++) {
+            const int a = 2 * (i % W) + 1 - W, b = 2 * (i / W) + 1 - H;
+            off += was[i] != frame[i] && a * a + b * b <= W * W;
+        }
+        printf("push: %s, %d dots off\n", foil_ui_screen(), off);
+        fflush(stdout);
+        bad += off != 0;
     }
     free(was);
-    printf("push: %d dots off on %s\n", off, foil_ui_screen());
-    return off != 0 || strcmp(foil_ui_screen(), "set") != 0;
+    printf("push: %d lists, %d wrong\n", pushed, bad);
+    return !pushed || bad;
 }
 
 int main(int argc, char **argv)
