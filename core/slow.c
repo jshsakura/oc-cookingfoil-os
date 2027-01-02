@@ -28,6 +28,7 @@ static uint32_t uses;
 static char opening[20]; /* and since when */
 static int64_t opened_at, dry_at; /* when the speaker has nothing left; 0: it did not begin */
 static int writing;
+static int64_t spoken; /* frames since the last clear, so that no holes means something */
 static place_t *playing; /* the sound belongs to it */
 
 static void name_of(const char *path, char out[20])
@@ -97,6 +98,7 @@ void foil_slow_sound(int frames)
     const int64_t now = port_us();
     pthread_mutex_lock(&lock);
     writing = frames;
+    spoken += frames;
     if (!frames) dry_at = 0;
     else if (dry_at && now - dry_at > HOLE_US && playing) {
         const int ms = (int) ((now - dry_at) / 1000);
@@ -179,8 +181,13 @@ void foil_slow_words(char *out, size_t size)
 void foil_slow_clear(void)
 {
     pthread_mutex_lock(&lock);
+    /* Whoever speaks goes on speaking. */
+    char who[20] = "";
+    if (playing) snprintf(who, sizeof who, "%s", playing->is.name);
     memset(places, 0, sizeof places);
     playing = NULL;
+    spoken = 0;
+    if (who[0]) playing = place(who);
     pthread_mutex_unlock(&lock);
 }
 
@@ -192,5 +199,8 @@ void foil_slow_say(bool anew)
         const foil_slow_t *p = &list[i];
         printf("PACE %s drawn=%d late_ms=%d worst_ms=%d open_ms=%d holes=%d hole_ms=%d\n", p->name, p->drawn, p->late_ms, p->worst_ms, p->open_ms, p->holes, p->hole_ms);
     }
+    pthread_mutex_lock(&lock);
+    if (spoken) printf("HEARD %s ms=%d holes=%d\n", playing ? playing->is.name : "-", (int) (spoken * 1000 / FOIL_RATE), playing ? playing->is.holes : 0);
+    pthread_mutex_unlock(&lock);
     if (anew) foil_slow_clear();
 }
