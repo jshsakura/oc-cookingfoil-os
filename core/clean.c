@@ -72,7 +72,11 @@ static bool goes(const asked_t *a, const char *folder, const char *name, const s
             return !a->fetching && (without(name, ".part") || (game && !there("games", name, game)));
         }
         if (!strcmp(folder, "music")) return !a->fetching && without(name, ".part");
-        if (!strcmp(folder, "saves")) return !a->playing && without(name, ".spot.was");
+        if (!strcmp(folder, "saves")) {
+            /* Without the spot it was set aside for, it is the only one (sitting.h). */
+            const size_t was = without(name, ".was");
+            return !a->playing && without(name, ".spot.was") && there(folder, name, was);
+        }
         return !strcmp(folder, "config") && !strncmp(name, "shop-", 5) && without(name, ".bin");
     }
     case FOIL_CLEAN_LOST: return !foil_card_missed() && lost_save(name);
