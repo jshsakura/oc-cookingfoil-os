@@ -1,6 +1,7 @@
 #include "photo.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -10,6 +11,7 @@
 #include <sys/stat.h>
 #ifdef ESP_PLATFORM
 #include "esp_pthread.h"
+#include "esp_heap_caps.h"
 #endif
 
 #include "engine.h"
@@ -64,13 +66,13 @@ static int held(const uint8_t *d, size_t size)
 {
     for (size_t at = 2; at + 4 < size && d[at] == 0xff && d[at + 1] != 0xda;) {
         const size_t n = (size_t) d[at + 2] << 8 | d[at + 3];
-        const uint8_t *e = d + at + 10;
         if (d[at + 1] == 0xe1 && n >= 24 && at + 2 + n <= size && !memcmp(d + at + 4, "Exif\0", 6)) {
+            const uint8_t *e = d + at + 10;
             const size_t all = n - 8;
             const bool little = e[0] == 'I';
 #define TWO(p) (little ? (unsigned) ((p)[0] | (p)[1] << 8) : (unsigned) ((p)[0] << 8 | (p)[1]))
             const size_t dir = little ? (size_t) e[4] | (size_t) e[5] << 8 | (size_t) e[6] << 16 : (size_t) e[7] | (size_t) e[6] << 8 | (size_t) e[5] << 16;
-            if (dir + 2 > all) return 1;
+            if (dir > all - 2) return 1;
             const unsigned count = TWO(e + dir);
             for (unsigned i = 0; i < count && dir + 2 + (i + 1) * 12 <= all; i++) {
                 const uint8_t *tag = e + dir + 2 + i * 12;
@@ -134,9 +136,13 @@ bool foil_photo_unpack(const uint8_t *data, size_t size, int w, int h, uint16_t 
 }
 
 #ifdef FOIL_TABLET
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(GALLERY_TEST)
+#include "gallery.inc"
+#endif
 /* ------------------------------------------------------------------ one after another */
 
 static struct {
+    char dir[512];
     char (*name)[NAME];
     int count, at; /* the thread's while it works */
     int w, h;
@@ -144,17 +150,30 @@ static struct {
     int shown_w, shown_h, next_w, next_h;
     int64_t wanted_at, came_at;
     bool is_known, is_asked;
-    int seen;
+    int seen, reveal_rows, transition;
+    char last[NAME];
 } photo;
 static _Atomic bool busy, ready;
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(GALLERY_TEST)
+#include "gallery_frame.inc"
+#endif
 
 static void folder(char *out, size_t size) { snprintf(out, size, "%s/photos", port_bulk_dir()); }
 
 static void look(void)
 {
-    char dir[220];
-    folder(dir, sizeof dir);
-    mkdir(dir, 0775);
+    char *dir=photo.dir;
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(GALLERY_TEST)
+    if (!album_path(dir,sizeof photo.dir))
+#endif
+    {
+        folder(dir,sizeof photo.dir);
+#ifdef _WIN32
+        _mkdir(dir);
+#else
+        mkdir(dir,0775);
+#endif
+    }
     if (!photo.name) photo.name = foil_big_alloc(FILES * NAME);
     photo.count = 0;
     DIR *d = photo.name ? opendir(dir) : NULL;
@@ -164,22 +183,60 @@ static void look(void)
         strcpy(photo.name[photo.count++], e->d_name);
     }
     if (d) closedir(d);
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(GALLERY_TEST)
+    if (photo.count>1) qsort(photo.name,photo.count,NAME,by_name);
+    if (album_random) {
+        uint32_t seed=(uint32_t)port_us();
+        for (int i=photo.count-1;i>0;i--) {
+            seed=seed*1664525u+1013904223u;
+            int j=seed%(i+1);
+            if (i==j) continue;
+            char tmp[NAME];
+            strcpy(tmp,photo.name[i]);
+            memmove(photo.name[i],photo.name[j],NAME);
+            strcpy(photo.name[j],tmp);
+        }
+        if (photo.count>1 && !strcmp(photo.name[0],photo.last)) {
+            strcpy(photo.name[0],photo.name[1]);
+            strcpy(photo.name[1],photo.last);
+        }
+    }
+#endif
 }
 
 static void *work(void *unused)
 {
-    char path[330];
+    char path[640];
     (void) unused;
     /* New ones are found when all were shown. */
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(GALLERY_TEST)
+    if(folders) {
+        int mode=frame_mode;
+        album_seconds=(int[]){25,5,10,60}[mode&3];
+        album_random=(mode&4)!=0;
+        album_effect=mode>>3;
+        if(!photo.is_known || photo.at>=total_frames)frame_shuffle(),photo.at=0;
+        photo.count=total_frames;
+    } else
+#endif
     if (!photo.is_known || photo.at >= photo.count) look(), photo.at = 0;
     uint16_t *out = photo.count ? foil_big_alloc((size_t) photo.w * (size_t) photo.h * 2) : NULL;
     bool good = false;
     for (int tries = 0; out && !good && tries < photo.count; tries++) {
         size_t size = 0;
-        folder(path, sizeof path);
-        snprintf(path + strlen(path), sizeof path - strlen(path), "/%s", photo.name[photo.at++ % photo.count]);
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(GALLERY_TEST)
+        if(folders){
+            if(tries>=3 || photo.at>=total_frames)break;
+            uint8_t *data=frame_read(frame_order[photo.at++],&size);
+            good=data && foil_photo_unpack(data,size,photo.w,photo.h,out);
+            foil_big_free(data);
+            continue;
+        }
+#endif
+        snprintf(path,sizeof path,"%s/%s",photo.dir, photo.name[photo.at++ % photo.count]);
         uint8_t *data = foil_read_file(path, FILE_MOST, &size);
         good = data && foil_photo_unpack(data, size, photo.w, photo.h, out);
+        if (good) strcpy(photo.last,photo.name[(photo.at-1)%photo.count]);
         foil_big_free(data);
     }
     if (!good) foil_big_free(out), out = NULL;
@@ -204,6 +261,72 @@ void foil_photo_tick(void)
 {
     const int64_t now = port_us();
     if (atomic_load(&ready)) {
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(GALLERY_TEST)
+        /* Reuse both decode buffers. Copy each row once over 600 ms. */
+        if (album_effect!=3 && photo.next && photo.shown && photo.shown_w==photo.next_w &&
+            photo.shown_h==photo.next_h && !atomic_load(&album_changed) &&
+            now-photo.wanted_at<WANTED_US && !photo.is_asked) {
+            if (!photo.reveal_rows) {
+                photo.came_at=now;
+                if (album_effect==6) {
+                    int next=(int)((uint64_t)now%5);
+                    if (next>=3) next++;
+                    if (photo.transition==next) next=next==5?0:next==2?4:next+1;
+                    photo.transition=next;
+                } else photo.transition=album_effect;
+            }
+            const int effect=photo.transition;
+            const int extent=effect>=7?16:effect>=4?photo.shown_w:photo.shown_h;
+            int64_t elapsed=now-photo.came_at;
+            if (elapsed<600000) {
+                int t=(int)(elapsed/600);
+                int rows=1+(int)((int64_t)(extent-1)*t*t*(3000-2*t)/1000000000);
+                if (rows>photo.reveal_rows) {
+                    int old=photo.reveal_rows;
+                    if (effect>=7) {
+                        int alpha=32*(rows-old)/(16-old);
+                        for(int y=0;y<photo.shown_h;y++)for(int x=0;x<photo.shown_w;x++){
+                            int k=y*photo.shown_w+x;
+                            if(effect==8) {
+                                if((int)(((unsigned)k*2654435761u)>>28)<rows)photo.shown[k]=photo.next[k];
+                            }else{
+                                int j=k;
+                                if(effect==9){
+                                    int u=x+(photo.shown_w-x)*(16-rows)/128;
+                                    int v=y+(photo.shown_h/2-y)*(16-rows)/128;
+                                    j=v*photo.shown_w+u;
+                                }
+                                unsigned a=photo.shown[k],b=photo.next[j];
+                                unsigned rb=((a&0xf81f)*(32-alpha)+(b&0xf81f)*alpha)>>5;
+                                unsigned g=((a&0x07e0)*(32-alpha)+(b&0x07e0)*alpha)>>5;
+                                photo.shown[k]=(uint16_t)((rb&0xf81f)|(g&0x07e0));
+                            }
+                        }
+                    } else if (effect>=4) {
+                        int x=effect==4?old:extent-rows;
+                        for (int y=0;y<photo.shown_h;y++) {
+                            size_t start=(size_t)y*extent+x;
+                            memcpy(photo.shown+start,photo.next+start,(rows-old)*sizeof *photo.shown);
+                        }
+                    } else {
+                    int top=effect==1?extent-rows:effect==2?(extent-rows)/2:0;
+                    int previous=effect==1?extent-old:effect==2?(extent-old)/2:0;
+                    size_t start=(size_t)top*photo.shown_w;
+                    size_t stride=photo.shown_w*sizeof *photo.shown;
+                    if (previous>top)
+                        memcpy(photo.shown+start,photo.next+start,(previous-top)*stride);
+                    start=(size_t)(previous+old)*photo.shown_w;
+                    if (top+rows>previous+old)
+                        memcpy(photo.shown+start,photo.next+start,(top+rows-previous-old)*stride);
+                    }
+                    photo.reveal_rows=rows;
+                    photo.seen++;
+                }
+                return;
+            }
+        }
+        photo.reveal_rows=0;
+#endif
         atomic_store(&ready, false);
         atomic_store(&busy, false);
         foil_big_free(photo.shown);
@@ -215,25 +338,41 @@ void foil_photo_tick(void)
     }
     const bool is_wanted = photo.wanted_at && now - photo.wanted_at < WANTED_US;
     if (atomic_load(&busy)) return;
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(GALLERY_TEST)
+    if (atomic_exchange(&album_changed,false)) {
+        photo.is_known=false;
+        foil_big_free(photo.shown);
+        photo.shown=NULL;
+        photo.seen++;
+    }
+#endif
     if (!is_wanted) {
         /* Nobody looks: the room is given back. */
         if (photo.shown) foil_big_free(photo.shown), photo.shown = NULL, photo.is_known = false, photo.seen++;
         return;
     }
-    if (photo.is_known && !photo.is_asked && now - photo.came_at < (photo.count > 1 || !photo.shown ? STAYS_US : INT64_MAX)) return;
+    int64_t interval=STAYS_US;
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(GALLERY_TEST)
+    interval=album_seconds*1000000ll;
+#endif
+    if (photo.is_known && !photo.is_asked && now - photo.came_at < (photo.count > 1 || !photo.shown ? interval : INT64_MAX)) return;
     photo.is_asked = false;
     atomic_store(&busy, true);
     pthread_t thread;
     pthread_attr_t attr;
     pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, STACK);
+    int stack=STACK;
+#if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(GALLERY_TEST)
+    if(folders)stack=16384;
+#endif
+    pthread_attr_setstacksize(&attr, stack);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
 #ifdef ESP_PLATFORM
     /* Behind everything that somebody waits for. */
     esp_pthread_cfg_t was, mine = esp_pthread_get_default_config();
     const bool had = esp_pthread_get_cfg(&was) == ESP_OK;
     mine.prio = 1;
-    mine.stack_size = STACK;
+    mine.stack_size = stack;
     mine.thread_name = "photo";
     esp_pthread_set_cfg(&mine);
 #endif

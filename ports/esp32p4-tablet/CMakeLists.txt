@@ -1,10 +1,23 @@
 cmake_minimum_required(VERSION 3.16)
 set(EXTRA_COMPONENT_DIRS ${CMAKE_CURRENT_LIST_DIR}/../idf)
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../.deps/libsmb2/CMakeLists.txt")
+  list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../../.deps/libsmb2")
+endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../idf/exfat.cmake)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # The image is given to others: it does not say whose machine it was built on.
 idf_build_set_property(COMPILE_OPTIONS "-ffile-prefix-map=$ENV{HOME}=~" APPEND)
 project(cookingfoil)
+if(TARGET __idf_libsmb2)
+  # WAMR also exports POSIX vector I/O shims. Keep the SMB socket shims private.
+  target_compile_definitions(__idf_libsmb2 PRIVATE readv=smb2_local_readv writev=smb2_local_writev)
+  target_compile_options(__idf_libsmb2 PRIVATE -Wno-error=implicit-fallthrough -Wno-error=type-limits)
+  if(NOT CONFIG_LWIP_IPV6)
+    set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/../../.deps/libsmb2/lib/socket.c"
+      TARGET_DIRECTORY __idf_libsmb2 APPEND PROPERTY COMPILE_OPTIONS
+      "-include" "${CMAKE_CURRENT_LIST_DIR}/main/smb_ipv4.h")
+  endif()
+endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../idf/tail.cmake)
 
 # The whole build is made small; these are the files where the time goes. The helpers that make

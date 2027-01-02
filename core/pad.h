@@ -57,6 +57,7 @@ typedef struct {
     struct { uint16_t code; uint8_t field; } down[FOIL_PAD_DOWN_MOST];
     int downs;
     uint16_t said;
+    uint8_t deadzone; /* stick engagement percent, zero preserves original thresholds */
     uint32_t says; /* goes up with each */
     foil_pad_key_t key[FOIL_PAD_KEYS];
     int keys;
@@ -76,5 +77,7 @@ size_t foil_pad_air(const uint8_t *data, size_t size);
 bool foil_pad_learn(foil_pad_t *pad, uint8_t map, const uint8_t *words, size_t size);
 /* One report without its number, and everything held after it. */
 uint32_t foil_pad_hear(foil_pad_t *pad, uint8_t map, uint8_t id, const uint8_t *report, size_t size);
+/* Default physical positions before the owner's assignments, with buttons 14/15 in bits 15/16. */
+uint32_t foil_pad_sources(const foil_pad_t *pad);
 /* The same for a game, as FOIL_PAD_*. */
 uint32_t foil_pad_game(uint32_t held);

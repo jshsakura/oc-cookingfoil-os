@@ -21,8 +21,10 @@
  *   drop NAME                  takes one game off the shelf, with its saves, or a console away
  *   net and the rest           the network commands of core/net_console.h
  */
+#include "photo.h"
 #include <stdio.h>
 #include "usb_pad.h"
+#include "pad_profiles.h"
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
@@ -413,6 +415,9 @@ void app_main(void)
     char line[LINE];
     for (;;) {
         const uint32_t wait = lv_timer_handler();
+        profiles_game(!strcmp(foil_ui_screen(),"play") ? foil_settings.last : "");
+        profiles_tick();
+        foil_photo_tick();
         foil_ui_tick();
         storage_tick();
         const bool opening = board_reveal();

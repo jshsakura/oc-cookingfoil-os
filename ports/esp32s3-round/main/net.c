@@ -727,7 +727,8 @@ void port_net_reach(void)
 static esp_http_client_method_t method_of(const char *name)
 {
     static const struct { const char *name; esp_http_client_method_t method; } KNOWN[] = {
-        {"POST", HTTP_METHOD_POST}, {"PUT", HTTP_METHOD_PUT}, {"PATCH", HTTP_METHOD_PATCH}, {"DELETE", HTTP_METHOD_DELETE}};
+        {"POST", HTTP_METHOD_POST}, {"PUT", HTTP_METHOD_PUT}, {"PATCH", HTTP_METHOD_PATCH}, {"DELETE", HTTP_METHOD_DELETE},
+        {"PROPFIND", HTTP_METHOD_PROPFIND}};
     for (size_t i = 0; i < sizeof KNOWN / sizeof *KNOWN; i++) if (!strcmp(name, KNOWN[i].name)) return KNOWN[i].method;
     return HTTP_METHOD_GET;
 }
@@ -858,7 +859,8 @@ static bool exchange_on(const port_http_request_t *request, port_http_response_t
         esp_http_client_fetch_headers(client) >= 0) {
         answered = true;
         response->status = esp_http_client_get_status_code(client);
-        const bool wanted = (response->status == 200 || response->status == 206) && request->sink;
+        const bool wanted = (response->status == 200 || response->status == 206 ||
+            (response->status == 207 && !strcmp(request->method,"PROPFIND"))) && request->sink;
         /* "Not changed" has no body and may not say so: waiting for one would wait in vain. */
         whole = response->status == 304;
         while (!whole) {

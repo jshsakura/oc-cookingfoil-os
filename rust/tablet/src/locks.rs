@@ -96,7 +96,7 @@ fn chosen() -> Look {
 }
 fn choose(l: Look) {
     unsafe {
-        foil_settings.look = [1, l.back, l.face, l.font, l.ink, l.size, l.place, l.shows, l.side, 0];
+        foil_settings.look = [1, l.back, l.face, l.font, l.ink, l.size, l.place, l.shows, l.side, foil_settings.look[9]];
         foil_settings_save();
     }
 }
@@ -559,6 +559,27 @@ fn written(l: Look, (w, h): (i32, i32), m: i32) -> Option<&'static mut [u32]> {
             _ => over.lamps(at, words.bytes(), inks),
         }
     }
+    if matches!(BACKS[l.back as usize].0,Back::Photo) {
+        let val=unsafe {foil_settings.look[9]};
+        let signed=|n:u8| if n>3 {n as i32-8}else{n as i32};
+        let (x,y,bw,bh)=over.bounds();
+        if bw>0 && bh>0 && val!=0 {
+            let dx=(signed(val&7)*w/20).clamp(-(x as i32),w-(x+bw) as i32);
+            let dy=(signed((val>>3)&7)*h/20).clamp(-(y as i32),h-(y+bh) as i32);
+            let shift=dy*w+dx;
+            let n=over.dots.len();
+            if shift>0 {
+                let k=shift as usize;
+                over.dots.copy_within(..n-k,k); over.dots[..k].fill(0);
+            } else if shift<0 {
+                let k=(-shift) as usize;
+                over.dots.copy_within(k..,0); over.dots[n-k..].fill(0);
+            }
+            for dot in over.dots.iter_mut(){
+                *dot=(*dot&65535)|(((*dot>>16)*(5-(val>>6) as u32)/5)<<16);
+            }
+        }
+    }
     if has_shade(l) {
         over.shade();
     }
@@ -825,15 +846,16 @@ extern "C" fn ui_tab_lock_tick() {
 /* ---------------------------------------------------------------- putting it together */
 
 #[derive(Clone, Copy, PartialEq)]
-enum Tab { Made, Back, Face, Font, Ink, Place, Shows, Gifs }
-const TABS: [(Tab, &CStr); 7] = [
+enum Tab { Made, Back, Face, Font, Ink, Place, Shows, Gifs, Album, Adjust }
+const TABS: [(Tab, &CStr); 8] = [
+    (Tab::Album, c"Photos"),
     (Tab::Made, c"Ready made"), (Tab::Back, c"Behind it"), (Tab::Face, c"Clock"), (Tab::Font, c"Typeface"), (Tab::Ink, c"Colour"), (Tab::Place, c"Place"), (Tab::Shows, c"Shown"),
 ];
 static TAB: Kept<Tab> = Kept::new(Tab::Made);
 /// What a key of the panel stands for; what of it is added.
 const EACH: i32 = 64;
 #[derive(Clone, Copy)]
-enum Key { Tab, Made, Back, Face, Font, Ink, Place, Size, Shows, Side, Half, Gif, Share, Drop }
+enum Key { Tab, Made, Back, Face, Font, Ink, Place, Size, Shows, Side, Half, Gif, Share, Drop, Album }
 fn key(k: Key, n: usize) -> Action {
     act(A_FACE, k as i32 * EACH + n as i32)
 }
@@ -860,8 +882,62 @@ extern "C" fn ui_tab_lock_key(n: i32) {
         return again();
     }
     IS_ARMED.set(false);
+    if is(Key::Album) {
+        if v==15 { TAB.set(Tab::Adjust);return again(); }
+        if v>=16 {
+            if v==27 { TAB.set(Tab::Album);return again(); }
+            if v>=28 {
+                #[cfg(target_arch="riscv32")]
+                unsafe { ALBUM_ERROR.set(gallery_clock_set((gallery_album_options()&7)|((v as i32-21)<<3))<0); }
+            } else {
+                unsafe {
+                    let old=foil_settings.look[9];
+                    let step=|n:u8,up:bool| {
+                        let a=if n>3 {n as i8-8} else {n as i8};
+                        ((a+if up {1}else{-1}).clamp(-3,3) as u8)&7
+                    };
+                    foil_settings.look[9]=match v {
+                        16..=17 => (old&!7)|step(old&7,v==17),
+                        18..=19 => (old&!56)|(step((old>>3)&7,v==19)<<3),
+                        20..=23 => (old&63)|((v-20)<<6),
+                        _ => 0,
+                    };
+                }
+                choose(l);
+            }
+            return again();
+        }
+        if v==12 { TAB.set(Tab::Place); return again(); }
+        if v==13 { unsafe { foil_photo_next() }; return again(); }
+        if v==14 {
+            unsafe {
+                for i in 0..foil_game_count {
+                    let file = CStr::from_ptr((&raw const foil_games[i as usize].file).cast());
+                    if file.to_bytes()==b"ImageViewer.foil" { return ui_play_game(i,false); }
+                }
+            }
+            ALBUM_ERROR.set(true);
+            return again();
+        }
+        #[cfg(target_arch="riscv32")]
+        unsafe {
+            let mode=gallery_album_options();
+            let next=match v {
+                0..=3 => (mode & !3) | v as i32,
+                4 => mode ^ 4,
+                5..=11 => (mode & 7) | ((v as i32-5)<<3),
+                _ => mode,
+            };
+            ALBUM_ERROR.set(gallery_clock_set(next)<0);
+        }
+        return again();
+    }
     if is(Key::Tab) {
         TAB.set(TABS.get(v as usize).map_or(Tab::Made, |t| t.0));
+        if TAB.get()==Tab::Album {
+            ALBUM_ERROR.set(false);
+            if l.back!=13 { l.back=13; choose(l); }
+        }
         unsafe { foil_share_close() };
         return again();
     }
@@ -869,6 +945,7 @@ extern "C" fn ui_tab_lock_key(n: i32) {
         l = MADE.get(v as usize).map_or(l, |m| m.1);
     } else if is(Key::Back) {
         l.back = v;
+        if v==13 && cfg!(target_arch="riscv32") { TAB.set(Tab::Album); }
         if BACKS.get(v as usize).is_some_and(|b| b.0 == Back::Gif) {
             TAB.set(Tab::Gifs);
             unsafe {
@@ -973,6 +1050,12 @@ fn with_icon(b: Obj, icon: Fixed, words: &CStr, ink: u32) {
     r.center();
 }
 
+static ALBUM_ERROR: Kept<bool> = Kept::new(false);
+#[cfg(target_arch="riscv32")]
+extern "C" {
+    fn gallery_album_options() -> i32;
+    fn gallery_clock_set(options: i32) -> i32;
+}
 fn draw_panel(w: i32, y: i32, l: Look) {
     use crate::parts::{pill, Look as As};
     let t = theme();
@@ -993,6 +1076,7 @@ fn draw_panel(w: i32, y: i32, l: Look) {
     }
     let mut x = 0;
     for (i, (which, name)) in TABS.into_iter().enumerate() {
+        if which==Tab::Album && !cfg!(target_arch="riscv32") { continue; }
         let is_it = which == tab || (which == Tab::Back && tab == Tab::Gifs);
         let own = unsafe { ui_text_width(word(name).as_ptr(), bold(20)) } + 30;
         let k = strip.plate(x, 0, own, 48, if is_it { accent() } else { t.card }, 14).press(t.line, key(Key::Tab, i));
@@ -1007,6 +1091,33 @@ fn draw_panel(w: i32, y: i32, l: Look) {
     }
 
     match tab {
+        Tab::Adjust => {
+            let value=unsafe {foil_settings.look[9]};
+            #[cfg(target_arch="riscv32")]
+            let mode=unsafe {gallery_album_options()} as usize;
+            #[cfg(not(target_arch="riscv32"))]
+            let mode=0usize;
+            for (i,name) in [c"왼쪽",c"오른쪽",c"위로",c"아래로",c"100%",c"80%",c"60%",c"40%",c"위치 초기화",c"사진 설정",c"페이드",c"디졸브",c"확대 이동"].into_iter().enumerate(){
+                let code=match i { 9=>27,10.. =>i+18,_=>16+i };
+                let selected=match i {4..=7=>i-4==(value>>6) as usize,10.. =>i-3==mode>>3,_=>false};
+                let b=tile(panel,i,wide,selected,key(Key::Album,code));
+                b.own_line(name.as_ptr(),plain(),if selected {accent()}else{t.ink},0,0,wide-8).align(LV_ALIGN_CENTER,0,0);
+            }
+        }
+        Tab::Album => {
+            #[cfg(target_arch="riscv32")]
+            let mode=unsafe { gallery_album_options() } as usize;
+            #[cfg(not(target_arch="riscv32"))]
+            let mode=0usize;
+            let order=if mode&4!=0 { c"무작위" } else { c"이름순" };
+            let folder=if ALBUM_ERROR.get() { c"SD 확인" } else { c"폴더 지정" };
+            for (i,name) in [c"25초",c"5초",c"10초",c"60초",order,c"아래로",c"위로",c"중앙 펼침",
+                             c"즉시 전환",c"오른쪽",c"왼쪽",c"효과 섞기",c"시계 위치",c"다음 사진",folder,c"세부 설정"].into_iter().enumerate() {
+                let selected=match i { 0..=3=>i==mode&3,4=>mode&4!=0,5..=11=>i-5==mode>>3,_=>false };
+                let b=tile(panel,i,wide,selected,key(Key::Album,i));
+                b.own_line(name.as_ptr(),plain(),if selected { accent() } else { t.ink },0,0,wide-8).align(LV_ALIGN_CENTER,0,0);
+            }
+        }
         Tab::Made => draw_made(panel, w, l),
         Tab::Back => {
             // More than fit: they are pushed along, and the last is cut so that it is seen.
