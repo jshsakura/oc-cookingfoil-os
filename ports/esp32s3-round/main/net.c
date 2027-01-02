@@ -27,6 +27,7 @@
 #include "freertos/task.h"
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
+#include "mbedtls/ssl.h"
 #include "nvs_flash.h"
 #include "app.h"
 #include "hub.h"
@@ -806,6 +807,55 @@ static void head_lines(esp_http_client_handle_t client, const port_http_request_
     }
 }
 
+#if CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY
+/* IDF's bundle makes the certificate that may have signed this one, and the names in it are pieces of their own that
+ * mbedTLS takes for somebody else's: every secure line left up to 200 bytes behind, most of it inside. Here the names
+ * move into one piece that is the certificate's own, which goes when the certificate does. */
+static mbedtls_x509_crt_ca_cb_t bundle_find;
+
+static void names_owned(mbedtls_x509_crt *cert)
+{
+    size_t need = cert->subject_raw.len, at = 0;
+    for (const mbedtls_x509_name *n = &cert->subject; n; n = n->next) need += n->oid.len + n->val.len;
+    if (cert->raw.p || !need) return;
+    uint8_t *own = calloc(1, need);
+    if (!own) return; /* left behind this once */
+#define MOVE(piece) do { \
+        if (!(piece).p) break; \
+        memcpy(own + at, (piece).p, (piece).len); \
+        free((piece).p); \
+        (piece).p = own + at, at += (piece).len; \
+    } while (0)
+    MOVE(cert->subject_raw);
+    for (mbedtls_x509_name *n = &cert->subject; n; n = n->next) {
+        MOVE(n->oid);
+        MOVE(n->val);
+    }
+#undef MOVE
+    cert->raw.p = own, cert->raw.len = need;
+    cert->MBEDTLS_PRIVATE(own_buffer) = 1;
+}
+
+static int bundle_found(void *ctx, mbedtls_x509_crt const *child, mbedtls_x509_crt **found)
+{
+    const int err = bundle_find(ctx, child, found);
+    if (!err && *found) names_owned(*found);
+    return err;
+}
+
+static esp_err_t bundle_attach(void *conf)
+{
+    const esp_err_t err = esp_crt_bundle_attach(conf);
+    mbedtls_ssl_config *c = conf;
+    if (err != ESP_OK || !c || !c->MBEDTLS_PRIVATE(f_ca_cb)) return err;
+    bundle_find = c->MBEDTLS_PRIVATE(f_ca_cb); /* always the same one */
+    mbedtls_ssl_conf_ca_cb(c, bundle_found, NULL);
+    return ESP_OK;
+}
+#else
+#define bundle_attach esp_crt_bundle_attach
+#endif
+
 /* `old`: an old line may be used. `hung_up`: it was, and nothing at all came back. */
 static bool exchange_on(const port_http_request_t *request, port_http_response_t *response, bool *reached, bool old, bool *hung_up)
 {
@@ -837,7 +887,7 @@ static bool exchange_on(const port_http_request_t *request, port_http_response_t
             .url = request->url,
             .method = method_of(request->method),
             .timeout_ms = wait_ms,
-            .crt_bundle_attach = esp_crt_bundle_attach,
+            .crt_bundle_attach = bundle_attach,
             .event_handler = on_http,
             .user_data = &heard,
             .user_agent = "CookingFoil-OS",

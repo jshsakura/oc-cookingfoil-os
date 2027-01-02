@@ -457,6 +457,14 @@ int gnuboy_load_rom_file(const char *file)
 }
 
 
+/* All that gnuboy_init() and the cartridge took. */
+void gnuboy_deinit(void)
+{
+	gnuboy_free_rom();
+	gb_hw_deinit();
+}
+
+
 void gnuboy_free_rom(void)
 {
 	// If cart.romFile isn't NULL it indicates that we haven't allocated those buffers, don't free them.
