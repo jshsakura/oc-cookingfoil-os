@@ -87,6 +87,11 @@ static size_t on_header(char *data, size_t size, size_t count, void *ctx)
         {"location:", t->response->moved, t->response->moved_size},
     };
     if (n > 15 && !strncasecmp(data, "content-length:", 15)) t->response->size = strtoll(data + 15, NULL, 10);
+    if (n > 11 && !strncasecmp(data, "set-cookie:", 11)) {
+        size_t from = 11;
+        while (from < n && data[from] == ' ') from++;
+        port_cookie_named(t->response, data + from, n - from);
+    }
     for (size_t i = 0; i < sizeof take / sizeof *take; i++) {
         const size_t name = strlen(take[i].name);
         if (n <= name || strncasecmp(data, take[i].name, name)) continue;

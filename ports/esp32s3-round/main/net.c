@@ -634,6 +634,7 @@ static esp_err_t on_http(esp_http_client_event_t *event)
         port_http_response_t *response = heard->response;
         if (strlen(event->header_value) < response->moved_size) strcpy(response->moved, event->header_value);
     }
+    if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Set-Cookie")) port_cookie_named(heard->response, event->header_value, strlen(event->header_value));
     if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Content-Length")) {
         port_http_response_t *response = heard->response;
         response->size = strtoll(event->header_value, NULL, 10);

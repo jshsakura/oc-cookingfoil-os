@@ -42,6 +42,7 @@ struct foil_fetch {
     bool secret; /* it went out with a token: what comes back is nobody else's */
     char said[SAID + 1]; /* the beginning of a refusal, as one line */
     size_t said_len;
+    char away[600]; /* where an answer says to ask instead */
     const char *method, *url, *body;
     size_t size;
     const char *lines[LINES + 2];
@@ -146,16 +147,31 @@ static void on_refused(void *ctx, const uint8_t *data, size_t size)
 
 /* The program gets only the number. Why it was refused is for whoever listens on the serial line: the server and the
  * beginning of its words, and not the address, which may have a key in it. */
-static void tell_refused(const foil_fetch_t *f, int error)
+static void tell_refused(const foil_fetch_t *f, const port_http_response_t *r)
 {
-    if (f->secret || (f->status < 400 && (f->status || !error))) return;
+    const int error = r->error;
+    const bool away = f->status >= 300 && f->status < 400 && f->status != 304;
+    if (f->secret || (f->status < 400 && !away && (f->status || !error))) return;
     const char *host = strstr(f->url, "://");
     host = host ? host + 3 : f->url;
     const size_t whole = strcspn(host, "/?#");
     const char *at = memchr(host, '@', whole); /* a name and a password may stand before it */
     if (at) host = at + 1;
     const int n = (int) strcspn(host, "/?#");
-    if (f->status) printf("NET %s %.*s refused %d: %s\n", f->method, n, host, f->status, f->said);
+    if (away) {
+        /* Of what follows the "?" only the names: a key may be among it. */
+        char to[SAID + 1];
+        size_t at = 0;
+        bool asks = false, hides = false;
+        for (const char *p = f->away; *p && *p != '#' && at < SAID; p++) {
+            if (*p == '?') asks = true;
+            if (*p == '&') hides = false;
+            if (!hides) to[at++] = *p > ' ' && *p < 0x7f ? *p : '?';
+            if (asks && *p == '=') hides = true;
+        }
+        to[at] = 0;
+        printf("NET %s %.*s %d: %s | cookie %s\n", f->method, n, host, f->status, to, r->cookies);
+    } else if (f->status) printf("NET %s %.*s refused %d: %s\n", f->method, n, host, f->status, f->said);
     else printf("NET %s %.*s no answer: %s0x%04x\n", f->method, n, host, error < 0 ? "-" : "", (unsigned) abs(error));
 }
 
@@ -177,7 +193,8 @@ static bool ask(foil_fetch_t *f, port_http_request_t request, port_http_response
 #ifdef FOIL_TABLET
     char there[sizeof response->location];
     for (int i = 0; i < 4; i++) {
-        *response = (port_http_response_t) {0};
+        f->away[0] = 0;
+        *response = (port_http_response_t) {.moved = f->away, .moved_size = sizeof f->away};
         if (!port_http(&request, response)) return false;
         const char *to = response->location;
         if (response->status < 301 || response->status > 308 || strcmp(f->method, "GET") || !to[0] || f->have) return true;
@@ -212,14 +229,15 @@ static void *work(void *unused)
         f->working = true;
         pthread_mutex_unlock(&guard);
 
-        port_http_response_t response = {0};
+        port_http_response_t response = {.moved = f->away, .moved_size = sizeof f->away};
         const port_http_request_t request = {
             .method = f->method, .url = f->url, .headers = f->lines, .body = f->size ? f->body : NULL, .size = f->size,
             .wait_ms = WAIT_MS, .sink = on_answer, .refused = on_refused, .stop = given_up, .ctx = f,
         };
         bool good = on_the_air(f) && ask(f, request, &response);
         f->status = response.status;
-        tell_refused(f, given_up(f) ? 0 : response.error);
+        if (given_up(f)) response.error = 0;
+        tell_refused(f, &response);
 
         pthread_mutex_lock(&guard);
         if (f->stream && good && !atomic_load(&f->dropped) && f->have > 0) good = wait_take(f);
