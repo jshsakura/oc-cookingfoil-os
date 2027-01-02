@@ -75,6 +75,13 @@ const uint8_t *port_asset(const char *name, size_t *size)
     return world;
 }
 
+bool port_asset_read(const char *name, size_t at, void *to, size_t size)
+{
+    size_t whole = 0;
+    const uint8_t *data = port_asset(name, &whole); /* only the typeface is read so, which is kept */
+    return data && at <= whole && size <= whole - at && memcpy(to, data + at, size);
+}
+
 void port_touch_trim(const int trim[4]) { (void) trim; }
 
 int port_touch(port_point_t *points, int max)

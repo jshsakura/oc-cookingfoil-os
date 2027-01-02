@@ -70,6 +70,8 @@ void port_update_good(void);
 /* A file that ships inside the firmware. port_asset_done() when it is not looked at any more: here or there it is a copy. */
 const uint8_t *port_asset(const char *name, size_t *size);
 void port_asset_done(const uint8_t *data);
+/* A piece of one. False when it is not there, or not that long. */
+bool port_asset_read(const char *name, size_t at, void *to, size_t size);
 
 /* Fingers on the glass right now, in screen pixels. Safe from any thread. */
 int port_touch(port_point_t *points, int max);

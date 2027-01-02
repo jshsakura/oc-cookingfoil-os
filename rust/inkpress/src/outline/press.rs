@@ -384,6 +384,27 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_brought_alone_is_the_same() {
+        let file = face();
+        let whole = Face::new(&file).unwrap();
+        let table = Face::table(&file[..12]).unwrap();
+        assert!(table < 80_000, "{table}");
+        let mut seen = 0;
+        for code in (0x100..0x3400).chain((0x4e00..0xa000).step_by(5)) {
+            let Some(n) = whole.find(code) else { continue };
+            let (from, size) = whole.place(n).unwrap();
+            assert!(size < 1024);
+            let alone = Face::with(&file[..table], code, &file[table + from..][..size]).unwrap();
+            let (mut a, mut b) = (vec![], vec![]);
+            assert_eq!(whole.follow(n, |p, e| a.push((p, *e))), alone.follow(n, |p, e| b.push((p, *e))));
+            assert!(a == b, "U+{code:04X}");
+            assert!(Face::with(&file[..table], code, &file[table + from..][..size + 1]).is_none());
+            seen += 1;
+        }
+        assert!(seen > 4000, "{seen}");
+    }
+
+    #[test]
     fn a_broken_file_is_no_more_than_wrong() {
         let good = face();
         let mut seed = 7u32;
