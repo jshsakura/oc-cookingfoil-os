@@ -90,7 +90,7 @@ int ui_item_place(void);
 typedef struct {
     const theme_t *T;
     int stage, x, y; /* the square all screens are drawn in */
-    bool wide, square;
+    bool wide;
     /* The tablet (rust/tablet): the page above the menu, and whether the screen is one of the menu's. */
     int page_x, page_w, page_h; /* page_x: where it begins on the glass. What is put on `root` counts from there */
     bool top;
@@ -539,19 +539,6 @@ void ui_touch_screen(void);
 #else
 #define ui_wide() false
 #endif
-/* A small glass that is square to its corners. What goes round in a ring on the round one stands in rows here. */
-#ifdef FOIL_SQUARE
-#define ui_square() true
-#elif defined FOIL_TABLET && FOIL_TABLET != 2
-#define ui_square() (ui.square)
-#else
-#define ui_square() false
-#endif
-/* One of `across` columns; the first row begins at `top`. Coordinates of 466. */
-typedef struct {
-    int across, top, high, gap;
-} ui_tiles_t;
-lv_obj_t *ui_row_tile(const ui_tiles_t *rows, int i, bool on, const lv_image_dsc_t *image, const char *name, void *action);
 /* The wide one on its short side: what stood side by side stands one over the other. */
 #define ui_tall() (ui_wide() && ui.page_h > ui.page_w)
 void ui_tab_start(void);

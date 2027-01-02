@@ -668,7 +668,6 @@ static void menu(void)
         const char *name;
     } items[FOIL_MENU] = {[M_TALK] = {&foil_icon_chat, "Talk"}, [M_STORE] = {&foil_icon_grid, "Store"}, [M_GAMES] = {&foil_icon_games, "Games"},
                           [M_SET] = {&foil_icon_slide, "Settings"}, [M_APPS] = {&foil_icon_apps, "Apps"}};
-    static const ui_tiles_t SIX = {.across = 2, .top = 20, .high = 134, .gap = 12};
     static const int16_t PLACES[FOIL_MENU][2] = {{172, 22}, {315, 126}, {260, 293}, {84, 293}, {29, 126}}; /* round the clock, a fifth of a turn apart */
     int lifted;
     const bool arranging = ui_arranging(&lifted);
@@ -676,30 +675,24 @@ static void menu(void)
         /* All five are the same button in the same two tones; solid butter is what a press looks like. */
         const int which = foil_settings.menu[i];
         const bool up = i == lifted;
-        void *const act = arranging ? ACT(A_ARRANGE, i) : menu_action(i);
-        if (ui_square()) { /* the first place is the clock's */
-            ui_arrange_disc(ui_row_tile(&SIX, i + 1, up, items[which].image, items[which].name, act), i);
-            continue;
-        }
         lv_obj_t *b = ui_box(ui.root, PLACES[i][0], PLACES[i][1], 122, 122, up ? BUTTER : ui.T->card, R_PILL);
-        ui_press(b, up ? BUTTER_DOWN : BUTTER, act);
+        ui_press(b, up ? BUTTER_DOWN : BUTTER, arranging ? ACT(A_ARRANGE, i) : menu_action(i));
         lv_obj_align(up ? ui_icon(b, items[which].image, INK) : ui_icon_duo(b, items[which].image), LV_ALIGN_CENTER, 0, -P(16));
         lv_obj_align(ui_text(b, items[which].name, &foil_text_20, up ? INK : ui.T->ink), LV_ALIGN_CENTER, 0, P(26));
         ui_arrange_disc(b, i);
     }
     if (arranging) {
         hub.time = NULL;
-        if (ui_square()) lv_obj_center(ui_text(ui_row_tile(&SIX, 0, false, NULL, NULL, NULL), lifted < 0 ? "Press the one\nto move" : "Press the place\nit should go to", &foil_text_20, ui.T->ink));
-        else ui_words(178, 150, lifted < 0 ? "Press the one\nto move" : "Press the place\nit should go to", ui.T->ink);
-        lv_obj_t *done = ui_square() ? ui_box(ui.root, 73, 98, 100, 44, BUTTER, R_PILL) : ui_box(ui.root, 183, 240, 100, 44, BUTTER, R_PILL);
+        ui_words(178, 150, lifted < 0 ? "Press the one\nto move" : "Press the place\nit should go to", ui.T->ink);
+        lv_obj_t *done = ui_box(ui.root, 183, 240, 100, 44, BUTTER, R_PILL);
         ui_press(done, BUTTER_DOWN, ACT(A_ARRANGE, UI_ARRANGED));
         lv_obj_set_ext_click_area(done, P(8));
         lv_obj_center(ui_text(done, "Done", &foil_text_20, INK));
         return;
     }
     /* The middle is the clock, and a press there puts the clock on the whole screen. */
-    lv_obj_t *mid = ui_square() ? ui_row_tile(&SIX, 0, false, NULL, NULL, ACT(A_GO, S_CLOCK)) : ui_box(ui.root, 158, 158, 150, 150, ui.T->paper, R_PILL);
-    if (!ui_square()) ui_press(mid, ui.T->line, ACT(A_GO, S_CLOCK));
+    lv_obj_t *mid = ui_box(ui.root, 158, 158, 150, 150, ui.T->paper, R_PILL);
+    ui_press(mid, ui.T->line, ACT(A_GO, S_CLOCK));
     hub.time = ui_text(mid, "", &foil_digits_46, ui.T->ink);
     lv_obj_align(hub.time, LV_ALIGN_CENTER, 0, -P(14));
     hub.state = ui_group(mid, 4);
@@ -786,19 +779,14 @@ static void settings_ring(void)
     foil_update_state(&upd);
     ver_checking = upd.checking;
     ver_progress = upd.progress;
-    static const ui_tiles_t SIX = {.across = 2, .top = 20, .high = 110, .gap = 12};
     for (int i = 0; i < 5; i++) {
-        if (ui_square()) {
-            ui_row_tile(&SIX, i, false, DISCS[i].image, DISCS[i].name, to[i]);
-            continue;
-        }
         lv_obj_t *b = ui_box(ui.root, DISCS[i].x, DISCS[i].y, 126, 126, ui.T->card, R_PILL);
         ui_press(b, BUTTER, to[i]);
         lv_obj_align(ui_icon_duo(b, DISCS[i].image), LV_ALIGN_CENTER, 0, -P(16));
         lv_obj_align(ui_text(b, DISCS[i].name, &foil_text_20, ui.T->ink), LV_ALIGN_CENTER, 0, P(22));
     }
-    lv_obj_t *mid = ui_square() ? ui_row_tile(&SIX, 5, false, NULL, NULL, ACT(A_GO, S_VERSION)) : ui_box(ui.root, 158, 158, 150, 150, ui.T->paper, R_PILL);
-    if (!ui_square()) ui_press(mid, ui.T->line, ACT(A_GO, S_VERSION));
+    lv_obj_t *mid = ui_box(ui.root, 158, 158, 150, 150, ui.T->paper, R_PILL);
+    ui_press(mid, ui.T->line, ACT(A_GO, S_VERSION));
     lv_obj_align(ui_text(mid, "Settings", &foil_bold_25, ui.T->ink), LV_ALIGN_CENTER, 0, -P(14));
     const bool newer = upd.available || upd.progress >= 0;
     char far[16];
@@ -2286,7 +2274,6 @@ void foil_ui_start(void)
 {
     measure();
     ui.wide = lv_display_get_horizontal_resolution(NULL) * 10 >= lv_display_get_vertical_resolution(NULL) * 13;
-    ui.square = !ui.wide && lv_display_get_horizontal_resolution(NULL) == lv_display_get_vertical_resolution(NULL) && lv_display_get_horizontal_resolution(NULL) != BASE;
     foil_app_has_corners(ui.wide);
     foil_gb_palette(foil_settings.palette);
     setenv("TZ", "KST-9", 1);
