@@ -16,7 +16,7 @@ Both **1.75 (16MB)** and **1.75C (32MB)** run the exact same firmware binary (`c
 
 ## Features
 
-- **Playable Systems**: Game Boy / Game Boy Color (`gnuboy`), NES / Famicom (`nofrendo`), WASM-4 cartridges (`WAMR`), and full-screen `.foil` apps.
+- **Playable Systems**: Game Boy / Game Boy Color (`gnuboy`), NES / Famicom (`nofrendo`), and homebrew: full-screen `.foil` apps and WASM-4 cartridges (`WAMR`).
 - **Automatic Rust Game Compression**: Compresses downloaded games in the background while idle (averaging ~44% of original size) and decompresses only needed blocks on the fly while playing.
 - **Hub Integration**: Wi-Fi setup via phone AP/QR code, QR device pairing, library browsing, box art posters, game info, saves, and AI chat/voice.
 - **Safe Wi-Fi OTA Updates**: Uses a compact 5MB main OS slot (`ota_0`) + 896KB safe updater (`ota_1`) to maximize game storage while remaining brick-proof if power drops mid-update. Check and install updates from **Settings → Version**.

@@ -226,8 +226,8 @@ static void scan(bool card)
         const char *tail = strrchr(e->d_name, '.');
         foil_about_app_t about;
         const bool foil = tail && !strcasecmp(tail, ".foil");
-        const int listed = foil ? shelf_of(e->d_name) : -1;
-        g->tool = foil;
+        g->tool = foil || !strcmp(g->system, "w4");
+        const int listed = g->tool ? shelf_of(e->d_name) : -1;
         g->shelf = (uint8_t) (listed < 0 ? FOIL_SHELVES : listed);
         /* It is asked itself when it has no name, or when the hub's list does not have it. */
         if (foil && (!g->name[0] || listed < 0) && foil_app_about(path, &about)) {
