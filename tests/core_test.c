@@ -49,6 +49,7 @@ static foil_core_t odd = {.abi = FOIL_CORE_ABI, .size = sizeof odd, .id = "odd",
 /* What lies behind the firmware: nothing, until the test says so. */
 static const void *within;
 static size_t within_size;
+void port_asset_done(const uint8_t *data) { (void) data; }
 const uint8_t *port_asset(const char *name, size_t *size)
 {
     *size = strcmp(name, "within.core") ? 0 : within_size;

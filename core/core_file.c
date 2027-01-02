@@ -96,7 +96,7 @@ static bool read_head(FILE *f, head_t *h) { return f && fread(h, sizeof *h, 1, f
 /* One of them, wherever it lies: in the folder, or in the flash beside the firmware. */
 typedef struct {
     FILE *f;
-    const uint8_t *at;
+    const uint8_t *whole, *at;
     size_t left;
 } from_t;
 
@@ -104,7 +104,7 @@ static from_t open_file(int file)
 {
     from_t from = {0};
 #ifdef FOIL_CORES_WITHIN
-    if (have.within[file]) return from.at = port_asset(have.name[file], &from.left), from;
+    if (have.within[file]) return from.at = from.whole = port_asset(have.name[file], &from.left), from;
 #endif
     char path[340];
     snprintf(path, sizeof path, "%s/%s", port_core_dir(), have.name[file]);
@@ -122,7 +122,13 @@ static bool next(from_t *from, void *to, size_t size)
 }
 
 static bool next_head(from_t *from, head_t *h) { return next(from, h, sizeof *h) && head_is_good(h); }
-static void close_from(from_t *from) { if (from->f) fclose(from->f); }
+static void close_from(from_t *from)
+{
+    if (from->f) fclose(from->f);
+#ifdef FOIL_CORES_WITHIN
+    port_asset_done(from->whole);
+#endif
+}
 
 /* ---- one that plays */
 
