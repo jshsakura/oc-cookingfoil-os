@@ -1,4 +1,9 @@
 [
+{"version": "0.2.87", "date": "2027-01-02", "on": "both", "title": "목록을 밀어도 멈추지 않습니다",
+  "ko": [{"on": "round", "text": "설정이나 받은 앱 같은 목록을 천천히 밀면 기기가 멈추던 문제를 고쳤습니다."},
+         {"on": "both", "text": "앱이 많을 때 목록에 다른 앱의 아이콘이 나오던 문제를 고쳤습니다."}],
+  "en": [{"on": "round", "text": "The device no longer stands still when a list, such as the settings or the apps, is pushed slowly."},
+         {"on": "both", "text": "In a long list every app shows its own icon."}]},
 {"version": "0.2.86", "date": "2027-01-02", "on": "both", "title": "원형이 가벼워졌습니다",
   "ko": [{"on": "round", "text": "게임을 멈춰 둔 채 라디오를 켜도 바로 나옵니다. 전에는 메모리가 모자라 와이파이가 켜지지 않고 계속 기다렸습니다."},
          {"on": "both", "text": "라디오를 듣는 동안 화면이 덜 끊깁니다. 소리를 푸는 일이 3분의 1로 줄었습니다."},
