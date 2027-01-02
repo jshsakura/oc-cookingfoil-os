@@ -33,6 +33,11 @@ bool foil_lzma_unpack(const uint8_t *data, size_t size, uint8_t *out, size_t roo
 #define PAGE 65536u
 #define ROOM_MOST (4u << 20)
 #define FILES 12
+/* Those that come with the firmware, behind its image (port_asset()): FOIL_CORES_WITHIN, as "a.core", "b.core", from the
+ * build. A file in the folder that plays the same goes before them. */
+#ifdef FOIL_CORES_WITHIN
+static const char *const WITHIN[] = {FOIL_CORES_WITHIN};
+#endif
 #define KINDS 16
 enum { KIND_ENGINE, KIND_CORE };
 
@@ -51,6 +56,7 @@ _Static_assert(sizeof(head_t) == 52 && sizeof(about_t) == 88, "the file says how
 
 static FOIL_FAR struct {
     char name[FILES][32];
+    bool within[FILES];
     about_t about[KINDS];
     foil_engine_t engine[KINDS];
     uint8_t file[KINDS], place[KINDS]; /* which file, and which in its list */
@@ -87,12 +93,36 @@ static bool head_is_good(const head_t *h)
 
 static bool read_head(FILE *f, head_t *h) { return f && fread(h, sizeof *h, 1, f) == 1 && head_is_good(h); }
 
-static FILE *open_file(const char *name)
+/* One of them, wherever it lies: in the folder, or in the flash beside the firmware. */
+typedef struct {
+    FILE *f;
+    const uint8_t *at;
+    size_t left;
+} from_t;
+
+static from_t open_file(int file)
 {
+    from_t from = {0};
+#ifdef FOIL_CORES_WITHIN
+    if (have.within[file]) return from.at = port_asset(have.name[file], &from.left), from;
+#endif
     char path[340];
-    snprintf(path, sizeof path, "%s/%s", port_core_dir(), name);
-    return fopen(path, "rb");
+    snprintf(path, sizeof path, "%s/%s", port_core_dir(), have.name[file]);
+    from.f = fopen(path, "rb");
+    return from;
 }
+
+static bool next(from_t *from, void *to, size_t size)
+{
+    if (from->f) return fread(to, 1, size, from->f) == size;
+    if (!from->at || size > from->left) return false;
+    memcpy(to, from->at, size);
+    from->at += size, from->left -= size;
+    return true;
+}
+
+static bool next_head(from_t *from, head_t *h) { return next(from, h, sizeof *h) && head_is_good(h); }
+static void close_from(from_t *from) { if (from->f) fclose(from->f); }
 
 /* ---- one that plays */
 
@@ -110,13 +140,13 @@ static void drop(void)
 static void *const HOST[] = {FOIL_HOST_LIST};
 #undef X
 
-static uint8_t *unpack(FILE *f, const head_t *h, size_t *room)
+static uint8_t *unpack(from_t *from, const head_t *h, size_t *room)
 {
     const size_t whole = h->image + h->fixes * 4u, more = whole > h->room ? whole : h->room;
     *room = (more + PAGE - 1) & ~(size_t) (PAGE - 1);
     uint8_t *packed = foil_big_alloc(h->packed), *to = heap_caps_aligned_calloc(PAGE, 1, *room, MALLOC_CAP_SPIRAM);
     uint16_t *work = malloc(foil_lzma_work());
-    const bool good = packed && to && work && fread(packed, 1, h->packed, f) == h->packed && foil_lzma_size(packed, h->packed) == whole
+    const bool good = packed && to && work && next(from, packed, h->packed) && foil_lzma_size(packed, h->packed) == whole
         && foil_lzma_unpack(packed, h->packed, to, whole, work) && foil_crc32(to, whole) == h->crc;
     free(work);
     foil_big_free(packed);
@@ -129,12 +159,12 @@ static const foil_engine_t *load(int which)
 {
     head_t h;
     if (foil_big_left() < (2u << 20)) return NULL;
-    FILE *f = open_file(have.name[have.file[which]]);
-    if (read_head(f, &h) && have.place[which] < h.engines && h.slots <= sizeof HOST / sizeof *HOST
-        && fseek(f, (long) (sizeof h + h.engines * sizeof(about_t)), SEEK_SET) == 0) {
-        now.memory = unpack(f, &h, &now.room);
-    }
-    if (f) fclose(f);
+    from_t from = open_file(have.file[which]);
+    bool good = next_head(&from, &h) && have.place[which] < h.engines && h.slots <= sizeof HOST / sizeof *HOST;
+    about_t passed;
+    for (int i = 0; good && i < h.engines; i++) good = next(&from, &passed, sizeof passed);
+    if (good) now.memory = unpack(&from, &h, &now.room);
+    close_from(&from);
     if (!now.memory) return NULL;
     now.run = port_code_place(now.memory, now.room);
     if (!now.run || (uintptr_t) now.run & (PAGE - 1)) return NULL;
@@ -184,15 +214,16 @@ static bool store(bool spot) { return now.engine && now.engine->store(spot); }
 static bool resume(void) { return now.engine && now.engine->resume(); }
 
 /* Other threads ask while this goes on, so what stays the same is written over with the same, and only the new count tells. */
-static int take(const char *name, int file, int count)
+static int take(int file, int count)
 {
+    const char *name = have.name[file];
     head_t h;
-    FILE *f = open_file(name);
-    const bool good = read_head(f, &h);
+    from_t from = open_file(file);
+    const bool good = next_head(&from, &h);
     if (!good) printf("CORE refused %s\n", name);
     for (int i = 0; good && i < h.engines && count < KINDS; i++) {
         about_t *a = &have.about[count];
-        if (fread(a, sizeof *a, 1, f) != 1) break;
+        if (!next(&from, a, sizeof *a)) break;
         if (!is_text(a->id, sizeof a->id) || !is_text(a->label, sizeof a->label) || !is_text(a->extensions, sizeof a->extensions)
             || !a->width || a->width > FOIL_MAX_W || !a->height || a->height > FOIL_MAX_H || a->frame_us < 1000 || a->frame_us > 100000) {
             printf("CORE refused %s\n", name);
@@ -204,7 +235,7 @@ static int take(const char *name, int file, int count)
             .height = a->height, .keys = a->keys, .frame_us = (int) a->frame_us, .open = open_file_game, .frame = frame, .changed = changed,
             .store = store, .resume = resume, .close = close_file};
     }
-    if (f) fclose(f);
+    close_from(&from);
     return count;
 }
 
@@ -217,10 +248,19 @@ void foil_core_files_look(void)
         const size_t n = strlen(e->d_name);
         if (n <= 5 || n >= sizeof have.name[0] || strcasecmp(e->d_name + n - 5, ".core") || !strncmp(e->d_name, "._", 2)) continue;
         strcpy(have.name[files], e->d_name);
-        count = take(have.name[files], files, count);
+        have.within[files] = false;
+        count = take(files, count);
         files++;
     }
     if (d) closedir(d);
+#ifdef FOIL_CORES_WITHIN
+    for (size_t i = 0; i < sizeof WITHIN / sizeof *WITHIN && files < FILES; i++) {
+        snprintf(have.name[files], sizeof have.name[files], "%s", WITHIN[i]);
+        have.within[files] = true;
+        count = take(files, count);
+        files++;
+    }
+#endif
     have.count = count;
 }
 

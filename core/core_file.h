@@ -1,5 +1,5 @@
 /*
- * Consoles that come as files, cores/<name>.core on the device's own storage. The system knows from its head what a
+ * Consoles that come as files, cores/<name>.core on the device's own storage or behind the firmware itself. The system knows from its head what a
  * file plays, and holds its program in memory only while one of its games is open.
  *
  * The file, little endian (tools/core_file.py makes it):
