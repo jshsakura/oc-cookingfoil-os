@@ -871,6 +871,7 @@ static bool exchange_on(const port_http_request_t *request, port_http_response_t
                 break;
             }
             if (wanted && !request->sink(request->ctx, piece, (size_t) n)) break;
+            if (response->status >= 400 && request->refused) request->refused(request->ctx, piece, (size_t) n);
         }
     }
     free(piece);
