@@ -1,4 +1,7 @@
 [
+{"version": "0.2.88", "date": "2027-01-02", "on": "round", "title": "드물게 멈추던 문제를 하나 더 고쳤습니다",
+  "ko": [{"on": "round", "text": "게임이나 화면이 드물게 그대로 멈춰 버리던 문제를 고쳤습니다."}],
+  "en": [{"on": "round", "text": "A rare case in which a game or a screen stood still for good is gone."}]},
 {"version": "0.2.87", "date": "2027-01-02", "on": "both", "title": "목록을 밀어도 멈추지 않습니다",
   "ko": [{"on": "round", "text": "설정이나 받은 앱 같은 목록을 천천히 밀면 기기가 멈추던 문제를 고쳤습니다."},
          {"on": "both", "text": "앱이 많을 때 목록에 다른 앱의 아이콘이 나오던 문제를 고쳤습니다."}],

@@ -76,6 +76,22 @@ void port_code_drop(void *run, size_t size)
     job_t j = {.run = run, .size = size};
     if (!on_own_stack(drop_task, &j)) abort(); /* to go on would give away memory that still runs */
 }
+#elif defined(CONFIG_IDF_TARGET_ESP32S3)
+#include "esp_cache.h"
+
+/* This chip shows all of the large memory twice: to read and write, and RUNS_AT further to run. The file was made for
+ * that (tools/core_file.py), so a program stays where it is. */
+#define RUNS_AT 0x06000000
+
+void *port_code_place(void *at, size_t size) { return (void) size, at; }
+
+void port_code_ready(void *run, size_t size)
+{
+    esp_cache_msync(run, size, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    esp_cache_msync((uint8_t *) run + RUNS_AT, size, ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_TYPE_INST);
+}
+
+void port_code_drop(void *run, size_t size) { (void) run, (void) size; }
 #else
 void *port_code_place(void *at, size_t size) { return (void) at, (void) size, NULL; }
 void port_code_ready(void *run, size_t size) { (void) run, (void) size; }

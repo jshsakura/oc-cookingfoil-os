@@ -1325,6 +1325,7 @@ static void start_game(int index)
     hush();
     snprintf(foil_settings.last, sizeof foil_settings.last, "%s", g->file);
     foil_settings_save();
+    if (now == S_PLAY) ui_again(); /* out of another game: the new one too waits until its screen stands */
     wanted = S_PLAY;
 }
 
