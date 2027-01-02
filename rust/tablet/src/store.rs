@@ -85,7 +85,7 @@ const fn system(id: &'static CStr, name: &'static CStr, image: Fixed, file: &'st
     System { id, name, image, file }
 }
 /// What the hub can hold that this device can run.
-pub static SYSTEMS: [System; 12] = [
+pub static SYSTEMS: [System; 11] = [
     system(MUSIC, c"Music", fixed!(foil_sys_music), c""),
     system(APPS, c"Apps", fixed!(foil_sys_apps), c""),
     system(c"gb", c"Game Boy", fixed!(foil_sys_gb), c"a.gb"),
@@ -97,7 +97,6 @@ pub static SYSTEMS: [System; 12] = [
     system(c"gg", c"Game Gear", fixed!(foil_sys_gg), c"a.gg"),
     system(c"pce", c"PC Engine", fixed!(foil_sys_pce), c"a.pce"),
     system(c"lynx", c"Atari Lynx", fixed!(foil_sys_lynx), c"a.lnx"),
-    system(c"brew", c"WASM-4", fixed!(foil_sys_w4), c"a.wasm"),
 ];
 struct Order {
     by: foil_order_t,
@@ -509,7 +508,7 @@ fn draw_empty(is_right: bool) {
 
 /// The hub gives homebrew and songs only to a device paired as what it is.
 fn needs_repair() -> bool {
-    query().is_empty() && (chosen().id == c"brew" || is_apps(chosen().id) || is_music()) && unsafe { foil_store_repair() }
+    query().is_empty() && (is_apps(chosen().id) || is_music()) && unsafe { foil_store_repair() }
 }
 
 #[no_mangle]
