@@ -56,6 +56,7 @@ int main(void)
     put("games/a.gb", 10, true), put("games/a.gb.name", 1, true);
     put("games/b.gb.part", 100, true), put("games/gone.gb.name", 5, true);
     put("saves/a.gb.sav", 20, true), put("saves/a.gb.spot", 30, true), put("saves/a.gb.spot.was", 40, true);
+    put("games/c.gb", 10, true), put("saves/c.gb.spot.was", 41, true); /* cut off while a new one was written */
     put("saves/gone.gb.sav", 50, true), put("saves/gone.nes.spot", 60, true), put("saves/readme", 7, true);
     put("saves/a.gb.sav.new", 3, true);
     put("saves/only.gb.sav.new", 9, true); /* the target went missing: this is the only copy */
@@ -68,7 +69,7 @@ int main(void)
     CHECK("what a game and a download use is left out", foil_clean(FOIL_CLEAN_TEMP, true, true, true) == 3 + 200);
     CHECK("both are still there", is("games/b.gb.part") && is("saves/a.gb.spot.was") && is("games/gone.gb.name"));
     CHECK("then they go", foil_clean(FOIL_CLEAN_TEMP, true, false, false) == 100 + 5 + 40);
-    CHECK("the only copy of a save stays", is("saves/only.gb.sav.new"));
+    CHECK("the only copy of a save stays", is("saves/only.gb.sav.new") && is("saves/c.gb.spot.was"));
     CHECK("a file just being written stays", is("config/net.conf.new"));
     CHECK("the game, its name and its saves stay", is("games/a.gb") && is("games/a.gb.name") && is("saves/a.gb.sav") && is("saves/a.gb.spot"));
 
@@ -94,7 +95,7 @@ int main(void)
     CHECK("posters of other games and all game info go", foil_clean(FOIL_CLEAN_ART, true, false, false) == 300 + 7 + 16 && left("art") == 2 && left("info") == 0);
     CHECK("the posters of the games here stay", is(own[0]) && is(own[1]));
     CHECK("no save goes under a game that is open", foil_clean(FOIL_CLEAN_SAVES, true, true, false) == 0 && is("saves/a.gb.sav"));
-    CHECK("every save goes", foil_clean(FOIL_CLEAN_SAVES, true, false, false) == 57 && left("saves") == 0);
+    CHECK("every save goes", foil_clean(FOIL_CLEAN_SAVES, true, false, false) == 57 + 41 && left("saves") == 0);
     CHECK("settings, alarms, notes and games stay", is("config/foil.conf") && is("config/net.conf") && is("config/alarms.txt") && is("notes/n.txt") && is("games/a.gb"));
 
     put("saves/a.gb.sav", 20, false), put("saves/a.gb.sav.new", 9, false);

@@ -146,11 +146,11 @@ void foil_save_path(const foil_game_t *game, char *out, int size)
 
 bool foil_game_has_save(const foil_game_t *game)
 {
-    static const char *const kinds[] = {".sav", ".spot", ".disk"};
+    static const char *const kinds[] = {".sav", ".spot", ".spot.was", ".disk"};
     char base[240], path[250];
     struct stat st;
     foil_save_path(game, base, sizeof base);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         snprintf(path, sizeof path, "%s%s", base, kinds[i]);
         if (stat(path, &st) == 0) return true;
     }
