@@ -172,6 +172,20 @@ int main(int argc, char **argv)
     foil_settings.lang = 1;
     foil_library_scan();
     CHECK(!strcmp(foil_games[0].name, "Net test"), "and in English that one");
+    /* Copied over by hand, with a name longer than what is shown: whole letters, then dots. A dash between words stays. */
+    snprintf(text, sizeof text, "echo x > '%s/games/a_b - c-d.gb' && echo x > '%s/games/aa가가가가가가가가가가가가가가가가가가가가가가가가가가.gb'", data, data);
+    if (system(text)) return 2;
+    foil_library_scan();
+    const char *dashed = NULL, *longer = NULL;
+    for (int i = 0; i < foil_game_count; i++) {
+        if (!strncmp(foil_games[i].file, "a_b", 3)) dashed = foil_games[i].name;
+        if (!strncmp(foil_games[i].file, "aa", 2)) longer = foil_games[i].name;
+    }
+    CHECK(dashed && !strcmp(dashed, "a b - c d"), "a dash between words stays in the name");
+    CHECK(longer && !strcmp(longer, "aa가가가가가가가가가가가가가가가가가가가가가가..."), "a name too long ends in dots after a whole letter");
+    snprintf(text, sizeof text, "rm '%s'/games/*.gb", data);
+    if (system(text)) return 2;
+    foil_library_scan();
     port = listen_on(&one), port2 = listen_on(&two);
     snprintf(url, sizeof url, "http://127.0.0.1:%d", port), snprintf(url2, sizeof url2, "http://127.0.0.1:%d", port2);
 

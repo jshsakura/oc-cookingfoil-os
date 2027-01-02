@@ -228,6 +228,7 @@ static void wide_hub(void)
     for (int i = 0; i < MANY; i++) {
         const int step = (at.h - 20) / MANY;
         lv_obj_t *row = ui_slab(card, 0, 10 + i * step, at.w, step, ui.T->card, 0);
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0); /* or it squares the corners of the card */
         lv_obj_t *mark = ui_slab(row, 0, 0, 48, 48, ui.T->line, 14);
         lv_obj_align(mark, LV_ALIGN_LEFT_MID, 20, 0);
         lv_obj_t *sign = ui_icon_duo(mark, GIVES[i].image);
