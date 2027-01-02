@@ -24,6 +24,7 @@
 #define WAIT_MS 8000
 /* A program that stands still keeps the one thread from everybody else for no longer than this. */
 #define TAKE_S 30
+#define SAID 160 /* of what a refusal says, for the serial line */
 #define RADIO_TRIES 60 /* of 200 ms: a radio that slept has to join first */
 
 struct foil_fetch {
@@ -37,6 +38,9 @@ struct foil_fetch {
     bool capped; /* the keep is full, so the rest of this reply was not stored */
     bool stream; /* hand each full window to the program and keep reading */
     bool hold;   /* the program has not copied this window yet */
+    bool secret; /* it went out with a token: what comes back is nobody else's */
+    char said[SAID + 1]; /* the beginning of a refusal, as one line */
+    size_t said_len;
     const char *method, *url, *body;
     size_t size;
     const char *lines[LINES + 2];
@@ -129,6 +133,29 @@ static bool on_answer(void *ctx, const uint8_t *data, size_t size)
     return true;
 }
 
+static void on_refused(void *ctx, const uint8_t *data, size_t size)
+{
+    foil_fetch_t *f = ctx;
+    for (size_t i = 0; i < size && f->said_len < SAID; i++) {
+        const bool gap = data[i] <= ' ' || data[i] == 0x7f;
+        if (gap && (!f->said_len || f->said[f->said_len - 1] == ' ')) continue;
+        f->said[f->said_len++] = gap ? ' ' : (char) data[i];
+    }
+}
+
+/* The program gets only the number. Why it was refused is for whoever listens on the serial line: the server and the
+ * beginning of its words, and not the address, which may have a key in it. */
+static void tell_refused(const foil_fetch_t *f)
+{
+    if (f->status < 400 || f->secret) return;
+    const char *host = strstr(f->url, "://");
+    host = host ? host + 3 : f->url;
+    const size_t whole = strcspn(host, "/?#");
+    const char *at = memchr(host, '@', whole); /* a name and a password may stand before it */
+    if (at) host = at + 1;
+    printf("NET %s %.*s refused %d: %s\n", f->method, (int) strcspn(host, "/?#"), host, f->status, f->said);
+}
+
 static bool on_the_air(foil_fetch_t *f)
 {
     for (int i = 0; i < RADIO_TRIES && !given_up(f); i++) {
@@ -185,10 +212,11 @@ static void *work(void *unused)
         port_http_response_t response = {0};
         const port_http_request_t request = {
             .method = f->method, .url = f->url, .headers = f->lines, .body = f->size ? f->body : NULL, .size = f->size,
-            .wait_ms = WAIT_MS, .sink = on_answer, .stop = given_up, .ctx = f,
+            .wait_ms = WAIT_MS, .sink = on_answer, .refused = on_refused, .stop = given_up, .ctx = f,
         };
         bool good = on_the_air(f) && ask(f, request, &response);
         f->status = response.status;
+        tell_refused(f);
 
         pthread_mutex_lock(&guard);
         if (f->stream && good && !atomic_load(&f->dropped) && f->have > 0) good = wait_take(f);
@@ -233,6 +261,7 @@ static foil_fetch_t *start(const char *method, const char *url, const char *line
     f->body = put(&at, size ? body : "", size);
     f->size = size;
     f->stream = stream;
+    f->secret = auth[0] != 0;
     if (stream) {
         f->answer = foil_big_alloc(STREAM_WINDOW);
         f->room = f->answer ? STREAM_WINDOW : 0;

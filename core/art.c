@@ -43,9 +43,9 @@ typedef struct {
 
 static FOIL_FAR slot_t slots[FOIL_ART_CACHE];
 /* Posters cut to the sizes screens show. Memory once taken stays with their size for good. */
-#define CUTS 64
+#define CUTS 128
 static FOIL_FAR slot_t cuts[CUTS];
-static uint32_t tick;
+static uint32_t tick, page_from; /* what was asked for after page_from is on the page that stands */
 
 /* Internal memory is nearly full on the device; anything of size comes from the PSRAM. */
 static void *big_alloc(size_t size)
@@ -328,7 +328,7 @@ static uint32_t next_tick(void)
         /* After four thousand million asks the order starts over; the pictures stay. */
         for (int i = 0; i < FOIL_ART_CACHE; i++) slots[i].used = slots[i].used ? 1 : 0;
         for (int i = 0; i < CUTS; i++) cuts[i].used = cuts[i].used ? 1 : 0;
-        tick = 2;
+        tick = 2, page_from = 0;
     }
     return tick;
 }
@@ -526,7 +526,17 @@ static slot_t *cut_kept(const char *name, int side)
     return NULL;
 }
 
-/* Shelf held. A place for one more of this size: a new one while there is room, then the one asked for longest ago. */
+void foil_art_page(void)
+{
+    pthread_mutex_lock(&shelf);
+    page_from = tick;
+    pthread_mutex_unlock(&shelf);
+}
+
+/* Shelf held. A place for one more of this size: a new one while there is room, then the one asked for longest ago.
+ * A long list shows more of the small ones than that room: none of them gives way while the page stands, so for one more
+ * there is a new place, or none (NULL). */
+enum { SMALL_MOST = CUTS / 2 };
 static slot_t *cut_place(int side)
 {
     slot_t *oldest = NULL, *empty = NULL;
@@ -540,7 +550,9 @@ static slot_t *cut_place(int side)
             if (!oldest || c->used < oldest->used) oldest = c;
         }
     }
-    if (!empty || same >= foil_art_cut_room(side)) return oldest;
+    const bool shown = side <= FOIL_ART_SMALL && oldest && oldest->used > page_from;
+    if (shown) oldest = NULL;
+    if (!empty || (shown && same >= SMALL_MOST) || (same >= foil_art_cut_room(side) && !shown)) return oldest;
     const uint32_t bytes = (uint32_t) side * (uint32_t) side * 3;
     empty->dsc.data = big_alloc(bytes);
     if (!empty->dsc.data) return oldest;

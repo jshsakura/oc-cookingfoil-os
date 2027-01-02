@@ -38,7 +38,9 @@ static void cut(lv_event_t *e)
     for (uint32_t i = 0; i < d->inv_p; i++) left += !d->inv_area_joined[i];
     for (uint32_t i = 0; i < d->inv_p; i++) {
         if (d->inv_area_joined[i]) continue;
-        const lv_area_t a = d->inv_areas[i];
+        lv_area_t a = d->inv_areas[i];
+        /* Whoever changed it last: one of a single row would never be done with. */
+        a.x1 &= ~1, a.y1 &= ~1, a.x2 |= 1, a.y2 |= 1;
         const uint32_t began = count;
         left--;
         /* A row of the list may come to where the glass is wider: it is wanted whole. */

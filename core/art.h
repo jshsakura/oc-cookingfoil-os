@@ -55,6 +55,10 @@ const lv_image_dsc_t *foil_art(const char *key);
  */
 const lv_image_dsc_t *foil_art_cut(const char *key, int side, int radius);
 int foil_art_cut_room(int side);
+/* Up to this size they are the signs of a list, which may be long: one that is on the page never becomes another's. When
+ * there is no more room foil_art_cut() says NULL. foil_art_page(): another page is about to be built. */
+#define FOIL_ART_SMALL 48
+void foil_art_page(void);
 
 /* Is it in memory already, so that foil_art_cut() of this size is there at once? Any thread. */
 bool foil_art_ready(const char *key, int side);

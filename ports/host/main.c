@@ -253,6 +253,13 @@ static int64_t work_us(void)
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
     return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
 }
+/* The round panel takes even places only, and LVGL is told so there as here: a piece of one row is never done with. */
+static void even_area(lv_event_t *e)
+{
+    lv_area_t *a = lv_event_get_param(e);
+    a->x1 &= ~1, a->y1 &= ~1, a->x2 |= 1, a->y2 |= 1;
+}
+
 static void on_drawing(lv_event_t *e)
 {
     if (lv_event_get_code(e) == LV_EVENT_RENDER_START) { drawn_since = work_us(); return; }
@@ -601,9 +608,53 @@ static int back_test(void)
     return failures != 0;
 }
 
+/* FOIL_GLASS=round foil_host --round --push: every long list goes up and down a row at a time, past both of its ends. What
+ * the glass shows is what it would be drawn anew, and no step of it lasts for ever. */
+static int push_test(void)
+{
+    static const screen_t lists[] = {S_STORAGE, S_WIFI, S_VERSION, S_PICKS, S_BLUE, S_HUB, S_PLACE};
+    uint16_t *was = malloc((size_t) W * H * 2);
+    int pushed = 0, bad = 0;
+    alarm(90);
+    for (size_t s = 0; s < sizeof lists / sizeof *lists; s++) {
+        ui_go(lists[s]);
+        run(400);
+        lv_obj_t *list = lv_obj_get_child_count(ui.root) ? lv_obj_get_child(ui.root, 0) : NULL;
+        if (!list || lv_obj_get_scroll_bottom(list) < 40) continue;
+        pushed++;
+        int y = 400;
+        touch(200, y, true);
+        for (int i = 0; i < 240; i++) {
+            y += i < 20 ? -6 : i < 90 ? -1 : i < 160 ? 1 : i < 180 ? 6 : -1;
+            touch(200, y, true);
+            run(16);
+        }
+        touch(200, y, false);
+        run(900);
+        stopped = tick();
+        lv_refr_now(NULL);
+        lv_refr_now(NULL);
+        memcpy(was, frame, (size_t) W * H * 2);
+        lv_obj_invalidate(lv_screen_active());
+        lv_refr_now(NULL);
+        stopped = 0;
+        int off = 0;
+        for (int i = 0; i < W * H; i++) {
+            const int a = 2 * (i % W) + 1 - W, b = 2 * (i / W) + 1 - H;
+            off += was[i] != frame[i] && a * a + b * b <= W * W;
+        }
+        printf("push: %s, %d dots off\n", foil_ui_screen(), off);
+        fflush(stdout);
+        bad += off != 0;
+    }
+    free(was);
+    printf("push: %d lists, %d wrong\n", pushed, bad);
+    return !pushed || bad;
+}
+
 int main(int argc, char **argv)
 {
-    bool back_only = false;
+    bool back_only = false, push_only = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--round")) round_screen = true;
         else if (!strcmp(argv[i], "--size") && i + 1 < argc) sscanf(argv[++i], "%dx%d", &W, &H);
@@ -611,6 +662,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--shots") && i + 1 < argc) shots_dir = argv[++i];
         else if (!strcmp(argv[i], "--commands")) commands = true;
         else if (!strcmp(argv[i], "--back")) back_only = true;
+        else if (!strcmp(argv[i], "--push")) push_only = true;
     }
     char path[400];
     static const char *const folders[] = {"games", "saves", "config"};
@@ -626,6 +678,7 @@ int main(int argc, char **argv)
     lv_display_set_flush_cb(display, flush);
     lv_display_set_buffers(display, frame, NULL, (uint32_t) W * H * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
     if (getenv("FOIL_GLASS") && W == H) {
+        lv_display_add_event_cb(display, even_area, LV_EVENT_INVALIDATE_AREA, NULL);
         banded = true;
         lv_display_set_buffers(display, malloc((size_t) W * 48), malloc((size_t) W * 48), (uint32_t) W * 48, LV_DISPLAY_RENDER_MODE_PARTIAL);
         if (!strcmp(getenv("FOIL_GLASS"), "round")) foil_round_glass(display, &PANEL);
@@ -640,6 +693,7 @@ int main(int argc, char **argv)
     run(200);
     if (commands) return follow_commands();
     if (back_only) return back_test();
+    if (push_only) return push_test();
     shot("home", "home");
     if (foil_game_count < 3) {
         puts("the tour needs three games in <data>/games");

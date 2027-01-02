@@ -447,6 +447,22 @@ static void cutting(void)
     CHECK(!foil_art_cut("never", 40, 6)); /* and one never stored was never there */
     bool kept = true;
     const lv_image_dsc_t *shown[12];
+    /* A list shows more small ones than that, and none takes another's place while the page stands. */
+    enum { ROWS = 70 };
+    const lv_image_dsc_t *row[ROWS];
+    int pictured = 0, twice = 0;
+    foil_art_page();
+    for (int i = 0; i < ROWS; i++) {
+        char key[20];
+        snprintf(key, sizeof key, "row%d", i);
+        foil_art_store(key, LOSSLESS, sizeof LOSSLESS);
+        row[i] = foil_art_cut(key, 40, 6);
+        pictured += row[i] != NULL;
+        for (int k = 0; k < i; k++) twice += row[i] && row[i] == row[k];
+    }
+    CHECK(pictured == 64 && !twice && !row[ROWS - 1]);
+    foil_art_page();
+    CHECK(foil_art_cut("row69", 40, 6)); /* on the next page there is room again */
     const int room = foil_art_cut_room(100);
     for (int i = 0; i < room; i++) {
         char key[8];
