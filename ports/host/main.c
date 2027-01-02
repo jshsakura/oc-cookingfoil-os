@@ -100,6 +100,8 @@ const uint8_t *port_asset(const char *name, size_t *size)
     return world;
 }
 
+void port_asset_done(const uint8_t *data) { (void) data; }
+
 void port_touch_trim(const int trim[4]) { (void) trim; }
 
 int port_touch(port_point_t *points, int max)

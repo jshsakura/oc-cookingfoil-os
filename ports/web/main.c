@@ -61,6 +61,7 @@ bool port_update_keep(const char *path, uint8_t sum[32], void (*progress)(int pe
 uint64_t port_update_room(void) { return 0; }
 bool port_update_go(void) { return false; }
 void port_update_good(void) {}
+void port_asset_done(const uint8_t *data) { (void) data; }
 const uint8_t *port_asset(const char *name, size_t *size)
 {
     char path[200];

@@ -29,12 +29,13 @@ static bool unpack(const char *name, uint8_t **out, size_t *size)
     snprintf(packed, sizeof packed, "%s.lz", name);
     const uint8_t *data = port_asset(packed, &n);
     const size_t whole = data ? foil_lzma_size(data, n) : 0;
-    if (!whole || (*out && whole != *size)) return false;
+    if (!whole || (*out && whole != *size)) return port_asset_done(data), false;
     const int64_t began = port_us();
     uint8_t *to = *out ? *out : FAR_ROOM(whole);
     uint16_t *work = NEAR_ROOM(foil_lzma_work());
     const bool good = to && work && foil_lzma_unpack(data, n, to, whole, work);
     free(work);
+    port_asset_done(data);
     if (!good && !*out) free(to);
     if (good) *out = to, *size = whole;
     printf("ASSET %s %u -> %u in %d ms%s\n", name, (unsigned) n, (unsigned) whole, (int) ((port_us() - began) / 1000), good ? "" : ", broken");
