@@ -4,6 +4,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -145,15 +146,17 @@ static void on_refused(void *ctx, const uint8_t *data, size_t size)
 
 /* The program gets only the number. Why it was refused is for whoever listens on the serial line: the server and the
  * beginning of its words, and not the address, which may have a key in it. */
-static void tell_refused(const foil_fetch_t *f)
+static void tell_refused(const foil_fetch_t *f, int error)
 {
-    if (f->status < 400 || f->secret) return;
+    if (f->secret || (f->status < 400 && (f->status || !error))) return;
     const char *host = strstr(f->url, "://");
     host = host ? host + 3 : f->url;
     const size_t whole = strcspn(host, "/?#");
     const char *at = memchr(host, '@', whole); /* a name and a password may stand before it */
     if (at) host = at + 1;
-    printf("NET %s %.*s refused %d: %s\n", f->method, (int) strcspn(host, "/?#"), host, f->status, f->said);
+    const int n = (int) strcspn(host, "/?#");
+    if (f->status) printf("NET %s %.*s refused %d: %s\n", f->method, n, host, f->status, f->said);
+    else printf("NET %s %.*s no answer: %s0x%04x\n", f->method, n, host, error < 0 ? "-" : "", (unsigned) abs(error));
 }
 
 static bool on_the_air(foil_fetch_t *f)
@@ -216,7 +219,7 @@ static void *work(void *unused)
         };
         bool good = on_the_air(f) && ask(f, request, &response);
         f->status = response.status;
-        tell_refused(f);
+        tell_refused(f, given_up(f) ? 0 : response.error);
 
         pthread_mutex_lock(&guard);
         if (f->stream && good && !atomic_load(&f->dropped) && f->have > 0) good = wait_take(f);

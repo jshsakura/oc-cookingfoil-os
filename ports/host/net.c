@@ -136,6 +136,7 @@ bool port_http(const port_http_request_t *request, port_http_response_t *respons
     long status = 0;
     curl_easy_getinfo(t.curl, CURLINFO_RESPONSE_CODE, &status);
     response->status = (int) status;
+    if (!status) response->error = (int) result;
     curl_slist_free_all(headers);
     curl_easy_cleanup(t.curl);
     return result == CURLE_OK;

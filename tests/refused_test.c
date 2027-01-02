@@ -106,5 +106,12 @@ int main(void)
 
     reply = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi";
     same("nothing of a good one", asked(url, "", out, sizeof out), 200, out, "");
+
+    reply = "";
+    snprintf(line, sizeof line, "NET GET 127.0.0.1:%d no answer: 0x0034\n", port);
+    same("one that hangs up without a word", asked(url, "", out, sizeof out), 0, out, line);
+    same("nothing of that with a token either", asked(url, "Authorization: Bearer x", out, sizeof out), 0, out, "");
+    snprintf(url, sizeof url, "http://127.0.0.1:1/book?key=abc");
+    same("nobody there", asked(url, "", out, sizeof out), 0, out, "NET GET 127.0.0.1:1 no answer: 0x0007\n");
     return bad != 0;
 }

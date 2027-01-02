@@ -83,6 +83,7 @@ typedef struct {
 
 typedef struct {
     int status;
+    int error;     /* why no status ever came, in the numbers of the port: below 0 those of the encryption; 0 when it did or nobody knows */
     char date[40]; /* the Date header, "" when there was none */
     char etag[80]; /* the ETag header, "" when there was none or it is longer than this */
 #ifdef FOIL_TABLET
