@@ -23,13 +23,22 @@ static FOIL_FAR struct {
     uint8_t *px; /* one byte a dot, w a row; NULL until it is drawn */
 } lately[SLOTS];
 
+/* Asked for at every letter, so it is kept from the first one on. */
+static const uint8_t *ink(size_t *size)
+{
+    static const uint8_t *data;
+    static size_t whole;
+    if (!data) data = port_asset("world.ink", &whole);
+    return *size = whole, data;
+}
+
 static bool measured(const lv_font_t *font, uint32_t letter, int *slot)
 {
     const int32_t dots = (int32_t) (intptr_t) font->user_data;
     *slot = (int) ((letter + (uint32_t) dots * 37) % SLOTS);
     if (lately[*slot].letter == letter && lately[*slot].dots == dots) return true;
     size_t n = 0;
-    const uint8_t *data = port_asset("world.ink", &n);
+    const uint8_t *data = ink(&n);
     place_t place;
     if (!data || !foil_outline_measure(data, n, letter, (float) dots, &place)) return false;
     free(lately[*slot].px);
@@ -66,7 +75,7 @@ static const void *bitmap(lv_font_glyph_dsc_t *g, lv_draw_buf_t *out)
     if (p->w <= 0 || p->h <= 0) return NULL;
     if (!lately[slot].px) {
         size_t n = 0;
-        const uint8_t *data = port_asset("world.ink", &n);
+        const uint8_t *data = ink(&n);
         uint8_t *px = malloc((size_t) (p->w * p->h));
         float *sum = malloc(sizeof *sum * (size_t) ((p->w + 2) * p->h + 1));
         const bool good = data && px && sum &&
