@@ -1077,7 +1077,9 @@ pub fn draw_dock(lit: Option<usize>) {
             let m = k.plate(LIGHT - MARK + 4, -4, MARK, MARK, if lit == Some(i) { INK } else { accent() }, PILL).outline(t.card, 3).unflag(LV_OBJ_FLAG_CLICKABLE);
             m.icon_small(fixed!(foil_icon_up), if lit == Some(i) { accent() } else { INK }, MARK / 2, 0).center();
         }
-        k.text(row.name, bold(15), if lit == Some(i) { INK } else { t.ink }).align(LV_ALIGN_BOTTOM_MID, 0, -7);
+        // A word as wide as the light runs into its corners.
+        let font = if unsafe { ui_text_width(word(row.name).as_ptr(), bold(15)) } > LIGHT - 8 { bold(13) } else { bold(15) };
+        k.text(row.name, font, if lit == Some(i) { INK } else { t.ink }).align(LV_ALIGN_BOTTOM_MID, 0, -7);
     }
 }
 

@@ -65,7 +65,9 @@ unsafe extern "C" fn ui_tab_pad() {
     let has_known = *known != 0;
     let is_on = state == PORT_PAD_ON;
 
-    let mark = b.plate(0, 0, MARK, MARK, if is_on { accent() } else { t.card }, PILL).align(LV_ALIGN_TOP_MID, 0, 28);
+    // Nothing is listed under it but while it looks for pads: then it stands nearer the middle.
+    let down = if state == PORT_PAD_SEARCHING { 0 } else { 34 };
+    let mark = b.plate(0, 0, MARK, MARK, if is_on { accent() } else { t.card }, PILL).align(LV_ALIGN_TOP_MID, 0, 28 + down);
     mark.icon(fixed!(foil_icon_games), if is_on { INK } else { t.quiet }).center();
     let head = match state {
         PORT_PAD_OFF => c"Bluetooth is off",
@@ -77,7 +79,7 @@ unsafe extern "C" fn ui_tab_pad() {
         _ if has_known => c"Not connected",
         _ => c"No game pad yet",
     };
-    b.text(head, bold(30), t.ink).align(LV_ALIGN_TOP_MID, 0, 142);
+    b.text(head, bold(30), t.ink).align(LV_ALIGN_TOP_MID, 0, 142 + down);
     let shows_name = has_known && matches!(state, PORT_PAD_ON | PORT_PAD_JOINING | PORT_PAD_FAILED | PORT_PAD_WAITING);
     if shows_name {
         let line = b.row(12);
@@ -86,7 +88,7 @@ unsafe extern "C" fn ui_tab_pad() {
         if is_on && percent >= 0 {
             ui_chip(line.0, Text::<8>::new().num(percent, 1).add(b"%").as_ptr(), t.card, t.ink);
         }
-        line.align(LV_ALIGN_TOP_MID, 0, 188);
+        line.align(LV_ALIGN_TOP_MID, 0, 188 + down);
     }
     let words = match state {
         PORT_PAD_OFF => c"Turn it on to use a wireless game pad",
@@ -100,7 +102,7 @@ unsafe extern "C" fn ui_tab_pad() {
     let l = b.text(words, plain(), t.quiet);
     lv_obj_set_width(l.0, stage().page_w - 2 * EDGE - 60);
     lv_obj_set_style_text_align(l.0, LV_TEXT_ALIGN_CENTER, 0);
-    l.align(LV_ALIGN_TOP_MID, 0, if shows_name { 222 } else { 190 });
+    l.align(LV_ALIGN_TOP_MID, 0, down + if shows_name { 222 } else { 190 });
 
     let keys = b.row(12);
     // Upright there is no room for four beside each other.
@@ -126,9 +128,9 @@ unsafe extern "C" fn ui_tab_pad() {
     let power: &CStr = if is_off { c"Turn Bluetooth on" } else { c"Turn Bluetooth off" };
     parts::pill(below, Some(fixed!(foil_icon_blue)), power, if is_off { Look::Main } else { Look::Plain }, key(UI_PAD_POWER));
     if below.0 != keys.0 {
-        below.align(LV_ALIGN_TOP_MID, 0, 344);
+        below.align(LV_ALIGN_TOP_MID, 0, 344 + down);
     }
-    keys.align(LV_ALIGN_TOP_MID, 0, if below.0 != keys.0 { 288 } else { 276 });
+    keys.align(LV_ALIGN_TOP_MID, 0, down + if below.0 != keys.0 { 288 } else { 276 });
 
     if state != PORT_PAD_SEARCHING {
         return;

@@ -118,7 +118,7 @@ static const char *missed(void)
 
 #ifdef FOIL_TABLET
 /* On the tablet a page of the network has two halves: how it is now, and what can be done about it. */
-enum { N_X = 34, N_Y = 78, N_FOOT = 34, N_GAP = 16, N_KEY = 60, N_STEP = N_KEY + 10 };
+enum { N_X = 34, N_Y = 94, N_FOOT = 28 /* as far from the line of the head as from the sides */, N_GAP = 16, N_KEY = 60, N_STEP = N_KEY + 10 };
 typedef struct {
     int x, y, w, h;
 } half_t;
@@ -395,7 +395,7 @@ void ui_blue_screen(void)
         ui_words(244, 300, foil_blue_alone() ? "Asking the phone the time.\nWi-Fi is off until then" : "Asking the phone the time", ui.T->quiet);
         break;
     case FOIL_BLUE_IDLE:
-        done("Bluetooth", foil_blue_told() ? "The clock is set" : "Paired with a phone", "Set again at every start");
+        done("Bluetooth", foil_blue_told() ? ui_word("The clock is set") : ui_word("Paired with a phone"), "Set again at every start");
         ui_lead(&foil_icon_clock);
         ui_button(118, 300, 230, 60, "Sync time", ACT(A_BLUE, BLUE_ASK));
         ui_lead(&foil_icon_stop);

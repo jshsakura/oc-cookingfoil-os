@@ -319,9 +319,9 @@ static void wide_form(bool failed, const char *stars)
     lv_obj_t *name = ui_text(card, "The key of this device", &foil_bold_25, ui.T->ink);
     lv_obj_align(name, LV_ALIGN_TOP_MID, 0, 18);
     enum { CODE = 190 };
-    lv_obj_t *white = ui_slab(card, 0, 0, CODE + 20, CODE + 20, 0xffffff, 12);
+    lv_obj_t *white = ui_code(card, foil_shell_key_line(), CODE);
+    lv_obj_set_size(white, CODE + 20, CODE + 20);
     lv_obj_align(white, LV_ALIGN_TOP_MID, 0, 62);
-    lv_obj_center(ui_code(white, foil_shell_key_line(), CODE));
     lv_obj_t *how = ui_text(card, "Read it with a phone and add the line to\n~/.ssh/authorized_keys on the server.\nIt is also ssh-key.pub on the file server", &foil_text_20, ui.T->quiet);
     lv_obj_set_width(how, w - 24);
     lv_obj_set_style_text_align(how, LV_TEXT_ALIGN_CENTER, 0);

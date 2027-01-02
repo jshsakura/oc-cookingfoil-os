@@ -239,7 +239,7 @@ static void scan(bool card)
             char *dot = strrchr(g->name, '.');
             if (dot) *dot = 0;
             for (char *p = g->name; *p; p++) {
-                if (*p == '_' || *p == '-') *p = ' ';
+                if (*p == '_' || (*p == '-' && !(p > g->name && p[-1] == ' ' && p[1] == ' '))) *p = ' '; /* a dash between spaces is one */
             }
         }
         foil_game_count++;
