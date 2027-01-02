@@ -347,7 +347,7 @@ static bool w4_resume(void) { return false; }
 
 const foil_engine_t foil_engine_w4 = {
     .id = "w4",
-    .label = "WASM-4",
+    .label = "Homebrew",
     .extensions = "wasm",
     .width = SIZE,
     .height = SIZE,

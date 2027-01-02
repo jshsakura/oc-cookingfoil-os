@@ -158,7 +158,7 @@ static bool sounds(const char *ending)
  * and none of them: it is got in the settings. */
 static void add_apps(const char *json, const char *system, struct foil_entry *entries, int *count)
 {
-    const bool songs = !strcmp(system, SONGS), plays = !strcmp(system, PLAYS), apps = !strcmp(system, APPS);
+    const bool songs = !strcmp(system, SONGS);
     for (const char *g = foil_json_first(foil_json_member(json, "homebrew")); g && *count < STORE_MAX; g = foil_json_next(g)) {
         struct foil_entry e = {0};
         char text[140], hash[70];
@@ -174,10 +174,9 @@ static void add_apps(const char *json, const char *system, struct foil_entry *en
         char chip[32] = "";
         foil_json_string(foil_json_member(g, "chip"), chip, sizeof chip);
         if (chip[0] && strcmp(chip, FOIL_CHIP)) continue;
-        /* A cartridge is a game; a .foil is an app, and says what it is for. */
+        /* Whoever made it in whichever form, it is an app; what it is for is said by most. */
         foil_json_string(foil_json_member(g, "category"), text, sizeof text);
-        if (!song && (foil ? plays : apps)) continue;
-        e.item.shelf = (uint8_t) (foil ? foil_shelf_of(text) : FOIL_SHELVES);
+        e.item.shelf = (uint8_t) foil_shelf_of(text);
         e.item.kind = song ? FOIL_KIND_SONG : FOIL_KIND_HOMEBREW;
         const long long size = foil_json_number(foil_json_member(g, "size"));
         if (size <= 0 || size > (foil ? INT32_MAX : song ? SONG_MAX : APP_MAX)) continue; /* a file here is read with a long; whether it fits is asked when it is fetched */
@@ -382,7 +381,7 @@ static void drop_newer(void)
 
 void forget_lists(void)
 {
-    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, PLAYS, APPS, SONGS, "*"};
+    static const char *const ALL[] = {"gb", "gbc", "nes", "gba", "snes", "sms", "gg", "pce", "lynx", HOMEBREW, "brew", APPS, SONGS, "*"};
     char path[200];
     drop_newer();
     net.look_wanted = false;

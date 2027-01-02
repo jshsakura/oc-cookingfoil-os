@@ -26,6 +26,7 @@
 #include "rom.h"
 #include "music.h"
 #include "music_thread.h"
+#include "sitting.h"
 
 #define MAX_SKIP 3
 #define STILL_MAX 30
@@ -135,43 +136,6 @@ static void read_touch(foil_input_t *in)
 static void apply_layout(void)
 {
     port_game_window(layout.picture.x, layout.picture.y, engine->width, engine->height, layout.zoom);
-}
-
-/*
- * Leaving without saving goes back to where this sitting began. So the spot as it was at
- * the start is kept beside the live one until the game is closed.
- */
-static void spot_paths(char *live, char *was, size_t size)
-{
-    snprintf(live, size, "%s.spot", save_path);
-    snprintf(was, size, "%s.spot.was", save_path);
-}
-
-static void keep_first_spot(void)
-{
-    char live[300], was[300];
-    size_t size = 0;
-    spot_paths(live, was, sizeof live);
-    remove(was);
-    uint8_t *spot = foil_read_file(live, 4u << 20, &size);
-    if (!spot) return;
-    foil_write_file(was, spot, size);
-    foil_big_free(spot);
-}
-
-static void keep_first_spot_done(void)
-{
-    char live[300], was[300];
-    spot_paths(live, was, sizeof live);
-    remove(was);
-}
-
-static void drop_this_sitting(void)
-{
-    char live[300], was[300];
-    spot_paths(live, was, sizeof live);
-    remove(live);
-    rename(was, live);
 }
 
 static void quieter(int16_t *stereo, int frames)
@@ -364,7 +328,7 @@ static bool open_game(void)
     }
     if (!fit_picture() || !engine->open(game_path, save_path)) return false;
     owed = stored = false;
-    keep_first_spot();
+    foil_sitting_begin(save_path);
     if (want_resume) engine->resume();
     if (!speaker(true)) {
         engine->close();
@@ -376,7 +340,11 @@ static bool open_game(void)
 
 static void keep_spot(void)
 {
-    if (!stored) stored = engine->store(true);
+    if (!stored) {
+        foil_sitting_store();
+        stored = engine->store(true);
+        foil_sitting_stored();
+    }
     owed = false;
 }
 
@@ -388,8 +356,7 @@ static void close_game(bool keep)
     hush(); /* it may be reading from what is closed here */
     dismiss();
     engine->close();
-    if (keep) keep_first_spot_done();
-    else drop_this_sitting();
+    foil_sitting_end(keep);
     speaker(false);
     port_game_window(0, 0, 0, 0, 0);
     foil_shrink_hold(false);

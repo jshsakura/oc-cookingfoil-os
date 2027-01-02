@@ -11,8 +11,10 @@ typedef struct {
     int32_t width; /* 16ths of a dot */
     int32_t x, y, w, h;
 } place_t;
-bool foil_outline_measure(const uint8_t *data, size_t size, uint32_t letter, float dots, place_t *out);
-bool foil_outline_draw(const uint8_t *data, size_t size, uint32_t letter, float dots, const place_t *place, uint8_t *out, size_t stride, float *sum);
+size_t foil_outline_table(const uint8_t first[12]);
+bool foil_outline_find(const uint8_t *table, size_t table_size, uint32_t letter, size_t *at, size_t *size);
+bool foil_outline_measure(const uint8_t *table, size_t table_size, const uint8_t *ink, size_t ink_size, uint32_t letter, float dots, place_t *out);
+bool foil_outline_draw(const uint8_t *table, size_t table_size, const uint8_t *ink, size_t ink_size, uint32_t letter, float dots, const place_t *place, uint8_t *out, size_t stride, float *sum);
 
 /* What was measured and drawn lately. A page of a store shows some hundred letters. */
 #define SLOTS 256
@@ -23,13 +25,38 @@ static FOIL_FAR struct {
     uint8_t *px; /* one byte a dot, w a row; NULL until it is drawn */
 } lately[SLOTS];
 
-/* Asked for at every letter, so it is kept from the first one on. */
-static const uint8_t *ink(size_t *size)
+#define INK "world.ink"
+#define LETTER_MOST 1024
+
+/* The typeface is 1.8 MB, and a letter of it under a kilobyte: what tells where each lies is kept, and the letter that
+ * is wanted is fetched. */
+static uint8_t *table;
+static size_t table_size;
+static struct {
+    uint32_t letter;
+    size_t size;
+    uint8_t *ink;
+} here;
+
+static bool fetch(uint32_t letter)
 {
-    static const uint8_t *data;
-    static size_t whole;
-    if (!data) data = port_asset("world.ink", &whole);
-    return *size = whole, data;
+    static bool looked;
+    if (!looked) {
+        uint8_t first[12];
+        looked = true;
+        table_size = port_asset_read(INK, 0, first, sizeof first) ? foil_outline_table(first) : 0;
+        table = table_size ? foil_big_alloc(table_size) : NULL;
+        here.ink = foil_big_alloc(LETTER_MOST);
+        if (table && !port_asset_read(INK, 0, table, table_size)) foil_big_free(table), table = NULL;
+    }
+    if (!table || !here.ink) return false;
+    if (here.size && here.letter == letter) return true;
+    size_t at;
+    here.size = 0;
+    if (!foil_outline_find(table, table_size, letter, &at, &here.size)) return here.size = 0, false;
+    here.letter = letter;
+    if (here.size > LETTER_MOST || !port_asset_read(INK, at, here.ink, here.size)) here.size = 0;
+    return here.size != 0;
 }
 
 static bool measured(const lv_font_t *font, uint32_t letter, int *slot)
@@ -37,10 +64,8 @@ static bool measured(const lv_font_t *font, uint32_t letter, int *slot)
     const int32_t dots = (int32_t) (intptr_t) font->user_data;
     *slot = (int) ((letter + (uint32_t) dots * 37) % SLOTS);
     if (lately[*slot].letter == letter && lately[*slot].dots == dots) return true;
-    size_t n = 0;
-    const uint8_t *data = ink(&n);
     place_t place;
-    if (!data || !foil_outline_measure(data, n, letter, (float) dots, &place)) return false;
+    if (!fetch(letter) || !foil_outline_measure(table, table_size, here.ink, here.size, letter, (float) dots, &place)) return false;
     free(lately[*slot].px);
     lately[*slot].px = NULL;
     lately[*slot].letter = letter;
@@ -74,12 +99,10 @@ static const void *bitmap(lv_font_glyph_dsc_t *g, lv_draw_buf_t *out)
     const place_t *p = &lately[slot].place;
     if (p->w <= 0 || p->h <= 0) return NULL;
     if (!lately[slot].px) {
-        size_t n = 0;
-        const uint8_t *data = ink(&n);
         uint8_t *px = malloc((size_t) (p->w * p->h));
         float *sum = malloc(sizeof *sum * (size_t) ((p->w + 2) * p->h + 1));
-        const bool good = data && px && sum &&
-                          foil_outline_draw(data, n, g->gid.index, (float) lately[slot].dots, p, px, (size_t) p->w, sum);
+        const bool good = px && sum && fetch(g->gid.index) &&
+                          foil_outline_draw(table, table_size, here.ink, here.size, g->gid.index, (float) lately[slot].dots, p, px, (size_t) p->w, sum);
         free(sum);
         if (!good) {
             free(px);

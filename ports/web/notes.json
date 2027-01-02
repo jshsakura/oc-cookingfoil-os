@@ -1,4 +1,11 @@
 [
+{"version": "0.2.90", "date": "2027-01-02", "on": "both", "title": "홈브류를 앱 하나로 합쳤습니다",
+  "ko": [{"on": "both", "text": "스토어에서 WASM-4 칸이 없어지고, 홈브류는 모두 앱 칸에 모였습니다."},
+         {"on": "both", "text": "이어하기가 있는 게임이 더 빨리 열립니다."},
+         {"on": "both", "text": "저장하는 동안 한자나 일본어 이름을 그리다가 꺼질 수 있던 문제를 막았습니다."}],
+  "en": [{"on": "both", "text": "The WASM-4 shelf of the store is gone: homebrew is all under Apps."},
+         {"on": "both", "text": "A game with a saved spot opens sooner."},
+         {"on": "both", "text": "Drawing a Chinese or Japanese name while something was being saved can no longer restart the device."}]},
 {"version": "0.2.89", "date": "2027-01-02", "on": "tablet", "title": "태블릿에서 게임기 세 가지가 더 돌아갑니다",
   "ko": [{"on": "tablet", "text": "게임보이 어드밴스, PC 엔진, 링스 게임을 따로 받을 것 없이 바로 할 수 있습니다."},
          {"on": "tablet", "text": "아직 모자란 점: 무거운 게임보이 어드밴스 게임은 느리고 소리가 끊길 수 있습니다."}],

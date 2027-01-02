@@ -20,7 +20,7 @@ endfunction()
 set(ROOT ../../..)
 fast(foil ${ROOT}/third_party/gnuboy/*.c ${ROOT}/third_party/nofrendo/*.c ${ROOT}/third_party/wasm4/*.c
   ${ROOT}/.deps/wamr/core/iwasm/interpreter/wasm_interp_fast.c ${ROOT}/.deps/libwebp/src/*.c
-  ${ROOT}/core/play.c ${ROOT}/core/glass.c ${ROOT}/core/engine*.c ${ROOT}/core/canvas.c ${ROOT}/core/sketch.c ${ROOT}/core/sounds.c ${ROOT}/core/ink.c ${ROOT}/core/wasm_host.c)
+  ${ROOT}/core/play.c ${ROOT}/core/sitting.c ${ROOT}/core/glass.c ${ROOT}/core/engine*.c ${ROOT}/core/canvas.c ${ROOT}/core/sketch.c ${ROOT}/core/sounds.c ${ROOT}/core/ink.c ${ROOT}/core/wasm_host.c)
 fast(main board.c)
 set(T ${ROOT}/third_party)
 # The rest of each core runs seldom or, as gpsp/m4a_hle.c, is long and quick enough when small.

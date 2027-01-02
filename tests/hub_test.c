@@ -587,27 +587,25 @@ static void homebrew(void)
     check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 1, "and is searched on the device");
     foil_store_open("w4", "");
     check(foil_store_count() == 4 && asked(&same) == before, "none of which asks the hub");
-    /* The store shows it as the cartridges, which are games whatever is said of them, and the apps, which are every .foil,
-       and each says what it is for. */
-    foil_store_open("brew", "");
-    WAIT(foil_store_state() == FOIL_STORE_READY);
-    check(foil_store_count() == 3 && find("Whole glass") < 0 && find("Snake") >= 0 && find("Bad sum") >= 0, "the cartridges are a list of their own");
+    /* The store shows it as the apps, whatever they were made as, and most say what they are for. */
     snprintf(path, sizeof path, "%s/config/shop-alearn-0.bin", port_home_dir());
     foil_write_file(path, (const uint8_t *) "old", 3);
     foil_store_open("apps", "");
     WAIT(foil_store_state() == FOIL_STORE_READY);
-    check(foil_store_count() == 1 && find("Whole glass") == 0 && foil_store_item(0)->kind == FOIL_KIND_HOMEBREW && foil_store_item(0)->shelf == FOIL_SHELF_LIFE, "the apps are one list, and each says what it is for");
+    int glass = find("Whole glass"), snake = find("Snake");
+    check(foil_store_count() == 4 && glass >= 0 && snake >= 0 && foil_store_item(glass)->kind == FOIL_KIND_HOMEBREW && foil_store_item(glass)->shelf == FOIL_SHELF_LIFE && foil_store_item(snake)->shelf == FOIL_SHELVES, "the apps are one list, cartridges too, and each says what it is for");
     check(access(path, F_OK) != 0, "the lists each kind had before are cleared away");
-    foil_store_open("brew", "");
+    foil_store_open("w4", "");
     foil_store_open("apps", "");
-    check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 1 && foil_store_item(0)->shelf == FOIL_SHELF_LIFE, "which the kept list still says");
+    glass = find("Whole glass");
+    check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 4 && glass >= 0 && foil_store_item(glass)->shelf == FOIL_SHELF_LIFE, "which the kept list still says");
     foil_store_open("w4", "");
     check(foil_store_state() == FOIL_STORE_READY && foil_store_count() == 4, "while all of it stays one list for what looks for a newer one");
     char shelves[300];
     snprintf(shelves, sizeof shelves, "%s/config/apps.txt", port_home_dir());
     size_t kept = 0;
     uint8_t *lines = foil_read_file(shelves, 4096, &kept);
-    check(lines && kept > 8 && !memcmp(lines + kept - 3, "\t4\n", 3) && memchr(lines, '\n', kept) == lines + kept - 1, "what each app is for is written down for those that are here");
+    check(lines && memmem(lines, kept, ".foil\t4\n", 8), "what each app is for is written down for those that are here");
     foil_big_free(lines);
 
     foil_change_t news[FOIL_CHANGES];

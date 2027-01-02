@@ -246,6 +246,8 @@ pub struct Face<'a> {
     sizes: &'a [u8],
     more: &'a [u8],
     body: &'a [u8],
+    /// Where in the letters `body` begins: not at the first when only one of them was brought.
+    begins: usize,
 }
 
 fn u16_at(d: &[u8], at: usize) -> Option<usize> {
@@ -256,6 +258,27 @@ fn u32_at(d: &[u8], at: usize) -> Option<usize> {
 }
 
 impl<'a> Face<'a> {
+    /// How much lies before the letters themselves, told by the first HEAD bytes. All that is looked through is in it.
+    pub fn table(d: &[u8]) -> Option<usize> {
+        if d.get(..4)? != b"INK1" {
+            return None;
+        }
+        let (letters, runs) = (u16_at(d, 6)?, u32_at(d, 8)?);
+        (HEAD + CHANCES + letters.div_ceil(STEP) * 4 + letters + letters.div_ceil(4)).checked_add(runs.checked_mul(8)?)
+    }
+
+    /// With the one letter `code` and no other, `ink` being what place() says of it.
+    pub fn with(table: &'a [u8], code: u32, ink: &'a [u8]) -> Option<Self> {
+        let mut face = Self::new(table)?;
+        let (from, size) = face.place(face.find(code)?)?;
+        if ink.len() != size {
+            return None;
+        }
+        face.body = ink;
+        face.begins = from;
+        Some(face)
+    }
+
     pub fn new(d: &'a [u8]) -> Option<Self> {
         if d.get(..4)? != b"INK1" {
             return None;
@@ -266,7 +289,7 @@ impl<'a> Face<'a> {
         let (places, d) = d.split_at_checked(letters.div_ceil(STEP) * 4)?;
         let (sizes, d) = d.split_at_checked(letters)?;
         let (more, body) = d.split_at_checked(letters.div_ceil(4))?;
-        Some(Face { grid: grid as u16, chances, runs, places, sizes, more, body })
+        Some(Face { grid: grid as u16, chances, runs, places, sizes, more, body, begins: 0 })
     }
 
     /// The number of a letter in the file.
@@ -290,13 +313,20 @@ impl<'a> Face<'a> {
         Some(*self.sizes.get(n)? as usize | (self.more.get(n / 4)? >> (n % 4 * 2) & 3) as usize * 256)
     }
 
-    /// Follows the outline of a letter, `edge` getting its lines and curves from point to point.
-    pub fn follow(&self, n: usize, mut edge: impl FnMut([i16; 2], &Piece)) -> Option<Head> {
+    /// Where among the letters it begins, and how long it is.
+    pub fn place(&self, n: usize) -> Option<(usize, usize)> {
         let mut from = u32_at(self.places, n / STEP * 4)?;
         for i in n / STEP * STEP..n {
             from += self.size(i)?;
         }
-        let data = self.body.get(from..from + self.size(n)?)?;
+        Some((from, self.size(n)?))
+    }
+
+    /// Follows the outline of a letter, `edge` getting its lines and curves from point to point.
+    pub fn follow(&self, n: usize, mut edge: impl FnMut([i16; 2], &Piece)) -> Option<Head> {
+        let (from, size) = self.place(n)?;
+        let from = from.checked_sub(self.begins)?;
+        let data = self.body.get(from..from + size)?;
         let now = core::cell::Cell::new([0i16; 2]);
         let begin = core::cell::Cell::new([0i16; 2]);
         letter(
@@ -495,14 +525,42 @@ pub fn draw(face: &Face, code: u32, size: f32, p: &Place, out: &mut [u8], stride
     Some(())
 }
 
+/// What the rest here calls the table: how much of the file it is, 0 for no such file.
+///
 /// # Safety
-/// `data` must be readable for `len` bytes, `out` writable.
+/// `first` must be readable for 12 bytes.
 #[no_mangle]
-pub unsafe extern "C" fn foil_outline_measure(data: *const u8, len: usize, code: u32, size: f32, out: *mut Place) -> bool {
-    if data.is_null() || out.is_null() {
+pub unsafe extern "C" fn foil_outline_table(first: *const u8) -> usize {
+    if first.is_null() {
+        return 0;
+    }
+    Face::table(core::slice::from_raw_parts(first, HEAD)).unwrap_or(0)
+}
+
+/// Where in the file a letter lies, and how long it is: under 1024 bytes.
+///
+/// # Safety
+/// `table` must be readable for `len` bytes, `at` and `size` writable.
+#[no_mangle]
+pub unsafe extern "C" fn foil_outline_find(table: *const u8, len: usize, code: u32, at: *mut usize, size: *mut usize) -> bool {
+    if table.is_null() || at.is_null() || size.is_null() {
         return false;
     }
-    let Some(face) = Face::new(core::slice::from_raw_parts(data, len)) else { return false };
+    let Some(face) = Face::new(core::slice::from_raw_parts(table, len)) else { return false };
+    let Some((from, n)) = face.find(code).and_then(|n| face.place(n)) else { return false };
+    *at = len + from;
+    *size = n;
+    true
+}
+
+/// # Safety
+/// `table` must be readable for `len` bytes and `ink` for `ink_len`, `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn foil_outline_measure(table: *const u8, len: usize, ink: *const u8, ink_len: usize, code: u32, size: f32, out: *mut Place) -> bool {
+    if table.is_null() || ink.is_null() || out.is_null() {
+        return false;
+    }
+    let Some(face) = Face::with(core::slice::from_raw_parts(table, len), code, core::slice::from_raw_parts(ink, ink_len)) else { return false };
     let Some(place) = measure(&face, code, size) else { return false };
     *out = place;
     true
@@ -511,17 +569,17 @@ pub unsafe extern "C" fn foil_outline_measure(data: *const u8, len: usize, code:
 /// `sum` has room for (w + 2) * h + 1 floats.
 ///
 /// # Safety
-/// `data` must be readable for `len` bytes; `out` writable for `stride` * h bytes and `sum` for its floats.
+/// `table` must be readable for `len` bytes and `ink` for `ink_len`; `out` writable for `stride` * h bytes and `sum` for its floats.
 #[no_mangle]
-pub unsafe extern "C" fn foil_outline_draw(data: *const u8, len: usize, code: u32, size: f32, place: *const Place, out: *mut u8, stride: usize, sum: *mut f32) -> bool {
-    if data.is_null() || place.is_null() || out.is_null() || sum.is_null() {
+pub unsafe extern "C" fn foil_outline_draw(table: *const u8, len: usize, ink: *const u8, ink_len: usize, code: u32, size: f32, place: *const Place, out: *mut u8, stride: usize, sum: *mut f32) -> bool {
+    if table.is_null() || ink.is_null() || place.is_null() || out.is_null() || sum.is_null() {
         return false;
     }
     let p = *place;
     if p.w <= 0 || p.h <= 0 || p.w > 1024 || p.h > 1024 {
         return false;
     }
-    let Some(face) = Face::new(core::slice::from_raw_parts(data, len)) else { return false };
+    let Some(face) = Face::with(core::slice::from_raw_parts(table, len), code, core::slice::from_raw_parts(ink, ink_len)) else { return false };
     draw(&face, code, size, &p, core::slice::from_raw_parts_mut(out, stride * p.h as usize), stride, core::slice::from_raw_parts_mut(sum, room(&p))).is_some()
 }
 
