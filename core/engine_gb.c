@@ -47,7 +47,7 @@ static bool gb_open(const char *path, const char *save)
     }
     gnuboy_set_soundbuffer(mix, sizeof mix / sizeof *mix);
     if (gnuboy_load_rom_file(path) < 0) {
-        gnuboy_free_rom();
+        gnuboy_deinit();
         foil_engine_fail("The game file could not be read");
         return false;
     }
@@ -121,7 +121,7 @@ static bool gb_resume(void)
 
 static void gb_close(void)
 {
-    if (opened) gnuboy_free_rom();
+    if (opened) gnuboy_deinit();
     opened = false;
 }
 

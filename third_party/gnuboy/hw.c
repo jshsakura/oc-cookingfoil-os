@@ -206,8 +206,18 @@ void gb_hw_setpad(int new_pad)
 }
 
 
+void gb_hw_deinit(void)
+{
+	free(hw.rambanks);
+	free(hw.vbanks);
+	hw.rambanks = NULL;
+	hw.vbanks = NULL;
+}
+
+
 bool gb_hw_init(void)
 {
+	gb_hw_deinit();
 	hw.rambanks = calloc(8, 4096);
 	hw.vbanks = calloc(2, 8192);
 	hw.snd = gb_sound_init();
@@ -217,7 +227,7 @@ bool gb_hw_init(void)
 
 	if (!hw.rambanks || !hw.vbanks || !hw.cpu || !hw.snd)
 	{
-		// hw_deinit();
+		gb_hw_deinit();
 		return false;
 	}
 

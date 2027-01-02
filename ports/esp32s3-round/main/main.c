@@ -45,6 +45,10 @@
 #include "foil_app.h"
 #include "guarded.h"
 #include "esp_heap_caps.h"
+#include "esp_netif.h"
+#if CONFIG_HEAP_TRACING_STANDALONE
+#include "esp_heap_trace.h"
+#endif
 #include "esp_rom_crc.h"
 #include "esp_pthread.h"
 #include "esp_timer.h"
@@ -253,6 +257,24 @@ static void command(const char *line)
         return;
     }
     if (mtp_hook_command(line)) return;
+#if CONFIG_HEAP_TRACING_STANDALONE
+    /* What was taken and not given back between the two, with who took it: only in a build that traces. */
+    if (!strcmp(line, "trace on")) {
+        static heap_trace_record_t *kept;
+        enum { KEPT = 1500 };
+        if (!kept) {
+            kept = heap_caps_calloc(KEPT, sizeof *kept, MALLOC_CAP_SPIRAM);
+            heap_trace_init_standalone(kept, kept ? KEPT : 0);
+        }
+        heap_trace_start(HEAP_TRACE_LEAKS);
+        return;
+    }
+    if (!strcmp(line, "trace off")) {
+        heap_trace_stop();
+        heap_trace_dump();
+        return;
+    }
+#endif
     if (!strcmp(line, "home")) foil_ui_key(FOIL_KEY_HOME, false);
     else if (sscanf(line, "go %d", &x) == 1) ui_go((screen_t) x);
     else if (sscanf(line, "app %d", &x) == 1) ui_apps_pick(x), ui_go(S_APP);
@@ -397,6 +419,8 @@ void app_main(void)
     game.thread_name = "game";
     esp_pthread_set_cfg(&game);
 
+    /* Before any thread may look up an address: with Wi-Fi off since the start that was an abort, not a failure. */
+    esp_netif_init();
     foil_ui_start();
 
     usb_serial_jtag_driver_config_t usb = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();

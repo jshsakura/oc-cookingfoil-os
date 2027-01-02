@@ -46,6 +46,7 @@
 #include "guarded.h"
 #include "sdkconfig.h"
 #include "esp_heap_caps.h"
+#include "esp_netif.h"
 #include "esp_rom_crc.h"
 #include "esp_pthread.h"
 #include "esp_timer.h"
@@ -401,6 +402,8 @@ void app_main(void)
     game.thread_name = "game";
     esp_pthread_set_cfg(&game);
 
+    /* Before any thread may look up an address: with Wi-Fi off since the start that was an abort, not a failure. */
+    esp_netif_init();
     foil_ui_start();
     usb_pad_start();
 

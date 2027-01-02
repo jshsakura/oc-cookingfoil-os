@@ -13,7 +13,9 @@ CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 CONFIG_SPIRAM_USE_MALLOC=y
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=512
+# Small pieces go outside too: at 512 they broke the inside into bits, and after a few games the radio had 12 KB in one
+# piece left where it now has over 22. What must be inside (stacks, DMA) asks for it by name. Pages and games are as fast.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=64
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 # A running game leaves 70 to 90 KB of internal RAM. Network buffers and TLS go to PSRAM,

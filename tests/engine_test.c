@@ -1,4 +1,5 @@
 /* Runs real cartridges through the same engine code the device uses. */
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,6 +71,26 @@ static uint32_t play(const foil_engine_t *e, int frames, int *samples, int *best
     return hash(e->width * e->height);
 }
 
+static size_t taken(void)
+{
+    const struct mallinfo2 m = mallinfo2();
+    return m.uordblks + m.hblkhd;
+}
+
+/* A game opened and closed gives back what it took: the device is on for weeks. */
+static void gives_back(const foil_engine_t *e, const char *path, const char *save)
+{
+    size_t before = 0;
+    for (int i = 0; i < 20; i++) {
+        /* By now what is kept for the next game is there, and so are the small pieces the C library holds back. */
+        if (i == 16) before = taken();
+        CHECK(e->open(path, save), "open %s: %s", path, foil_engine_error());
+        e->close();
+    }
+    const long more = (long) taken() - (long) before;
+    CHECK(more < 1024, "%s keeps %ld bytes of every opening", path, more / 4);
+}
+
 static void game(const char *path)
 {
     char dir[] = "/tmp/foiltestXXXXXX", save[64], shot[300];
@@ -78,6 +99,7 @@ static void game(const char *path)
     const foil_engine_t *e = foil_engine_for(path);
     CHECK(e, "no engine for %s", path);
     if (!e) return;
+    gives_back(e, path, save);
     CHECK(e->open(path, save), "open %s: %s", path, foil_engine_error());
     int samples = 0, best = 0;
     const clock_t t0 = clock();

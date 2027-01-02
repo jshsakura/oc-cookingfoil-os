@@ -107,6 +107,7 @@ void gnuboy_free_bios(void);
 int  gnuboy_load_rom(const byte *data, size_t size);
 int  gnuboy_load_rom_file(const char *file);
 void gnuboy_free_rom(void);
+void gnuboy_deinit(void);
 void gnuboy_reset(bool hard);
 void gnuboy_run(bool draw);
 bool gnuboy_sram_dirty(void);
