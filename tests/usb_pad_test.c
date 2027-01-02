@@ -6,7 +6,7 @@ int main(void) {
     unsigned stick=0;
     for(unsigned b=0;b<65536;b++) {
         rpt[2]=b; rpt[3]=b>>8;
-        unsigned h=usb_y04(rpt,20,&stick,0);
+        unsigned h=usb_y04(rpt,20,&stick,0,0);
         assert((h&15)==(b&15));
         assert((h&0xf0)==((b>>8)&0xf0));
         assert((h&0x300)==(b&0x300));
@@ -16,17 +16,24 @@ int main(void) {
     }
     rpt[2]=rpt[3]=0;
     rpt[4]=255; rpt[5]=30;
-    assert(usb_y04(rpt,20,&stick,0)==FOIL_HOLD_L2);
+    assert(usb_y04(rpt,20,&stick,0,0)==FOIL_HOLD_L2);
     rpt[4]=30; rpt[5]=255;
-    assert(usb_y04(rpt,20,&stick,0)==FOIL_HOLD_R2);
+    assert(usb_y04(rpt,20,&stick,0,0)==FOIL_HOLD_R2);
     rpt[5]=0;
-    assert(usb_y04(rpt,3,&stick,16)==16);
+    assert(usb_y04(rpt,3,&stick,16,0)==16);
     rpt[7]=64;rpt[9]=128;
-    assert(usb_y04(rpt,20,&stick,0)==10);
+    assert(usb_y04(rpt,20,&stick,0,0)==10);
     rpt[7]=40;rpt[9]=0;
-    assert(usb_y04(rpt,20,&stick,0)==8);
+    assert(usb_y04(rpt,20,&stick,0,0)==8);
     rpt[7]=12;
-    assert(!usb_y04(rpt,20,&stick,0));
+    assert(!usb_y04(rpt,20,&stick,0,0));
+    rpt[7]=48;
+    assert(!usb_y04(rpt,20,&stick,0,60));
+    assert(usb_y04(rpt,20,&stick,0,30)==FOIL_HOLD_RIGHT);
+    rpt[7]=29;
+    assert(usb_y04(rpt,20,&stick,0,30)==FOIL_HOLD_RIGHT);
+    rpt[7]=24;
+    assert(!usb_y04(rpt,20,&stick,0,30));
     uint8_t desc[]={5,1,9,5,0xa1,1,0x85,7,5,9,0x19,1,0x29,8,0x15,0,0x25,1,0x75,1,0x95,8,0x81,2,0xc0};
     foil_pad_t pad={0};
     assert(usb_game_descriptor(desc,sizeof desc));
