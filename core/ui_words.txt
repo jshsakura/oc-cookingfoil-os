@@ -935,7 +935,7 @@
 "Read it with a phone and add the line to\n~/.ssh/authorized_keys on the server.\nIt is also ssh-key.pub on the file server" "휴대폰으로 읽어서 서버의\n~/.ssh/authorized_keys에 넣어 주세요.\n파일 서버의 ssh-key.pub와 같습니다"
 "This server takes keys only. Yours is\nssh-key.pub on the file server" "이 서버는 키로만 로그인합니다.\n키는 파일 서버의 ssh-key.pub입니다"
 "It took too long.\nTry again" "너무 오래 걸립니다\n다시 시도해 주세요"
-"Battery number" "배터리 숫자"
+"Battery %" "배터리 숫자"
 "20% or less" "20% 이하"
 "Rotate screen" "화면 회전"
 "Updates" "업데이트"

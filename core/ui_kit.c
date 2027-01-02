@@ -1126,12 +1126,13 @@ static lv_obj_t *wide_card(lv_obj_t *list, const char *title, void *action, bool
     }
     lead = NULL;
     lead_game = NULL;
-    lv_obj_t *t = ui_text(front, title, &foil_bold_25, ui.T->ink);
-    const int line = lv_font_get_line_height(&foil_bold_25);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
-    /* A long one takes a second line, and what it is now goes up beside the picture. */
+    /* A long one has smaller letters and, if need be, a second line, clear of the picture; what it is now goes up beside that. */
     const bool is_long = pictured && ui_text_width(title, &foil_bold_25) > inner;
-    lv_obj_set_size(t, inner, pictured && !is_long ? line : 2 * line);
+    const lv_font_t *font = is_long ? ui_font(20 * BASE / ui.stage) : &foil_bold_25;
+    lv_obj_t *t = ui_text(front, title, font, ui.T->ink);
+    const int line = lv_font_get_line_height(font);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_size(t, inner, pictured && (!is_long || ui_text_width(title, font) <= inner) ? line : 2 * line);
     if (is_long) lv_obj_align(t, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     else if (pictured && valued) lv_obj_align(t, LV_ALIGN_BOTTOM_LEFT, 0, 4 - lv_font_get_line_height(&foil_text_20));
     else if (pictured) lv_obj_align(t, LV_ALIGN_BOTTOM_LEFT, 0, 2);

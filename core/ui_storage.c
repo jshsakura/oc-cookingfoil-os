@@ -140,7 +140,7 @@ static void say(lv_obj_t *list, const char *words, uint32_t color)
 {
     lv_obj_t *t = ui_text(list, words, &foil_text_20, color);
     lv_obj_set_width(t, ui_wide() ? lv_pct(100) : P(342));
-    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_align(t, ui_wide() ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER, 0); /* the cards begin at the left */
     lv_obj_set_style_pad_bottom(t, P(10), 0);
 }
 

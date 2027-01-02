@@ -799,16 +799,16 @@ static void settings_ring(void)
 /* A level in a row: less, how much it is now, more. A press on the rest of it does `action`. */
 static void row_step(lv_obj_t *l, const char *title, const char *value, void *less, void *more, void *action)
 {
-    lv_obj_t *r = ui_row(l, title, "", action), *g = ui_group(r, 2);
+    lv_obj_t *r = ui_row(l, title, "", action), *g = ui_group(r, 0);
     for (int side = 0; side < 2; side++) {
         if (side) {
             lv_obj_t *v = ui_text(g, value, &foil_text_20, ui.T->ink);
-            lv_obj_set_width(v, P(50));
+            lv_obj_set_width(v, P(48));
             lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_CENTER, 0);
         }
-        lv_obj_t *key = ui_box(g, 0, 0, 42, 42, ui.T->paper, R_PILL);
+        lv_obj_t *key = ui_box(g, 0, 0, 36, 36, ui.T->paper, R_PILL); /* "Brightness" has to fit before them */
         ui_press(key, ui.T->line, side ? more : less);
-        lv_obj_set_ext_click_area(key, P(6));
+        lv_obj_set_ext_click_area(key, P(9));
         lv_obj_center(ui_box(key, 0, 0, 18, 4, ui.T->ink, 2));
         if (side) lv_obj_center(ui_box(key, 0, 0, 4, 18, ui.T->ink, 2));
     }
@@ -1025,7 +1025,7 @@ static void version_screen(void)
     ui_lead(&foil_icon_globe);
     ui_row(l, "Language", foil_settings.lang ? "English" : "한국어", ACT(A_LANG, 0));
     ui_lead(&foil_icon_bolt);
-    ui_row(l, "Battery number", (const char *const[]) {"20% or less", "Always", "Hidden"}[foil_settings.charge], ACT(A_CHARGE, 0));
+    ui_row(l, "Battery %", (const char *const[]) {"20% or less", "Always", "Hidden"}[foil_settings.charge], ACT(A_CHARGE, 0));
     ui_lead(&foil_icon_aim);
     ui_row(l, "Touch calibration", "", ACT(A_GO, S_TOUCH));
     ui_lead(&foil_icon_clock);

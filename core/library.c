@@ -12,6 +12,7 @@
 
 #include "card.h"
 #include "foil_app.h"
+#include "hangul.h"
 #include "port.h"
 #include "rom.h"
 #include "weather.h"
@@ -190,6 +191,15 @@ static int shelf_of(const char *file)
     return -1;
 }
 
+/* What a game is called, with dots where there is no room for all of it. */
+static void call_it(foil_game_t *g, const char *name)
+{
+    if ((size_t) snprintf(g->name, sizeof g->name, "%s", name) < sizeof g->name) return;
+    g->name[sizeof g->name - 4] = 0;
+    foil_whole_letters(g->name);
+    strcat(g->name, "...");
+}
+
 static void scan(bool card)
 {
     char dir[200], path[330];
@@ -218,7 +228,7 @@ static void scan(bool card)
         snprintf(path, sizeof path, "%s/%s.name", dir, e->d_name);
         FILE *f = fopen(path, "r");
         if (f) {
-            if (fgets(g->name, sizeof g->name, f)) g->name[strcspn(g->name, "\r\n")] = 0;
+            if (fgets(path, sizeof path, f)) path[strcspn(path, "\r\n")] = 0, call_it(g, path);
             fclose(f);
         }
         /* One that was put here by hand says itself what it is called. */
@@ -235,12 +245,13 @@ static void scan(bool card)
             if (listed < 0) g->shelf = (uint8_t) about.shelf;
         }
         if (!g->name[0]) {
-            snprintf(g->name, sizeof g->name, "%s", e->d_name);
-            char *dot = strrchr(g->name, '.');
+            snprintf(path, sizeof path, "%s", e->d_name);
+            char *dot = strrchr(path, '.');
             if (dot) *dot = 0;
-            for (char *p = g->name; *p; p++) {
-                if (*p == '_' || *p == '-') *p = ' ';
+            for (char *p = path; *p; p++) {
+                if (*p == '_' || (*p == '-' && !(p > path && p[-1] == ' ' && p[1] == ' '))) *p = ' '; /* a dash between spaces is one */
             }
+            call_it(g, path);
         }
         foil_game_count++;
     }

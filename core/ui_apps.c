@@ -231,8 +231,10 @@ static lv_obj_t *app_card(lv_obj_t *shelf, int n, const char *name, void *action
     lv_obj_t *t = ui_text(shelf, name, &foil_text_20, ui.T->ink);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_size(t, wide - 6, lv_font_get_line_height(&foil_text_20));
-    lv_obj_set_pos(t, x + 3, y + APP_SIDE + 5);
+    /* One that is a little too long reaches under its neighbours, whose tiles are narrower than their places. */
+    const int long_by = ui_text_width(name, &foil_text_20) + 2 - (wide - 6), over = long_by > 0 && long_by <= 16 ? long_by : 0;
+    lv_obj_set_size(t, wide - 6 + over, lv_font_get_line_height(&foil_text_20));
+    lv_obj_set_pos(t, x + 3 - over / 2, y + APP_SIDE + 5);
     return b;
 }
 

@@ -515,7 +515,7 @@ static void chat_screen(void)
      * the room before its first bubble is where the glass gets wide enough for one. */
     const bool busy = asking || talk.running, full = busy || talk.shown == FOIL_CHAT_ASKING;
     lv_obj_t *list = talk.list = ui_wide() ? wide_page(ready, full) : column(ui.x + P(62), ui.y, P(342), P(CHAT_FOOT), P(12));
-    lv_obj_set_style_pad_top(list, ui_wide() ? 8 : P(72), 0);
+    lv_obj_set_style_pad_top(list, ui_wide() ? 16 : P(72), 0);
     lv_obj_set_style_pad_bottom(list, P(10), 0);
     /* The hub speaks first, so the room is never empty. */
     if (!talk.count) {

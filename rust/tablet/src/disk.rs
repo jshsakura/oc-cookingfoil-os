@@ -195,7 +195,7 @@ unsafe extern "C" fn ui_tab_version(version: *const c_char, newer: *const c_char
     parts::page(c"Version", None);
     let (t, b) = (theme(), parts::body());
     let mark = b.plate(0, 0, 96, 96, accent(), 28).align(LV_ALIGN_TOP_MID, 0, 56);
-    mark.icon(if progress >= 0 { fixed!(foil_icon_down) } else { fixed!(foil_icon_box) }, INK).center();
+    mark.icon(if progress >= 0 { fixed!(foil_icon_down) } else { fixed!(foil_icon_box) }, INK).shrink(SCALE_ONE * 3 / 2).center();
     b.text(c"CookingFoil OS", bold(30), t.ink).align(LV_ALIGN_TOP_MID, 0, 172);
     let line = b.row(10);
     line.text_at(version, plain(), t.quiet);
