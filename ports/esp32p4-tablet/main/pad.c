@@ -35,6 +35,7 @@
 #include "port_net.h"
 #include "port_pad.h"
 #include "q36_k.h"
+#include "pad_profiles.h"
 
 static const char *TAG = "pad";
 bool pad_stack(void);
@@ -74,7 +75,10 @@ void ble_store_config_init(void);
 port_pad_state_t port_pad_state(void) { return (port_pad_state_t) atomic_load(&state); }
 const char *port_pad_name(void) { return mine.name; }
 int port_pad_battery(void) { return atomic_load(&battery); }
-uint32_t port_pad_held(void) { return atomic_load(&held) | usb_pad_held(); }
+uint32_t port_pad_held(void)
+{
+    return profiles_apply(PP_BLE, atomic_load(&held)) | profiles_apply(PP_USB, usb_pad_held());
+}
 uint32_t port_pad_says(uint16_t *code)
 {
     portENTER_CRITICAL(&words_lock);
@@ -289,7 +293,9 @@ static void hear(uint16_t at, const struct os_mbuf *om)
     for (int i = 0; i < pad.reports; i++) {
         if (pad.report[i].at != at) continue;
         portENTER_CRITICAL(&words_lock);
+        words.deadzone = profiles_deadzone(PP_BLE);
         const uint32_t now = foil_pad_hear(&words, pad.report[i].map, pad.report[i].id, says, n);
+        profiles_input(PP_BLE, foil_pad_sources(&words));
         portEXIT_CRITICAL(&words_lock);
         atomic_store(&held, now);
         return;
@@ -309,6 +315,7 @@ static int on_link(struct ble_gap_event *e, void *unused)
         printf("PAD left: 0x%x\n", e->disconnect.reason);
         pad.conn = BLE_HS_CONN_HANDLE_NONE;
         atomic_store(&held, 0);
+        profiles_disconnect(PP_BLE);
         if (pad.is_up) atomic_store(&is_gone, true);
         pad.is_up = false;
         done(atomic_load(&awaited), BLE_HS_ENOTCONN);
@@ -485,6 +492,7 @@ static bool learn(const char *name)
 
 static void leave(void)
 {
+    profiles_disconnect(PP_BLE);
     pad.is_up = false;
     if (pad.conn != BLE_HS_CONN_HANDLE_NONE) {
         ble_gap_terminate(pad.conn, BLE_ERR_REM_USER_CONN_TERM);
@@ -571,6 +579,10 @@ static bool join(const known_t *who)
     /* What is pressed is to be heard within a picture of a game. */
     const struct ble_gap_upd_params quick = {.itvl_min = 6, .itvl_max = 12, .supervision_timeout = 300};
     ble_gap_update_params(pad.conn, &quick);
+    struct ble_gap_conn_desc link;
+    if (ble_gap_conn_find(pad.conn, &link)) return leave(), false;
+    profiles_connect(PP_BLE, &link.peer_id_addr, sizeof link.peer_id_addr,
+                     who->name, strlen(who->name), who->name, false);
     pad.is_up = true;
     if (pad.conn == BLE_HS_CONN_HANDLE_NONE) return leave(), false;
     return true;

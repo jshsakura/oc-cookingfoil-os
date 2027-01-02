@@ -29,6 +29,10 @@
 #include "squeeze.h"
 #include "wasm_host.h"
 #include "widget_conf.h"
+#include "pad_profiles.h"
+#include "photo.h"
+#include "gallery_lan.h"
+#include "gallery_scale.h"
 
 #define SIDE 466
 #define SAFE_RADIUS 210
@@ -86,6 +90,9 @@ typedef struct {
     bool drew, marked; /* something is new; the rows of this clip are told already */
     bool moved;        /* its place is another size than when it last heard */
     bool is_card;      /* a card on the home: no sounds, nothing written to the disk */
+    bool pad_editor;
+    bool viewer;
+    struct dav_session { int slot,active; char password[129], auth[400], base[512]; } *dav;
     bool done;         /* it said so */
     int after_sec;     /* it asked for that */
     int64_t until;     /* a card has no time after this, or 0 */
@@ -406,6 +413,144 @@ static int n_sound_on(wasm_exec_env_t e, int which) { return !of(e)->is_card && 
 static int n_touch(wasm_exec_env_t e) { app_t *a = of(e); return a->input.x < 0 || a->input.y < 0 ? -1 : a->input.y << 16 | a->input.x; }
 static int n_pad(wasm_exec_env_t e) { app_t *a = of(e); return (int) a->input.pad; }
 
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+static int open_album(app_t *a,int protocol);
+static int forget_album(app_t *a,int protocol);
+int gallery_listing(void);
+#endif
+static int n_gallery(wasm_exec_env_t e, int op, int index, int x, int y)
+{
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    app_t *a = of(e);
+    if (!a->viewer || a->is_card) return -3;
+    if (op == 7) {
+        if (!a->dav) {
+            a->dav=foil_big_alloc(sizeof *a->dav);
+            if (!a->dav) return -2;
+            memset(a->dav,0,sizeof *a->dav);
+        }
+        char *pw=a->dav->password;
+        size_t n=strlen(pw);
+        if (!index) memset(pw,0,sizeof a->dav->password);
+        else if (index==-1 && n) pw[n-1]=0;
+        else if (index>=32 && index<=126 && n<sizeof a->dav->password-1) pw[n]=(char)index;
+        return (int)strlen(pw);
+    }
+    if (op == 0) return gallery_scan();
+    if (op == 1 || op == 2) return gallery_load(index,op-1);
+    if (op == 3) return gallery_poll();
+    if (op == 5) return open_album(a,index);
+    if (op == 6) return gallery_listing();
+    if (op == 9) return gallery_item(index);
+    if (op == 10) return gallery_navigate(index);
+    if (op == 11) return gallery_filter(index);
+    if (op == 12 || op == 13) return gallery_mark(index,op==12);
+    if (op == 14) return gallery_resume();
+    if (op == 15) return gallery_depth();
+    if (op == 16) return gallery_standby(index);
+    if (op == 17) return gallery_bookmark(index);
+    if (op == 18) return gallery_load(index,2);
+    if (op == 19) return gallery_scroll(index);
+    if (op == 20) return gallery_archive();
+    if (op == 21) return gallery_load(index,3);
+    if (op == 22) return gallery_sync(index);
+    if (op == 23) return gallery_sync_poll(index);
+    if (op == 24) return gallery_progress();
+    if (op == 25) return gallery_prefetch(index);
+    if (op == 26) return gallery_starred(index);
+    if (op == 27) return forget_album(a,index);
+    if (op == 28) return gallery_read_percent(index);
+    if (op == 30) return gallery_album_options();
+    if (op == 32) return gallery_text(index,x);
+    if (op == 34) return gallery_next_title();
+    if (op == 36) return gallery_clear_cache();
+    if (op == 35) return gallery_frame(index);
+    if (op == 33 && x>=4 && x<=6) return gallery_load(index,x);
+    if (op == 29) {
+        if (!a->dav || index<0 || index>=9) return -1;
+        a->dav->slot=index;
+        return 0;
+    }
+    if (op == 8 || op == 31) {
+        foil_canvas_t *c=&a->canvas;
+        int w=0,h=0;
+        const uint16_t *src=gallery_tile(0,&w,&h);
+        bool rotated=w==600 && h==1024;
+        if (!src || !c->px || (!rotated && (w!=1024 || h!=600)) || c->w!=1024 || c->h!=600 ||
+            (index!=2 && index!=3) || x<0 || y<0 || x>1024*(index-1) || y>600*(index-1)) return 0;
+        drawing(a);
+        foil_sketch_settle();
+        for (int row=c->y0;row<c->y1;row++) {
+            gallery_scale_row(c->px+row*1024,src,c->x0,c->x1,x,row+y,index,rotated,op==31);
+        }
+        return 1;
+    }
+    if (op == 4) {
+        foil_canvas_t *c = &a->canvas;
+        int w, h;
+        const uint16_t *src = gallery_tile(index,&w,&h);
+        if (src && c->px && w==600 && h==1024 && c->w==1024 && c->h==600 && !x && !y) {
+            drawing(a);
+            foil_sketch_settle();
+            for (int row=c->y0;row<c->y1;row++)
+                for (int col=c->x0;col<c->x1;col++) c->px[row*1024+col]=src[(1023-col)*600+row];
+            return 1;
+        }
+        if (!src || !c->px || x<0 || y<0 || x>c->w-w || y>c->h-h) return 0;
+        int left = x<c->x0 ? c->x0 : x, right = x+w>c->x1 ? c->x1 : x+w;
+        if (left >= right) return 0;
+        drawing(a);
+        foil_sketch_settle();
+        for (int row=y; row<y+h; row++) if (row>=c->y0 && row<c->y1)
+            memcpy(c->px+row*c->w+left,src+(row-y)*w+(left-x),(right-left)*2);
+        return 1;
+    }
+#endif
+    return -3;
+}
+
+static int n_gallery_name(wasm_exec_env_t e,int index,char *dest,uint32_t size)
+{
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    if (of(e)->viewer && !of(e)->is_card && size>0 && size<=100)
+        return snprintf(dest,size,"%s",gallery_name(index));
+#endif
+    return -1;
+}
+static int n_pad_profile(wasm_exec_env_t e, int op, uint8_t *data, uint32_t size)
+{
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    if (of(e)->pad_editor && !of(e)->is_card && size == sizeof(foil_profile_t)) {
+        foil_profile_t profile;
+        memcpy(&profile, data, size);
+        static char selected[112];
+        int result;
+        if(op==PP_GAME_READ) {
+            selected[0]=0;
+            if(profile.down>=(uint32_t)foil_plays())return 0;
+            const foil_game_t *game=&foil_games[profile.down];
+            result=profiles_scoped(op,&profile,game->file);
+            if(result<0)return result;
+            strcpy(selected,game->file);
+            profile.saved=result==1;
+            size_t n=strlen(game->name);
+            if(n>=sizeof profile.device){
+                n=sizeof profile.device-1;
+                while(n && (game->name[n]&192)==128)n--;
+            }
+            memcpy(profile.device,game->name,n);
+            profile.device[n]=0;
+            result=1;
+        }else if(op==PP_GAME_SAVE || op==PP_GAME_DELETE)
+            result=profiles_scoped(op,&profile,selected);
+        else result=profiles_request(op, &profile);
+        if (result > 0) memcpy(data, &profile, size);
+        return result;
+    }
+#endif
+    return -3;
+}
+
 /* The clock on the wall, in seconds: midnight is a whole number of days. */
 static int64_t n_now(wasm_exec_env_t e)
 {
@@ -478,6 +623,80 @@ static foil_conf_t *conf_of(app_t *a)
     foil_big_free(text);
     foil_big_free(data);
     return a->conf;
+}
+
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+#include "mbedtls/base64.h"
+int gallery_webdav(const foil_app_net_t *net,const char *base,const char *auth);
+static const char *const album_keys[]={"dav_url","smb_folder","ftp_folder","dav_url2","smb_folder2","ftp_folder2","dav_url3","smb_folder3","ftp_folder3"};
+static int forget_album(app_t *a,int protocol)
+{
+    if (!a->conf || protocol<0 || protocol>=9 || !foil_conf_permits(a->conf,"net.local")) return -3;
+    if(gallery_frame(-1)<0)return -1;
+    if (!foil_conf_set(a->conf,album_keys[protocol],"")) return -1;
+    if (a->dav) {
+        if (a->dav->active==protocol) {
+            gallery_close();
+            memset(a->dav,0,sizeof *a->dav);
+        }
+    }
+    return 0;
+}
+static int open_album(app_t *a,int protocol)
+{
+    const foil_conf_t *c=conf_of(a);
+    char base[512];
+    gallery_close();
+    if (!c || protocol<0 || protocol>=9 || !foil_conf_permits(c,"net.local") ||
+        foil_conf_get(c,album_keys[protocol],base,sizeof base)<1) return -5;
+    int type=protocol%3;
+    if (!type && (strncmp(base,"https://",8) || !foil_conf_owns(c,base))) return -5;
+    if (type && strncmp(base,type==1?"smb://":"ftp://",6)) return -5;
+    return gallery_webdav(net,base,a->dav && a->dav->active==protocol && !strcmp(a->dav->base,base)?a->dav->auth:"");
+}
+#endif
+
+/* The app supplies a URL and username. Password edits are write-only, and
+ * only the folder URL is persisted by the OS. */
+static int n_dav_login(wasm_exec_env_t e,const char *url,const char *user)
+{
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    app_t *a=of(e);
+    if (!a->viewer || a->is_card || !a->dav || !a->conf || !foil_conf_permits(a->conf,"net.local")) return -3;
+    struct dav_session *s=a->dav;
+    int protocol=!strncmp(url,"smb://",6)?1:!strncmp(url,"ftp://",6)?2:0;
+    if (strlen(url)>=sizeof s->base || strpbrk(url,"?#@") ||
+        strlen(user)>128 || strpbrk(user,":\r\n") || (!!*user!=!!*s->password)) return -5;
+    if (protocol) {
+        int rc=gallery_lan_check(url);
+        if (rc) return rc;
+    } else if (strncmp(url,"https://",8) || !foil_guard_url(url)) return -5;
+    char line[400]={0};
+    if (*user && protocol) {
+        snprintf(line,sizeof line,"%s:%s",user,s->password);
+    } else if (*user) {
+        char pair[260];
+        int len=snprintf(pair,sizeof pair,"%s:%s",user,s->password);
+        size_t n=0;
+        strcpy(line,"Authorization: Basic ");
+        size_t at=strlen(line);
+        int rc=mbedtls_base64_encode((unsigned char *)line+at,sizeof line-at,&n,(const unsigned char *)pair,len);
+        for (volatile char *p=pair;p<pair+sizeof pair;p++) *p=0;
+        if (rc) return -5;
+    }
+    int selected=s->slot/3*3+protocol;
+    bool saved=foil_conf_set(a->conf,album_keys[selected],url);
+    if (saved) {
+        s->active=selected;
+        strcpy(s->base,url);
+        memcpy(s->auth,line,sizeof line);
+        memset(s->password,0,sizeof s->password);
+    }
+    for (volatile char *p=line;p<line+sizeof line;p++) *p=0;
+    return saved?0:-1;
+#else
+    return -3;
+#endif
 }
 
 static int n_config_get(wasm_exec_env_t e, const char *key, char *out, uint32_t max)
@@ -635,6 +854,10 @@ static NativeSymbol natives[] = {
     NATIVE("sound_on", n_sound_on, "(i)i"),
     NATIVE("touch", n_touch, "()i"),
     NATIVE("pad", n_pad, "()i"),
+    NATIVE("pad_profile", n_pad_profile, "(i*~)i"),
+    NATIVE("dav_login", n_dav_login, "($$)i"),
+    NATIVE("gallery", n_gallery, "(iiii)i"),
+    NATIVE("gallery_name", n_gallery_name, "(i*~)i"),
     NATIVE("now", n_now, "()I"),
     NATIVE("ms", n_ms, "()i"),
     NATIVE("random", n_random, "()i"),
@@ -714,6 +937,15 @@ bool foil_app_about(const char *path, foil_about_app_t *out)
 
 static void shut(app_t *a)
 {
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    if (a->pad_editor) profiles_editing(false);
+    if (a->viewer) gallery_close();
+    if (a->dav) {
+        volatile unsigned char *bytes=(volatile unsigned char *)a->dav;
+        for (size_t i=0;i<sizeof *a->dav;i++) bytes[i]=0;
+        foil_big_free(a->dav);
+    }
+#endif
     if (a->exec) wasm_runtime_destroy_exec_env(a->exec);
     if (a->instance) wasm_runtime_deinstantiate(a->instance);
     if (a->module) wasm_runtime_unload(a->module);
@@ -775,6 +1007,16 @@ static bool begin(app_t *a, const char *path)
     char why[128] = "";
     const piece_t *p = find(a, "app.wasm");
     if (p && p->size <= PROGRAM_MAX) a->program = take(a, p);
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    if (a->program && !a->is_card && !strcmp(a->name, "ImageViewer.foil")) {
+        const foil_conf_t *c = conf_of(a);
+        a->viewer = c && foil_conf_permits(c, "photos.read") && viewer_trusted(a->program, p->size);
+    }
+    if (a->program && !a->is_card && !strcmp(a->name, "PadProfiles.foil")) {
+        const foil_conf_t *c = conf_of(a);
+        a->pad_editor = c && foil_conf_permits(c, "pad.manage") && profiles_trusted(a->program, p->size);
+    }
+#endif
     if (a->program) a->module = wasm_runtime_load(a->program, p->size, why, sizeof why);
     if (a->module && foil_wasm_imports_only(a->module, MODULE)) a->instance = wasm_runtime_instantiate(a->module, WASM_STACK, 0, why, sizeof why);
     if (a->instance) a->exec = wasm_runtime_create_exec_env(a->instance, WASM_STACK);
@@ -784,6 +1026,9 @@ static bool begin(app_t *a, const char *path)
     }
     a->f_resized = export(a, "resized");
     wasm_runtime_set_user_data(a->exec, a);
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    if (a->pad_editor) profiles_editing(true);
+#endif
     return run(a, export(a, "_initialize")) && run(a, export(a, "start"));
 }
 

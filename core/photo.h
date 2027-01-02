@@ -19,7 +19,38 @@ void foil_photo_next(void);
 int foil_photo_seen(void);
 void foil_photo_tick(void);
 
+int gallery_scan(void);
+int gallery_item(int i);
+const char *gallery_name(int i);
+int gallery_mark(int i,bool star);
+int gallery_resume(void);
+int gallery_navigate(int index);
+int gallery_filter(int only);
+int gallery_starred(int i);
+int gallery_read_percent(int i);
+int gallery_depth(void);
+int gallery_load(int first, int full);
+int gallery_status(void);
+int gallery_poll(void);
+int gallery_prefetch(int index);
+const uint16_t *gallery_tile(int i, int *w, int *h);
+void gallery_close(void);
+
 /* ---- the unpacking, by itself */
 /* All of w x h is filled, what sticks out is cut, and a picture taken on its side stands upright. False for what is no
  * such JPEG: also one stored progressively, which this cannot read. `out` holds w * h dots. */
 bool foil_photo_unpack(const uint8_t *data, size_t size, int w, int h, uint16_t *out);
+
+int gallery_album_options(void);
+int gallery_clock_set(int options);
+int gallery_standby(int options);
+int gallery_bookmark(int index);
+int gallery_scroll(int delta);
+int gallery_archive(void);
+int gallery_text(int style,int current);
+int gallery_next_title(void);
+int gallery_frame(int mode);
+int gallery_clear_cache(void);
+int gallery_sync(int options);
+int gallery_sync_poll(int cancel);
+int gallery_progress(void);

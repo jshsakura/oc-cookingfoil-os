@@ -4,17 +4,19 @@
 static inline unsigned usb_word(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
 
 /* Separate engage and release thresholds for the stick. */
-static inline unsigned usb_axis(int v, unsigned old, unsigned neg, unsigned pos) {
-    if (v > ((old & pos) ? 9000 : 15000)) return pos;
-    if (v < -((old & neg) ? 9000 : 15000)) return neg;
+static inline unsigned usb_axis(int v, unsigned old, unsigned neg, unsigned pos, int zone) {
+    const int press = zone ? zone * 32768 / 100 : 15000;
+    const int release = zone ? press * 7 / 10 : 9000;
+    if (v > ((old & pos) ? release : press)) return pos;
+    if (v < -((old & neg) ? release : press)) return neg;
     return 0;
 }
 
-static inline unsigned usb_y04(const uint8_t *p, int n, unsigned *stick, unsigned old) {
+static inline unsigned usb_y04(const uint8_t *p, int n, unsigned *stick, unsigned old, int zone) {
     if (n != 20 || p[0] != 0 || p[1] != 20) return old;
     unsigned b = usb_word(p+2);
-    *stick = usb_axis((int16_t)usb_word(p+6), *stick, FOIL_HOLD_LEFT, FOIL_HOLD_RIGHT) |
-             usb_axis((int16_t)usb_word(p+8), *stick, FOIL_HOLD_DOWN, FOIL_HOLD_UP);
+    *stick = usb_axis((int16_t)usb_word(p+6), *stick, FOIL_HOLD_LEFT, FOIL_HOLD_RIGHT, zone) |
+             usb_axis((int16_t)usb_word(p+8), *stick, FOIL_HOLD_DOWN, FOIL_HOLD_UP, zone);
     unsigned h = (b & 15) | ((b >> 8) & 0xf0) | (b & 0x300);
     if (b & 0x10) h |= FOIL_HOLD_START;
     if (b & 0x20) h |= FOIL_HOLD_SELECT;

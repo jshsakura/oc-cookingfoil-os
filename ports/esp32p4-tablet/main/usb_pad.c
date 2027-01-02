@@ -9,6 +9,7 @@
 #include "usb/usb_host.h"
 #include "usb_pad.h"
 #include "usb_decode.h"
+#include "pad_profiles.h"
 #include "nvs.h"
 
 static usb_host_client_handle_t client;
@@ -16,6 +17,18 @@ static usb_device_handle_t dev;
 static usb_transfer_t *rx, *desc;
 static foil_pad_t hid;
 static int addr, iface=-1;
+static void identify(void)
+{
+    const usb_device_desc_t *d;
+    usb_device_info_t info = {0};
+    if (usb_host_get_device_descriptor(dev, &d) != ESP_OK) return;
+    const uint16_t key[] = {d->idVendor, d->idProduct, d->bcdDevice, iface};
+    const usb_str_desc_t *serial = usb_host_device_info(dev, &info) == ESP_OK ? info.str_desc_serial_num : NULL;
+    const int length = serial && serial->bLength > 2 ? serial->bLength : 0;
+    char name[40];
+    snprintf(name, sizeof name, "USB %04X:%04X", d->idVendor, d->idProduct);
+    profiles_connect(PP_USB, key, sizeof key, serial, length, name, !length);
+}
 static int report_len;
 static bool gone, busy, numbered;
 static unsigned stick;
@@ -50,7 +63,8 @@ uint32_t usb_pad_held(void) {
 }
 
 void usb_pad_status(uint32_t ble) {
-    unsigned u=usb_pad_held();
+    unsigned u=profiles_apply(PP_USB, usb_pad_held());
+    ble=profiles_apply(PP_BLE, ble);
     printf("USBPAD kind=%u raw=%04x usb=%04x ble=%04x game=%04x changes=%u\n",
         atomic_load(&kind),atomic_load(&state),u,(unsigned)ble,(unsigned)foil_pad_game(ble|u),atomic_load(&changes));
 }
@@ -99,13 +113,16 @@ static void received(usb_transfer_t *x) {
             !foil_pad_learn(&hid,0,p+8,n-8)) { gone=true; return; }
         for(int i=0;i<hid.count;i++) if(hid.field[i].id) numbered=true;
         atomic_store(&kind,2);
+        identify();
         puts("USBPAD HID ready");
         return;
     }
     if(n<=0 || n>x->num_bytes) return;
     unsigned was=atomic_load(&state);
-    unsigned next=atomic_load(&kind)==1 ? usb_y04(p,n,&stick,was) :
+    hid.deadzone=profiles_deadzone(PP_USB);
+    unsigned next=atomic_load(&kind)==1 ? usb_y04(p,n,&stick,was,hid.deadzone) :
         foil_pad_hear(&hid,0,numbered?p[0]:0,p+numbered,n-numbered);
+    profiles_input(PP_USB, atomic_load(&kind)==1 ? next : foil_pad_sources(&hid));
     if(next!=was) {
         atomic_store(&state,next);
         atomic_fetch_add(&changes,1);
@@ -143,7 +160,7 @@ static bool attach(int a) {
     rx->num_bytes=size;
     rx->callback=received;
     printf("USBPAD %04x:%04x iface=%d ep=%02x\n",d->idVendor,d->idProduct,iface,ep);
-    if(xusb) { atomic_store(&kind,1); return true; }
+    if(xusb) { atomic_store(&kind,1); identify(); return true; }
     if(usb_host_transfer_alloc(8+((report+63)&~63),0,&desc)!=ESP_OK) return false;
     uint8_t setup[8]={0x81,6,0,0x22,iface,0,report&255,report>>8};
     memcpy(desc->data_buffer,setup,8);
@@ -161,6 +178,7 @@ static void task(void *arg) {
     for(;;) {
         usb_host_client_handle_events(client,pdMS_TO_TICKS(50));
         if(gone && !busy) {
+            profiles_disconnect(PP_USB);
             atomic_store(&state,0);
             atomic_store(&kind,0);
             if(rx) usb_host_transfer_free(rx);

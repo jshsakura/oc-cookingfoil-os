@@ -135,12 +135,40 @@ bool foil_pad_learn(foil_pad_t *pad, uint8_t map, const uint8_t *words, size_t s
     return pad->count > before;
 }
 
-static uint32_t key_at(const foil_pad_t *pad, uint16_t code)
+static uint32_t original(const foil_pad_t *pad, uint16_t code)
 {
     static const uint16_t PAGES[] = {DESKTOP, KEYBOARD, CONSUMER};
     const uint16_t id = code & ~FOIL_KEY_PAGE;
-    for (int i = 0; i < pad->keys; i++) if (pad->key[i].code == code) return pad->key[i].held;
     return code >> 14 == 3 ? button(id, pad->buttons) : key(PAGES[code >> 14], id);
+}
+
+uint32_t foil_pad_sources(const foil_pad_t *pad)
+{
+    uint32_t sources = 0;
+    for (int i = 0; i < pad->count; i++)
+        if (pad->field[i].kind <= TRIGGER) sources |= pad->field[i].held;
+    for (int i = 0; i < pad->downs; i++) {
+        uint16_t code = pad->down[i].code;
+        if (code == (FOIL_KEY_BUTTON | 14)) sources |= 1u << 15;
+        else if (code == (FOIL_KEY_BUTTON | 15)) sources |= 1u << 16;
+        else if (code == (FOIL_KEY_REMOTE | 0xe2)) sources |= 1u << 20;
+        else if (code == (FOIL_KEY_REMOTE | 0xea)) sources |= 1u << 21;
+        else if (code == (FOIL_KEY_REMOTE | 0xe9)) sources |= 1u << 22;
+        else {
+            uint32_t h = original(pad, code);
+            if (h == FOIL_HOLD_PLAY) sources |= 1u << 17;
+            else if (h == FOIL_HOLD_PREV) sources |= 1u << 18;
+            else if (h == FOIL_HOLD_NEXT) sources |= 1u << 19;
+            else sources |= h & 0x7fff;
+        }
+    }
+    return sources;
+}
+
+static uint32_t key_at(const foil_pad_t *pad, uint16_t code)
+{
+    for (int i = 0; i < pad->keys; i++) if (pad->key[i].code == code) return pad->key[i].held;
+    return original(pad, code);
 }
 
 typedef struct { uint16_t code[FOIL_PAD_DOWN_MOST]; int count; } downs_t;
@@ -162,12 +190,13 @@ static uint32_t bits_at(const uint8_t *report, uint32_t at, int size)
     return raw;
 }
 
-/* Half way out it is pressed, and it stays so until it is a third of the way back in. */
-static uint32_t leaning(const foil_pad_field_t *f, int32_t v, uint32_t less, uint32_t more)
+/* Release below engagement to avoid repeated edges near the threshold. */
+static uint32_t leaning(const foil_pad_field_t *f, int32_t v, uint32_t less, uint32_t more, int zone)
 {
     const int64_t half = ((int64_t) f->high - f->low) / 2, off = (int64_t) v - f->low - half;
-    if (off < -half * (f->held & less ? 35 : 50) / 100) return less;
-    return off > half * (f->held & more ? 35 : 50) / 100 ? more : 0;
+    const int press = zone ? zone : 50, release = press * 7 / 10;
+    if (off < -half * (f->held & less ? release : press) / 100) return less;
+    return off > half * (f->held & more ? release : press) / 100 ? more : 0;
 }
 
 /* This report has all of the field in it. */
@@ -198,9 +227,9 @@ uint32_t foil_pad_hear(foil_pad_t *pad, uint8_t map, uint8_t id, const uint8_t *
             const int64_t step = (int64_t) v - f->low;
             switch (f->kind) {
             case HAT: f->held = step < 0 || v > f->high ? 0 : f->high - f->low == 3 ? HATS[step * 2] : step < 8 ? HATS[step] : 0; break;
-            case ACROSS: f->held = leaning(f, v, FOIL_HOLD_LEFT, FOIL_HOLD_RIGHT); break;
-            case ALONG: f->held = leaning(f, v, FOIL_HOLD_UP, FOIL_HOLD_DOWN); break;
-            case TRIGGER: f->held = leaning(f, v, 0, f->first == 0xc4 ? FOIL_HOLD_R2 : FOIL_HOLD_L2); break;
+            case ACROSS: f->held = leaning(f, v, FOIL_HOLD_LEFT, FOIL_HOLD_RIGHT, pad->deadzone); break;
+            case ALONG: f->held = leaning(f, v, FOIL_HOLD_UP, FOIL_HOLD_DOWN, pad->deadzone); break;
+            case TRIGGER: f->held = leaning(f, v, 0, f->first == 0xc4 ? FOIL_HOLD_R2 : FOIL_HOLD_L2, 0); break;
             case KEY_ROW:
                 f->held = 0;
                 for (int k = 0; k < f->many; k++) if (bits_at(report, f->bit + (uint32_t) k * f->size, f->size)) f->held |= press(pad, i, (uint16_t) (f->first + k), &before);
