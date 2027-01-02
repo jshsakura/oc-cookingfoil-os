@@ -27,9 +27,12 @@
 #include "freertos/task.h"
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
+#include "lwip/tcp.h"
+#include "mbedtls/net_sockets.h"
 #include "mbedtls/ssl.h"
 #include "nvs_flash.h"
 #include "app.h"
+#include "hello.h"
 #include "hub.h"
 #include "port.h"
 #include "port_net.h"
@@ -631,6 +634,7 @@ static esp_err_t on_http(esp_http_client_event_t *event)
         port_http_response_t *response = heard->response;
         if (strlen(event->header_value) < response->moved_size) strcpy(response->moved, event->header_value);
     }
+    if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Set-Cookie")) port_cookie_named(heard->response, event->header_value, strlen(event->header_value));
     if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "Content-Length")) {
         port_http_response_t *response = heard->response;
         response->size = strtoll(event->header_value, NULL, 10);
@@ -856,6 +860,69 @@ static esp_err_t bundle_attach(void *conf)
 #define bundle_attach esp_crt_bundle_attach
 #endif
 
+/* Some lines are broken the moment the server's name is read in the greeting. A server that never got to answer one is
+ * greeted once more with the name in two pieces (hello.h), and the next time at once. Everybody else is greeted as ever. */
+#define SHY_KEPT 4
+static char shy[SHY_KEPT][96];
+static int shy_next;
+static _Thread_local struct {
+    bool cut;  /* the next greeting goes in two */
+    bool sent; /* one went out */
+} greeting;
+
+static bool is_shy(const char *to)
+{
+    bool is = false;
+    pthread_mutex_lock(&lines_lock);
+    for (int i = 0; i < SHY_KEPT; i++) is |= !strcmp(shy[i], to);
+    pthread_mutex_unlock(&lines_lock);
+    return is;
+}
+
+static void keep_shy(const char *to)
+{
+    if (is_shy(to)) return;
+    pthread_mutex_lock(&lines_lock);
+    strcpy(shy[shy_next], to);
+    shy_next = (shy_next + 1) % SHY_KEPT;
+    pthread_mutex_unlock(&lines_lock);
+}
+
+static bool send_all(int fd, const uint8_t *data, size_t size)
+{
+    while (size) {
+        const ssize_t n = send(fd, data, size, 0);
+        if (n <= 0) return false;
+        data += n, size -= (size_t) n;
+    }
+    return true;
+}
+
+int __real_mbedtls_net_send(void *ctx, const unsigned char *data, size_t size);
+int __wrap_mbedtls_net_send(void *ctx, const unsigned char *data, size_t size);
+int __wrap_mbedtls_net_send(void *ctx, const unsigned char *data, size_t size)
+{
+    if (size < 6 || data[0] != 0x16 || data[5] != 1) return __real_mbedtls_net_send(ctx, data, size);
+    greeting.sent = true;
+    uint8_t *two = greeting.cut ? malloc(size + HELLO_MORE) : NULL;
+    const size_t first = two ? hello_cut(data, size, two) : 0;
+    if (!first) {
+        free(two);
+        return __real_mbedtls_net_send(ctx, data, size);
+    }
+    /* Each piece in a packet of its own: the first three bytes one by one, the rest of that record, the other record. */
+    const int fd = ((mbedtls_net_context *) ctx)->fd, yes = 1;
+    const size_t ends[] = {1, 2, 3, first, size + HELLO_MORE};
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes);
+    bool good = true;
+    for (size_t i = 0, at = 0; good && i < sizeof ends / sizeof *ends; at = ends[i++]) {
+        if (i) vTaskDelay(pdMS_TO_TICKS(2) ? pdMS_TO_TICKS(2) : 1);
+        good = send_all(fd, two + at, ends[i] - at);
+    }
+    free(two);
+    return good ? (int) size : MBEDTLS_ERR_NET_SEND_FAILED;
+}
+
 /* `old`: an old line may be used. `hung_up`: it was, and nothing at all came back. */
 static bool exchange_on(const port_http_request_t *request, port_http_response_t *response, bool *reached, bool old, bool *hung_up)
 {
@@ -902,7 +969,14 @@ static bool exchange_on(const port_http_request_t *request, port_http_response_t
     const int length = !request->body ? 0 : (int) (request->size ? request->size : strlen(request->body));
     uint8_t *piece = heap_caps_malloc(PIECE, MALLOC_CAP_SPIRAM);
     bool whole = false, answered = false;
-    *reached = piece && esp_http_client_open(client, length) == ESP_OK;
+    const esp_err_t opened = piece ? esp_http_client_open(client, length) : ESP_ERR_NO_MEM;
+    *reached = opened == ESP_OK;
+    if (!*reached) {
+        int of_tls = 0, of_cert = 0;
+        const esp_err_t last = piece ? esp_http_client_get_and_clear_last_tls_error(client, &of_tls, &of_cert) : opened;
+        response->error = of_tls ? -abs(of_tls) : last > 0 ? last : opened;
+        if (of_cert) greeting.sent = false; /* it did answer, and is not who it says */
+    }
     if (*reached &&
         (!length || esp_http_client_write(client, request->body, length) == length) &&
         esp_http_client_fetch_headers(client) >= 0) {
@@ -925,6 +999,7 @@ static bool exchange_on(const port_http_request_t *request, port_http_response_t
         }
     }
     free(piece);
+    if (*reached && !answered) response->error = ESP_ERR_HTTP_FETCH_HEADER;
     *hung_up = is_old && !answered;
     if (whole && known && tx == TX_KEPT && response->status != 304 && !heard.closes) {
         head_lines(client, request, false);
@@ -939,10 +1014,24 @@ static bool exchange(const port_http_request_t *request, port_http_response_t *r
     const bool asks_only = !strcmp(request->method, "GET");
     const port_http_response_t before = *response;
     bool hung_up = false;
-    const bool whole = exchange_on(request, response, reached, asks_only, &hung_up);
-    if (!hung_up || (request->stop && request->stop(request->ctx))) return whole;
-    *response = before;
-    return exchange_on(request, response, reached, false, &hung_up);
+    char to[96];
+    const bool secure = !strncmp(request->url, "https://", 8) && goes_to(request->url, to);
+    greeting.cut = secure && is_shy(to);
+    greeting.sent = false;
+    bool whole = exchange_on(request, response, reached, asks_only, &hung_up);
+    if (hung_up && !(request->stop && request->stop(request->ctx))) {
+        *response = before;
+        whole = exchange_on(request, response, reached, false, &hung_up);
+    }
+    /* Nothing of the request itself has gone out yet, so this is no second asking. */
+    if (!*reached && secure && greeting.sent && !greeting.cut && !(request->stop && request->stop(request->ctx))) {
+        greeting.cut = true;
+        *response = before;
+        whole = exchange_on(request, response, reached, false, &hung_up);
+        if (*reached) keep_shy(to);
+    }
+    greeting.cut = false;
+    return whole;
 }
 
 bool port_wake(const uint8_t mac[6])

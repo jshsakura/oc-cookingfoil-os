@@ -106,5 +106,20 @@ int main(void)
 
     reply = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi";
     same("nothing of a good one", asked(url, "", out, sizeof out), 200, out, "");
+
+    reply = "HTTP/1.1 302 Found\r\nLocation: https://two.example/list?key=abc&page=2&on#top\r\nSet-Cookie: seen=12345; Path=/\r\nSet-Cookie: pid=77\r\nContent-Length: 0\r\n\r\n";
+    snprintf(line, sizeof line, "NET GET 127.0.0.1:%d 302: https://two.example/list?key=&page=&on | cookie seen,pid\n", port);
+    same("one that sends elsewhere: no value of a key or a cookie", asked(url, "", out, sizeof out), 302, out, line);
+    same("nothing of that with a token", asked(url, "Authorization: Bearer x", out, sizeof out), 302, out, "");
+    reply = "HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\n";
+    snprintf(line, sizeof line, "NET GET 127.0.0.1:%d 302:  | cookie \n", port);
+    same("one that does not say where", asked(url, "", out, sizeof out), 302, out, line);
+
+    reply = "";
+    snprintf(line, sizeof line, "NET GET 127.0.0.1:%d no answer: 0x0034\n", port);
+    same("one that hangs up without a word", asked(url, "", out, sizeof out), 0, out, line);
+    same("nothing of that with a token either", asked(url, "Authorization: Bearer x", out, sizeof out), 0, out, "");
+    snprintf(url, sizeof url, "http://127.0.0.1:1/book?key=abc");
+    same("nobody there", asked(url, "", out, sizeof out), 0, out, "NET GET 127.0.0.1:1 no answer: 0x0007\n");
     return bad != 0;
 }

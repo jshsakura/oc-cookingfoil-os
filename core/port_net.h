@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 /* Starts the one network thread, placed where it cannot disturb a game. */
 bool port_net_spawn(void *(*run)(void *));
@@ -83,6 +84,7 @@ typedef struct {
 
 typedef struct {
     int status;
+    int error;     /* why no status ever came, in the numbers of the port: below 0 those of the encryption; 0 when it did or nobody knows */
     char date[40]; /* the Date header, "" when there was none */
     char etag[80]; /* the ETag header, "" when there was none or it is longer than this */
 #ifdef FOIL_TABLET
@@ -90,9 +92,21 @@ typedef struct {
 #endif
     char *moved;   /* the same for whoever has room for a longer one: set before asking, with the size of it */
     size_t moved_size;
+    char cookies[96]; /* the names of those it sets, with commas, and never what is in them */
     int64_t size;  /* the Content-Length header, 0 when it did not say; set before the first of it comes */
     bool lines;    /* the answer is written line by line, and each piece goes to the sink the moment it comes */
 } port_http_response_t;
+
+/* For the ports: takes the name from the value of a Set-Cookie header. */
+static inline void port_cookie_named(port_http_response_t *r, const char *value, size_t size)
+{
+    size_t at = strlen(r->cookies), n = 0;
+    while (n < size && value[n] != '=' && value[n] != ';') n++;
+    if (!n || n == size || value[n] != '=' || at + n + 2 > sizeof r->cookies) return;
+    if (at) r->cookies[at++] = ',';
+    for (size_t i = 0; i < n; i++) r->cookies[at + i] = value[i] > ' ' && value[i] < 0x7f ? value[i] : '?';
+    r->cookies[at + n] = 0;
+}
 
 /* False when there was no whole answer: unreachable, broken off or given up. */
 bool port_http(const port_http_request_t *request, port_http_response_t *response);

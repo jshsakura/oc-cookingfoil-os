@@ -1,4 +1,7 @@
 [
+{"version": "0.2.94", "date": "2027-01-03", "on": "both", "title": "연결이 끊기는 서버에 한 번 더 연결합니다",
+  "ko": [{"on": "both", "text": "보안 연결을 시작하자마자 끊기는 서버에는 첫 인사를 둘로 나누어 한 번 더 연결합니다. 다른 연결은 그대로입니다."}],
+  "en": [{"on": "both", "text": "A server whose secure connection breaks at the very start is tried once more, with the first greeting in two pieces. Every other connection is as before."}]},
 {"version": "0.2.93", "date": "2027-01-02", "on": "both", "title": "오래 켜 두어도 메모리가 줄지 않습니다",
   "ko": [{"on": "round", "text": "게임과 와이파이를 번갈아 써도 메모리가 잘게 나뉘지 않아, 오래 켜 두어도 여유가 더 남습니다."},
          {"on": "both", "text": "게임보이 게임을 여러 번 열고 닫으면 메모리가 점점 모자라던 문제를 고쳤습니다."},

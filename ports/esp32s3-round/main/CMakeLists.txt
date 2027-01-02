@@ -17,3 +17,5 @@ if(foil_mtp IN_LIST parts)
   idf_component_optional_requires(PRIVATE foil_mtp)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE FOIL_MTP=1)
 endif()
+# net.c sends the greeting of a secure line.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mbedtls_net_send")

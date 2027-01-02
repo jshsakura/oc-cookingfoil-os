@@ -6,3 +6,5 @@ idf_component_register(SRCS main.c board.c store.c pad.c usb_pad.c ${ROUND}/guar
   REQUIRES foil esp_adc esp_lcd esp_driver_i2c esp_driver_i2s esp_driver_gpio esp_driver_ledc esp_driver_ppa esp_driver_uart
            esp_driver_sdmmc sdmmc esp_mm fatfs wear_levelling spi_flash esp_partition esp_timer pthread esp_hw_support vfs
            esp_wifi esp_netif esp_event nvs_flash esp_http_server esp_http_client mbedtls lwip libssh2 bt espressif__usb)
+# net.c sends the greeting of a secure line.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mbedtls_net_send")
