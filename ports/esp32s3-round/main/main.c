@@ -18,7 +18,8 @@
  *   card                       the SD card, and the error when it was not taken in
  *   files                      every file kept, with its size
  *   put SIZE CRC NAME          a game for the shelf, sent as tools/foil/put.py does
- *   drop NAME                  takes one game off the shelf, with its saves
+ *   core SIZE CRC NAME.core     a console, sent the same way (core/core_file.h)
+ *   drop NAME                  takes one game off the shelf, with its saves, or a console away
  *   net and the rest           the network commands of core/net_console.h
  */
 #include <stdio.h>
@@ -39,6 +40,7 @@
 #include "weather.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#include "core_file.h"
 #include "engine.h"
 #include "foil_app.h"
 #include "guarded.h"
@@ -65,20 +67,21 @@
 
 static QueueHandle_t lines;
 
-/* A file into games/. The sender waits for every PUT line, so nothing outruns the port. */
-static void take_file(const char *line)
+/* A file into games/, or a console into its own folder. The sender waits for every PUT line, so nothing outruns the port. */
+static void take_file(const char *line, bool console)
 {
     unsigned size = 0, want = 0;
     int skip = 0;
     char path[260], temp[270];
     uint8_t piece[512];
-    if (sscanf(line, "%u %x %n", &size, &want, &skip) != 2 || !skip || !line[skip] || strchr(line + skip, '/') || !foil_engine_for(line + skip)) {
+    if (sscanf(line, "%u %x %n", &size, &want, &skip) != 2 || !skip || !line[skip] || strchr(line + skip, '/') || (!console && !foil_engine_for(line + skip))) {
         puts("PUT refused");
         return;
     }
     uint64_t total, free_bytes;
     port_storage_usage(&total, &free_bytes);
-    snprintf(path, sizeof path, "%s/games/%s", port_data_dir(), line + skip);
+    if (console) mkdir(port_core_dir(), 0775);
+    snprintf(path, sizeof path, "%s%s/%s", console ? port_core_dir() : port_data_dir(), console ? "" : "/games", line + skip);
     snprintf(temp, sizeof temp, "%s.new", path);
     FILE *f = free_bytes > size + (256u << 10) ? fopen(temp, "wb") : NULL;
     if (!f) {
@@ -148,7 +151,9 @@ static void serial_task(void *unused)
             board_fake_touch(0, 0, false);
             puts("OK wake");
         } else if (!strncmp(line, "put ", 4)) {
-            take_file(line + 4);
+            take_file(line + 4, false);
+        } else if (!strncmp(line, "core ", 5)) {
+            take_file(line + 5, true);
         } else if (line[0]) {
             xQueueSend(lines, line, 0);
         }
@@ -298,6 +303,14 @@ static void command(const char *line)
     else if (!strncmp(line, "pace", 4)) foil_slow_say(line[4] != 0);
     else if (!strcmp(line, "scan")) foil_library_scan();
     else if (!strncmp(line, "drop ", 5)) {
+        const char *dot = strrchr(line, '.');
+        if (dot && !strcmp(dot, ".core") && !strchr(line, '/')) { /* a console */
+            char path[LINE + 40];
+            snprintf(path, sizeof path, "%s/%s", port_core_dir(), line + 5);
+            printf("DROP %d\n", remove(path) == 0);
+            foil_library_scan();
+            return;
+        }
         /* One game by its file name, with what it saved. */
         for (int i = 0; i < foil_game_count; i++) {
             if (strcmp(foil_games[i].file, line + 5)) continue;

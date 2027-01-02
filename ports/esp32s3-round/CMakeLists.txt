@@ -13,6 +13,7 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 idf_build_set_property(COMPILE_OPTIONS "-ffile-prefix-map=$ENV{HOME}=~" APPEND)
 project(cookingfoil)
 include(${CMAKE_CURRENT_LIST_DIR}/../idf/tail.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../idf/bus_lock.cmake)
 
 # The whole build is made small; these are the files where the time goes.
 function(fast component)
