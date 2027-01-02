@@ -1,0 +1,18 @@
+{
+  "id":"image-viewer", "api":5, "version":"0.14.0",
+  "name":{"ko":"사진 보기","en":"Image Viewer"},
+  "kind":"widget","category":"life","views":["full"],"shapes":["rect"],
+  "permissions":["photos.read","net.local"],"sources":["main.c"],"optimize":"-Oz",
+  "config_schema":[
+    {"key":"dav_url","type":"url","label":"WebDAV HTTPS URL"},
+    {"key":"smb_folder","type":"text","label":"Windows share"},
+    {"key":"ftp_folder","type":"text","label":"FTP folder"},
+    {"key":"dav_url2","type":"url","label":"WebDAV 2"},
+    {"key":"smb_folder2","type":"text","label":"SMB 2"},
+    {"key":"ftp_folder2","type":"text","label":"FTP 2"},
+    {"key":"dav_url3","type":"url","label":"WebDAV 3"},
+    {"key":"smb_folder3","type":"text","label":"SMB 3"},
+    {"key":"ftp_folder3","type":"text","label":"FTP 3"}
+  ],
+  "letters":{"body":{"size":19,"fine":true,"text":"만화책권제장편단행본완결상중하외전웹툰가족여행사진앨범일상휴가지친구동영상추억아이풍경카메라스크린샷다운로드공유문서새폴더봄여름가을겨울년월일"}}
+}
