@@ -46,6 +46,15 @@ static void c_stop(foil_core_run_t *run) { (void) run, stops++; }
 static foil_core_t odd = {.abi = FOIL_CORE_ABI, .size = sizeof odd, .id = "odd", .label = "Odd", .extensions = "odd", .width = 8, .height = 8, .frame_us = 20000,
     .rom_most = 100, .quick = 100, .big = 100, .start = c_start, .frame = c_frame, .battery = c_battery, .save = c_save, .load = c_load, .stop = c_stop};
 
+/* What lies behind the firmware: nothing, until the test says so. */
+static const void *within;
+static size_t within_size;
+const uint8_t *port_asset(const char *name, size_t *size)
+{
+    *size = strcmp(name, "within.core") ? 0 : within_size;
+    return *size ? within : NULL;
+}
+
 /* A console in a file: what its head says is believed only when it can be. */
 static void files(const char *save)
 {
@@ -92,6 +101,26 @@ static void files(const char *save)
     remove("cores/good.core");
     foil_core_files_look();
     CHECK(!foil_engine_for("x.cc"), "gone with its file");
+
+    within = &good, within_size = sizeof good;
+    foil_core_files_look();
+    e = foil_engine_for("x.cc");
+    CHECK(e && !strcmp(e->label, "Two") && foil_core_file_count() == 2, "one that comes with the firmware");
+    CHECK(e && !e->open("x.cc", save) && !strcmp(foil_engine_error(), "The console could not be started"), "and it is opened from there");
+    bad = good, strcpy(bad.about[1].label, "Own"), put("cores/own.core", &bad, sizeof bad);
+    foil_core_files_look();
+    e = foil_engine_for("x.cc");
+    CHECK(e && !strcmp(e->label, "Own"), "a file goes before it");
+    bad.host = 99, put("cores/own.core", &bad, sizeof bad);
+    foil_core_files_look();
+    e = foil_engine_for("x.cc");
+    CHECK(e && !strcmp(e->label, "Two"), "a file of an older system does not stand in its way");
+    remove("cores/own.core");
+    within_size = 60;
+    foil_core_files_look();
+    CHECK(!foil_core_file_count(), "half of one behind the firmware");
+    within_size = 0;
+    foil_core_files_look();
 }
 
 int main(void)
