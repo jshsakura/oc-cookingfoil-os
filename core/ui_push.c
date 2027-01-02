@@ -32,11 +32,14 @@ static bool shift(int x, int y, int w, int h, int by)
 #endif
 }
 
+/* The round panel takes even rows only. LVGL has the area made even before it comes here, and of a single row that is
+ * left over it never gets done: it asks for no rows at all, for ever. */
 static bool strip(lv_area_t *a, int from, int rows)
 {
     lv_obj_get_coords(push.page, a);
-    a->y1 = from;
-    a->y2 = from + rows - 1;
+    a->x1 &= ~1, a->x2 |= 1;
+    a->y1 = from & ~1;
+    a->y2 = (from + rows - 1) | 1;
     return rows > 0;
 }
 
